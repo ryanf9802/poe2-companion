@@ -1,6 +1,6 @@
 # PoE2 Companion
 
-Get fast, sourced answers to Path of Exile 2 questions without leaving the game. Hover an item, press one hotkey, and read the answer in an overlay.
+Get fast, sourced answers to Path of Exile 2 questions without leaving the game. Hover an item, press the hotkey, and type or say your question. The item, your zone and your character are attached automatically.
 
 > Early development: nothing works yet. Work is tracked in [issues](https://github.com/ryanf9802/poe2-companion/issues) and [milestones](https://github.com/ryanf9802/poe2-companion/milestones), and accepted design is in [docs/decisions](docs/decisions/).
 
