@@ -1,0 +1,27 @@
+name: Design proposal
+description: A decision that needs discussion before work starts. Once accepted, it becomes a record in docs/decisions/.
+labels: ["type:design", "status:triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What needs deciding, and why now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other options and why they're worse.
+  - type: textarea
+    id: questions
+    attributes:
+      label: Open questions
+      description: What the maintainer needs to decide or confirm.
