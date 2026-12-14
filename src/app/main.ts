@@ -29,7 +29,7 @@ async function loadGameData(): Promise<GameDataIndex> {
   try {
     data = JSON.parse(await readFile(dataFile, "utf8")) as GameData;
   } catch {
-    console.log("No game data yet, downloading…");
+    console.log("No game data yet, downloading...");
   }
   if (!data) {
     data = await downloadGameData();
@@ -40,7 +40,7 @@ async function loadGameData(): Promise<GameDataIndex> {
     void latestUpstreamVersion()
       .then(async (latest) => {
         if (latest && latest !== data!.gameVersion) {
-          console.log(`Game data ${data!.gameVersion} → ${latest}, updating…`);
+          console.log(`Game data ${data!.gameVersion} → ${latest}, updating...`);
           const fresh = await downloadGameData();
           await writeFile(dataFile, JSON.stringify(fresh));
           index = new GameDataIndex(fresh);
