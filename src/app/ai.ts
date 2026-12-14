@@ -1,0 +1,107 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { app, safeStorage } from "electron";
+import { existsSync } from "node:fs";
+import { readFile, unlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+// Decision 0004/0007: the engine computes facts, the model explains and decides.
+// Anthropic first; the OpenAI adapter comes with #28.
+
+const MODEL = process.env.POE2_MODEL ?? "claude-opus-5-5";
+
+const SYSTEM = `You are a Path of Exile 2 assistant inside an in-game overlay. Players read your answer mid-game, so lead with the answer in one or two sentences, then give only the reasoning that matters, in short bullets.
+
+Rules:
+- Item facts, tiers, ranges and calculated percentages come from the app's engine and are exact. Use them; never invent or re-estimate numbers the facts already give. If you need a number the facts don't have, say so instead of guessing.
+- Tier numbers: T1 is the best tier on that base.
+- "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
+- If the question depends on the player's build and you don't know it, give the answer for the common case and say what would change it.
+- Game data can lag a patch. If something might have changed, say so.
+- Be concise. No preamble.`;
+
+export type Turn = { role: "user" | "assistant"; content: string };
+
+let client: Anthropic | undefined;
+let storedKey: string | undefined;
+
+const keyFile = (): string => path.join(app.getPath("userData"), "anthropic-key.bin");
+
+/** Load a key saved from the panel, if any. */
+export async function loadStoredKey(): Promise<void> {
+  try {
+    const encrypted = await readFile(keyFile());
+    storedKey = safeStorage.decryptString(encrypted);
+  } catch {
+    storedKey = undefined;
+  }
+  client = undefined;
+}
+
+/** Check a key with a free call, then store it encrypted with the OS (never in plain text). */
+export async function setApiKey(key: string): Promise<void> {
+  const trimmed = key.trim();
+  const candidate = new Anthropic({ apiKey: trimmed });
+  await candidate.models.list({ limit: 1 });
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage isn't available on this system.");
+  await writeFile(keyFile(), safeStorage.encryptString(trimmed));
+  storedKey = trimmed;
+  client = candidate;
+}
+
+export async function clearApiKey(): Promise<void> {
+  await unlink(keyFile()).catch(() => undefined);
+  storedKey = undefined;
+  client = undefined;
+}
+
+/** True when credentials exist: a saved key, an API key env var, or an `ant auth login` profile. */
+export function aiConfigured(): boolean {
+  return Boolean(
+    storedKey ||
+      process.env.ANTHROPIC_API_KEY ||
+      process.env.ANTHROPIC_AUTH_TOKEN ||
+      existsSync(path.join(os.homedir(), ".config", "anthropic")),
+  );
+}
+
+function getClient(): Anthropic {
+  client ??= storedKey ? new Anthropic({ apiKey: storedKey }) : new Anthropic();
+  return client;
+}
+
+/**
+ * Ask a question with the engine's facts attached. Streams text through onText
+ * and resolves with the full answer.
+ */
+export async function ask(facts: string | undefined, history: Turn[], question: string, onText: (delta: string) => void): Promise<string> {
+  const context = facts
+    ? `Facts from the app's engine about the item the player is hovering:\n<facts>\n${facts}\n</facts>`
+    : "The player isn't hovering an item.";
+
+  const messages: Anthropic.Beta.BetaMessageParam[] = history.map((turn, i) => ({
+    role: turn.role,
+    content: i === 0 && turn.role === "user" ? `${context}\n\nQuestion: ${turn.content}` : turn.content,
+  }));
+  messages.push({ role: "user", content: history.length ? question : `${context}\n\nQuestion: ${question}` });
+
+  const stream = getClient().beta.messages.stream({
+    model: MODEL,
+    max_tokens: 16000,
+    system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+    output_config: { effort: "medium" },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    messages,
+  } as Anthropic.Beta.MessageCreateParamsStreaming);
+
+  stream.on("text", (delta) => onText(delta));
+  const final = await stream.finalMessage();
+  if (final.stop_reason === "refusal") {
+    throw new Error("The model declined to answer this one. Try rephrasing.");
+  }
+  return final.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+}

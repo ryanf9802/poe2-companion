@@ -38,7 +38,10 @@ export interface ModReport {
 }
 
 export interface UpgradeOption {
-  /** What to do, e.g. "Tier up: % increased Physical Damage". */
+  kind: "tier" | "max-roll" | "quality";
+  /** The mod this option changes. */
+  modId?: string;
+  /** What to do, e.g. "#% increased Physical Damage: T6 → T5". */
   label: string;
   /** Result, e.g. "85-109% (needs item level 33)". */
   detail: string;
@@ -149,6 +152,7 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
     if (quality < 20) {
       const withQuality = weaponDamage(base.props, localStats, 20).totalDps;
       report.upgrades.push({
+        kind: "quality",
         label: "Quality to 20%",
         detail: `${quality}% → 20% quality`,
         changePercent: pct(withQuality, modeled.totalDps),
@@ -170,6 +174,7 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
     report.upgrades = upgradeOptions(report.mods, (id) => index.mod(id), (s) => total(s, quality), localStats, DEFENCE_STATS);
     if (quality < 20) {
       report.upgrades.push({
+        kind: "quality",
         label: "Quality to 20%",
         detail: `${quality}% → 20% quality`,
         changePercent: pct(total(localStats, 20), total(localStats, quality)),
@@ -178,17 +183,12 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
     }
   }
 
-  // Non-damage upgrades still matter: list tier-ups for every other matched mod with 0% metric change.
+  // Non-damage upgrades still matter: list tier-ups for every other matched mod (no metric change).
+  const listed = new Set(report.upgrades.filter((u) => u.kind === "tier").map((u) => u.modId));
   for (const r of report.mods) {
     const m = r.match;
-    if (!m?.next || report.upgrades.some((u) => u.label.endsWith(m.def.text.split("\n")[0]!))) continue;
-    report.upgrades.push({
-      label: `Tier up: ${stripNumbers(r.mod.text)}`,
-      detail: tierDetail(m.next),
-      changePercent: 0,
-      available: m.next.available,
-      ...(m.next.available ? {} : { reason: `needs item level ${m.next.requiredLevel}` }),
-    });
+    if (!m?.next || listed.has(m.def.id)) continue;
+    report.upgrades.push(tierUpOption(r, m, 0));
   }
 
   report.upgrades.sort((a, b) => Number(b.available) - Number(a.available) || b.changePercent - a.changePercent);
@@ -321,18 +321,11 @@ function upgradeOptions(
   for (const r of mods) {
     const m = r.match;
     if (!m || !Object.keys(m.stats).some((id) => relevant.has(id))) continue;
-    const name = stripNumbers(r.mod.text);
 
     if (m.next) {
       const nextStats = midpoints(m.stats, lookup(m.next.modId));
       const after = metric(replaceStats(current, m.stats, nextStats));
-      options.push({
-        label: `Tier up: ${name}`,
-        detail: tierDetail(m.next),
-        changePercent: pct(after, now),
-        available: m.next.available,
-        ...(m.next.available ? {} : { reason: `needs item level ${m.next.requiredLevel}` }),
-      });
+      options.push(tierUpOption(r, m, pct(after, now)));
     }
 
     const maxStats = Object.fromEntries(
@@ -341,14 +334,35 @@ function upgradeOptions(
     const afterMax = metric(replaceStats(current, m.stats, maxStats));
     if (afterMax > now + 1e-9) {
       options.push({
-        label: `Max roll: ${name}`,
-        detail: `best roll of its current tier (T${m.tier})`,
+        kind: "max-roll",
+        modId: m.def.id,
+        label: `${modLabel(r)}: max roll`,
+        detail: `best roll of "${m.def.name}" (T${m.tier}): ${m.def.text.replace(/\n/g, ", ")}`,
         changePercent: pct(afterMax, now),
         available: true,
       });
     }
   }
   return options;
+}
+
+function tierUpOption(r: ModReport, m: ModMatch, changePercent: number): UpgradeOption {
+  const next = m.next!;
+  return {
+    kind: "tier",
+    modId: m.def.id,
+    label: `${modLabel(r)}: T${m.tier} → T${next.tier}`,
+    detail: `"${next.name}": ${next.text.replace(/\n/g, ", ")} (item level ${next.requiredLevel}+)`,
+    changePercent,
+    available: next.available,
+    ...(next.available ? {} : { reason: `needs item level ${next.requiredLevel}` }),
+  };
+}
+
+/** Short name for a mod line: numbers replaced by "#", hybrids marked. */
+function modLabel(r: ModReport): string {
+  const base = r.mod.text.replace(/[+-]?\d+(?:\.\d+)?/g, "#");
+  return r.mod.extraLines?.length || r.match?.partOfHybrid ? `${base} (hybrid)` : base;
 }
 
 /** Stat values at the middle of a tier's ranges, for the stats this mod has. */
@@ -368,13 +382,8 @@ function replaceStats(total: LocalStats, remove: LocalStats, add: LocalStats): L
   return out;
 }
 
-function tierDetail(t: TierInfo & { available: boolean }): string {
-  return `T${t.tier} "${t.name}": ${t.text.replace(/\n/g, ", ")} (item level ${t.requiredLevel}+)`;
-}
-
 const within = (v: number, lo: number, hi: number): boolean => v >= Math.min(lo, hi) && v <= Math.max(lo, hi);
 const pct = (after: number, before: number): number => (before > 0 ? Math.round(((after - before) / before) * 1000) / 10 : 0);
-const stripNumbers = (text: string): string => text.replace(/[+-]?\d+(?:\.\d+)?/g, "#");
 
 function closeTo(shown: string | undefined, modeled: number): boolean {
   const n = shown ? Number(/\d+/.exec(shown)?.[0]) : 0;

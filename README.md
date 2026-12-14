@@ -13,6 +13,25 @@ Get fast, sourced answers to Path of Exile 2 questions without leaving the game.
 
 Windows only for now.
 
+## Try it (development build)
+
+Needs Node.js 22 or newer.
+
+```
+npm ci
+npm start
+```
+
+1. Run Path of Exile 2 in **windowed fullscreen**.
+2. Hover an item and press **Ctrl+Alt+D**. A panel opens with every modifier's tier, the best tier the item level allows, the next tier up, and the upgrades that add the most DPS or defence.
+3. Press **Esc** or click back into the game to close it.
+
+- The first start downloads the game data (a few seconds). After that it checks for newer data in the background.
+- Every item you check is saved to `captures/`, which helps test the parser against real items.
+- AI answers are optional: paste an Anthropic API key into the box at the bottom. It's checked, then stored encrypted on your PC.
+- `npm run demo` shows a sample item without the game.
+- Change the hotkey with the `POE2_HOTKEY` environment variable (Electron accelerator format, e.g. `Control+Shift+Q`).
+
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md) first. It covers the workflow for humans and AI agents alike.

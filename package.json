@@ -5,6 +5,7 @@
   "description": "Path of Exile 2 in-game companion: fast, exact answers in an overlay",
   "license": "UNLICENSED",
   "type": "module",
+  "main": "out/main.cjs",
   "engines": {
     "node": ">=22"
   },
@@ -13,16 +14,25 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm run test",
-    "data": "tsx scripts/build-data.ts"
+    "data": "tsx scripts/build-data.ts",
+    "build:app": "node scripts/build-app.mjs",
+    "start": "npm run build:app && electron .",
+    "demo": "npm run build:app && electron . --demo"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "electron": "^45.7.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "uiohook-napi": "^1.5.5"
   }
 }

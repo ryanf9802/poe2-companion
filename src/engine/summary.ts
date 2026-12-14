@@ -1,0 +1,69 @@
+import type { ItemReport } from "./analyze";
+
+/** Plain-text facts about an analyzed item: for the model, and for copying out. Every number comes from the engine. */
+export function summarizeReport(report: ItemReport): string {
+  const { item, base } = report;
+  const out: string[] = [];
+  out.push(`Item: ${[item.name, item.baseType].filter(Boolean).join(", ")} (${item.rarity} ${item.itemClass})`);
+  if (base && base.name !== item.baseType) out.push(`Base: ${base.name}`);
+  const facts = [
+    item.itemLevel !== undefined ? `item level ${item.itemLevel}` : undefined,
+    item.quality !== undefined ? `quality ${item.quality}%` : undefined,
+    item.corrupted ? "corrupted" : undefined,
+  ].filter(Boolean);
+  if (facts.length) out.push(`Facts: ${facts.join(", ")}`);
+  const req = item.requirements;
+  const reqParts = [
+    req.level ? `level ${req.level}` : "",
+    req.str ? `${req.str} Str` : "",
+    req.dex ? `${req.dex} Dex` : "",
+    req.int ? `${req.int} Int` : "",
+  ].filter(Boolean);
+  if (reqParts.length) out.push(`Requires: ${reqParts.join(", ")}`);
+
+  for (const [k, v] of Object.entries(item.properties)) out.push(`${k}: ${v}`);
+
+  if (report.weapon) {
+    const w = report.weapon.modeled;
+    out.push(`Weapon DPS (engine): ${round(w.totalDps)} total, ${round(w.physicalDps)} physical, ${round(w.elementalDps)} elemental at ${w.attacksPerSecond} attacks/s`);
+  }
+  if (report.defence) {
+    const d = report.defence.modeled;
+    out.push(`Defences (engine): ${d.armour} armour, ${d.evasion} evasion, ${d.energyShield} energy shield`);
+  }
+  if (report.maxPrefixes !== undefined) {
+    out.push(
+      `Affixes: ${report.prefixes}/${report.maxPrefixes} prefixes, ${report.suffixes}/${report.maxSuffixes} suffixes (open: ${Math.max(0, report.maxPrefixes - report.prefixes)} prefix, ${Math.max(0, (report.maxSuffixes ?? 0) - report.suffixes)} suffix)`,
+    );
+  }
+
+  out.push("Modifiers:");
+  for (const r of report.mods) {
+    const lines = [r.mod.text, ...(r.mod.extraLines ?? [])].join(" / ");
+    const kind = r.mod.kind === "explicit" ? (r.affix ?? "explicit") : r.mod.kind;
+    const m = r.match;
+    if (r.mod.unrevealed) {
+      out.push(`- [${kind}] unrevealed desecrated modifier`);
+    } else if (m) {
+      const parts = [`T${m.tier} of ${m.tierCount} "${m.def.name}"`, `range ${m.def.text.replace(/\n/g, " / ")}`];
+      if (m.rollPercent !== undefined) parts.push(`roll ${m.rollPercent}% of range`);
+      if (m.bestAtItemLevel) parts.push(`best possible at this item level: T${m.bestAtItemLevel.tier}`);
+      if (m.next) parts.push(`next tier T${m.next.tier} ${m.next.text.replace(/\n/g, " / ")} needs item level ${m.next.requiredLevel}${m.next.available ? "" : " (not possible on this item)"}`);
+      out.push(`- [${kind}] ${lines}: ${parts.join("; ")}`);
+    } else {
+      out.push(`- [${kind}] ${lines}`);
+    }
+  }
+
+  if (report.upgrades.length) {
+    out.push("Upgrade options (engine-calculated change to the item's own DPS or total defence):");
+    for (const u of report.upgrades) {
+      out.push(`- ${u.label}: ${u.detail}; ${u.changePercent >= 0 ? "+" : ""}${u.changePercent}%${u.available ? "" : ` (unavailable: ${u.reason})`}`);
+    }
+  }
+  for (const n of report.notes) out.push(`Note: ${n}`);
+  out.push(`Game data version: ${report.gameVersion}`);
+  return out.join("\n");
+}
+
+const round = (n: number): number => Math.round(n * 10) / 10;
