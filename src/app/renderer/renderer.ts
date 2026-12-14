@@ -14,7 +14,7 @@ const content = $<HTMLElement>("content");
 const footer = $<HTMLElement>("footer");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "Alt+`", showDetails: false };
+let settings: PanelSettings = { hotkey: "`", showDetails: false };
 let aiReady = false;
 let suggestions: string[] = [];
 let thread: HTMLElement | undefined;
@@ -207,8 +207,6 @@ function toAccelerator(e: KeyboardEvent): string | undefined {
   else key = named[e.code];
   if (!key) return undefined;
   const mods = [e.ctrlKey ? "Control" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : ""].filter(Boolean);
-  // Bare keys would be swallowed in every app; require a modifier unless it's a function key.
-  if (!mods.length && !/^F\d/.test(key)) return undefined;
   return [...mods, key].join("+");
 }
 
@@ -225,7 +223,8 @@ function renderSettings(message = ""): void {
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
     <div class="hint">The app's only hotkey. Over an item it shows the item; press again to ask; press again to close.
-      Pick keys your game doesn't use: Path of Exile still sees them.</div>
+      It only works while the game or this panel is active, and the key keeps working normally in other apps.
+      The game still sees it, so pick a key your game doesn't use.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show ranges and all upgrades without clicking</label>
     <h2>AI answers (optional)</h2>

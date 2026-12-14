@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeItem } from "../engine/analyze";
@@ -9,6 +9,8 @@ import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
 import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey, type Turn } from "./ai";
 import { copyHoveredItem } from "./capture";
+import { gameIsForeground } from "./foreground";
+import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 
 const WIDTH = 440;
@@ -201,24 +203,13 @@ function openSettings(): void {
   showPanel(true);
 }
 
-function applyHotkey(accelerator: string): { ok: boolean; message?: string } {
-  if (!accelerator) return { ok: false, message: "A hotkey is required." };
-  if (registeredHotkey) globalShortcut.unregister(registeredHotkey);
-  let ok: boolean;
-  try {
-    ok = globalShortcut.register(accelerator, () => void onHotkey());
-  } catch {
-    ok = false;
-  }
-  if (!ok) {
-    if (registeredHotkey) globalShortcut.register(registeredHotkey, () => void onHotkey());
-    return { ok: false, message: `${accelerator} can't be used (invalid, or taken by another app).` };
-  }
-  registeredHotkey = accelerator;
-  tray?.setToolTip(`PoE2 Companion: hover an item and press ${accelerator}`);
+function applyHotkey(text: string): { ok: boolean; message?: string } {
+  if (!text) return { ok: false, message: "A hotkey is required." };
+  if (!setHotkey(text)) return { ok: false, message: `${text} isn't a supported key.` };
+  registeredHotkey = text;
+  tray?.setToolTip(`PoE2 Companion: hover an item and press ${text}`);
   return { ok: true };
 }
-
 function createTray(): void {
   tray = new Tray(nativeImage.createFromPath(path.join(appDir, "assets", "icon.png")));
   tray.setToolTip(`PoE2 Companion: hover an item and press ${registeredHotkey}`);
@@ -267,10 +258,7 @@ ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
   return { ok: true, settings: await saveSettings(patch) };
 });
 // While recording a new hotkey in settings, the current one must not fire.
-ipcMain.on("pauseHotkey", (_e, paused: boolean) => {
-  if (paused) globalShortcut.unregisterAll();
-  else if (registeredHotkey) globalShortcut.register(registeredHotkey, () => void onHotkey());
-});
+ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 ipcMain.on("ask", async (event, question: string) => {
   const id = askId;
   const send = (payload: { type: string; text?: string }) => {
@@ -316,6 +304,8 @@ app.whenReady().then(async () => {
   win = createWindow();
   const hotkey = applyHotkey(getSettings().hotkey);
   createTray();
+  // Fires only while the game or the panel is the active window; the key works normally everywhere else.
+  startHotkey(() => gameIsForeground() || !!win?.isFocused(), () => void onHotkey());
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
@@ -328,7 +318,7 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => stopHotkey());
 app.on("window-all-closed", () => {
   /* keep running in the tray */
 });

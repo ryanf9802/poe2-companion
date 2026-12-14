@@ -13,7 +13,7 @@ await Promise.all([
     outfile: "out/main.cjs",
     platform: "node",
     format: "cjs",
-    external: ["electron", "uiohook-napi"],
+    external: ["electron", "uiohook-napi", "koffi"],
   }),
   build({
     ...common,
