@@ -4,11 +4,11 @@ This file is for anyone contributing, human or AI agent, using any tool. Read it
 
 ## What this is
 
-An in-game overlay for Path of Exile 2 that answers questions in a few seconds. Hover an item (or nothing), press one hotkey, and read a sourced answer. It replaces the screenshot → open a chatbot → explain the context → wait loop.
+An in-game overlay for Path of Exile 2 that answers questions in a few seconds. Hover an item (or nothing), press the hotkey, and type or say your question. The item, zone and character are attached automatically, so you never explain the context. It replaces the screenshot → open a chatbot → explain the context → wait loop. Details: [decision 0006](docs/decisions/0006-interaction-model.md).
 
 ## Principles
 
-1. **Simplicity is the main feature.** One installer, one hotkey, almost nothing to configure. If a change adds setup steps or settings, it needs a strong reason.
+1. **Simplicity is the main feature.** One installer, one hotkey (tap to type, hold to talk), almost nothing to configure. If a change adds setup steps or settings, it needs a strong reason.
 2. **Exact over estimated.** Use real tier tables and calculators. The model explains numbers. It doesn't compute or guess them.
 3. **Game data is not code.** Game numbers live only in the versioned database. Patches change them all the time (see [decision 0003](docs/decisions/0003-versioned-game-data.md)).
 4. **Say when unsure or out of date.** Answers carry sources and the game version their data came from.
