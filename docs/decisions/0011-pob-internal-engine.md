@@ -1,4 +1,4 @@
-# 0006: Path of Building runs as a hidden LuaJIT process
+# 0011: Path of Building runs as a hidden LuaJIT process
 
 - **Status:** proposed
 - **Date:** 2026-12-14
