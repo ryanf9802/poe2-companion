@@ -6,7 +6,7 @@
     <title>PoE2 Companion</title>
     <style>
       :root {
-        --bg: rgba(14, 12, 10, 0.94);
+        --bg: rgba(14, 12, 10, 0.93);
         --panel: rgba(30, 26, 22, 0.9);
         --line: rgba(160, 130, 90, 0.25);
         --text: #e8e0d2;
@@ -22,91 +22,87 @@
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; background: transparent; }
-      body {
-        font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
-        color: var(--text);
-      }
+      body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; }
       #root {
-        height: 100%;
-        background: var(--bg);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
+        max-height: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+        display: flex; flex-direction: column; overflow: hidden;
       }
       header {
-        padding: 10px 14px 8px;
-        border-bottom: 1px solid var(--line);
-        -webkit-app-region: drag;
+        display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px 8px 14px;
+        border-bottom: 1px solid var(--line); -webkit-app-region: drag;
       }
-      header .name { font-size: 16px; font-weight: 600; }
-      header .sub { color: var(--muted); font-size: 12px; }
+      header .title { flex: 1; min-width: 0; }
+      header .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      header .sub { color: var(--muted); font-size: 11.5px; }
+      header button { -webkit-app-region: no-drag; }
+      .icon { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 15px; padding: 0 4px; line-height: 1; }
+      .icon:hover { color: var(--gold); }
       .rarity-Rare .name { color: var(--rare); }
       .rarity-Magic .name { color: var(--magic); }
       .rarity-Unique .name { color: var(--unique); }
-      main { flex: 1; overflow-y: auto; padding: 8px 14px 12px; }
-      section { margin-top: 10px; }
-      h2 {
-        font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
-        color: var(--gold); margin: 0 0 6px; font-weight: 600;
-      }
-      .stats { display: flex; gap: 14px; flex-wrap: wrap; }
-      .stat b { font-size: 15px; }
-      .stat span { color: var(--muted); font-size: 11px; display: block; }
-      .mod {
-        display: grid; grid-template-columns: 18px 1fr auto; gap: 2px 8px;
-        padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
-      }
-      .mod .kind { color: var(--muted); font-size: 10px; padding-top: 2px; font-weight: 700; }
-      .mod .detail { grid-column: 2 / 4; color: var(--muted); font-size: 11.5px; }
-      .tier { font-weight: 700; font-variant-numeric: tabular-nums; }
-      .t-good { color: var(--good); } .t-mid { color: var(--mid); } .t-low { color: var(--low); }
-      .ok { color: var(--good); } .no { color: var(--bad); }
-      .upgrade { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
-      .upgrade .what small { display: block; color: var(--muted); font-size: 11px; }
+      main { overflow-y: auto; padding: 6px 14px 10px; }
+      .summary { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+      .summary b { color: var(--text); font-size: 13px; }
+      .best { background: rgba(111, 207, 127, 0.08); border: 1px solid rgba(111, 207, 127, 0.25); border-radius: 6px; padding: 6px 8px; margin: 6px 0 8px; }
+      .best .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+      .best .gain { color: var(--good); font-weight: 700; float: right; }
+      .mod { display: grid; grid-template-columns: 44px 1fr 14px; gap: 0 6px; padding: 3px 0; cursor: pointer; border-radius: 4px; }
+      .mod:hover { background: rgba(255,255,255,0.03); }
+      .mod .detail { grid-column: 2 / 4; color: var(--muted); font-size: 11.5px; padding: 1px 0 3px; display: none; }
+      .mod.open .detail, .details-on .mod .detail { display: block; }
+      .tier { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 1px; }
+      .tier small { color: var(--muted); font-weight: 400; }
+      .t-good { color: var(--good); } .t-mid { color: var(--mid); } .t-low { color: var(--low); } .t-none { color: var(--muted); font-weight: 400; }
+      .up { color: var(--good); font-weight: 700; } .ok { color: var(--good); } .no { color: var(--bad); }
+      .more { margin-top: 6px; }
+      .linkbtn { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }
+      .linkbtn:hover { color: var(--gold); }
+      .upgrade { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 12px; }
+      .upgrade small { display: block; color: var(--muted); font-size: 11px; }
       .upgrade .gain { font-weight: 700; white-space: nowrap; color: var(--good); }
       .upgrade.unavailable { opacity: 0.45; }
-      .upgrade.unavailable .gain { color: var(--muted); }
-      .note { color: var(--mid); font-size: 11.5px; margin-top: 4px; }
-      .empty { color: var(--muted); padding: 18px 0; }
-      footer { border-top: 1px solid var(--line); padding: 10px 14px; background: var(--panel); }
-      .suggestions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+      .note { color: var(--mid); font-size: 11.5px; margin-top: 6px; }
+      .empty { color: var(--muted); padding: 10px 0; }
+      .hint { color: var(--muted); font-size: 11.5px; }
+      footer { border-top: 1px solid var(--line); padding: 8px 14px 10px; background: var(--panel); }
+      footer:empty { display: none; }
+      .suggestions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
       .suggestions button {
         background: rgba(217,178,106,0.1); border: 1px solid var(--line); color: var(--text);
-        border-radius: 6px; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer;
+        border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 11.5px; cursor: pointer;
       }
       .suggestions kbd { color: var(--gold); margin-right: 4px; font-family: inherit; }
-      input {
+      input[type=text], input[type=password] {
         width: 100%; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px;
-        color: var(--text); padding: 8px 10px; font: inherit; outline: none;
+        color: var(--text); padding: 7px 10px; font: inherit; outline: none; user-select: text;
       }
       input:focus { border-color: var(--gold); }
-      #answer { white-space: normal; margin-top: 10px; }
-      #answer:empty { display: none; }
-      #answer ul { margin: 4px 0; padding-left: 18px; }
-      #answer p { margin: 4px 0; }
-      .qa { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
-      .qa .q { color: var(--gold); font-weight: 600; margin-bottom: 4px; }
-      .hint { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
-      .row { display: flex; justify-content: space-between; align-items: center; }
-      .linkbtn { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 11px; padding: 0; }
-      .linkbtn:hover { color: var(--gold); }
+      .answer ul { margin: 4px 0; padding-left: 18px; }
+      .answer p { margin: 4px 0; }
+      .qa { padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--line); user-select: text; }
+      .qa .q { color: var(--gold); font-weight: 600; }
+      .settings h2 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); margin: 12px 0 6px; font-weight: 600; }
+      .settings .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+      .settings .key {
+        min-width: 110px; text-align: center; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
+        background: rgba(0,0,0,0.35); font-weight: 600;
+      }
+      .settings .key.recording { border-color: var(--gold); color: var(--gold); }
+      .btn {
+        background: rgba(217,178,106,0.12); border: 1px solid var(--line); color: var(--text);
+        border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer;
+      }
+      .btn:hover { border-color: var(--gold); }
+      label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 6px 0; }
     </style>
   </head>
   <body>
     <div id="root">
-      <header id="header"><div class="name">PoE2 Companion</div><div class="sub">Hover an item and press the hotkey</div></header>
-      <main id="content"><div class="empty">Waiting…</div></main>
-      <footer>
-        <div class="suggestions" id="suggestions"></div>
-        <input id="question" placeholder="Ask a question… (Esc to close)" autocomplete="off" />
-        <div id="answer"></div>
-        <div class="row">
-          <div class="hint" id="hint"></div>
-          <button class="linkbtn" id="copyFacts" title="Copy the engine's facts about this item">Copy facts</button>
-        </div>
-      </footer>
+      <header id="header">
+        <div class="title"><div class="name">PoE2 Companion</div><div class="sub"></div></div>
+      </header>
+      <main id="content"></main>
+      <footer id="footer"></footer>
     </div>
     <script src="renderer.js"></script>
   </body>

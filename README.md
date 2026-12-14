@@ -23,15 +23,15 @@ npm start
 ```
 
 1. Run Path of Exile 2 in **windowed fullscreen**.
-2. Hover an item and press **Ctrl+Alt+D**. A panel opens with every modifier's tier, the best tier the item level allows, the next tier up, and the upgrades that add the most DPS or defence.
-3. Press **Esc** or click back into the game to close it.
+2. Hover an item and press **Alt+`** (the key under Esc). A compact panel shows each modifier's tier, which ones can still tier up (↑), and the single best upgrade. The game keeps focus and sound.
+3. Click a modifier for its range and next tier, or **More** for every upgrade option.
+4. Press **Alt+`** again to ask a question (with AI on), and again to close. **Esc** or clicking back into the game also closes it.
 
+- Alt+` is the app's only hotkey. Change it in **Settings** (the gear in the panel, or the tray icon). Pick keys your game doesn't use: Path of Exile reads raw input, so the game still sees the keys of the hotkey.
 - The first start downloads the game data (a few seconds). After that it checks for newer data in the background.
 - Every item you check is saved to `captures/`, which helps test the parser against real items.
-- AI answers are optional: paste an Anthropic API key into the box at the bottom. It's checked, then stored encrypted on your PC.
-- `npm run demo` shows a sample item without the game.
-- Change the hotkey with the `POE2_HOTKEY` environment variable (Electron accelerator format, e.g. `Control+Shift+Q`).
-
+- AI answers are optional: add an Anthropic API key in Settings. It's checked, then stored encrypted on your PC.
+- `npm run demo` shows a sample item without the game. Quit from the tray icon.
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md) first. It covers the workflow for humans and AI agents alike.

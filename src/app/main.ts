@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen } from "electron";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeItem } from "../engine/analyze";
@@ -7,18 +7,26 @@ import { downloadGameData, latestUpstreamVersion } from "../engine/data/download
 import type { GameData } from "../engine/data/types";
 import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
-import { ask, aiConfigured, loadStoredKey, setApiKey, type Turn } from "./ai";
+import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey, type Turn } from "./ai";
 import { copyHoveredItem } from "./capture";
+import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 
-const HOTKEY = process.env.POE2_HOTKEY ?? "Control+Alt+D";
-const WIDTH = 560;
-const HEIGHT = 720;
+const WIDTH = 440;
+const HEIGHT = 560;
+/** Hide the unfocused panel when the cursor moves this far from where it opened (and isn't over the panel). */
+const HIDE_DISTANCE = 260;
 
 let win: BrowserWindow | undefined;
+let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
 let currentFacts: string | undefined;
+let currentItemText: string | undefined;
 let history: Turn[] = [];
 let askId = 0;
+let anchor: { x: number; y: number } | undefined;
+let watchTimer: NodeJS.Timeout | undefined;
+let registeredHotkey = "";
+let busy = false;
 
 const appDir = app.getAppPath();
 const dataFile = path.join(appDir, "data", "game-data.json");
@@ -37,10 +45,11 @@ async function loadGameData(): Promise<GameDataIndex> {
     await writeFile(dataFile, JSON.stringify(data));
   } else {
     // Refresh in the background when upstream has a newer export (decision 0003).
+    const loaded = data;
     void latestUpstreamVersion()
       .then(async (latest) => {
-        if (latest && latest !== data!.gameVersion) {
-          console.log(`Game data ${data!.gameVersion} → ${latest}, updating...`);
+        if (latest && latest !== loaded.gameVersion) {
+          console.log(`Game data ${loaded.gameVersion} -> ${latest}, updating...`);
           const fresh = await downloadGameData();
           await writeFile(dataFile, JSON.stringify(fresh));
           index = new GameDataIndex(fresh);
@@ -72,19 +81,58 @@ function createWindow(): BrowserWindow {
   w.setAlwaysOnTop(true, "screen-saver");
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   void w.loadFile(path.join(appDir, "out", "index.html"));
+  // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
   w.on("blur", () => w.hide());
+  w.on("hide", stopCursorWatch);
   return w;
 }
 
-function showNearCursor(w: BrowserWindow): void {
-  const cursor = screen.getCursorScreenPoint();
-  const area = screen.getDisplayNearestPoint(cursor).workArea;
-  const [width, height] = w.getSize() as [number, number];
-  const x = Math.min(Math.max(area.x, cursor.x + 24), area.x + area.width - width);
-  const y = Math.min(Math.max(area.y, cursor.y - height / 3), area.y + area.height - height);
-  w.setPosition(Math.round(x), Math.round(y));
-  w.show();
-  w.focus();
+/**
+ * Show the panel. Without focus by default, so the game keeps focus, sound and its tooltip.
+ * Placed on the opposite half of the screen from the cursor, so it doesn't cover the tooltip.
+ */
+function showPanel(focus: boolean): void {
+  if (!win) return;
+  if (!win.isVisible()) {
+    const cursor = screen.getCursorScreenPoint();
+    const area = screen.getDisplayNearestPoint(cursor).workArea;
+    const [width, height] = win.getSize() as [number, number];
+    const onRight = cursor.x > area.x + area.width / 2;
+    const margin = Math.round(area.width * 0.04);
+    const x = onRight ? area.x + margin : area.x + area.width - width - margin;
+    const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
+    win.setPosition(Math.round(x), Math.round(y));
+  }
+  anchor = screen.getCursorScreenPoint();
+  if (focus) {
+    stopCursorWatch();
+    win.show();
+    win.focus();
+    win.webContents.send("focusInput");
+  } else {
+    win.showInactive();
+    startCursorWatch();
+  }
+}
+
+function startCursorWatch(): void {
+  stopCursorWatch();
+  watchTimer = setInterval(() => {
+    if (!win?.isVisible() || win.isFocused() || !anchor) return;
+    const c = screen.getCursorScreenPoint();
+    const b = win.getBounds();
+    const overPanel = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
+    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) win.hide();
+  }, 120);
+}
+
+function stopCursorWatch(): void {
+  if (watchTimer) clearInterval(watchTimer);
+  watchTimer = undefined;
+}
+
+function sendState(state: object): void {
+  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), settings: getSettings() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -97,42 +145,108 @@ async function saveCapture(text: string): Promise<void> {
   }
 }
 
-async function onHotkey(): Promise<void> {
-  if (!win) return;
-  if (win.isVisible() && win.isFocused()) {
-    win.hide();
-    return;
-  }
-  const aiReady = aiConfigured();
+function showItem(text: string): void {
   askId++;
   history = [];
-  currentFacts = undefined;
-
-  const text = await copyHoveredItem();
-  if (!text) {
-    win.webContents.send("state", {
-      kind: "empty",
-      message: "No item under the cursor. Ask anything about the game.",
-      aiReady,
-    });
-    showNearCursor(win);
-    return;
-  }
-
+  currentItemText = text;
   void saveCapture(text);
   try {
     if (!index) throw new Error("Game data is still loading. Try again in a moment.");
     const report = analyzeItem(parseItem(text), index);
     currentFacts = summarizeReport(report);
-    win.webContents.send("state", { kind: "item", report, facts: currentFacts, aiReady });
+    sendState({ kind: "item", report, facts: currentFacts });
   } catch (err) {
-    win.webContents.send("state", { kind: "error", message: err instanceof Error ? err.message : String(err), aiReady });
+    currentFacts = undefined;
+    sendState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
   }
-  showNearCursor(win);
+}
+
+/**
+ * The app's one hotkey:
+ * - over an item: show it (panel without focus)
+ * - again on the same item, or over nothing: focus the panel to ask or change settings
+ * - while the panel has focus: close it
+ */
+async function onHotkey(): Promise<void> {
+  if (!win || busy) return;
+  if (win.isVisible() && win.isFocused()) {
+    win.hide();
+    return;
+  }
+  busy = true;
+  try {
+    const text = await copyHoveredItem();
+    const visible = win.isVisible();
+    if (text && (!visible || text !== currentItemText)) {
+      showItem(text);
+      showPanel(false);
+    } else if (visible) {
+      showPanel(true);
+    } else {
+      askId++;
+      history = [];
+      currentFacts = undefined;
+      currentItemText = undefined;
+      sendState({ kind: "empty", message: "No item under the cursor." });
+      showPanel(true);
+    }
+  } finally {
+    busy = false;
+  }
+}
+
+function openSettings(): void {
+  if (!win) return;
+  sendState({ kind: "settings" });
+  showPanel(true);
+}
+
+function applyHotkey(accelerator: string): { ok: boolean; message?: string } {
+  if (!accelerator) return { ok: false, message: "A hotkey is required." };
+  if (registeredHotkey) globalShortcut.unregister(registeredHotkey);
+  let ok: boolean;
+  try {
+    ok = globalShortcut.register(accelerator, () => void onHotkey());
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    if (registeredHotkey) globalShortcut.register(registeredHotkey, () => void onHotkey());
+    return { ok: false, message: `${accelerator} can't be used (invalid, or taken by another app).` };
+  }
+  registeredHotkey = accelerator;
+  tray?.setToolTip(`PoE2 Companion: hover an item and press ${accelerator}`);
+  return { ok: true };
+}
+
+function createTray(): void {
+  tray = new Tray(nativeImage.createFromPath(path.join(appDir, "assets", "icon.png")));
+  tray.setToolTip(`PoE2 Companion: hover an item and press ${registeredHotkey}`);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Settings", click: openSettings },
+      { type: "separator" },
+      { label: "Quit", click: () => app.quit() },
+    ]),
+  );
 }
 
 ipcMain.on("hide", () => win?.hide());
+ipcMain.on("resize", (_e, height: number) => {
+  if (!win) return;
+  const area = screen.getDisplayMatching(win.getBounds()).workArea;
+  const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * 0.85)));
+  const b = win.getBounds();
+  if (Math.abs(b.height - h) < 2) return;
+  const y = Math.min(b.y, area.y + area.height - h - 8);
+  win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
+});
+ipcMain.on("focus", () => {
+  stopCursorWatch();
+  win?.focus();
+});
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
+ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
 ipcMain.handle("setKey", async (_e, key: string) => {
   try {
     await setApiKey(key);
@@ -140,6 +254,22 @@ ipcMain.handle("setKey", async (_e, key: string) => {
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
+});
+ipcMain.handle("clearKey", async () => {
+  await clearApiKey();
+  return { ok: true };
+});
+ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
+  if (patch.hotkey !== undefined && patch.hotkey !== registeredHotkey) {
+    const result = applyHotkey(patch.hotkey);
+    if (!result.ok) return { ok: false, message: result.message, settings: getSettings() };
+  }
+  return { ok: true, settings: await saveSettings(patch) };
+});
+// While recording a new hotkey in settings, the current one must not fire.
+ipcMain.on("pauseHotkey", (_e, paused: boolean) => {
+  if (paused) globalShortcut.unregisterAll();
+  else if (registeredHotkey) globalShortcut.register(registeredHotkey, () => void onHotkey());
 });
 ipcMain.on("ask", async (event, question: string) => {
   const id = askId;
@@ -153,9 +283,7 @@ ipcMain.on("ask", async (event, question: string) => {
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const hint = /api key|authentication|credential|401/i.test(message)
-      ? " Paste a valid Anthropic API key into the box to turn AI answers on."
-      : "";
+    const hint = /api key|authentication|credential|401/i.test(message) ? " Check your API key in Settings." : "";
     send({ type: "error", text: message + hint });
   }
 });
@@ -166,36 +294,41 @@ async function runDemo(w: BrowserWindow): Promise<void> {
   if (!index) return;
   const report = analyzeItem(parseItem(RARE_SWORD_ADVANCED), index);
   currentFacts = summarizeReport(report);
-  w.webContents.send("state", { kind: "item", report, facts: currentFacts, aiReady: aiConfigured() });
+  sendState({ kind: "item", report, facts: currentFacts });
   w.removeAllListeners("blur");
   w.center();
-  w.show();
+  w.showInactive();
   await new Promise((r) => setTimeout(r, 800));
   const image = await w.webContents.capturePage();
   await mkdir(capturesDir, { recursive: true });
   await writeFile(path.join(capturesDir, "demo.png"), image.toPNG());
   console.log(`Saved ${path.join(capturesDir, "demo.png")}`);
-  console.log(currentFacts);
+  if (process.argv.includes("--settings")) {
+    sendState({ kind: "settings" });
+    await new Promise((r) => setTimeout(r, 400));
+    await writeFile(path.join(capturesDir, "demo-settings.png"), (await w.webContents.capturePage()).toPNG());
+  }
   if (process.argv.includes("--exit")) app.quit();
 }
 
 app.whenReady().then(async () => {
-  await loadStoredKey();
+  await Promise.all([loadStoredKey(), loadSettings()]);
   win = createWindow();
-  const ok = globalShortcut.register(HOTKEY, () => void onHotkey());
-  console.log(ok ? `Ready. Hover an item in PoE2 and press ${HOTKEY}.` : `Could not register ${HOTKEY}; another app may be using it.`);
+  const hotkey = applyHotkey(getSettings().hotkey);
+  createTray();
+  console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
   } catch (err) {
     console.error("Failed to load game data:", err);
   }
   if (process.argv.includes("--demo")) {
-    win.webContents.once("did-finish-load", () => void runDemo(win!));
-    if (!win.webContents.isLoading()) void runDemo(win);
+    if (win.webContents.isLoading()) win.webContents.once("did-finish-load", () => void runDemo(win!));
+    else void runDemo(win);
   }
 });
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
-  /* keep running in the background */
+  /* keep running in the tray */
 });

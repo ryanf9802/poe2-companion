@@ -1,5 +1,5 @@
-import type { ItemReport, ModReport } from "../../engine/analyze";
-import type { PanelApi, PanelState } from "../preload";
+import type { ItemReport, ModReport, UpgradeOption } from "../../engine/analyze";
+import type { PanelApi, PanelSettings, PanelState } from "../preload";
 
 declare global {
   interface Window {
@@ -8,23 +8,35 @@ declare global {
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const root = $<HTMLElement>("root");
 const header = $<HTMLElement>("header");
 const content = $<HTMLElement>("content");
-const suggestions = $<HTMLElement>("suggestions");
-const input = $<HTMLInputElement>("question");
-const answer = $<HTMLElement>("answer");
-const hint = $<HTMLElement>("hint");
-const copyFacts = $<HTMLButtonElement>("copyFacts");
+const footer = $<HTMLElement>("footer");
 
-let facts = "";
+let state: PanelState | undefined;
+let settings: PanelSettings = { hotkey: "Alt+`", showDetails: false };
 let aiReady = false;
-let currentSuggestions: string[] = [];
-let lastSuggestions: string[] = [];
+let suggestions: string[] = [];
+let thread: HTMLElement | undefined;
 let streamingEl: HTMLElement | undefined;
 let streamingText = "";
+let returnTo: PanelState | undefined;
 
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const flat = (text: string): string => text.replace(/\n/g, ", ");
+
+// ---------- header ----------
+
+function setHeader(name: string, sub: string, rarity = ""): void {
+  header.className = rarity ? `rarity-${rarity}` : "";
+  header.innerHTML = `<div class="title"><div class="name">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
+    <button class="icon" id="gear" title="Settings">⚙</button><button class="icon" id="close" title="Close (Esc)">×</button>`;
+  $("gear").onclick = () => openSettingsView();
+  $("close").onclick = () => window.panel.hide();
+}
+
+// ---------- item view (compact by default) ----------
 
 function tierClass(tier: number, count: number): string {
   if (tier <= Math.max(1, Math.ceil(count * 0.25))) return "t-good";
@@ -32,155 +44,131 @@ function tierClass(tier: number, count: number): string {
   return "t-low";
 }
 
-function kindLabel(r: ModReport): string {
-  if (r.mod.kind === "implicit") return "I";
-  if (r.mod.kind === "rune") return "R";
-  if (r.mod.kind === "enchant") return "E";
-  if (r.mod.kind === "unique") return "U";
-  if (r.affix === "prefix") return "P";
-  if (r.affix === "suffix") return "S";
-  return "·";
+function renderMod(r: ModReport): string {
+  const text = [r.mod.text, ...(r.mod.extraLines ?? [])].map(esc).join("<br>");
+  const m = r.match;
+  if (r.mod.unrevealed) {
+    return `<div class="mod"><div class="tier t-none">hidden</div><div>Unrevealed desecrated mod</div><div></div>
+      <div class="detail">Reveal it at the Well of Souls to choose one of three.</div></div>`;
+  }
+  if (!m) {
+    const kind = r.mod.kind === "explicit" ? "" : r.mod.kind;
+    return `<div class="mod"><div class="tier t-none">${esc(kind)}</div><div>${text}</div><div></div></div>`;
+  }
+  const up = m.next?.available ? `<span class="up" title="Can tier up">↑</span>` : "";
+  const next = m.next
+    ? m.next.available
+      ? `<span class="ok">Next T${m.next.tier}: ${esc(flat(m.next.text))}</span>`
+      : `<span class="no">T${m.next.tier} needs item level ${m.next.requiredLevel}</span>`
+    : `<span class="ok">Top tier</span>`;
+  const roll = m.rollPercent !== undefined ? ` · roll ${m.rollPercent}%` : "";
+  return `<div class="mod"><div class="tier ${tierClass(m.tier, m.tierCount)}">T${m.tier}<small>/${m.tierCount}</small></div><div>${text}</div><div>${up}</div>
+    <div class="detail">“${esc(m.def.name)}” ${esc(flat(m.def.text))}${roll}<br>${next}</div></div>`;
 }
 
-function renderMod(r: ModReport): string {
-  const lines = [r.mod.text, ...(r.mod.extraLines ?? [])].map(esc).join("<br>");
-  const m = r.match;
-  let tier = "";
-  let detail = "";
-  if (r.mod.unrevealed) {
-    detail = "Unrevealed desecrated mod: reveal it at the Well of Souls to choose from three.";
-  } else if (m) {
-    tier = `<span class="tier ${tierClass(m.tier, m.tierCount)}" title="${esc(m.def.name)}">T${m.tier}<span style="color:var(--muted);font-weight:400">/${m.tierCount}</span></span>`;
-    const bits: string[] = [`“${esc(m.def.name)}” ${esc(m.def.text.replace(/\n/g, ", "))}`];
-    if (m.rollPercent !== undefined) bits.push(`roll ${m.rollPercent}%`);
-    if (m.next) {
-      bits.push(
-        m.next.available
-          ? `<span class="ok">next T${m.next.tier}: ${esc(m.next.text.replace(/\n/g, ", "))}</span>`
-          : `<span class="no">T${m.next.tier} needs ilvl ${m.next.requiredLevel}</span>`,
-      );
-    } else {
-      bits.push(`<span class="ok">top tier</span>`);
-    }
-    detail = bits.join(" · ");
-  }
-  return `<div class="mod"><div class="kind">${kindLabel(r)}</div><div>${lines}</div><div>${tier}</div>${detail ? `<div class="detail">${detail}</div>` : ""}</div>`;
+function renderUpgrade(u: UpgradeOption): string {
+  const gain = u.changePercent > 0 ? `+${u.changePercent}%` : "–";
+  return `<div class="upgrade ${u.available ? "" : "unavailable"}"><div>${esc(u.label)}<small>${esc(u.detail)}${u.reason ? ` · ${esc(u.reason)}` : ""}</small></div><div class="gain">${gain}</div></div>`;
 }
 
 function renderItem(report: ItemReport): void {
   const { item } = report;
-  header.className = `rarity-${item.rarity}`;
-  const sub = [
-    item.name ? item.baseType : "",
-    item.itemClass,
-    item.itemLevel !== undefined ? `ilvl ${item.itemLevel}` : "",
-    item.quality !== undefined ? `${item.quality}% quality` : "",
-    item.corrupted ? "corrupted" : "",
-  ].filter(Boolean);
-  header.innerHTML = `<div class="name">${esc(item.name ?? item.baseType)}</div><div class="sub">${esc(sub.join(" · "))}</div>`;
+  const sub = [item.name ? item.baseType : item.itemClass, item.itemLevel !== undefined ? `ilvl ${item.itemLevel}` : "", item.quality ? `${item.quality}% quality` : "", item.corrupted ? "corrupted" : ""];
+  setHeader(item.name ?? item.baseType, sub.filter(Boolean).join(" · "), item.rarity);
 
-  const parts: string[] = [];
-  const stats: string[] = [];
-  if (report.weapon) {
-    const w = report.weapon.modeled;
-    stats.push(`<div class="stat"><b>${w.totalDps.toFixed(1)}</b><span>DPS</span></div>`);
-    stats.push(`<div class="stat"><b>${w.physicalDps.toFixed(1)}</b><span>physical DPS</span></div>`);
-    if (w.elementalDps > 0) stats.push(`<div class="stat"><b>${w.elementalDps.toFixed(1)}</b><span>elemental DPS</span></div>`);
-    stats.push(`<div class="stat"><b>${w.attacksPerSecond}</b><span>attacks/s</span></div>`);
-  }
+  const summary: string[] = [];
+  if (report.weapon) summary.push(`<span><b>${report.weapon.modeled.totalDps.toFixed(1)}</b> DPS</span>`);
   if (report.defence) {
     const d = report.defence.modeled;
-    if (d.armour) stats.push(`<div class="stat"><b>${d.armour}</b><span>armour</span></div>`);
-    if (d.evasion) stats.push(`<div class="stat"><b>${d.evasion}</b><span>evasion</span></div>`);
-    if (d.energyShield) stats.push(`<div class="stat"><b>${d.energyShield}</b><span>energy shield</span></div>`);
+    if (d.armour) summary.push(`<span><b>${d.armour}</b> armour</span>`);
+    if (d.evasion) summary.push(`<span><b>${d.evasion}</b> evasion</span>`);
+    if (d.energyShield) summary.push(`<span><b>${d.energyShield}</b> ES</span>`);
   }
   if (report.maxPrefixes !== undefined) {
     const openP = report.maxPrefixes - report.prefixes;
     const openS = (report.maxSuffixes ?? 0) - report.suffixes;
-    stats.push(`<div class="stat"><b class="${openP > 0 ? "ok" : ""}">${report.prefixes}/${report.maxPrefixes}</b><span>prefixes</span></div>`);
-    stats.push(`<div class="stat"><b class="${openS > 0 ? "ok" : ""}">${report.suffixes}/${report.maxSuffixes}</b><span>suffixes</span></div>`);
-  }
-  if (stats.length) parts.push(`<section class="stats">${stats.join("")}</section>`);
-
-  if (report.mods.length) {
-    parts.push(`<section><h2>Modifiers</h2>${report.mods.map(renderMod).join("")}</section>`);
+    summary.push(`<span>prefixes <b class="${openP > 0 ? "ok" : ""}">${report.prefixes}/${report.maxPrefixes}</b></span>`);
+    summary.push(`<span>suffixes <b class="${openS > 0 ? "ok" : ""}">${report.suffixes}/${report.maxSuffixes}</b></span>`);
   }
 
-  const upgrades = report.upgrades.slice(0, 6);
-  if (upgrades.length) {
-    const label = report.weapon ? "change to weapon DPS" : report.defence ? "change to item defences" : "";
+  const best = report.upgrades.find((u) => u.available && u.changePercent > 0);
+  const metric = report.weapon ? "DPS" : "defence";
+  const parts: string[] = [];
+  if (summary.length) parts.push(`<div class="summary">${summary.join("")}</div>`);
+  if (best) {
+    parts.push(`<div class="best"><span class="gain">+${best.changePercent}% ${metric}</span><div class="label">Best upgrade</div>${esc(best.label)}</div>`);
+  }
+  parts.push(`<div id="mods">${report.mods.map(renderMod).join("")}</div>`);
+
+  const others = report.upgrades.filter((u) => u !== best);
+  if (others.length || report.notes.length) {
+    parts.push(`<div class="more"><button class="linkbtn" id="moreBtn">${settings.showDetails ? "Less" : "More"}</button></div>`);
     parts.push(
-      `<section><h2>Best upgrades${label ? ` <span style="color:var(--muted);text-transform:none;letter-spacing:0">(${label})</span>` : ""}</h2>${upgrades
-        .map(
-          (u) =>
-            `<div class="upgrade ${u.available ? "" : "unavailable"}"><div class="what">${esc(u.label)}<small>${esc(u.detail)}${u.reason ? ` · ${esc(u.reason)}` : ""}</small></div><div class="gain">${u.changePercent > 0 ? `+${u.changePercent}%` : u.changePercent < 0 ? `${u.changePercent}%` : "–"}</div></div>`,
-        )
-        .join("")}</section>`,
+      `<div id="moreBox" style="display:${settings.showDetails ? "block" : "none"}">${others.map(renderUpgrade).join("")}${report.notes
+        .map((n) => `<div class="note">${esc(n)}</div>`)
+        .join("")}<div class="hint" style="margin-top:6px">Game data ${esc(report.gameVersion)}</div></div>`,
     );
   }
-  for (const n of report.notes) parts.push(`<div class="note">${esc(n)}</div>`);
-  parts.push(`<div class="hint">Game data ${esc(report.gameVersion)}</div>`);
+  content.className = settings.showDetails ? "details-on" : "";
   content.innerHTML = parts.join("");
 
-  setSuggestions(suggestionsFor(report));
-}
-
-function suggestionsFor(report: ItemReport): string[] {
-  const out: string[] = [];
-  if (report.weapon || report.defence) out.push("Which affix should I upgrade, and is it worth it?");
-  if (report.maxPrefixes !== undefined && report.prefixes + report.suffixes < report.maxPrefixes * 2) out.push("Should I desecrate this or fill the open slot another way?");
-  if (report.item.rarity === "Unique") out.push("What builds use this unique?");
-  out.push("Is this item good for my level?");
-  return out.slice(0, 3);
-}
-
-function setSuggestions(list: string[]): void {
-  lastSuggestions = list;
-  currentSuggestions = aiReady ? list : [];
-  suggestions.innerHTML = currentSuggestions.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("");
-}
-
-function render(state: PanelState): void {
-  aiReady = state.aiReady;
-  answer.innerHTML = "";
-  input.value = "";
-  setAiMode();
-  if (state.kind === "item") {
-    facts = state.facts;
-    copyFacts.style.display = "";
-    renderItem(state.report as ItemReport);
-  } else {
-    facts = "";
-    copyFacts.style.display = "none";
-    header.className = "";
-    header.innerHTML = `<div class="name">PoE2 Companion</div><div class="sub">${state.kind === "error" ? "Something went wrong" : "No item"}</div>`;
-    content.innerHTML = `<div class="empty">${esc(state.message)}</div>`;
-    setSuggestions(["How does armour work against big hits?", "What should I prioritise on gear at my level?"]);
+  content.querySelectorAll<HTMLElement>(".mod").forEach((el) => (el.onclick = () => el.classList.toggle("open")));
+  const moreBtn = document.getElementById("moreBtn");
+  if (moreBtn) {
+    moreBtn.onclick = () => {
+      const box = $<HTMLElement>("moreBox");
+      const open = box.style.display === "none";
+      box.style.display = open ? "block" : "none";
+      content.classList.toggle("details-on", open);
+      moreBtn.textContent = open ? "Less" : "More";
+    };
   }
-  setTimeout(() => input.focus(), 30);
+
+  suggestions = [];
+  if (report.weapon || report.defence) suggestions.push("Which affix should I upgrade, and is it worth it?");
+  if (report.maxPrefixes !== undefined && report.prefixes + report.suffixes < report.maxPrefixes * 2) suggestions.push("How should I fill the open slot?");
+  if (item.rarity === "Unique") suggestions.push("What builds use this?");
+  suggestions.push("Is this good for my level?");
+  suggestions = suggestions.slice(0, 3);
 }
 
-/** Without AI the box takes an API key; with AI it takes questions. Engine facts work either way. */
-function setAiMode(): void {
-  input.type = aiReady ? "text" : "password";
-  input.placeholder = aiReady
-    ? "Ask a question… (Esc to close)"
-    : "Optional: paste an Anthropic API key (sk-ant-…) to turn on AI answers";
-  hint.textContent = aiReady ? "" : "Item facts above work without AI. The key is stored encrypted on this PC.";
-}
+// ---------- footer: ask box (AI) ----------
 
-async function saveKey(key: string): Promise<void> {
-  hint.textContent = "Checking key…";
-  const result = await window.panel.setKey(key);
-  if (result.ok) {
-    aiReady = true;
-    input.value = "";
-    setAiMode();
-    hint.textContent = "AI answers are on.";
-    setSuggestions(lastSuggestions);
-  } else {
-    hint.textContent = `That key didn't work: ${result.message ?? "unknown error"}`;
+function renderFooter(focused: boolean): void {
+  if (!aiReady) {
+    footer.innerHTML = focused || state?.kind === "empty"
+      ? `<div class="hint">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button> to ask questions.</div>`
+      : "";
+    document.getElementById("toSettings")?.addEventListener("click", openSettingsView);
+    return;
   }
+  if (!focused) {
+    footer.innerHTML = state?.kind === "item" ? `<div class="hint">Press ${esc(settings.hotkey)} again to ask about this item.</div>` : "";
+    return;
+  }
+  footer.innerHTML = `${suggestions.length ? `<div class="suggestions">${suggestions.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("")}</div>` : ""}
+    <input type="text" id="question" placeholder="Ask a question… (Esc to close)" autocomplete="off" /><div class="answer" id="thread"></div>`;
+  thread = $("thread");
+  const input = $<HTMLInputElement>("question");
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && input.value.trim()) submit(input.value);
+  });
+  footer.querySelectorAll<HTMLButtonElement>(".suggestions button").forEach((b) => (b.onclick = () => submit(suggestions[Number(b.dataset.i)]!)));
+  setTimeout(() => input.focus(), 20);
+}
+
+function submit(question: string): void {
+  if (!thread) return;
+  const block = document.createElement("div");
+  block.className = "qa";
+  block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
+  thread.appendChild(block);
+  streamingEl = block.querySelector(".a") as HTMLElement;
+  streamingText = "";
+  const input = document.getElementById("question") as HTMLInputElement | null;
+  if (input) input.value = "";
+  window.panel.ask(question);
+  block.scrollIntoView({ block: "end" });
 }
 
 function formatAnswer(text: string): string {
@@ -203,20 +191,122 @@ function formatAnswer(text: string): string {
   return out.join("");
 }
 
-function submit(question: string): void {
-  if (!aiReady || !question.trim()) return;
-  const block = document.createElement("div");
-  block.className = "qa";
-  block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
-  answer.appendChild(block);
-  streamingEl = block.querySelector(".a") as HTMLElement;
-  streamingText = "";
-  input.value = "";
-  window.panel.ask(question);
-  block.scrollIntoView({ block: "end" });
+// ---------- settings ----------
+
+function toAccelerator(e: KeyboardEvent): string | undefined {
+  const named: Record<string, string> = {
+    Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
+    Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Space: "Space", Tab: "Tab",
+    Insert: "Insert", Delete: "Delete", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+  };
+  let key: string | undefined;
+  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
+  else if (/^F\d{1,2}$/.test(e.code)) key = e.code;
+  else if (/^Numpad\d$/.test(e.code)) key = `num${e.code.slice(6)}`;
+  else key = named[e.code];
+  if (!key) return undefined;
+  const mods = [e.ctrlKey ? "Control" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : ""].filter(Boolean);
+  // Bare keys would be swallowed in every app; require a modifier unless it's a function key.
+  if (!mods.length && !/^F\d/.test(key)) return undefined;
+  return [...mods, key].join("+");
 }
 
-window.panel.onState(render);
+function openSettingsView(): void {
+  if (state?.kind !== "settings") returnTo = state;
+  window.panel.focus();
+  renderSettings();
+}
+
+function renderSettings(message = ""): void {
+  setHeader("Settings", "PoE2 Companion");
+  content.className = "";
+  content.innerHTML = `<div class="settings">
+    <h2>Hotkey</h2>
+    <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
+    <div class="hint">The app's only hotkey. Over an item it shows the item; press again to ask; press again to close.
+      Pick keys your game doesn't use: Path of Exile still sees them.</div>
+    <h2>Display</h2>
+    <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show ranges and all upgrades without clicking</label>
+    <h2>AI answers (optional)</h2>
+    ${aiReady
+      ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
+      : `<div class="hint" style="margin-bottom:6px">Paste an Anthropic API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
+         <div class="row"><input type="password" id="apiKey" placeholder="sk-ant-…" /><button class="btn" id="saveKey">Save</button></div>`}
+    <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
+    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
+  </div>`;
+  footer.innerHTML = "";
+
+  const keyEl = $("key");
+  $("record").onclick = () => {
+    keyEl.textContent = "Press keys…";
+    keyEl.classList.add("recording");
+    window.panel.pauseHotkey(true);
+    const onKey = async (e: KeyboardEvent) => {
+      e.preventDefault();
+      if (e.key === "Escape") return finish(settings.hotkey, "");
+      const acc = toAccelerator(e);
+      if (acc) await finish(acc);
+    };
+    const finish = async (acc: string, note?: string) => {
+      document.removeEventListener("keydown", onKey, true);
+      keyEl.classList.remove("recording");
+      window.panel.pauseHotkey(false);
+      if (acc === settings.hotkey) return renderSettings(note ?? "");
+      const res = await window.panel.saveSettings({ hotkey: acc });
+      settings = res.settings;
+      renderSettings(res.ok ? `Hotkey set to ${acc}.` : (res.message ?? "Couldn't set that hotkey."));
+    };
+    document.addEventListener("keydown", onKey, true);
+  };
+  $<HTMLInputElement>("details").onchange = async (e) => {
+    const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
+    settings = res.settings;
+  };
+  document.getElementById("saveKey")?.addEventListener("click", async () => {
+    const value = ($("apiKey") as HTMLInputElement).value.trim();
+    if (!value) return;
+    $("msg").textContent = "Checking key…";
+    const res = await window.panel.setKey(value);
+    if (res.ok) aiReady = true;
+    renderSettings(res.ok ? "AI answers are on." : `That key didn't work: ${res.message ?? "unknown error"}`);
+  });
+  document.getElementById("removeKey")?.addEventListener("click", async () => {
+    await window.panel.clearKey();
+    aiReady = false;
+    renderSettings("Key removed.");
+  });
+  $("back").onclick = () => (returnTo ? render(returnTo, true) : window.panel.hide());
+}
+
+// ---------- wiring ----------
+
+function render(next: PanelState, focused = false): void {
+  state = next;
+  settings = next.settings;
+  aiReady = next.aiReady;
+  thread = undefined;
+  streamingEl = undefined;
+  if (next.kind === "settings") {
+    renderSettings();
+    return;
+  }
+  if (next.kind === "item") {
+    renderItem(next.report as ItemReport);
+  } else {
+    setHeader("PoE2 Companion", next.kind === "error" ? "Something went wrong" : "");
+    content.className = "";
+    content.innerHTML = `<div class="empty">${esc(next.message)} ${next.kind === "empty" ? `Hover an item and press ${esc(settings.hotkey)}.` : ""}</div>`;
+    suggestions = ["How does armour work against big hits?", "What should I prioritise on gear at my level?"];
+  }
+  renderFooter(focused);
+}
+
+window.panel.onState((s) => render(s, false));
+window.panel.onFocusInput(() => {
+  if (state && state.kind !== "settings") renderFooter(true);
+});
 window.panel.onAnswer((e) => {
   if (!streamingEl) return;
   if (e.type === "delta" && e.text) {
@@ -230,28 +320,25 @@ window.panel.onAnswer((e) => {
   }
 });
 
-input.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || !input.value.trim()) return;
-  if (aiReady) submit(input.value);
-  else void saveKey(input.value);
-});
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") window.panel.hide();
-  if (!input.value && /^[1-3]$/.test(e.key)) {
-    const s = currentSuggestions[Number(e.key) - 1];
-    if (s) {
-      e.preventDefault();
-      submit(s);
-    }
+  if (e.key === "Escape" && !document.querySelector(".key.recording")) window.panel.hide();
+  const input = document.getElementById("question") as HTMLInputElement | null;
+  if (input && !input.value && /^[1-3]$/.test(e.key) && suggestions[Number(e.key) - 1]) {
+    e.preventDefault();
+    submit(suggestions[Number(e.key) - 1]!);
   }
 });
-suggestions.addEventListener("click", (e) => {
-  const btn = (e.target as HTMLElement).closest("button");
-  const s = btn ? currentSuggestions[Number(btn.dataset.i)] : undefined;
-  if (s) submit(s);
-});
-copyFacts.addEventListener("click", () => {
-  if (facts) window.panel.copy(facts);
-  copyFacts.textContent = "Copied";
-  setTimeout(() => (copyFacts.textContent = "Copy facts"), 1200);
-});
+
+// Keep the window exactly as tall as its content, so empty space never blocks clicks on the game.
+let fitQueued = false;
+function fit(): void {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    const desired = header.offsetHeight + content.scrollHeight + footer.offsetHeight + 4;
+    window.panel.resize(Math.ceil(desired));
+  });
+}
+new MutationObserver(fit).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+window.addEventListener("load", fit);

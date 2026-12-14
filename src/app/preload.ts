@@ -1,21 +1,44 @@
 import { contextBridge, ipcRenderer } from "electron";
 
+export interface PanelSettings {
+  hotkey: string;
+  showDetails: boolean;
+}
+
+interface Common {
+  aiReady: boolean;
+  settings: PanelSettings;
+}
+
 export type PanelState =
-  | { kind: "item"; report: unknown; facts: string; aiReady: boolean }
-  | { kind: "empty"; message: string; aiReady: boolean }
-  | { kind: "error"; message: string; aiReady: boolean };
+  | (Common & { kind: "item"; report: unknown; facts: string })
+  | (Common & { kind: "empty"; message: string })
+  | (Common & { kind: "error"; message: string })
+  | (Common & { kind: "settings" });
+
+type Result = { ok: boolean; message?: string };
 
 const api = {
   onState: (cb: (state: PanelState) => void) => {
     ipcRenderer.on("state", (_e, state: PanelState) => cb(state));
+  },
+  onFocusInput: (cb: () => void) => {
+    ipcRenderer.on("focusInput", () => cb());
   },
   onAnswer: (cb: (event: { type: "start" | "delta" | "done" | "error"; text?: string }) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
   ask: (question: string) => ipcRenderer.send("ask", question),
   hide: () => ipcRenderer.send("hide"),
+  focus: () => ipcRenderer.send("focus"),
   copy: (text: string) => ipcRenderer.send("copy", text),
-  setKey: (key: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke("setKey", key),
+  openSettings: () => ipcRenderer.send("openSettings"),
+  pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),
+  resize: (height: number) => ipcRenderer.send("resize", height),
+  setKey: (key: string): Promise<Result> => ipcRenderer.invoke("setKey", key),
+  clearKey: (): Promise<Result> => ipcRenderer.invoke("clearKey"),
+  saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>
+    ipcRenderer.invoke("saveSettings", patch),
 };
 
 export type PanelApi = typeof api;
