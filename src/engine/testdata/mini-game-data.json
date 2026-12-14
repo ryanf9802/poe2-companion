@@ -1,0 +1,3637 @@
+{
+ "gameVersion": "1.0.0.4",
+ "source": "test slice of https://raw.githubusercontent.com/repoe-fork/poe2/master",
+ "builtAt": "2026-12-14T00:00:00.000Z",
+ "bases": [
+  {
+   "name": "Rippled Longsword",
+   "itemClass": "Two Hand Sword",
+   "tags": [
+    "maraketh_basetype",
+    "sword",
+    "two_hand_weapon",
+    "twohand",
+    "weapon",
+    "default"
+   ],
+   "dropLevel": 16,
+   "requirements": {
+    "level": 16,
+    "str": 21,
+    "dex": 16,
+    "int": 0
+   },
+   "props": {
+    "physMin": 18,
+    "physMax": 38,
+    "attackTime": 800,
+    "crit": 800
+   },
+   "implicits": [
+    "SwordImplcitRefreshBleedOnHitChance1"
+   ]
+  },
+  {
+   "name": "Leather Vest",
+   "itemClass": "Body Armour",
+   "tags": [
+    "dex_armour",
+    "ezomyte_basetype",
+    "body_armour",
+    "armour",
+    "default"
+   ],
+   "dropLevel": 1,
+   "requirements": {
+    "level": 1,
+    "str": 0,
+    "dex": 0,
+    "int": 0
+   },
+   "props": {
+    "evasion": 30
+   },
+   "implicits": []
+  },
+  {
+   "name": "Iron Ring",
+   "itemClass": "Ring",
+   "tags": [
+    "ring",
+    "default"
+   ],
+   "dropLevel": 1,
+   "requirements": {
+    "level": 0,
+    "str": 0,
+    "dex": 0,
+    "int": 0
+   },
+   "props": {},
+   "implicits": [
+    "RingImplicitPhysicalDamage1"
+   ]
+  }
+ ],
+ "mods": [
+  {
+   "id": "Dexterity1",
+   "name": "of the Mongoose",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 5,
+     "max": 8
+    }
+   ],
+   "text": "+(5-8) to Dexterity"
+  },
+  {
+   "id": "Dexterity2",
+   "name": "of the Lynx",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 11,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 9,
+     "max": 12
+    }
+   ],
+   "text": "+(9-12) to Dexterity"
+  },
+  {
+   "id": "Dexterity3",
+   "name": "of the Fox",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 22,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 13,
+     "max": 16
+    }
+   ],
+   "text": "+(13-16) to Dexterity"
+  },
+  {
+   "id": "Dexterity4",
+   "name": "of the Falcon",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 17,
+     "max": 20
+    }
+   ],
+   "text": "+(17-20) to Dexterity"
+  },
+  {
+   "id": "Dexterity5",
+   "name": "of the Panther",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 44,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 21,
+     "max": 24
+    }
+   ],
+   "text": "+(21-24) to Dexterity"
+  },
+  {
+   "id": "Dexterity6",
+   "name": "of the Leopard",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 55,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 25,
+     "max": 27
+    }
+   ],
+   "text": "+(25-27) to Dexterity"
+  },
+  {
+   "id": "Dexterity7",
+   "name": "of the Jaguar",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 66,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 28,
+     "max": 30
+    }
+   ],
+   "text": "+(28-30) to Dexterity"
+  },
+  {
+   "id": "Dexterity8",
+   "name": "of the Phantom",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 74,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "dex_int_armour",
+     1
+    ],
+    [
+     "str_dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "sword",
+     1
+    ],
+    [
+     "spear",
+     1
+    ],
+    [
+     "claw",
+     1
+    ],
+    [
+     "warstaff",
+     1
+    ],
+    [
+     "dagger",
+     1
+    ],
+    [
+     "bow",
+     1
+    ],
+    [
+     "crossbow",
+     1
+    ],
+    [
+     "trap",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 31,
+     "max": 33
+    }
+   ],
+   "text": "+(31-33) to Dexterity"
+  },
+  {
+   "id": "Dexterity9",
+   "name": "of the Wind",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "Dexterity",
+   "groups": [
+    "Dexterity"
+   ],
+   "requiredLevel": 81,
+   "weights": [
+    [
+     "gloves",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "additional_dexterity",
+     "min": 34,
+     "max": 36
+    }
+   ],
+   "text": "+(34-36) to Dexterity"
+  },
+  {
+   "id": "FireResist1",
+   "name": "of the Whelpling",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 6,
+     "max": 10
+    }
+   ],
+   "text": "+(6-10)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist2",
+   "name": "of the Salamander",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 12,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 11,
+     "max": 15
+    }
+   ],
+   "text": "+(11-15)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist3",
+   "name": "of the Drake",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 24,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 16,
+     "max": 20
+    }
+   ],
+   "text": "+(16-20)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist4",
+   "name": "of the Kiln",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 36,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 21,
+     "max": 25
+    }
+   ],
+   "text": "+(21-25)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist5",
+   "name": "of the Furnace",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 48,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 26,
+     "max": 30
+    }
+   ],
+   "text": "+(26-30)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist6",
+   "name": "of the Volcano",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 31,
+     "max": 35
+    }
+   ],
+   "text": "+(31-35)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist7",
+   "name": "of Magma",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 71,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 36,
+     "max": 40
+    }
+   ],
+   "text": "+(36-40)% to Fire Resistance"
+  },
+  {
+   "id": "FireResist8",
+   "name": "of Tzteosh",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "FireResistance",
+   "groups": [
+    "FireResistance"
+   ],
+   "requiredLevel": 82,
+   "weights": [
+    [
+     "armour",
+     1
+    ],
+    [
+     "ring",
+     1
+    ],
+    [
+     "amulet",
+     1
+    ],
+    [
+     "belt",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "base_fire_damage_resistance_%",
+     "min": 41,
+     "max": 45
+    }
+   ],
+   "text": "+(41-45)% to Fire Resistance"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating1",
+   "name": "Agile",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 11,
+     "max": 18
+    }
+   ],
+   "text": "+(11-18) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating2",
+   "name": "Dancer's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 8,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 19,
+     "max": 46
+    }
+   ],
+   "text": "+(19-46) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating3",
+   "name": "Acrobat's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 16,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 47,
+     "max": 66
+    }
+   ],
+   "text": "+(47-66) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating4",
+   "name": "Fleet",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 25,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 67,
+     "max": 87
+    }
+   ],
+   "text": "+(67-87) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating5",
+   "name": "Blurred",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 88,
+     "max": 116
+    }
+   ],
+   "text": "+(88-116) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating6",
+   "name": "Phased",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 46,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 117,
+     "max": 146
+    }
+   ],
+   "text": "+(117-146) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating7_",
+   "name": "Vaporous",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 54,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 147,
+     "max": 176
+    }
+   ],
+   "text": "+(147-176) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating8",
+   "name": "Elusory",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "gloves",
+     0
+    ],
+    [
+     "boots",
+     0
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 177,
+     "max": 207
+    }
+   ],
+   "text": "+(177-207) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating9___",
+   "name": "Adroit",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 65,
+   "weights": [
+    [
+     "helmet",
+     0
+    ],
+    [
+     "gloves",
+     0
+    ],
+    [
+     "boots",
+     0
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 208,
+     "max": 234
+    }
+   ],
+   "text": "+(208-234) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating10",
+   "name": "Lissome",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 75,
+   "weights": [
+    [
+     "helmet",
+     0
+    ],
+    [
+     "gloves",
+     0
+    ],
+    [
+     "boots",
+     0
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 235,
+     "max": 261
+    }
+   ],
+   "text": "+(235-261) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRating11",
+   "name": "Fugitive",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRating",
+   "groups": [
+    "BaseLocalDefences"
+   ],
+   "requiredLevel": 79,
+   "weights": [
+    [
+     "shield",
+     0
+    ],
+    [
+     "helmet",
+     0
+    ],
+    [
+     "gloves",
+     0
+    ],
+    [
+     "boots",
+     0
+    ],
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "str_dex_int_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_base_evasion_rating",
+     "min": 262,
+     "max": 300
+    }
+   ],
+   "text": "+(262-300) to Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent1",
+   "name": "Shade's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 2,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 15,
+     "max": 26
+    }
+   ],
+   "text": "(15-26)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent2",
+   "name": "Ghost's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 16,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 27,
+     "max": 42
+    }
+   ],
+   "text": "(27-42)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent3",
+   "name": "Spectre's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 43,
+     "max": 55
+    }
+   ],
+   "text": "(43-55)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent4",
+   "name": "Wraith's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 46,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 56,
+     "max": 67
+    }
+   ],
+   "text": "(56-67)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent5",
+   "name": "Phantasm's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 54,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 68,
+     "max": 79
+    }
+   ],
+   "text": "(68-79)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent6",
+   "name": "Nightmare's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 80,
+     "max": 91
+    }
+   ],
+   "text": "(80-91)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent7",
+   "name": "Mirage's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 65,
+   "weights": [
+    [
+     "dex_armour",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 92,
+     "max": 100
+    }
+   ],
+   "text": "(92-100)% increased Evasion Rating"
+  },
+  {
+   "id": "LocalIncreasedEvasionRatingPercent8",
+   "name": "Illusion's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalEvasionRatingIncreasePercent",
+   "groups": [
+    "DefencesPercent"
+   ],
+   "requiredLevel": 75,
+   "weights": [
+    [
+     "int_armour",
+     0
+    ],
+    [
+     "str_dex_armour",
+     0
+    ],
+    [
+     "str_int_armour",
+     0
+    ],
+    [
+     "str_armour",
+     0
+    ],
+    [
+     "dex_int_armour",
+     0
+    ],
+    [
+     "str_dex_int_armour",
+     0
+    ],
+    [
+     "body_armour",
+     1
+    ],
+    [
+     "shield",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_evasion_rating_+%",
+     "min": 101,
+     "max": 110
+    }
+   ],
+   "text": "(101-110)% increased Evasion Rating"
+  },
+  {
+   "id": "AddedPhysicalDamage1",
+   "name": "Glinting",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 1,
+     "max": 2
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 3,
+     "max": 3
+    }
+   ],
+   "text": "Adds (1-2) to 3 Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage2",
+   "name": "Burnished",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 8,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 2,
+     "max": 3
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 4,
+     "max": 6
+    }
+   ],
+   "text": "Adds (2-3) to (4-6) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage3",
+   "name": "Polished",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 16,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 2,
+     "max": 4
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 5,
+     "max": 8
+    }
+   ],
+   "text": "Adds (2-4) to (5-8) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage4",
+   "name": "Honed",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 4,
+     "max": 6
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 8,
+     "max": 11
+    }
+   ],
+   "text": "Adds (4-6) to (8-11) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage5",
+   "name": "Gleaming",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 46,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 5,
+     "max": 7
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 9,
+     "max": 13
+    }
+   ],
+   "text": "Adds (5-7) to (9-13) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage6",
+   "name": "Annealed",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 54,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 6,
+     "max": 10
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 12,
+     "max": 17
+    }
+   ],
+   "text": "Adds (6-10) to (12-17) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage7",
+   "name": "Razor-sharp",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 7,
+     "max": 11
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 14,
+     "max": 20
+    }
+   ],
+   "text": "Adds (7-11) to (14-20) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage8",
+   "name": "Tempered",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 65,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 10,
+     "max": 15
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 18,
+     "max": 26
+    }
+   ],
+   "text": "Adds (10-15) to (18-26) Physical Damage to Attacks"
+  },
+  {
+   "id": "AddedPhysicalDamage9",
+   "name": "Flaring",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "PhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 75,
+   "weights": [
+    [
+     "ring",
+     1
+    ],
+    [
+     "gloves",
+     1
+    ],
+    [
+     "quiver",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "attack_minimum_added_physical_damage",
+     "min": 12,
+     "max": 19
+    },
+    {
+     "id": "attack_maximum_added_physical_damage",
+     "min": 22,
+     "max": 32
+    }
+   ],
+   "text": "Adds (12-19) to (22-32) Physical Damage to Attacks"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage1",
+   "name": "Glinting",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 1,
+     "max": 2
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 4,
+     "max": 5
+    }
+   ],
+   "text": "Adds (1-2) to (4-5) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage2",
+   "name": "Burnished",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 8,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 4,
+     "max": 6
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 7,
+     "max": 11
+    }
+   ],
+   "text": "Adds (4-6) to (7-11) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage3",
+   "name": "Polished",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 16,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 6,
+     "max": 9
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 11,
+     "max": 16
+    }
+   ],
+   "text": "Adds (6-9) to (11-16) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage4",
+   "name": "Honed",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 8,
+     "max": 12
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 14,
+     "max": 21
+    }
+   ],
+   "text": "Adds (8-12) to (14-21) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage5",
+   "name": "Gleaming",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 46,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 10,
+     "max": 15
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 18,
+     "max": 26
+    }
+   ],
+   "text": "Adds (10-15) to (18-26) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage6",
+   "name": "Annealed",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 54,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 13,
+     "max": 20
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 23,
+     "max": 35
+    }
+   ],
+   "text": "Adds (13-20) to (23-35) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage7",
+   "name": "Razor-sharp",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 16,
+     "max": 24
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 28,
+     "max": 42
+    }
+   ],
+   "text": "Adds (16-24) to (28-42) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage8",
+   "name": "Tempered",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 65,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 21,
+     "max": 31
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 36,
+     "max": 53
+    }
+   ],
+   "text": "Adds (21-31) to (36-53) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamage9",
+   "name": "Flaring",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 75,
+   "weights": [
+    [
+     "bow",
+     1
+    ],
+    [
+     "one_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 26,
+     "max": 39
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 44,
+     "max": 66
+    }
+   ],
+   "text": "Adds (26-39) to (44-66) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand1",
+   "name": "Glinting",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 2,
+     "max": 3
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 5,
+     "max": 7
+    }
+   ],
+   "text": "Adds (2-3) to (5-7) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand2",
+   "name": "Burnished",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 8,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 5,
+     "max": 8
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 9,
+     "max": 14
+    }
+   ],
+   "text": "Adds (5-8) to (9-14) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand3",
+   "name": "Polished",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 16,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 7,
+     "max": 11
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 14,
+     "max": 21
+    }
+   ],
+   "text": "Adds (7-11) to (14-21) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand4",
+   "name": "Honed",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 10,
+     "max": 16
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 18,
+     "max": 28
+    }
+   ],
+   "text": "Adds (10-16) to (18-28) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand5",
+   "name": "Gleaming",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 46,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 13,
+     "max": 20
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 23,
+     "max": 34
+    }
+   ],
+   "text": "Adds (13-20) to (23-34) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand6",
+   "name": "Annealed",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 54,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 17,
+     "max": 27
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 30,
+     "max": 45
+    }
+   ],
+   "text": "Adds (17-27) to (30-45) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand7",
+   "name": "Razor-sharp",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 21,
+     "max": 32
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 36,
+     "max": 54
+    }
+   ],
+   "text": "Adds (21-32) to (36-54) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand8",
+   "name": "Tempered",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 65,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 27,
+     "max": 41
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 46,
+     "max": 69
+    }
+   ],
+   "text": "Adds (27-41) to (46-69) Physical Damage"
+  },
+  {
+   "id": "LocalAddedPhysicalDamageTwoHand9",
+   "name": "Flaring",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamage",
+   "groups": [
+    "PhysicalDamage"
+   ],
+   "requiredLevel": 75,
+   "weights": [
+    [
+     "bow",
+     0
+    ],
+    [
+     "two_hand_weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_minimum_added_physical_damage",
+     "min": 34,
+     "max": 51
+    },
+    {
+     "id": "local_maximum_added_physical_damage",
+     "min": 58,
+     "max": 86
+    }
+   ],
+   "text": "Adds (34-51) to (58-86) Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent1",
+   "name": "Heavy",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 40,
+     "max": 49
+    }
+   ],
+   "text": "(40-49)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent2",
+   "name": "Serrated",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 8,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 50,
+     "max": 64
+    }
+   ],
+   "text": "(50-64)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent3",
+   "name": "Wicked",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 16,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 65,
+     "max": 84
+    }
+   ],
+   "text": "(65-84)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent4",
+   "name": "Vicious",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 33,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 85,
+     "max": 109
+    }
+   ],
+   "text": "(85-109)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent5",
+   "name": "Bloodthirsty",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 46,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 110,
+     "max": 134
+    }
+   ],
+   "text": "(110-134)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent6",
+   "name": "Cruel",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 135,
+     "max": 154
+    }
+   ],
+   "text": "(135-154)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent7",
+   "name": "Tyrannical",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 75,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 155,
+     "max": 169
+    }
+   ],
+   "text": "(155-169)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercent8",
+   "name": "Merciless",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalPhysicalDamagePercent",
+   "groups": [
+    "LocalPhysicalDamagePercent"
+   ],
+   "requiredLevel": 82,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 170,
+     "max": 179
+    }
+   ],
+   "text": "(170-179)% increased Physical Damage"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating1",
+   "name": "Squire's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 8,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 15,
+     "max": 19
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 16,
+     "max": 20
+    }
+   ],
+   "text": "(15-19)% increased Physical Damage\n+(16-20) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating2",
+   "name": "Journeyman's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 14,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 20,
+     "max": 24
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 21,
+     "max": 46
+    }
+   ],
+   "text": "(20-24)% increased Physical Damage\n+(21-46) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating3",
+   "name": "Reaver's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 23,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 25,
+     "max": 34
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 47,
+     "max": 72
+    }
+   ],
+   "text": "(25-34)% increased Physical Damage\n+(47-72) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating4",
+   "name": "Mercenary's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 38,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 35,
+     "max": 44
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 73,
+     "max": 97
+    }
+   ],
+   "text": "(35-44)% increased Physical Damage\n+(73-97) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating5",
+   "name": "Champion's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 54,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 45,
+     "max": 54
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 98,
+     "max": 123
+    }
+   ],
+   "text": "(45-54)% increased Physical Damage\n+(98-123) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating6",
+   "name": "Conqueror's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 65,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 55,
+     "max": 64
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 124,
+     "max": 149
+    }
+   ],
+   "text": "(55-64)% increased Physical Damage\n+(124-149) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating7",
+   "name": "Emperor's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 70,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 65,
+     "max": 74
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 150,
+     "max": 174
+    }
+   ],
+   "text": "(65-74)% increased Physical Damage\n+(150-174) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating8",
+   "name": "Dictator's",
+   "generation": "prefix",
+   "domain": "item",
+   "type": "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+   "groups": [
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"
+   ],
+   "requiredLevel": 81,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_physical_damage_+%",
+     "min": 75,
+     "max": 79
+    },
+    {
+     "id": "local_accuracy_rating",
+     "min": 175,
+     "max": 200
+    }
+   ],
+   "text": "(75-79)% increased Physical Damage\n+(175-200) to Accuracy Rating"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed1",
+   "name": "of Skill",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 1,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 5,
+     "max": 7
+    }
+   ],
+   "text": "(5-7)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed2",
+   "name": "of Ease",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 11,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 8,
+     "max": 10
+    }
+   ],
+   "text": "(8-10)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed3",
+   "name": "of Mastery",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 22,
+   "weights": [
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 11,
+     "max": 13
+    }
+   ],
+   "text": "(11-13)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed4",
+   "name": "of Renown",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 30,
+   "weights": [
+    [
+     "ranged",
+     1
+    ],
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 14,
+     "max": 16
+    }
+   ],
+   "text": "(14-16)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed5",
+   "name": "of Acclaim",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 37,
+   "weights": [
+    [
+     "ranged",
+     1
+    ],
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 17,
+     "max": 19
+    }
+   ],
+   "text": "(17-19)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed6",
+   "name": "of Fame",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 45,
+   "weights": [
+    [
+     "ranged",
+     0
+    ],
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 20,
+     "max": 22
+    }
+   ],
+   "text": "(20-22)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed7",
+   "name": "of Infamy",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 60,
+   "weights": [
+    [
+     "ranged",
+     0
+    ],
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 23,
+     "max": 25
+    }
+   ],
+   "text": "(23-25)% increased Attack Speed"
+  },
+  {
+   "id": "LocalIncreasedAttackSpeed8",
+   "name": "of Celebration",
+   "generation": "suffix",
+   "domain": "item",
+   "type": "LocalIncreasedAttackSpeed",
+   "groups": [
+    "IncreasedAttackSpeed"
+   ],
+   "requiredLevel": 77,
+   "weights": [
+    [
+     "ranged",
+     0
+    ],
+    [
+     "weapon",
+     1
+    ],
+    [
+     "default",
+     0
+    ]
+   ],
+   "stats": [
+    {
+     "id": "local_attack_speed_+%",
+     "min": 26,
+     "max": 28
+    }
+   ],
+   "text": "(26-28)% increased Attack Speed"
+  }
+ ],
+ "implicits": {}
+}
