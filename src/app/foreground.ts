@@ -1,21 +1,38 @@
 import koffi from "koffi";
 
-// Windows: title of the active window, via user32. Used to fire the hotkey only in game.
+// Windows user32 helpers: which window is active, and handing focus back to the game.
 const user32 = koffi.load("user32.dll");
 const GetForegroundWindow = user32.func("void * __stdcall GetForegroundWindow()");
+const SetForegroundWindow = user32.func("bool __stdcall SetForegroundWindow(void *hWnd)");
 const GetWindowTextW = user32.func("int __stdcall GetWindowTextW(void *hWnd, _Out_ uint16_t *lpString, int nMaxCount)");
 
-export function foregroundTitle(): string {
-  const hwnd = GetForegroundWindow();
+const GAME_TITLES = new Set(["Path of Exile 2", "Path of Exile"]);
+
+function titleOf(hwnd: unknown): string {
   if (!hwnd) return "";
   const buf = Buffer.alloc(512 * 2);
   const len = GetWindowTextW(hwnd, buf, 512) as number;
   return buf.toString("utf16le", 0, Math.max(0, len) * 2);
 }
 
-const GAME_TITLES = new Set(["Path of Exile 2", "Path of Exile"]);
+export function foregroundTitle(): string {
+  return titleOf(GetForegroundWindow());
+}
 
 /** True when the game's own window is active (not a browser tab that mentions it). */
 export function gameIsForeground(): boolean {
   return GAME_TITLES.has(foregroundTitle().trim());
+}
+
+let lastGameWindow: unknown;
+
+/** Remember the game window if it's active, so focus can be handed back later. */
+export function rememberGameWindow(): void {
+  const hwnd = GetForegroundWindow();
+  if (GAME_TITLES.has(titleOf(hwnd).trim())) lastGameWindow = hwnd;
+}
+
+/** Give focus back to the game window we took it from. */
+export function focusGame(): void {
+  if (lastGameWindow) SetForegroundWindow(lastGameWindow);
 }

@@ -9,7 +9,7 @@ import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
 import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey, type Turn } from "./ai";
 import { copyHoveredItem } from "./capture";
-import { gameIsForeground } from "./foreground";
+import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 
@@ -29,6 +29,7 @@ let anchor: { x: number; y: number } | undefined;
 let watchTimer: NodeJS.Timeout | undefined;
 let registeredHotkey = "";
 let busy = false;
+let panelVisible = false;
 
 const appDir = app.getAppPath();
 const dataFile = path.join(appDir, "data", "game-data.json");
@@ -81,21 +82,32 @@ function createWindow(): BrowserWindow {
     },
   });
   w.setAlwaysOnTop(true, "screen-saver");
-  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   void w.loadFile(path.join(appDir, "out", "index.html"));
   // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
-  w.on("blur", () => w.hide());
-  w.on("hide", stopCursorWatch);
+  w.on("blur", () => hidePanel(false));
+  // The window stays on screen for the app's whole life, invisible and click-through while closed.
+  // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
+  // presentation mode, which looks like flipping in and out of exclusive fullscreen.
+  w.once("ready-to-show", () => {
+    w.setOpacity(0);
+    w.setIgnoreMouseEvents(true);
+    w.showInactive();
+  });
   return w;
 }
 
+/** Is the panel open (opaque and clickable)? The window itself is always shown. */
+function panelOpen(): boolean {
+  return panelVisible;
+}
+
 /**
- * Show the panel. Without focus by default, so the game keeps focus, sound and its tooltip.
+ * Open the panel. Without focus by default, so the game keeps focus, sound and its tooltip.
  * Placed on the opposite half of the screen from the cursor, so it doesn't cover the tooltip.
  */
 function showPanel(focus: boolean): void {
   if (!win) return;
-  if (!win.isVisible()) {
+  if (!panelVisible) {
     const cursor = screen.getCursorScreenPoint();
     const area = screen.getDisplayNearestPoint(cursor).workArea;
     const [width, height] = win.getSize() as [number, number];
@@ -106,25 +118,39 @@ function showPanel(focus: boolean): void {
     win.setPosition(Math.round(x), Math.round(y));
   }
   anchor = screen.getCursorScreenPoint();
+  panelVisible = true;
+  win.setIgnoreMouseEvents(false);
+  win.setOpacity(1);
+  if (!win.isVisible()) win.showInactive();
   if (focus) {
     stopCursorWatch();
-    win.show();
+    rememberGameWindow();
     win.focus();
     win.webContents.send("focusInput");
   } else {
-    win.showInactive();
     startCursorWatch();
   }
+}
+
+/** Close the panel: invisible and click-through. Hands focus back to the game if the panel had it. */
+function hidePanel(returnFocus = true): void {
+  if (!win || !panelVisible) return;
+  panelVisible = false;
+  stopCursorWatch();
+  const hadFocus = win.isFocused();
+  win.setOpacity(0);
+  win.setIgnoreMouseEvents(true);
+  if (hadFocus && returnFocus) focusGame();
 }
 
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    if (!win?.isVisible() || win.isFocused() || !anchor) return;
+    if (!win || !panelVisible || win.isFocused() || !anchor) return;
     const c = screen.getCursorScreenPoint();
     const b = win.getBounds();
     const overPanel = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
-    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) win.hide();
+    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) hidePanel();
   }, 120);
 }
 
@@ -171,14 +197,14 @@ function showItem(text: string): void {
  */
 async function onHotkey(): Promise<void> {
   if (!win || busy) return;
-  if (win.isVisible() && win.isFocused()) {
-    win.hide();
+  if (panelOpen() && win.isFocused()) {
+    hidePanel();
     return;
   }
   busy = true;
   try {
     const text = await copyHoveredItem();
-    const visible = win.isVisible();
+    const visible = panelOpen();
     if (text && (!visible || text !== currentItemText)) {
       showItem(text);
       showPanel(false);
@@ -222,7 +248,7 @@ function createTray(): void {
   );
 }
 
-ipcMain.on("hide", () => win?.hide());
+ipcMain.on("hide", () => hidePanel());
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
@@ -234,6 +260,7 @@ ipcMain.on("resize", (_e, height: number) => {
 });
 ipcMain.on("focus", () => {
   stopCursorWatch();
+  rememberGameWindow();
   win?.focus();
 });
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
