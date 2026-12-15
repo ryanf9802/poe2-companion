@@ -181,11 +181,11 @@ describe("staleness", () => {
 describe("storage", () => {
   const p = setSlot(setSlot(createProfile("Bob", "Mercenary", 12, 5), "ring1", MAGIC_RING, NOW), "bodyArmour", RARE_VEST, NOW);
   it("round-trips and re-parses gear from the raw text", () => {
-    const text = serialize({ ...p, skills: ["Lightning Arrow"], damageTags: ["lightning"] });
-    expect(JSON.parse(text).schemaVersion).toBe(3);
+    const text = serialize({ ...p, damageTags: ["lightning"] });
+    expect(JSON.parse(text).schemaVersion).toBe(4);
     expect(JSON.parse(text).gear.ring1.item).toBeUndefined();
     const back = deserialize(text)!;
-    expect(back.skills).toEqual(["Lightning Arrow"]);
+    expect(back.damageTags).toEqual(["lightning"]);
     expect(back.gear.bodyArmour?.item.baseType).toBe("Leather Vest");
     expect(back.gear.ring1?.syncedAt).toBe(NOW);
     expect(back.character?.levelAt).toBe(5);
@@ -205,9 +205,9 @@ describe("storage", () => {
 describe("profileSummary", () => {
   it("lists the build and gear with staleness", () => {
     const p = setSlot(createProfile("Bob", "Mercenary", 12), "bodyArmour", RARE_VEST, NOW);
-    const text = profileSummary({ ...p, skills: ["Lightning Arrow"], damageTags: ["lightning"] }, NOW + 3 * DAY);
+    const text = profileSummary({ ...p, damageTags: ["lightning"] }, NOW + 3 * DAY);
     expect(text).toContain("Character: Bob, level 12 Mercenary");
-    expect(text).toContain("skills: Lightning Arrow");
+    expect(text).toContain("damage: lightning");
     expect(text).toContain("Body armour [synced 3 d ago]: Grim Shell, Leather Vest");
     expect(profileSummary(p, NOW + 10 * DAY)).toContain("POSSIBLY STALE");
   });
@@ -245,7 +245,8 @@ describe("build description", () => {
     expect(back.build).toBe("Duelist");
     const v2 = JSON.stringify({ schemaVersion: 2, build: "Duelist", character: { name: "Friend", className: "Shaman", level: 60 }, damageTags: [], defenceTags: [], skills: [], gear: { ring1: { raw: MAGIC_RING, syncedAt: NOW } } });
     const old = deserialize(v2)!;
-    expect(old.schemaVersion).toBe(3);
+    expect(old.schemaVersion).toBe(4);
+    expect(old.skills).toEqual([]);
     expect(old.character).toBeUndefined();
     expect(old.build).toBe("Duelist");
     expect(old.gear.ring1).toBeDefined();

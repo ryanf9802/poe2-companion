@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { GemPeek } from "../engine/profile";
 import type { ProfilePanelInfo, RecordingInfo } from "./profile";
 
 import type { ComponentData } from "../engine/components";
@@ -40,6 +41,8 @@ export interface Peek {
   blocks: ComponentData[];
   profile: ProfilePanelInfo;
   gameVersion: string;
+  /** A gem in the box shows this small card instead of the item blocks. */
+  gem?: GemPeek;
 }
 
 interface Common {
@@ -53,7 +56,7 @@ interface Common {
   build: string;
   /** How many gear slots are recorded. */
   /** Saved gear, e.g. "11 of 17", and the detected character. */
-  gear: { saved: number; slots: number; who?: string };
+  gear: { saved: number; slots: number; skills: number; who?: string };
 }
 
 export type PanelState =
@@ -111,6 +114,14 @@ const api = {
   openGear: () => ipcRenderer.send("openGear"),
   notMe: () => ipcRenderer.send("notMe"),
   recordDone: () => ipcRenderer.send("recordDone"),
+  removeSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSkill", name),
+  removeSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSupport", skill, support),
+  addSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("addSupport", skill, support),
+  supportNames: (): Promise<string[]> => ipcRenderer.invoke("supportNames"),
+  /** While recording: the tier or name the player picked after a support was read unclearly. */
+  recordPick: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPick", name),
+  /** The gem card's "Add to my skills" (a skill), or a support added to the named skill. */
+  addGem: (skill?: string): Promise<{ ok: boolean; message?: string; peek?: GemPeek }> => ipcRenderer.invoke("addGem", skill),
   recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),

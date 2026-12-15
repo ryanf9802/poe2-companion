@@ -6,6 +6,8 @@ export interface GameData {
   builtAt: string;
   bases: BaseItem[];
   mods: ModDef[];
+  /** Names of every support gem, tiers included. Absent in files built before 2026-12-15. */
+  supports?: string[];
   /** Implicit mod texts referenced by bases, by mod id. */
   implicits: Record<string, string>;
 }
