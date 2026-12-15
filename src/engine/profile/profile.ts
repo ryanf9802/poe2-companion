@@ -1,3 +1,4 @@
+import { parseGem } from "../gem/parse";
 import { parseItem } from "../item/parse";
 import type { ParsedItem } from "../item/types";
 import {
@@ -6,8 +7,10 @@ import {
   type GearEntry,
   type LogEvent,
   type Profile,
+  type SkillEntry,
   type SlotId,
   type StoredGear,
+  type StoredSkill,
   type StoredProfile,
 } from "./types";
 
@@ -166,7 +169,8 @@ function switchTo(p: Profile, character: NonNullable<Profile["character"]>): Pro
     character,
     ...(back?.build ? { build: back.build } : {}),
     gear: back?.gear ?? {},
-    parked: { ...parked, [p.character.name]: { character: p.character, gear: p.gear, ...(build ? { build } : {}) } },
+    skills: back?.skills ?? [],
+    parked: { ...parked, [p.character.name]: { character: p.character, gear: p.gear, skills: p.skills, ...(build ? { build } : {}) } },
   };
 }
 
@@ -219,7 +223,7 @@ export function equippedFor(profile: Profile, itemClass: string): Array<{ slot: 
 }
 
 /** Is this slot's gear likely out of date? Gear changes between syncs, so we only say "probably". */
-export function isStale(profile: Profile, entry: GearEntry, now: number): boolean {
+export function isStale(profile: Profile, entry: { syncedAt: number; syncedLevel?: number }, now: number): boolean {
   if (now - entry.syncedAt > STALE_DAYS * DAY_MS) return true;
   return entry.syncedLevel !== undefined && profile.character !== undefined && profile.character.level - entry.syncedLevel >= STALE_LEVELS;
 }
@@ -267,9 +271,18 @@ function storeGear(gear: Profile["gear"]): StoredGear {
   return out;
 }
 
+function storeSkills(skills: SkillEntry[]): StoredSkill[] {
+  return skills.map((s) => ({
+    raw: s.gem.raw,
+    syncedAt: s.gem.syncedAt,
+    ...(s.gem.syncedLevel !== undefined ? { syncedLevel: s.gem.syncedLevel } : {}),
+    supports: s.supports.map((x) => ({ name: x.name, ...(x.raw ? { raw: x.raw } : {}), syncedAt: x.syncedAt, ...(x.syncedLevel !== undefined ? { syncedLevel: x.syncedLevel } : {}) })),
+  }));
+}
+
 export function serialize(profile: Profile): string {
-  const parked = Object.fromEntries(Object.entries(profile.parked).map(([name, c]) => [name, { ...c, gear: storeGear(c.gear) }]));
-  const stored: StoredProfile = { ...profile, gear: storeGear(profile.gear), parked };
+  const parked = Object.fromEntries(Object.entries(profile.parked).map(([name, c]) => [name, { ...c, gear: storeGear(c.gear), skills: storeSkills(c.skills) }]));
+  const stored: StoredProfile = { ...profile, gear: storeGear(profile.gear), skills: storeSkills(profile.skills), parked };
   return JSON.stringify(stored, null, 2);
 }
 
@@ -281,6 +294,8 @@ function migrate(data: Record<string, unknown>): Record<string, unknown> | undef
   // v2 -> v3: `parked`, `others`, `candidate` and `logAt` added. Before v3 the character could be anyone nearby, so it is
   // dropped and found again from the log. Gear and the build are kept.
   if (version < 3) delete data.character;
+  // v3 -> v4: `skills` was a list of plain names that nothing ever filled in. It becomes the skill gems with their
+  // supports, so an old list is read as empty. Everything else is kept as is, and nothing is deleted.
   data.schemaVersion = PROFILE_SCHEMA_VERSION;
   return data;
 }
@@ -297,6 +312,31 @@ function readCharacter(v: unknown): Profile["character"] {
     ...(typeof c.levelAt === "number" ? { levelAt: c.levelAt } : {}),
     ...(typeof c.ascendancy === "string" ? { ascendancy: c.ascendancy } : {}),
   };
+}
+
+function readSkills(v: unknown): SkillEntry[] {
+  const out: SkillEntry[] = [];
+  if (!Array.isArray(v)) return out;
+  for (const item of v as Array<Record<string, unknown> | null>) {
+    // Anything that isn't a saved gem (the plain names of schema 3) is skipped.
+    if (!item || typeof item !== "object" || typeof item.raw !== "string" || typeof item.syncedAt !== "number") continue;
+    const supports: SkillEntry["supports"] = [];
+    for (const x of Array.isArray(item.supports) ? (item.supports as Array<Record<string, unknown> | null>) : []) {
+      if (!x || typeof x.name !== "string" || typeof x.syncedAt !== "number") continue;
+      const raw = typeof x.raw === "string" ? x.raw : undefined;
+      supports.push({
+        name: x.name,
+        ...(raw ? { raw, gem: parseGem(raw) } : {}),
+        syncedAt: x.syncedAt,
+        ...(typeof x.syncedLevel === "number" ? { syncedLevel: x.syncedLevel } : {}),
+      });
+    }
+    out.push({
+      gem: { raw: item.raw, gem: parseGem(item.raw), syncedAt: item.syncedAt, ...(typeof item.syncedLevel === "number" ? { syncedLevel: item.syncedLevel } : {}) },
+      supports,
+    });
+  }
+  return out;
 }
 
 function readGear(v: unknown): Profile["gear"] {
@@ -330,7 +370,7 @@ export function deserialize(text: string): Profile | undefined {
   if (typeof d.build === "string") profile = setBuild(profile, d.build);
   profile.damageTags = strings(d.damageTags);
   profile.defenceTags = strings(d.defenceTags);
-  profile.skills = strings(d.skills);
+  profile.skills = readSkills(d.skills);
   profile.gear = readGear(d.gear);
   profile.others = strings(d.others);
   if (typeof d.logAt === "number") profile.logAt = d.logAt;
@@ -338,7 +378,7 @@ export function deserialize(text: string): Profile | undefined {
   if (cand && typeof cand.name === "string" && typeof cand.count === "number") profile.candidate = { name: cand.name, count: cand.count };
   for (const [name, v] of Object.entries((d.parked ?? {}) as Record<string, Record<string, unknown>>)) {
     const c = readCharacter(v?.character);
-    if (c) profile.parked[name] = { character: c, gear: readGear(v.gear), ...(typeof v.build === "string" ? { build: v.build } : {}) };
+    if (c) profile.parked[name] = { character: c, gear: readGear(v.gear), skills: readSkills(v.skills), ...(typeof v.build === "string" ? { build: v.build } : {}) };
   }
   return profile;
 }

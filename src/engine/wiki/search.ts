@@ -140,6 +140,10 @@ export class WikiSearch {
     return Math.log(1 + (n - df + 0.5) / (df + 0.5));
   }
 
+  get pages(): readonly WikiPage[] {
+    return this.data.pages;
+  }
+
   /** A page by title, ignoring case. */
   page(title: string): WikiPage | undefined {
     const t = title.trim().toLowerCase();

@@ -73,6 +73,15 @@ export function buildGameData(
     });
   }
 
+  // Support gems aren't items with mods, only names to recognise. "[DNT...]" ones are unused in the game.
+  const supports = [
+    ...new Set(
+      Object.values(rawBases)
+        .filter((b) => b.item_class === "Support Skill Gem" && b.release_state === "released" && b.name && !b.name.startsWith("[") && b.name !== "Coming Soon")
+        .map((b) => b.name),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+
   const bases: BaseItem[] = [];
   const implicitIds = new Set<string>();
   const seen = new Set<string>();
@@ -113,5 +122,5 @@ export function buildGameData(
     if (text) implicits[id] = cleanText(text);
   }
 
-  return { gameVersion, source, builtAt: new Date().toISOString(), bases, mods, implicits };
+  return { gameVersion, source, builtAt: new Date().toISOString(), bases, mods, supports, implicits };
 }

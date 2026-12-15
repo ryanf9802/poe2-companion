@@ -94,6 +94,8 @@ export const DEFENCE_STATS = new Set([
 
 export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport {
   const notes: string[] = [];
+  // A gem has no base, mods or tiers: it is read by src/engine/gem, and isn't "broken".
+  if (item.rarity === "Gem") return { item, mods: [], prefixes: 0, suffixes: 0, upgrades: [], notes, gameVersion: index.data.gameVersion };
   const base = index.findBase(item.baseType);
   const report: ItemReport = {
     item,

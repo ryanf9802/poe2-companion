@@ -1,6 +1,9 @@
 import { app } from "electron";
 import { copyFile, open, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gemFacts } from "../engine/gem/describe";
+import { parseGem } from "../engine/gem/parse";
+import { enlargeAround, matchSupportName } from "../engine/gem/screenName";
 import { parseItem } from "../engine/item/parse";
 import {
   applyLogEvents,
@@ -10,7 +13,8 @@ import {
   gearRows,
   notMyCharacter,
   recordingSummary,
-  recordItem,
+  recordCopy,
+  recordSupportName,
   setBuild,
   undoRecord,
   formatAge,
@@ -22,12 +26,23 @@ import {
   SLOT_LABELS,
   SLOTS,
   type GearRow,
+  addSupport,
+  findSkill,
+  gemPeek,
+  removeSkill,
+  removeSupport,
+  saveSkill,
+  skillRows,
+  type GemPeek,
+  type SkillRow,
   slotChoices,
   type Profile,
   type RecordSession,
   type SlotId,
 } from "../engine/profile";
 import { log } from "./log";
+import type { Platform } from "./platform";
+import { supportNames } from "./wiki";
 
 /** What the panel needs to show about the profile for the item it is displaying. */
 export interface ProfilePanelInfo {
@@ -42,6 +57,14 @@ export interface ProfilePanelInfo {
 export interface RecordingInfo {
   active: boolean;
   rows: GearRow[];
+  /** The skills with their supports, in the order saved. */
+  skills: SkillRow[];
+  /** The skill the next supports go to while recording (its name), if one was recorded this session. */
+  target?: string;
+  /** A support was read but its tier or exact name is unclear: the panel shows these as buttons. */
+  choose?: string[];
+  /** A warning that goes with a successful save, e.g. more supports than sockets. */
+  note?: string;
   /** "Nadoros, level 59 Master at Arms", when known. */
   who?: string;
   /** The most recent save, or why the last press saved nothing. */
@@ -211,6 +234,9 @@ export function gearCount(): number {
 
 let session: RecordSession | undefined;
 let lastNote: string | undefined;
+let lastWarning: string | undefined;
+/** Tiers (or near matches) to pick from after a support's name was read without its numeral. */
+let pendingChoice: string[] | undefined;
 
 export function isRecording(): boolean {
   return session !== undefined;
@@ -219,6 +245,8 @@ export function isRecording(): boolean {
 export function startRecording(): void {
   session = newRecordSession();
   lastNote = undefined;
+  lastWarning = undefined;
+  pendingChoice = undefined;
 }
 
 function recordingInfo(): RecordingInfo {
@@ -226,8 +254,12 @@ function recordingInfo(): RecordingInfo {
   return {
     active: session !== undefined,
     rows: gearRows(profile ?? emptyProfile(), session),
+    skills: skillRows(profile ?? emptyProfile(), session, Date.now()),
+    ...(session?.target && profile && findSkill(profile, session.target) ? { target: findSkill(profile, session.target)!.gem.gem.name } : {}),
+    ...(pendingChoice ? { choose: pendingChoice } : {}),
+    ...(lastWarning ? { note: lastWarning } : {}),
     who: whoLabel(),
-    ...(last && session!.filled.includes(last.slot) ? { lastSaved: { label: SLOT_LABELS[last.slot], name: last.name } } : {}),
+    ...(last && (last.slot === undefined || session!.filled.includes(last.slot)) ? { lastSaved: { label: last.label, name: last.name } } : {}),
     ...(lastNote ? { message: lastNote } : {}),
     canUndo: !!last,
   };
@@ -238,25 +270,83 @@ export function currentRecording(): RecordingInfo {
   return recordingInfo();
 }
 
-/** Save a captured item straight to its slot. */
+/** Save a captured item straight to its slot, or a captured gem to the skills. */
 export async function recordCapture(raw: string): Promise<RecordingInfo> {
   if (!session) return recordingInfo();
-  const result = recordItem(profile ?? emptyProfile(), session, raw, Date.now());
+  const result = recordCopy(profile ?? emptyProfile(), session, raw, Date.now());
+  // A gem the parser couldn't place: keep going, and log what it looked like so the parser can be fixed from a real sample.
+  if (!result.ok && result.unreadable) log("gemUnreadable", result.unreadable);
+  return applyRecorded(result);
+}
+
+async function applyRecorded(result: ReturnType<typeof recordCopy>): Promise<RecordingInfo> {
+  pendingChoice = undefined;
   if (!result.ok) {
     lastNote = result.message;
+    lastWarning = undefined;
     return recordingInfo();
   }
   lastNote = undefined;
+  lastWarning = result.note;
   profile = result.profile;
   session = result.session;
   if (!(await persist())) lastNote = "Couldn't write this to disk. It will be lost when the app closes.";
   return recordingInfo();
 }
 
+/**
+ * A press that copied nothing, in Record mode: read the support's name from the screen under the cursor. Once per press,
+ * only here, and the picture is never kept (screenReader.ts). Tier-less or unclear names become buttons, never a guess.
+ */
+export async function recordFromScreen(platform: Platform): Promise<RecordingInfo> {
+  if (!session) return recordingInfo();
+  const known = supportNames();
+  lastWarning = undefined;
+  pendingChoice = undefined;
+  if (!known.length) {
+    lastNote = "Nothing copied. Supports are read from the screen with the wiki index, which isn't loaded. Use Add support on a skill.";
+    return recordingInfo();
+  }
+  const cursor = platform.cursor();
+  const started = Date.now();
+  const first = await platform.screenReader.read({ cursor });
+  if (!first) {
+    log("screenReadUnavailable");
+    lastNote = "Nothing copied, and the screen couldn't be read. Use Add support on a skill.";
+    return recordingInfo();
+  }
+  let found = matchSupportName(first.lines, cursor, known);
+  if (found.kind === "tiers" || found.kind === "ambiguous") {
+    // A larger second look at that line may recover the numeral.
+    const second = await platform.screenReader.read({ cursor, region: enlargeAround(found.line, first.display) });
+    if (second) {
+      const again = matchSupportName(second.lines, cursor, known);
+      if (again.kind !== "none") found = again;
+    }
+  }
+  log("recordScreen", { ms: Date.now() - started, result: found.kind, ...(found.kind === "match" ? { name: found.name } : found.kind === "none" ? {} : { options: found.options }) });
+  if (found.kind === "none") {
+    lastNote = "No item under the cursor, and no support name found there.";
+    return recordingInfo();
+  }
+  if (found.kind === "match") return applyRecorded(recordSupportName(profile ?? emptyProfile(), session, found.name, Date.now()));
+  lastNote = found.kind === "tiers" ? "Which tier is it? The tier number wasn't readable." : "Which one is it?";
+  pendingChoice = found.options;
+  return recordingInfo();
+}
+
+/** The player picked one of the offered names (or typed one into the picker) while recording. */
+export async function pickRecordedSupport(name: string): Promise<RecordingInfo> {
+  if (!session) return recordingInfo();
+  return applyRecorded(recordSupportName(profile ?? emptyProfile(), session, name, Date.now()));
+}
+
 export async function undoLastRecord(): Promise<RecordingInfo> {
   const undone = session && undoRecord(session);
   if (!undone) return recordingInfo();
   lastNote = undefined;
+  lastWarning = undefined;
+  pendingChoice = undefined;
   profile = undone.profile;
   session = undone.session;
   await persist();
@@ -274,7 +364,68 @@ export function finishRecording(): RecordingInfo {
   const info = { ...recordingInfo(), active: false, canUndo: false, summary: recordingSummary(session) };
   session = undefined;
   lastNote = undefined;
+  lastWarning = undefined;
+  pendingChoice = undefined;
   return info;
+}
+
+// ---------- skills and supports, outside recording ----------
+
+export function skillCount(): number {
+  return profile?.skills.length ?? 0;
+}
+
+/** Remove one skill (with its supports) from the list. */
+export async function removeSkillByName(name: string): Promise<RecordingInfo> {
+  if (profile) profile = removeSkill(profile, name);
+  await persist();
+  return recordingInfo();
+}
+
+export async function removeSupportByName(skill: string, support: string): Promise<RecordingInfo> {
+  if (profile) profile = removeSupport(profile, skill, support);
+  await persist();
+  return recordingInfo();
+}
+
+/** "Add support" on a skill: the picker's choice (or a typed name) goes into that skill's sockets. */
+export async function addSupportByName(skill: string, support: string): Promise<RecordingInfo> {
+  const name = support.trim();
+  if (profile && name && findSkill(profile, skill)) {
+    // A name the player typed is matched to the known supports, so "efficiency ii" is saved as "Efficiency II".
+    const known = supportNames().find((k) => k.toLowerCase() === name.toLowerCase());
+    profile = addSupport(profile, skill, known ?? name, Date.now());
+    await persist();
+  }
+  return recordingInfo();
+}
+
+/** The small card for a hovered gem, and what the player can do with it. */
+export function peekGem(raw: string, now: number = Date.now()): GemPeek {
+  return gemPeek(parseGem(raw), profile, now);
+}
+
+/** What the AI is told about a hovered gem. */
+export function factsForGem(raw: string): string {
+  const gem = parseGem(raw);
+  const saved = profile && gem.kind === "skill" ? findSkill(profile, gem.name) : undefined;
+  return gemFacts(gem, saved ? { supports: saved.supports.map((s) => s.name) } : undefined);
+}
+
+/** "Add to my skills" on the card. A skill is saved (or updated); a support goes into the named skill. */
+export async function addGemFromCard(raw: string, skill?: string): Promise<{ ok: boolean; message?: string; peek: GemPeek }> {
+  const gem = parseGem(raw);
+  try {
+    if (gem.kind === "skill") {
+      profile = saveSkill(profile ?? emptyProfile(), raw, Date.now(), gem).profile;
+    } else if (gem.kind === "support" && skill && profile && findSkill(profile, skill)) {
+      profile = addSupport(profile, skill, gem.name, Date.now(), { raw });
+    } else return { ok: false, message: "Pick a saved skill for this support.", peek: peekGem(raw) };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err), peek: peekGem(raw) };
+  }
+  await persist();
+  return { ok: true, peek: peekGem(raw) };
 }
 
 /** Slots in total, for "11 of 17". */

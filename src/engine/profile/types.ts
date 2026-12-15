@@ -1,7 +1,8 @@
+import type { ParsedGem } from "../gem/types";
 import type { ParsedItem } from "../item/types";
 
 /** Bump when the stored shape changes, and add a step to `migrate` in profile.ts. */
-export const PROFILE_SCHEMA_VERSION = 3;
+export const PROFILE_SCHEMA_VERSION = 4;
 
 /** Equipment slots we track. Weapon sets 1 and 2 are separate. */
 export const SLOTS = [
@@ -35,11 +36,39 @@ export interface GearEntry {
   syncedLevel?: number;
 }
 
+/** A skill gem the player copied. Like gear, the raw text is the source of truth and `gem` is re-parsed from it on load. */
+export interface GemEntry {
+  raw: string;
+  gem: ParsedGem;
+  /** Epoch ms when the player saved it. */
+  syncedAt: number;
+  /** Character level at that moment, when known. */
+  syncedLevel?: number;
+}
+
+/** A support in a skill. Supports in sockets can't be copied, so most are saved by name (read off the screen or picked). */
+export interface SupportEntry {
+  /** The support's name with its tier: "Efficiency II". */
+  name: string;
+  /** The copy, when the support was copied (a loose one from the inventory). */
+  raw?: string;
+  gem?: ParsedGem;
+  syncedAt: number;
+  syncedLevel?: number;
+}
+
+/** One skill with the supports in its sockets, in the order the player saved them. */
+export interface SkillEntry {
+  gem: GemEntry;
+  supports: SupportEntry[];
+}
+
 /** What belongs to one character, kept while the player is on another one. */
 export interface ParkedCharacter {
   character: NonNullable<Profile["character"]>;
   build?: string;
   gear: Profile["gear"];
+  skills: SkillEntry[];
 }
 
 export interface Profile {
@@ -61,8 +90,8 @@ export interface Profile {
   damageTags: string[];
   /** e.g. "armour", "evasion", "energy shield". Derived from gear unless set explicitly. */
   defenceTags: string[];
-  /** Main skill and supports, as plain names. */
-  skills: string[];
+  /** The player's skills in the order saved, each with its supports. They belong to one character, like gear. */
+  skills: SkillEntry[];
   gear: Partial<Record<SlotId, GearEntry>>;
   /** The player's other characters, by name, so switching back brings their gear and build back. */
   parked: Record<string, ParkedCharacter>;
@@ -76,9 +105,16 @@ export interface Profile {
 
 /** What is stored on disk: gear without the parsed item. */
 export type StoredGear = Partial<Record<SlotId, Omit<GearEntry, "item">>>;
-export interface StoredProfile extends Omit<Profile, "gear" | "parked"> {
+export interface StoredSkill {
+  raw: string;
+  syncedAt: number;
+  syncedLevel?: number;
+  supports: Array<{ name: string; raw?: string; syncedAt: number; syncedLevel?: number }>;
+}
+export interface StoredProfile extends Omit<Profile, "gear" | "parked" | "skills"> {
   gear: StoredGear;
-  parked: Record<string, Omit<ParkedCharacter, "gear"> & { gear: StoredGear }>;
+  skills: StoredSkill[];
+  parked: Record<string, Omit<ParkedCharacter, "gear" | "skills"> & { gear: StoredGear; skills: StoredSkill[] }>;
 }
 
 export interface LevelEvent {

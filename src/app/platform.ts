@@ -1,4 +1,5 @@
 import { screen, type BrowserWindow } from "electron";
+import { readScreen, startScreenReader, stopScreenReader, type ReadRequest, type ScreenRead } from "./screenReader";
 import { copyHoveredItem } from "./capture";
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { startHotkey, stopHotkey, watchEscape } from "./hotkey";
@@ -20,6 +21,15 @@ export interface Platform {
   present(win: BrowserWindow): void;
   /** Copy the item under the cursor. `onLate` gets it when the game answers after we stopped waiting. */
   copyItem(onLate?: (text: string) => void): Promise<string | undefined>;
+  /**
+   * Record mode only: when a press copied nothing, read the text on the display under the cursor (decision 0009).
+   * `start` is called when recording begins and `stop` when it ends; `start` resolves false when text recognition isn't available.
+   */
+  screenReader: {
+    start(): Promise<boolean>;
+    stop(): void;
+    read(req: ReadRequest): Promise<ScreenRead | undefined>;
+  };
   /** Start listening for the hotkey (only when `shouldFire`) and Esc. */
   startInput(shouldFire: () => boolean, onHotkey: () => void, onEscape: () => void): void;
   stopInput(): void;
@@ -35,6 +45,7 @@ export const realPlatform: Platform = {
   panelFocused: (win) => !!win?.isFocused(),
   present: (win) => win.showInactive(),
   copyItem: copyHoveredItem,
+  screenReader: { start: startScreenReader, stop: stopScreenReader, read: readScreen },
   startInput: (shouldFire, onHotkey, onEscape) => {
     startHotkey(shouldFire, onHotkey);
     watchEscape(onEscape);
