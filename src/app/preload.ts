@@ -11,6 +11,8 @@ export interface PanelSettings {
   showCompanionIcon: boolean;
   /** Search the web for meta questions. */
   webSearch: boolean;
+  /** Experimental: estimate gear prices from the trade site (off by default). */
+  tradeLookups: boolean;
   /** The model that answers (an id from the app's model list). */
   model: string;
 }

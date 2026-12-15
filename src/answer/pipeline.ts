@@ -1,4 +1,5 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
+import { estimateInResult } from "../engine/trade/service";
 import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
@@ -134,11 +135,12 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onTool: o.onTool,
     });
     const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, o.marketCards);
-    // After a price check the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
+    // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
     if (priced.length) {
       const card = [...(o.marketCards?.values() ?? [])].find((c) => c.name);
-      finished.text = withoutValueJudgements(finished.text, card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!);
+      const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
+      finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
     }
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
   } catch (err) {

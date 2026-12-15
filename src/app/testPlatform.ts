@@ -156,6 +156,8 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return js(`(() => { const parts = ${JSON.stringify(c.arg)}.split("+"); const key = parts.pop();
           const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
           (document.activeElement ?? document).dispatchEvent(ev); return ev.defaultPrevented; })()`);
+      case "evalJs": // a page expression, for checks the other commands don't cover
+        return js(c.arg ?? "null");
       case "scroll": // scroll the conversation to its top or bottom
         return js(`(() => { const t = document.getElementById("thread"); if (!t) return false; t.scrollTop = ${JSON.stringify(c.arg)} === "top" ? 0 : t.scrollHeight; return true; })()`);
       case "slowGame":

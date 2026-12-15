@@ -4,10 +4,11 @@
 - **Date:** 2026-12-15
 - **Issue:** #71
 - **Builds on:** [0016](0016-ask-first-panel.md), [0019](0019-answer-pipeline-and-evals.md), [0025](0025-market-filters.md)
+- **Extended by:** [0027](0027-price-estimate.md): with the experimental trade lookups turned on, the answer leads with an estimated price. With them off (the default) everything below is unchanged.
 
 ## Context
 
-The game's own price check (Shift+Alt+click on an item) fills the Market with every modifier of the item at its exact roll, so it usually finds nothing. The maintainer wants a quicker and more useful check. The app can't see listings or prices ([0005](0005-game-interaction-limits.md), #35), so what it can do is say which few modifiers to search on and at what minimum, as the card of [0025](0025-market-filters.md).
+The game's own price check (Shift+Alt+click on an item) fills the Market with every modifier of the item at its exact roll, so it usually finds nothing. The maintainer wants a quicker and more useful check. Unless the experimental trade lookups of [0027](0027-price-estimate.md) are on, the app can't see listings or prices ([0005](0005-game-interaction-limits.md), #35), so what it can do is say which few modifiers to search on and at what minimum, as the card of [0025](0025-market-filters.md).
 
 ## Decision
 

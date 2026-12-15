@@ -21,6 +21,8 @@ export interface MarketRow {
   tierCount: number;
   /** A price check (basis "item"): the item's own roll is `current`; this is the range it rolled in, when the copy showed it. */
   range?: [number, number];
+  /** A price check: the lowest roll of the next tier down, for the looser search (decision 0027). */
+  lowerMin?: number;
 }
 
 export interface MarketPseudo {
@@ -60,4 +62,8 @@ export interface MarketCardData {
   /** Short lines the card must show: what isn't known, what couldn't be matched. */
   notes: string[];
   gameVersion: string;
+  /** A price check (decision 0027): whether the item is corrupted, so the trade search can match it. */
+  corrupted?: boolean;
+  /** The card sits behind a "Show filters" control because the answer above it is a price. */
+  collapsed?: boolean;
 }

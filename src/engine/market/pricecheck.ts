@@ -2,6 +2,7 @@ import type { ItemReport, ModReport } from "../analyze";
 import { templateOf, textSlots } from "../data/gamedata";
 import type { ParsedMod } from "../item/types";
 import { displayText } from "./catalog";
+import { estimateFacts, type PriceOutcome } from "../trade/service";
 import type { MarketCardData, MarketRow } from "./types";
 
 // Decision 0026. A price check turns one item into a Market search that finds comparable items.
@@ -141,7 +142,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
   if (item.mods.some((m) => m.unrevealed)) notes.push("A hidden (unrevealed) modifier isn't searched.");
 
-  const base = { type: "market" as const, name, gameVersion: report.gameVersion, notes, loosen: [] as string[] };
+  const base = { type: "market" as const, name, gameVersion: report.gameVersion, notes, loosen: [] as string[], corrupted: !!item.corrupted };
   const facts = factsOf(report);
 
   if (item.rarity === "Unique") return uniqueCard(report, base, facts);
@@ -196,6 +197,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
     tier: c.tier,
     tierCount: c.tierCount,
     range: c.range!,
+    ...(c.lowerTierMin !== undefined && c.lowerTierMin < Math.min(c.range![0], c.value!) ? { lowerMin: c.lowerTierMin } : {}),
   }));
   for (const c of final.slice(MAX_FILTERS)) leftOut.push(`${c.text} (T${c.tier} of ${c.tierCount}, fewer filters work better)`);
 
@@ -230,7 +232,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
   };
 }
 
-type CardBase = Pick<MarketCardData, "type" | "name" | "gameVersion" | "notes" | "loosen">;
+type CardBase = Pick<MarketCardData, "type" | "name" | "gameVersion" | "notes" | "loosen" | "corrupted">;
 
 /** A unique is searched by name. Only a roll that is well up its range, with its range known, is worth a filter. */
 function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceCheck {
@@ -281,10 +283,14 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
 }
 
 /** The card as plain text for the model, with the rule that it never gives a price. */
-export function priceFacts(c: MarketCardData, id: string): string {
+export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome): string {
   const out: string[] = [];
   out.push(`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`);
-  out.push("The app can't see the Market, so it knows no price: never state, estimate or compare one, and never say what is for sale.");
+  if (outcome?.kind === "estimate") out.push(...estimateFacts(outcome));
+  else {
+    out.push("The app knows no price: never state, estimate or compare one, and never say what is for sale.");
+    if (outcome?.kind === "none") out.push(...estimateFacts(outcome));
+  }
   if (c.searchName) out.push(`A unique: search by its name "${c.searchName}".`);
   for (const f of c.facts ?? []) out.push(`Item: ${f}.`);
   for (const r of c.rows) {
@@ -364,20 +370,30 @@ const JUDGEMENT = new RegExp(
   "i",
 );
 
+const AMOUNT = /(\d+(?:[.,]\d+)?)\s*(?:x\s*)?(?:exalted|exalts?|ex|divines?|div|regals?|chaos|c)\b/gi;
+
+/** With an estimate, a sentence may judge the item, but any price in it must be one of the estimate's own numbers. */
+function foreignAmount(sentence: string, allowed: string[]): boolean {
+  for (const m of sentence.matchAll(AMOUNT)) if (!allowed.includes(m[1]!.replace(",", "."))) return true;
+  return false;
+}
+
 /**
  * The price check card says what to search for; the app knows no prices, so a sentence that judges what the item is worth,
  * or says what raises or cuts its price, is removed, the way withoutFilterAdvice removes advice about result counts.
+ * With a real estimate (decision 0027) judgements are allowed, but a price in a sentence must be one of the estimate's numbers.
  * Never leaves an empty answer: with nothing left but markers, the engine's headline is put in front.
  */
-export function withoutValueJudgements(text: string, fallback: string): string {
+export function withoutValueJudgements(text: string, fallback: string, estimate?: { numbers: string[] }): string {
+  const bad = (x: string): boolean => (estimate ? foreignAmount(x, estimate.numbers) : JUDGEMENT.test(x));
   const out: string[] = [];
   for (const line of text.split("\n")) {
-    if (/^\s*\[\[/.test(line) || !JUDGEMENT.test(line)) {
+    if (/^\s*\[\[/.test(line) || !bad(line)) {
       out.push(line);
       continue;
     }
     const [, bullet = "", rest = ""] = /^(\s*(?:[-*]|\d+\.)\s+)?(.*)$/.exec(line) ?? [];
-    const kept = rest.split(/(?<=[.!?]\**)\s+|;\s+/).filter((x) => x && !JUDGEMENT.test(x)).join(" ");
+    const kept = rest.split(/(?<=[.!?]\**)\s+|;\s+/).filter((x) => x && !bad(x)).join(" ");
     if (kept) out.push(bullet + kept);
   }
   const cleaned = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();

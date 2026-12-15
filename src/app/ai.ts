@@ -19,6 +19,7 @@ import { getProfile } from "./profile";
 import { getSettings } from "./settings";
 import { getPatchNotes } from "./patchNotes";
 import { lookupBackends } from "./wiki";
+import { tradeEstimate } from "./trade";
 
 // The app's side of answering: which model and key, the player's lookups, and the log. The pipeline itself is src/answer/.
 
@@ -80,7 +81,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards, hovered } }),
+      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards, hovered, estimate: tradeEstimate } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,

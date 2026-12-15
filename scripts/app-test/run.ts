@@ -367,6 +367,133 @@ async function priceCheckChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** The experimental trade price estimate (decision 0027), with a fake trade client: no request leaves the test. */
+async function tradeChecks(): Promise<void> {
+  console.log("\nPrice estimate from the trade site (experimental)");
+  const calls = () => send<{ searches: number; fetches: number; stats: number }>("tradeCalls");
+  const none = async (): Promise<boolean> => {
+    const c = await calls();
+    return c.searches + c.fetches + c.stats === 0;
+  };
+  const priceNow = async (): Promise<Look> => {
+    await send("clickGame");
+    await sleep(300);
+    await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+    await press();
+    await click("#qPrice");
+    await sleep(500);
+    return look();
+  };
+  await send("ai", { arg: "off" });
+  await send("tradeReset");
+
+  // Off by default: price check is the filter card, and nothing is sent.
+  let l = await priceNow();
+  check("off by default: the filter card shows as before, with no hint of the setting", /Price check: Doom Crown/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/List it for|Show filters|trade site|Experimental/.test(l.text), l.text.slice(0, 400));
+  check("and the trade client was never called", await none(), await calls());
+  await send("escape");
+  await sleep(300);
+
+  // The setting, in Settings under a collapsed Experimental section, with the catch beside it.
+  await send("hotkey");
+  await sleep(250);
+  await click("#qSettings");
+  await sleep(300);
+  l = await look();
+  check("Settings has an Experimental section, collapsed, with the toggle off", /Experimental/.test(l.text) && !/Use at your own risk/.test(l.text) && (await send<boolean>("evalJs", { arg: "document.getElementById('tradeLookups').checked === false && !document.querySelector('.experimental').open" })), l.text.slice(-300));
+  await click(".experimental summary");
+  await sleep(200);
+  l = await look();
+  check("opened, it says what it does and the catch", /Estimate gear prices from the trade site/.test(l.text) && /endpoints GGG doesn't document, which their terms of use don't allow\. Use at your own risk/.test(l.text) && /search filters/.test(l.text) && /nothing about your account/.test(l.text), l.text.slice(-700));
+  await shot("settings-experimental");
+  await click("#tradeLookups");
+  await sleep(300);
+  check("turning it on works without a restart", await send<boolean>("evalJs", { arg: "document.getElementById('tradeLookups').checked === true" }));
+  await send("escape");
+  await sleep(300);
+
+  const scenario = async (name: string, shotName?: string): Promise<Look> => {
+    await send("tradeScenario", { arg: name });
+    await send("escape");
+    await sleep(300);
+    const r = await priceNow();
+    if (shotName) await shot(shotName);
+    return r;
+  };
+
+  l = await scenario("normal", "price-estimate-normal");
+  check("a normal price: one bold line in Exalted and the range under it", /List it for about 3 Exalted\./.test(l.text) && /2 to 6 Exalted across 9 similar listings/.test(l.text), l.text.slice(0, 400));
+  check("the filters are behind Show filters, not shown", /Show filters/.test(l.text) && !/\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
+  check("it made at most 3 searches and 1 fetch", (await calls()).searches <= 3 && (await calls()).fetches === 1, await calls());
+  await click(".mkt-fold summary");
+  await sleep(200);
+  l = await look();
+  check("Show filters opens the card", /\+# to maximum Life/.test(l.text) && /Copy/.test(l.text));
+  await shot("price-estimate-filters");
+  const before = await calls();
+  await send("escape");
+  await sleep(300);
+  await priceNow();
+  check("the same item again within 10 minutes is answered from the cache", (await calls()).searches === before.searches && (await calls()).fetches === before.fetches, [before, await calls()]);
+
+  l = await scenario("cheap", "price-estimate-cheap");
+  check("a cheap item is priced in Regal Orbs", /List it for about \d+(\.\d+)? Regal Orbs?\./.test(l.text) && !/Exalted\./.test(l.text.split("similar")[0]!.split("across")[0]!.slice(0, 40)), l.text.slice(0, 300));
+
+  l = await scenario("expensive", "price-estimate-expensive");
+  check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
+
+  l = await scenario("none", "price-estimate-none");
+  check("with no listings it says why and shows the filters straight away", /No price: no similar listings found/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/Show filters/.test(l.text), l.text.slice(0, 400));
+
+  l = await scenario("limited", "price-estimate-limited");
+  check("rate limited: it says how long to wait and shows the filters", /No price: .*Try again in 42 seconds/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
+
+  // The question and the model's tool give the same estimate.
+  await send("tradeScenario", { arg: "normal" });
+  await send("ai", { arg: "on" });
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("ask", { arg: "what's this worth?" });
+  await sleep(600);
+  l = await look();
+  check("a price question gets the estimate too, with no model call", /List it for about 3 Exalted\./.test(l.text), l.text.slice(0, 300));
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  l = await askScripted("is this worth selling or keeping", "@price {}\n**Sell it: it is cheap to craft but List it for about 3 Exalted.** These sell for 40 Divine. Life is the key stat.\n\n[[market:p1]]", 800);
+  check("the model's tool returns the estimate: its statement of the real price stays, an invented price goes", /about 3 Exalted/.test(l.text) && !/40 Divine/.test(l.text) && /Life is the key stat/.test(l.text), l.text.slice(0, 500));
+  await send("escape");
+  await sleep(300);
+
+  // Turning it off stops it at once: nothing more is sent.
+  await send("ai", { arg: "off" });
+  await send("hotkey");
+  await sleep(250);
+  await click("#qSettings");
+  await sleep(300);
+  await click("#tradeLookups");
+  await sleep(300);
+  await send("escape");
+  await sleep(300);
+  await send("tradeReset");
+  await send("tradeScenario", { arg: "normal" });
+  l = await priceNow();
+  check("turned off again: the filter card, and nothing is sent", /\+# to maximum Life/.test(l.text) && !/List it for|No price/.test(l.text) && (await none()), [l.text.slice(0, 200), await calls()]);
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await askScripted("what's this worth for my build", "@price {}\n**Looks fine.**\n\n[[market:p1]]", 600);
+  check("the model's price_check with the setting off sends nothing either", await none(), await calls());
+  await send("escape");
+  await sleep(300);
+}
+
 async function main(): Promise<void> {
   await start();
   await send("ai", { arg: "on" });
@@ -1023,6 +1150,7 @@ async function main(): Promise<void> {
   check("a truncated log is read again too", /The player is in Clearfell Encampment \(Act 1, town, area level 15\)/.test(placePrompt) && !/Valley/.test(placePrompt), placePrompt.slice(0, 500));
   await marketChecks();
   await priceCheckChecks();
+  await tradeChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

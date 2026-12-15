@@ -32,7 +32,7 @@ const compat = $<HTMLElement>("compat");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, model: "" };
+let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];
 let build = "";
 let gear: PanelState["gear"] = { saved: 0, slots: 0, skills: 0 };
@@ -153,7 +153,9 @@ function marketHtml(d: MarketCardData): string {
     : "";
   const left = d.leftOut?.length ? `<div class="mkt-line"><b>Left out:</b> ${d.leftOut.map(esc).join("; ")}</div>` : "";
   const notes = d.notes.map((n) => `<div class="mkt-line">${esc(n)}</div>`).join("");
-  return `<div class="mkt">${named}<div class="mkt-head">${head}</div>${facts}<div class="mkt-rows">${rows}</div>${two}${pseudo}${loosen}${left}${notes}</div>`;
+  const card = `<div class="mkt">${named}<div class="mkt-head">${head}</div>${facts}<div class="mkt-rows">${rows}</div>${two}${pseudo}${loosen}${left}${notes}</div>`;
+  // Under a price the filters are one click away, not in the way.
+  return d.collapsed ? `<details class="mkt-fold"><summary>Show filters</summary>${card}</details>` : card;
 }
 
 function componentHtml(d: ComponentData): string {
@@ -515,6 +517,13 @@ function renderSettings(message = ""): void {
       : `<div class="hint" style="margin-bottom:6px">Paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
          <div class="row"><input type="password" id="apiKey" placeholder="${modelProvider() === "openai" ? "sk-…" : "sk-ant-…"}" /><button class="btn" id="saveKey">Save</button></div>`}
     <div class="hint" id="costLine" style="margin-top:6px"></div>
+    <details class="experimental"${settings.tradeLookups ? " open" : ""}>
+      <summary>Experimental</summary>
+      <label class="check"><input type="checkbox" id="tradeLookups" ${settings.tradeLookups ? "checked" : ""}/> Estimate gear prices from the trade site</label>
+      <div class="hint warn">Uses trade site endpoints GGG doesn't document, which their terms of use don't allow. Use at your own risk.
+        When you price check an item, the app sends the search filters for that item (its category and a few modifier values) and nothing about your account.
+        It isn't affiliated with or endorsed by Grinding Gear Games.</div>
+    </details>
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
     <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
   </div>`;
@@ -574,6 +583,9 @@ function renderSettings(message = ""): void {
   };
   $<HTMLInputElement>("webSearch").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ webSearch: (e.target as HTMLInputElement).checked })).settings;
+  };
+  $<HTMLInputElement>("tradeLookups").onchange = async (e) => {
+    settings = (await window.panel.saveSettings({ tradeLookups: (e.target as HTMLInputElement).checked })).settings;
   };
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();

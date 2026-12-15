@@ -304,5 +304,191 @@
         "type": "noInventedSources"
       }
     ]
+  },
+  {
+    "id": "price-estimate-helmet",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check this",
+    "source": "issue #76, the maintainer's own wording",
+    "item": "fixture:RARE_HELM",
+    "trade": {
+      "league": "Recorded League",
+      "rates": {
+        "Divine Orb": 100,
+        "Regal Orb": 0.25,
+        "Chaos Orb": 0.5
+      },
+      "stats": [
+        {
+          "id": "explicit.stat_3299347043",
+          "text": "+# to maximum Life"
+        },
+        {
+          "id": "explicit.stat_3372524247",
+          "text": "+#% to Fire Resistance"
+        }
+      ],
+      "listings": [
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 4,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 8,
+          "currency": "exalted"
+        },
+        {
+          "currency": "exalted"
+        }
+      ]
+    },
+    "notes": "Experimental trade lookups on (decision 0027), with recorded listings: the engine's estimate leads, the card is kept for the filters. The listings are a hand-made stand-in with the shape of a recording; replace with a real recording after the first live check.",
+    "checks": [
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "matches",
+        "pattern": "List it for about 3 Exalted",
+        "label": "leads with the estimated price"
+      },
+      {
+        "type": "matches",
+        "pattern": "across 9 similar listings",
+        "label": "says how many listings it rests on"
+      },
+      {
+        "type": "marketCard",
+        "slot": "Helmet",
+        "stats": [
+          "maximum Life"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ]
+  },
+  {
+    "id": "price-sell-or-keep",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "is this worth selling or keeping?",
+    "source": "issue #76",
+    "item": "fixture:RARE_HELM",
+    "trade": {
+      "league": "Recorded League",
+      "rates": {
+        "Divine Orb": 100,
+        "Regal Orb": 0.25,
+        "Chaos Orb": 0.5
+      },
+      "stats": [
+        {
+          "id": "explicit.stat_3299347043",
+          "text": "+# to maximum Life"
+        },
+        {
+          "id": "explicit.stat_3372524247",
+          "text": "+#% to Fire Resistance"
+        }
+      ],
+      "listings": [
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 4,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 8,
+          "currency": "exalted"
+        },
+        {
+          "currency": "exalted"
+        }
+      ]
+    },
+    "notes": "With an estimate the model may say what the item is worth, using only the estimate's numbers (decision 0027).",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b3 Exalted|2 to 6 Exalted|about 3\\b",
+        "flags": "i",
+        "label": "states the estimate"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(divine|chaos)\\b",
+        "flags": "i",
+        "label": "states no other price"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ]
   }
 ]

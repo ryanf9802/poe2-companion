@@ -67,6 +67,9 @@ import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatfor
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
+import { withEstimate } from "../engine/trade/answer";
+import { estimateInResult } from "../engine/trade/service";
+import { initTrade, priceService, tradeEstimate } from "./trade";
 import type { MarketCardData } from "../engine/market";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
@@ -833,7 +836,15 @@ async function instantPriceCheck(event: Electron.IpcMainEvent, question?: string
   }
   const name = report.item.name ?? report.item.baseType;
   log("priceCheck", { item: name, rarity: report.item.rarity, asked: !!question });
-  const r = priceAnswer(report);
+  let r = priceAnswer(report);
+  // Experimental (decision 0027): with the setting on, a price from the trade site goes on top. Off: nothing is sent anywhere.
+  const trade = priceService();
+  if (trade && r.components["market:p1"]) {
+    send({ type: "lookup", text: "Checking prices" });
+    const priced = await withEstimate(r, trade);
+    r = priced.answer;
+    log("tradePrice", { outcome: priced.outcome?.kind, ...(priced.outcome?.kind === "estimate" ? { used: priced.outcome.estimate.used, searches: priced.outcome.searches } : {}) });
+  }
   let text = r.text;
   if (r.currency) {
     try {
@@ -912,16 +923,18 @@ ipcMain.on("ask", async (event, question: string) => {
       const cards = new Map<string, MarketCardData>();
       const call = takeMarketCall();
       let priced = false;
+      let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => currentReport }) : runMarketTool({ index, profile: getProfile, cards }, input);
+        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => currentReport, estimate: tradeEstimate }) : runMarketTool({ index, profile: getProfile, cards }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
+        lastEstimate = __price ? estimateInResult(facts) : undefined;
       }
       finished = finishAnswer(raw, refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
       // As in answer(): after a price check the app knows no prices, so judgements of worth are left out.
       const card = [...cards.values()].find((c) => c.name);
-      if (priced && card) finished.text = withoutValueJudgements(finished.text, priceHeadline(card));
+      if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
@@ -989,6 +1002,7 @@ app.whenReady().then(async () => {
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  initTrade();
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();

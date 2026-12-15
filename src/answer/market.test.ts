@@ -97,6 +97,24 @@ describe("the price_check tool", () => {
     expect(b.cards.get("p1")).toMatchObject({ type: "market", name: "Doom Crown" });
   });
 
+  it("with trade lookups off the estimate is never asked for, and the answer is as before", async () => {
+    let asked = 0;
+    const b = { ...pb(PRICE_HELM), estimate: () => (asked++, undefined) };
+    const text = await runPriceCheck(b);
+    expect(text).toMatch(/knows no price/);
+    expect(b.cards.get("p1")).not.toHaveProperty("collapsed");
+    expect(asked).toBe(1); // the hook is asked; the app's hook returns undefined while the setting is off, and sends nothing
+  });
+
+  it("with an estimate the model gets it as the only price it may state, and the card sits behind the price", async () => {
+    const est = { kind: "estimate" as const, estimate: { price: 3, low: 2, high: 6, used: 9, seen: 10, unpriced: 1, bait: 0, confidence: "ok" as const }, units: {}, league: "L", searches: 1, loosened: false, headline: "List it for about 3 Exalted.", detail: "2 to 6 Exalted across 9 similar listings.", numbers: ["3", "2", "6"] };
+    const b = { ...pb(PRICE_HELM), estimate: async () => est };
+    const text = await runPriceCheck(b);
+    expect(text).toContain("Estimate from 9 similar listings");
+    expect(text).not.toMatch(/knows no price/);
+    expect(b.cards.get("p1")).toMatchObject({ collapsed: true });
+  });
+
   it("needs an item, says plainly what can't be checked, and uses the exchange for currency", async () => {
     await expect(runPriceCheck(pb())).rejects.toThrow(/isn't hovering/);
     expect(await runPriceCheck(pb(PRICE_MAGIC))).toMatch(/magic item/);

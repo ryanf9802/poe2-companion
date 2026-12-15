@@ -1,0 +1,188 @@
+import { Limiter, parseRetryAfter } from "./limits";
+
+// Decision 0027. The trade site's search and fetch, under strict limits. No Electron here.
+// These endpoints are not documented by GGG; their terms of use don't allow undocumented endpoints. See the decision.
+
+export const TRADE_BASE = "https://www.pathofexile.com/api/trade2";
+export const REALM = "poe2";
+export const MAX_SEARCHES = 3;
+export const MAX_FETCHES = 1;
+export const MAX_LISTINGS = 10;
+/** A wait this short is sat out inside a price check the player asked for; a longer one is reported instead. */
+export const MAX_WAIT_MS = 3000;
+
+export const tradeUserAgent = (version: string): string => `poe2-companion/${version} (+https://github.com/ryanf9802/poe2-companion)`;
+
+export type TradeFailure = "rate_limited" | "blocked" | "offline" | "failed" | "off" | "limit";
+
+export class TradeError extends Error {
+  constructor(
+    readonly kind: TradeFailure,
+    message: string,
+    /** Seconds, for rate_limited. */
+    readonly retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface SearchResponse {
+  id: string;
+  total: number;
+  /** Listing ids, cheapest first (the query sorts by price). */
+  result: string[];
+}
+
+export interface Listing {
+  id: string;
+  /** The asking price as the site gives it: an amount and a currency id such as "exalted". Absent when the listing has none. */
+  price?: { amount: number; currency: string };
+}
+
+export interface StatEntry {
+  id: string;
+  text: string;
+  type: string;
+}
+
+export interface StatsCache {
+  gameVersion: string;
+  entries: StatEntry[];
+}
+
+export interface StatsStore {
+  load(): Promise<StatsCache | undefined>;
+  save(cache: StatsCache): Promise<void>;
+}
+
+/** What one price check may do: 3 searches and 1 fetch of up to 10 listings, and nothing more. */
+export interface TradeCheck {
+  search(league: string, query: unknown): Promise<SearchResponse>;
+  fetch(league: string, queryId: string, ids: string[]): Promise<Listing[]>;
+}
+
+export interface TradeApi {
+  /** The stat list (mod text to stat id), from disk when it is for this game version. */
+  stats(gameVersion: string): Promise<StatEntry[]>;
+  /** Start one price check. */
+  begin(): TradeCheck;
+}
+
+export interface TradeClientOptions {
+  userAgent: string;
+  /** Read before every request, so turning the setting off stops a check at once. */
+  enabled: () => boolean;
+  store?: StatsStore;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** Called with a line for every request made, for the log and the hand-run check. */
+  onRequest?: (info: { method: string; url: string; status?: number; limits?: Record<string, string> }) => void;
+}
+
+export class TradeClient implements TradeApi {
+  private readonly limiter: Limiter;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  /** After a 401 or 403 nothing more is sent until the app restarts. */
+  private halted?: string;
+  private statsMemory?: StatsCache;
+
+  constructor(private readonly o: TradeClientOptions) {
+    this.now = o.now ?? Date.now;
+    this.limiter = new Limiter(this.now);
+    this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  }
+
+  async stats(gameVersion: string): Promise<StatEntry[]> {
+    if (this.statsMemory?.gameVersion === gameVersion) return this.statsMemory.entries;
+    const saved = await this.o.store?.load().catch(() => undefined);
+    if (saved && saved.gameVersion === gameVersion && saved.entries.length) {
+      this.statsMemory = saved;
+      return saved.entries;
+    }
+    const body = (await this.request("data", "GET", `${TRADE_BASE}/data/stats`)) as { result?: Array<{ entries?: Array<{ id?: string; text?: string; type?: string }> }> };
+    const entries: StatEntry[] = [];
+    for (const group of body.result ?? []) for (const e of group.entries ?? []) if (e.id && e.text) entries.push({ id: e.id, text: e.text, type: e.type ?? e.id.split(".")[0]! });
+    if (!entries.length) throw new TradeError("failed", "The trade site's stat list was empty.");
+    this.statsMemory = { gameVersion, entries };
+    await this.o.store?.save(this.statsMemory).catch(() => undefined);
+    return entries;
+  }
+
+  begin(): TradeCheck {
+    let searches = 0;
+    let fetches = 0;
+    return {
+      search: async (league, query) => {
+        if (++searches > MAX_SEARCHES) throw new TradeError("limit", "A price check makes at most 3 searches.");
+        const body = (await this.request("search", "POST", `${TRADE_BASE}/search/${REALM}/${encodeURIComponent(league)}`, query)) as { id?: string; total?: number; result?: string[] };
+        return { id: String(body.id ?? ""), total: Number(body.total ?? body.result?.length ?? 0), result: body.result ?? [] };
+      },
+      fetch: async (league, queryId, ids) => {
+        if (++fetches > MAX_FETCHES) throw new TradeError("limit", "A price check makes one fetch.");
+        const wanted = ids.slice(0, MAX_LISTINGS);
+        if (!wanted.length) return [];
+        void league;
+        const url = `${TRADE_BASE}/fetch/${wanted.map(encodeURIComponent).join(",")}?query=${encodeURIComponent(queryId)}&realm=${REALM}`;
+        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { price?: { amount?: number; currency?: string } } } | null> };
+        return (body.result ?? [])
+          .filter((r): r is NonNullable<typeof r> => !!r)
+          .map((r) => {
+            const p = r.listing?.price;
+            const price = p && typeof p.amount === "number" && p.amount > 0 && typeof p.currency === "string" ? { amount: p.amount, currency: p.currency } : undefined;
+            return { id: String(r.id ?? ""), ...(price ? { price } : {}) };
+          });
+      },
+    };
+  }
+
+  private async request(kind: string, method: "GET" | "POST", url: string, body?: unknown): Promise<unknown> {
+    if (!this.o.enabled()) throw new TradeError("off", "Trade lookups are turned off.");
+    if (this.halted) throw new TradeError("blocked", this.halted);
+    const wait = this.limiter.wait(kind);
+    if (wait > MAX_WAIT_MS) {
+      const seconds = Math.ceil(wait / 1000);
+      throw new TradeError("rate_limited", `The trade site is rate limiting this app. Try again in ${seconds} seconds.`, seconds);
+    }
+    if (wait > 0) {
+      await this.sleep(wait);
+      if (!this.o.enabled()) throw new TradeError("off", "Trade lookups are turned off.");
+    }
+    this.limiter.record(kind);
+    let res: Response;
+    try {
+      // No cookies, no login, no browser User-Agent.
+      res = await (this.o.fetchImpl ?? fetch)(url, {
+        method,
+        headers: { "User-Agent": this.o.userAgent, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        credentials: "omit",
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (err) {
+      this.o.onRequest?.({ method, url });
+      throw new TradeError("offline", `Couldn't reach the trade site (${err instanceof Error ? err.message : "network error"}).`);
+    }
+    this.limiter.learn(kind, res.headers);
+    const limits: Record<string, string> = {};
+    res.headers.forEach((v, k) => {
+      if (k.startsWith("x-rate-limit") || k === "retry-after") limits[k] = v;
+    });
+    this.o.onRequest?.({ method, url, status: res.status, limits });
+    if (res.status === 429) {
+      const seconds = Math.max(1, Math.ceil(parseRetryAfter(res.headers.get("retry-after"), this.now()) ?? 60));
+      this.limiter.block(kind, seconds);
+      throw new TradeError("rate_limited", `The trade site is rate limiting this app. Try again in ${seconds} seconds.`, seconds);
+    }
+    if (res.status === 401 || res.status === 403) {
+      this.halted = `The trade site refused the request (${res.status}), so price lookups are paused until the app restarts.`;
+      throw new TradeError("blocked", this.halted);
+    }
+    if (!res.ok) {
+      const detail = await res.json().then((j: { error?: { message?: string } }) => j.error?.message, () => undefined);
+      throw new TradeError("failed", `The trade site answered ${res.status}${detail ? `: ${detail}` : ""}.`);
+    }
+    return res.json();
+  }
+}

@@ -7,6 +7,9 @@ import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
+import { withEstimate } from "../engine/trade/answer";
+import { recordedService } from "../engine/trade/recorded";
+import type { PriceService } from "../engine/trade/service";
 import { isPriceQuestion, priceAnswer, type MarketCardData } from "../engine/market";
 import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
@@ -176,13 +179,20 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     return ctx;
   };
   const wikiTools = cfg.tape.wrap(cfg.env.tools);
-  const runnerFor = (ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
+  const services = new Map<string, PriceService>();
+  const serviceOf = (c: EvalCase): PriceService | undefined => {
+    if (!c.trade) return undefined;
+    let s = services.get(c.id);
+    if (!s) services.set(c.id, (s = recordedService(c.trade)));
+    return s;
+  };
+  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
     call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, () => ctx.profile))
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, profile: () => ctx.profile, cards }, call.input ?? {}))
         : call.name === "price_check"
-          ? runPriceCheck({ index: cfg.env.index, profile: () => ctx.profile, cards, hovered: () => ctx.report }, (name, amount) => rateText(name, amount))
+          ? runPriceCheck({ index: cfg.env.index, profile: () => ctx.profile, cards, hovered: () => ctx.report, estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount))
           : wikiTools(call);
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
@@ -210,8 +220,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     const started = Date.now();
     const ctx = contextOf(c);
     const cards = new Map<string, MarketCardData>();
-    const tools = runnerFor(ctx, cards);
-    const r = ctx.report ? priceAnswer(ctx.report) : undefined;
+    const tools = runnerFor(c, ctx, cards);
+    const r = ctx.report ? (await withEstimate(priceAnswer(ctx.report), serviceOf(c))).answer : undefined;
     let text = r?.text ?? "**There is no item to price check.**";
     if (r?.currency) text = `**${await rateText(r.currency.name, r.currency.amount)}**`;
     const components = r?.components ?? {};
@@ -259,7 +269,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const wiki = wikiContextFor(cfg.env.search, c.question, [...itemTerms(itemText), ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player));
       const gameData = gameDataContextFor(cfg.env.tables, c.question);
       const marketCards = new Map<string, MarketCardData>();
-      const tools = runnerFor(ctx, marketCards);
+      const tools = runnerFor(c, ctx, marketCards);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];

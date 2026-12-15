@@ -160,3 +160,17 @@ describe("withoutValueJudgements", () => {
     expect(withoutValueJudgements(clean, fallback)).toBe(clean);
   });
 });
+
+describe("withoutValueJudgements with a real estimate", () => {
+  const fallback = "List it for about 3 Exalted.";
+  const estimate = { numbers: ["3", "2", "6", "9"] };
+  it("allows judgements backed by the estimate", () => {
+    const text = "**List it for about 3 Exalted.**\n\nIt is cheap, so sell it for about 3 Exalted rather than keeping it.";
+    expect(withoutValueJudgements(text, fallback, estimate)).toBe(text);
+    expect(withoutValueJudgements(text, fallback)).not.toContain("cheap");
+  });
+  it("still removes a price that isn't the estimate's", () => {
+    const out = withoutValueJudgements("**List it for about 3 Exalted.**\n\nThese usually sell for 40 Divine. Life is the key stat.", fallback, estimate);
+    expect(out).toBe("**List it for about 3 Exalted.**\n\nLife is the key stat.");
+  });
+});

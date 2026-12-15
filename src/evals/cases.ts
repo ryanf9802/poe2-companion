@@ -85,6 +85,7 @@ export function validateCase(raw: unknown, file: string): EvalCase {
   }
   if (c.area !== undefined && (typeof c.area?.id !== "string" || !c.area.id || !Number.isInteger(c.area.level) || (c.area.before ?? []).some((b) => typeof b?.id !== "string"))) fail(where, '"area" needs an "id" and an integer "level"');
   if (c.item !== undefined) resolveItem(c.item, where);
+  if (c.trade !== undefined && (!c.trade?.league || !c.trade.rates || !Array.isArray(c.trade.stats) || !Array.isArray(c.trade.listings))) fail(where, '"trade" needs "league", "rates", "stats" and "listings"');
   if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string"))) fail(where, '"history" must be a list of { q, a }');
   if (c.examples !== undefined && (typeof c.examples?.correct !== "string" || typeof c.examples?.wrong !== "string" || !c.examples.correct || !c.examples.wrong)) fail(where, '"examples" needs "correct" and "wrong" answers');
   if (c.skills !== undefined && (!Array.isArray(c.skills) || c.skills.some((s) => typeof s?.gem !== "string" || (s.supports !== undefined && !Array.isArray(s.supports))))) fail(where, '"skills" must be a list of { gem, supports? }');

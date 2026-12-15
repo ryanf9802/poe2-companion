@@ -1,3 +1,4 @@
+import type { RecordedTrade } from "../engine/trade/recorded";
 import type { SlotId } from "../engine/profile";
 
 export const CATEGORIES = ["item", "mechanics", "build", "currency", "data", "meta"] as const;
@@ -86,6 +87,8 @@ export interface EvalCase {
   web?: boolean;
   /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */
   examples?: { correct: string; wrong: string };
+  /** Listings recorded earlier (decision 0027): the price check then has a trade estimate, with no request to the trade site. */
+  trade?: RecordedTrade;
   /** The game version the player runs, when it isn't the data's: "1.0.0b", a hotfix the patch notes don't cover yet. */
   playerVersion?: string;
   /** The game data version the case was written for (a prefix, like "1.0"). Cases for another version are skipped. */

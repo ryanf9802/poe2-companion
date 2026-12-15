@@ -3,6 +3,7 @@ import type { GameDataIndex } from "../engine/data/gamedata";
 import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
 import { describeRate, type ExchangeRates } from "../engine/exchange";
 import type { ItemReport } from "../engine/analyze";
+import type { PriceOutcome } from "../engine/trade/service";
 import { marketFacts, marketClasses, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
 import { findSkill, type Profile } from "../engine/profile";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
@@ -148,7 +149,7 @@ export const PRICE_TOOL: ToolDef = {
   name: "price_check",
   description:
     "Price check of the item the player is hovering: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes no input. " +
-    "It never knows what anything costs or what is for sale. You may say which stats make the item valuable and which are filler, from the result, never a price.",
+    "It knows a price only when the result says \"Estimate\", and then that is the only price you may state. Otherwise it knows no price or what is for sale: say which stats make the item valuable and which are filler, never a price.",
   parameters: { type: "object", properties: {} },
 };
 
@@ -194,6 +195,8 @@ export interface MarketBackend {
   cards: Map<string, MarketCardData>;
   /** The item the player is hovering, for a price check. */
   hovered?: () => ItemReport | undefined;
+  /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
+  estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
 }
 
 /** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
@@ -204,8 +207,9 @@ export async function runPriceCheck(backend: MarketBackend, currency?: (name: st
   if ("message" in r) return priceMessageFacts(r.message);
   if ("currency" in r) return priceMessageFacts(`Currency, no modifiers. ${currency ? await currency(r.currency.name, r.currency.amount) : "Use currency_rate for its rate."}`);
   const id = `p${backend.cards.size + 1}`;
-  backend.cards.set(id, r.card);
-  return priceFacts(r.card, id);
+  const outcome = await backend.estimate?.(r.card);
+  backend.cards.set(id, outcome?.kind === "estimate" ? { ...r.card, collapsed: true } : r.card);
+  return priceFacts(r.card, id, outcome);
 }
 
 /** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */
