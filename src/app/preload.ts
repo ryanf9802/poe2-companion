@@ -8,8 +8,16 @@ export interface PanelSettings {
   showDetails: boolean;
 }
 
+export interface AnswerEvent {
+  type: "start" | "delta" | "done" | "error" | "sources";
+  text?: string;
+  sources?: { title: string; url: string; lastEdited: string }[];
+  attribution?: string;
+}
+
 interface Common {
   aiReady: boolean;
+  wikiReady: boolean;
   settings: PanelSettings;
 }
 
@@ -28,13 +36,14 @@ const api = {
   onFocusInput: (cb: () => void) => {
     ipcRenderer.on("focusInput", () => cb());
   },
-  onAnswer: (cb: (event: { type: "start" | "delta" | "done" | "error"; text?: string }) => void) => {
+  onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
   ask: (question: string) => ipcRenderer.send("ask", question),
   hide: () => ipcRenderer.send("hide"),
   focus: () => ipcRenderer.send("focus"),
   copy: (text: string) => ipcRenderer.send("copy", text),
+  openLink: (url: string) => ipcRenderer.send("openLink", url),
   openSettings: () => ipcRenderer.send("openSettings"),
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),
   resize: (height: number) => ipcRenderer.send("resize", height),

@@ -1,4 +1,4 @@
-# 0006: Character profile comes from the game log and items the player copies
+# 0009: Character profile comes from the game log and items the player copies
 
 - **Status:** accepted
 - **Date:** 2026-12-14

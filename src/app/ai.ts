@@ -18,6 +18,7 @@ Rules:
 - "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
 - If the question depends on the player's build and you don't know it, give the answer for the common case and say what would change it.
 - Game data can lag a patch. If something might have changed, say so.
+- When the message includes <wiki> excerpts from poe2wiki.net, prefer them over your own memory for mechanics, and cite the page you used, like "per poe2wiki: Glory". Use only what the excerpts actually say; if they don't cover the question, say so plainly ("the wiki doesn't cover this") and then answer from general knowledge, marked as such. Never cite a page you weren't given.
 - Be concise. No preamble.`;
 
 export type Turn = { role: "user" | "assistant"; content: string };
@@ -74,16 +75,29 @@ function getClient(): Anthropic {
  * Ask a question with the engine's facts attached. Streams text through onText
  * and resolves with the full answer.
  */
-export async function ask(facts: string | undefined, history: Turn[], question: string, onText: (delta: string) => void): Promise<string> {
-  const context = facts
-    ? `Facts from the app's engine about the item the player is hovering:\n<facts>\n${facts}\n</facts>`
-    : "The player isn't hovering an item.";
+export async function ask(
+  facts: string | undefined,
+  history: Turn[],
+  question: string,
+  onText: (delta: string) => void,
+  wiki?: string,
+  character?: string,
+): Promise<string> {
+  const itemContext =
+    (facts
+      ? `Facts from the app's engine about the item the player is hovering:\n<facts>\n${facts}\n</facts>`
+      : "The player isn't hovering an item.") +
+    (character
+      ? `\n\nThe player's character and the gear they recorded as equipped:\n<character>\n${character}\n</character>`
+      : "");
+  // Wiki excerpts are looked up for the current question, so they go with this turn only.
+  const wikiBlock = wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${wiki}\n</wiki>\n\n` : "";
 
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((turn, i) => ({
     role: turn.role,
-    content: i === 0 && turn.role === "user" ? `${context}\n\nQuestion: ${turn.content}` : turn.content,
+    content: i === 0 && turn.role === "user" ? `${itemContext}\n\nQuestion: ${turn.content}` : turn.content,
   }));
-  messages.push({ role: "user", content: history.length ? question : `${context}\n\nQuestion: ${question}` });
+  messages.push({ role: "user", content: `${history.length ? "" : `${itemContext}\n\n`}${wikiBlock}Question: ${question}` });
 
   const stream = getClient().beta.messages.stream({
     model: MODEL,
