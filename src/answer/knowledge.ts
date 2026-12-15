@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
+import { GameTables, type GameContext } from "../engine/data/tablesQuery";
 import { ExchangeRates } from "../engine/exchange";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
@@ -28,6 +30,24 @@ export function wikiContextFor(search: WikiSearch | undefined, question: string,
   if (!search) return undefined;
   const hits = search.search(question, { extra: terms.filter((t): t is string => !!t), limit: 6 });
   return hits.length ? buildWikiContext(hits) : undefined;
+}
+
+export const GAME_TABLES_FILE = "game-tables.json";
+
+/** Read data/game-tables.json (built by `npm run data`). Undefined when it's missing, unreadable or from another schema: the app then answers from the wiki alone. */
+export async function loadGameTables(dataDir: string): Promise<GameTables | undefined> {
+  try {
+    const file = JSON.parse(await readFile(path.join(dataDir, GAME_TABLES_FILE), "utf8")) as GameTablesFile;
+    if (file.schema !== TABLE_SCHEMA || !file.tables) throw new Error("unsupported game tables version");
+    return new GameTables(file);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Game data entries whose names appear in the question, for the first message. Undefined when the tables are missing or nothing matches. */
+export function gameDataContextFor(tables: GameTables | undefined, question: string): GameContext | undefined {
+  return tables?.contextFor(question);
 }
 
 export interface Lookups {

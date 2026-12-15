@@ -69,6 +69,9 @@ describe("splitSources", () => {
     expect(splitSources("**98.**\n\nData: areas")).toMatchObject({ text: "**98.**", sources: [{ title: "Data: areas" }] });
     expect(splitSources("No.\n\nSources: none").sources).toEqual([]);
     expect(splitSources("No.\n\nData: engine facts for the hovered item")).toEqual({ text: "No.", sources: [] });
+    expect(splitSources("**8.**\n\nSources: Combo\nGame data")).toMatchObject({ text: "**8.**", sources: [{ title: "Combo" }, { title: "Game data" }] });
+    expect(splitSources("**8.**\n\nSources: Combo. Game data").sources.map((s) => s.title)).toEqual(["Combo", "Game data"]);
+    expect(splitSources("**8.**\n\nGame data").text).toBe("**8.**");
     expect(splitSources("No.")).toEqual({ text: "No.", sources: [] });
   });
 });

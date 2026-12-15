@@ -150,9 +150,22 @@ export class WikiLookup {
 
 /** Split a trailing "Sources: A; B" line off an answer. Titles starting "Data:" name a table. */
 export function splitSources(answer: string): { text: string; sources: { title: string; url: string }[] } {
-  const m = /\n*^[*_]*(?:Sources?:[*_]*[ \t]*(?=\S)|(?=Data:))(.+?)[*_]*\s*$/im.exec(answer);
-  if (!m || m.index + m[0].length < answer.trimEnd().length) return { text: answer.trim(), sources: [] };
-  const sources = m[1]!
+  // Usually one last line, but a model may put each kind of source on its own: "Sources: Combo", then "Game data".
+  const SOURCE_LINE = /^[*_\s-]*(?:Sources?:[*_]*\s*(\S.*?)|(Data:.+?|Game data(?: [\d.]+)?))[*_.\s]*$/i;
+  const lines = answer.trimEnd().split("\n");
+  const named: string[] = [];
+  while (lines.length > 1) {
+    const last = lines[lines.length - 1]!;
+    const m = SOURCE_LINE.exec(last);
+    if (!m && last.trim()) break;
+    if (m) named.unshift(m[1] ?? m[2]!);
+    lines.pop();
+  }
+  const text = lines.join("\n").trim();
+  if (!named.length) return { text: answer.trim(), sources: [] };
+  const sources = named
+    .join(";")
+    .replace(/\.\s+(?=Game data\b)/gi, ";")
     .split(";")
     .map((t) => t.replace(/[*_[\]]/g, "").replace(/\.$/, "").trim())
     .filter((t) => t && !/^(none|n\/a|-|engine|your (saved )?(gear|profile|build))\b/i.test(t))
@@ -163,5 +176,5 @@ export function splitSources(answer: string): { text: string; sources: { title: 
       const table = /^Data:\s*(\w+)$/i.exec(title)?.[1];
       return { title, url: table ? pageUrl(`Special:CargoTables/${table}`) : pageUrl(title) };
     });
-  return { text: answer.slice(0, m.index).trim(), sources };
+  return { text, sources };
 }

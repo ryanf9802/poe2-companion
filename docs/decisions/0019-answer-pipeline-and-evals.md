@@ -3,7 +3,7 @@
 - **Status:** proposed
 - **Date:** 2026-12-15
 - **Issues:** #28, #29, #17
-- **See also:** [0021](0021-web-search-for-meta.md) (web search)
+- **See also:** [0021](0021-web-search-for-meta.md) (web search), [0022](0022-game-data-tables.md) (game data tables, and `gamedata:` values and saved `skills` in cases)
 - **Builds on:** [0004](0004-answer-pipeline.md), [0007](0007-llm-providers.md), [0015](0015-wiki-lookups.md), [0016](0016-ask-first-panel.md), [0018](0018-currency-rates.md)
 
 ## Context

@@ -30,6 +30,8 @@ await Promise.all([
     platform: "browser",
     format: "iife",
   }),
+  // The worker thread that builds the game tables without blocking the main process (decision 0022).
+  build({ ...common, entryPoints: ["src/engine/data/tablesWorker.ts"], outfile: "out/tables-worker.cjs", platform: "node", format: "cjs" }),
   copyFile("src/app/renderer/index.html", "out/index.html"),
   build({ ...common, entryPoints: ["src/app/iconPreload.ts"], outfile: "out/iconPreload.cjs", platform: "node", format: "cjs", external: ["electron"] }),
   build({ ...common, entryPoints: ["src/app/renderer/icon.ts"], outfile: "out/icon.js", platform: "browser", format: "iife" }),

@@ -154,6 +154,12 @@ describe("normalizeThreads", () => {
     expect(normalizeThreads(saved)[0]!.turns[0]!.components).toEqual({ "item:hovered": card });
   });
 
+  it("keeps a saved answer's Game data source, which has no link, and drops any other source without a safe link", () => {
+    const sources = [{ title: "Game data 1.0.0.4", url: "" }, { title: "Waypoint", url: "https://www.poe2wiki.net/wiki/Waypoint" }, { title: "Other", url: "" }, { title: "Bad", url: "http://x.example" }];
+    const saved = { threads: [{ id: "a", created: 1, updated: 2, turns: [{ q: "q", a: "a", at: 2, sources }] }] };
+    expect(normalizeThreads(saved)[0]!.turns[0]!.sources).toEqual(sources.slice(0, 2));
+  });
+
   it("drops malformed entries instead of failing", () => {
     expect(normalizeThreads(null)).toEqual([]);
     expect(normalizeThreads({ threads: [1, { id: 5 }, { id: "ok", turns: [null, { q: "x" }] }] })).toMatchObject([{ id: "ok", turns: [{ q: "x", a: "" }] }]);

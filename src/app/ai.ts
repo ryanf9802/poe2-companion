@@ -8,9 +8,11 @@ import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
 import { resolveModel } from "../answer/models";
-import { makeToolRunner } from "../answer/tools";
+import { makeToolRunner, toolsFor } from "../answer/tools";
+import { gameTables } from "./gameTables";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
+import { getProfile } from "./profile";
 import { getSettings } from "./settings";
 import { lookupBackends } from "./wiki";
 
@@ -29,7 +31,7 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "wiki" | "character" | "comparison" | "slotIds" | "compatNote" | "place" | "refLookup" | "onText"> {
+export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "wiki" | "gameData" | "character" | "comparison" | "slotIds" | "compatNote" | "place" | "refLookup" | "onText"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
@@ -42,6 +44,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
   const settings = getSettings();
   const provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
   const { wiki, rates, patch } = lookupBackends();
+  const tables = gameTables();
   // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.
   const webSearch = settings.webSearch && model.capabilities.webSearch ? webSearchRequest(settings.webSearchMaxUses) : undefined;
   const freshness: Freshness = {
@@ -67,7 +70,9 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates }),
+      run: makeToolRunner({ wiki, rates, tables, profile: getProfile }),
+      tools: toolsFor(!!tables),
+      gameDataVersion: tables?.gameVersion,
       onTool: (info) => log("lookup", info),
       onComponentDropped: (marker, why) => log("componentDropped", { marker, why }),
     });

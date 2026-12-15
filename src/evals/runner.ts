@@ -1,10 +1,11 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
-import { wikiContextFor } from "../answer/knowledge";
+import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
-import type { ToolRunner } from "../answer/tools";
+import { runGameData, toolsFor, type ToolRunner } from "../answer/tools";
+import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { NO_USAGE, addUsage } from "../answer/types";
@@ -22,6 +23,8 @@ export interface RunEnv {
   search?: WikiSearch;
   /** The real tools; the run wraps them with its tape. */
   tools: ToolRunner;
+  /** The game tables. Without them the case runs as the app does without the file: the wiki tools only. query_game_data is answered here, from the case's own saved skills, and isn't recorded on the tape (local and exact). */
+  tables?: GameTables;
   gameVersion: string;
   wikiVersion?: string;
   /** The current major patch and its release date (from the wiki's versions table), told to the model and used to judge stale sources. */
@@ -167,7 +170,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index)));
     return ctx;
   };
-  const tools = cfg.tape.wrap(cfg.env.tools);
+  const wikiTools = cfg.tape.wrap(cfg.env.tools);
+  const runnerFor = (ctx: CaseContext): ToolRunner => (call) => (call.name === "query_game_data" && cfg.env.tables ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, () => ctx.profile)) : wikiTools(call));
   const budget = new Budget(cfg.maxCost, () => cfg.judge?.cost() ?? 0);
   const providers = new Map<string, Provider>();
   const providerOf = (m: ModelInfo): Provider => {
@@ -204,6 +208,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const ctx = contextOf(c);
       const itemText = c.item ? resolveItem(c.item) : undefined;
       const wiki = wikiContextFor(cfg.env.search, c.question, [...itemTerms(itemText), ...placeHint(c.question, ctx.placeView)]);
+      const gameData = gameDataContextFor(cfg.env.tables, c.question);
+      const tools = runnerFor(ctx);
       let result;
       const dropped: string[] = [];
       let error: string | undefined;
@@ -213,6 +219,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
+            tools: cfg.env.tables ? toolsFor(true) : undefined,
+            gameDataVersion: cfg.env.tables?.gameVersion,
+            gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
             facts: ctx.facts,
             history: (c.history ?? []).flatMap((t) => [
@@ -249,6 +258,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         components: result.components,
         lookups: result.lookups,
         wikiText: wiki?.text ?? "",
+        dataText: gameData?.text,
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,
@@ -259,6 +269,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         patchDate: cfg.env.patch?.date,
         engine: {
           context: ctx,
+          tables: cfg.env.tables,
           gameVersion: cfg.env.gameVersion,
           wikiVersion: cfg.env.wikiVersion,
           rate: async (have, want) => rateFrom(await tools({ id: "eval", name: "currency_rate", input: { have, want } })),

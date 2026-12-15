@@ -95,6 +95,9 @@ interface Look {
   inputFocused: boolean;
   moreHint: boolean;
   ready: string | undefined;
+  /** The titles of the clickable sources under the answers, and all the source text. */
+  sourceLinks: string[];
+  sourceText: string;
 }
 const look = () => send<Look>("look");
 const press = async () => {
@@ -150,7 +153,7 @@ const COMPARE_ANSWER = `**Yes: more DPS.**
 
 - The **physical roll** is the gain.
 
-Sources: Efficiency II`;
+Sources: Game data; Efficiency II`;
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `- Point number ${i + 1} about how glory works in the game`).join("\n");
 
 async function main(): Promise<void> {
@@ -523,6 +526,7 @@ async function main(): Promise<void> {
   check("the verdict is plain text", /Yes: more DPS\./.test(l.text) && !l.text.includes("**"), l.text);
   const told = await send<string>("prompt");
   check("the model got the engine's comparison and the slot ids", /<comparison>/.test(told) && /weapon1/.test(told) && /DPS:/.test(told) && /Slot ids that hold recorded gear/.test(told), told.slice(0, 300));
+  check("the Game data source is plain text and the wiki page is a link", l.sourceLinks.join(",") === "Efficiency II" && /Game data/.test(l.sourceText) && /Wiki text: poe2wiki\.net/.test(l.sourceText), { links: l.sourceLinks, text: l.sourceText });
   await shot("answer-components");
   await send("clickGame");
   await sleep(300);
@@ -679,7 +683,7 @@ async function main(): Promise<void> {
   let placePrompt = await promptAfter("who is the boss here");
   check(
     "after a restart the model is told the area, how long ago, where they were before and their own deaths",
-    placePrompt.includes("<place>\nThe player is in Corrupted Expanse (Act 6, area level 61), entered 4 min ago. Before that: All That Remains (town). The player has died 2 times here this session.\n"),
+    placePrompt.includes("<place>\nThe player is in Corrupted Expanse (Act 6, area level 61), entered 4 min ago. Before that: All That Remains (town).") && placePrompt.includes(" The player has died 2 times here this session.\n"),
     placePrompt.slice(0, 500),
   );
   check("with the rule for using it", /Never open an answer with where the player is/.test(placePrompt) && /ignore it for everything else/.test(placePrompt));
@@ -723,9 +727,9 @@ async function main(): Promise<void> {
   check("the first area of the new session is picked up", /The player is in The Riverbank \(Act 1, area level 1\)/.test(placePrompt) && !/Before that/.test(placePrompt), placePrompt.slice(0, 400));
 
   // A log that is replaced by a longer one while the app runs (rotated), then truncated.
-  writeFileSync(logFile, sessionStart(0) + "x".repeat(20000) + "\n" + move(0, 13, "G2_4_1", "Valley of the Titans") + move(0, 1, "G1_1", "The Riverbank") + move(0, 2, "G1_2", "Clearfell"));
+  writeFileSync(logFile, sessionStart(0) + "x".repeat(20000) + "\n" + move(0, 13, "G2_6", "Valley of the Titans") + move(0, 1, "G1_1", "The Riverbank") + move(0, 2, "G1_2", "Clearfell"));
   placePrompt = await promptAfter("where do I go next");
-  check("a rotated log is read again from its start", /The player is in Clearfell \(Act 1, area level 2\)[^\n]*Before that: The Riverbank, and earlier Valley of the Titans\./.test(placePrompt), placePrompt.slice(0, 500));
+  check("a rotated log is read again from its start", /The player is in Clearfell \(Act 1, area level 2\)[^\n]*Before that: The Riverbank, and earlier Valley of the Titans\.[^\n]*Connects to: [^\n]*Mud Burrow/.test(placePrompt), placePrompt.slice(0, 500));
   writeFileSync(logFile, sessionStart(0) + move(0, 15, "G1_town", "Clearfell Encampment"));
   placePrompt = await promptAfter("where do I go next");
   check("a truncated log is read again too", /The player is in Clearfell Encampment \(Act 1, town, area level 15\)/.test(placePrompt) && !/Valley/.test(placePrompt), placePrompt.slice(0, 500));

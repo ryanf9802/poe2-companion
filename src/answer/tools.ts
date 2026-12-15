@@ -1,42 +1,61 @@
+import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
+import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
 import { describeRate, type ExchangeRates } from "../engine/exchange";
+import { findSkill, type Profile } from "../engine/profile";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { ToolCall, ToolDef } from "./types";
 
 const str = (description: string) => ({ type: "string" as const, description });
 
-export const WIKI_TOOLS: ToolDef[] = [
-  {
-    name: "search_wiki",
-    description: "Search poe2wiki.net. Returns matching sections of text and the titles of other matching pages. Use short keyword queries, not sentences.",
-    parameters: { type: "object", properties: { query: str("Keywords, e.g. \"glory banner\"") }, required: ["query"] },
-  },
-  {
-    name: "read_wiki_page",
-    description: "Read one poe2wiki.net page in full, by exact title.",
-    parameters: { type: "object", properties: { title: str("Page title, e.g. \"Waypoint\"") }, required: ["title"] },
-  },
-  {
-    name: "query_wiki_table",
-    description: `Query the wiki's structured data with SQL-like parts. Best for counting, listing, comparing and filtering ("how many", "which", "highest"). Booleans are 1 or 0. Rows can include unused entries (names starting with "[DNT"), hideouts and several variants of one thing, so list names before trusting a count. Tables:\n${Object.entries(WIKI_TABLES).map(([name, about]) => `- ${name}: ${about}`).join("\n")}`,
-    parameters: {
-      type: "object",
-      properties: {
-        table: { type: "string", enum: Object.keys(WIKI_TABLES) },
-        fields: str('Comma-separated, e.g. "name,act" or "act,COUNT(*)=n"'),
-        where: str('e.g. "has_waypoint=1 AND act=2" or "name LIKE \'%Banner%\'"'),
-        group_by: str("Optional"),
-        order_by: str("Optional"),
-        limit: { type: "integer", description: "Default 100, at most 200" },
-      },
-      required: ["table", "fields"],
+/** Wiki tables the game data replaces completely (decision 0022): with the game tables loaded they aren't offered, and a call for one is turned away. */
+export const REPLACED_WIKI_TABLES: Record<string, string> = {
+  areas: "areas",
+  skill_gems: "skills",
+  ascendancy_classes: "ascendancies",
+  augments: "augments",
+};
+
+function wikiTools(withGameData: boolean): ToolDef[] {
+  const names = Object.keys(WIKI_TABLES).filter((t) => !withGameData || !Object.hasOwn(REPLACED_WIKI_TABLES, t));
+  return [
+    {
+      name: "search_wiki",
+      description: "Search poe2wiki.net. Returns matching sections of text and the titles of other matching pages. Use short keyword queries, not sentences.",
+      parameters: { type: "object", properties: { query: str("Keywords, e.g. \"glory banner\"") }, required: ["query"] },
     },
-  },
-  {
-    name: "list_table_fields",
-    description: "List every field of a wiki table, when the ones in query_wiki_table's description aren't enough.",
-    parameters: { type: "object", properties: { table: { type: "string", enum: Object.keys(WIKI_TABLES) } }, required: ["table"] },
-  },
-];
+    {
+      name: "read_wiki_page",
+      description: "Read one poe2wiki.net page in full, by exact title.",
+      parameters: { type: "object", properties: { title: str("Page title, e.g. \"Waypoint\"") }, required: ["title"] },
+    },
+    {
+      name: "query_wiki_table",
+      description: `Query the wiki's structured data with SQL-like parts. ${
+        withGameData ? "These tables can be behind the current game version: for counts, lists and stats use query_game_data, which wins when they disagree. " : ""
+      }Best for counting, listing, comparing and filtering ("how many", "which", "highest"). Booleans are 1 or 0. Rows can include unused entries (names starting with "[DNT"), hideouts and several variants of one thing, so list names before trusting a count. Tables:\n${names.map((name) => `- ${name}: ${WIKI_TABLES[name]}`).join("\n")}`,
+      parameters: {
+        type: "object",
+        properties: {
+          table: { type: "string", enum: names },
+          fields: str('Comma-separated, e.g. "name,act" or "act,COUNT(*)=n"'),
+          where: str('e.g. "has_waypoint=1 AND act=2" or "name LIKE \'%Banner%\'"'),
+          group_by: str("Optional"),
+          order_by: str("Optional"),
+          limit: { type: "integer", description: "Default 100, at most 200" },
+        },
+        required: ["table", "fields"],
+      },
+    },
+    {
+      name: "list_table_fields",
+      description: "List every field of a wiki table, when the ones in query_wiki_table's description aren't enough.",
+      parameters: { type: "object", properties: { table: { type: "string", enum: names } }, required: ["table"] },
+    },
+  ];
+}
+
+/** Without the game tables the wiki's own tables are all there is. */
+export const WIKI_TOOLS: ToolDef[] = wikiTools(false);
 
 export const RATE_TOOL: ToolDef = {
   name: "currency_rate",
@@ -54,13 +73,66 @@ export const RATE_TOOL: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [...WIKI_TOOLS, RATE_TOOL];
+/** The tables as the model reads them: what each holds and every field with its type and meaning. Generated from the definitions in tables.ts. */
+export function gameDataDescription(): string {
+  return TABLE_NAMES.map((table) => {
+    const def = TABLE_DEFS[table];
+    const fields = Object.entries(def.fields as Record<string, { type: string; about: string }>)
+      .map(([name, f]) => `${name} (${f.type}: ${f.about})`)
+      .join("; ");
+    return `- ${table}: ${def.about}\n  Fields: ${fields}`;
+  }).join("\n");
+}
+
+export const GAME_DATA_TOOL: ToolDef = {
+  name: "query_game_data",
+  description:
+    `The game's own current data for the player's game version, held locally and exact. Use it first for counts, lists, stats, levels, costs, requirements and definitions. The tool does the counting, filtering and sorting: never count rows yourself. ` +
+    `Two ways to use it. (1) name: look one thing up by its exact name (any case, apostrophes optional, "II" or "2" for tiers, plural fine) and get its whole entry; a gem's entry has its description, numbers at levels 1, 10 and 20, quality and the game's recommended supports, and when the player saved that skill, also which sockets are free and which recommended supports aren't in it yet. ` +
+    `(2) where, fields, sort, limit, count and group_by to filter and list rows, count them (count: true), or count them per value of a field (group_by). Rows shown are capped and the result says when it was cut; use count or group_by for totals. ` +
+    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value). All conditions must hold. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
+    `Tables:\n${gameDataDescription()}`,
+  parameters: {
+    type: "object",
+    properties: {
+      table: { type: "string", enum: [...TABLE_NAMES] },
+      name: str("Exact name for a one-entry lookup. Ignores the other settings."),
+      where: {
+        type: "array",
+        description: "Conditions that must all hold",
+        items: {
+          type: "object",
+          properties: {
+            field: { type: "string" },
+            op: { type: "string", enum: [...OPS] },
+            value: { description: "Text, number or true/false. Not used by isTrue" },
+          },
+          required: ["field", "op"],
+        },
+      },
+      fields: { type: "array", items: { type: "string" }, description: "Fields to show (name is always useful). Default: name and a few summary fields" },
+      sort: str('A field, with "-" in front for descending, e.g. "-level"'),
+      limit: { type: "integer", description: "Rows to show. Default 25, at most 100" },
+      count: { type: "boolean", description: "Only the number of matching rows" },
+      group_by: str("A field: count the matching rows per value of it (a list field counts each item)"),
+    },
+    required: ["table"],
+  },
+};
+
+/** The tools for one answer: the wiki, the exchange rate, and the game tables when the app has them. */
+export function toolsFor(withGameData: boolean): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL];
+}
+
+export const TOOLS: ToolDef[] = toolsFor(false);
 
 /** What the panel shows while a lookup runs. */
 export function describeLookup(name: string, input: Record<string, unknown>): string {
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
+  if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
 
@@ -70,9 +142,24 @@ export type ToolRunner = (call: ToolCall) => Promise<string>;
 export interface ToolBackends {
   wiki: WikiLookup;
   rates: ExchangeRates;
+  /** The game tables, when the app has the file. */
+  tables?: GameTables;
+  /** The player's saved profile, for the skills they saved. */
+  profile?: () => Profile | undefined;
 }
 
-export function makeToolRunner({ wiki, rates }: ToolBackends): ToolRunner {
+/** One query_game_data call, with the player's saved skills available for the lookup of a skill. */
+export function runGameData(tables: GameTables, input: Record<string, unknown>, profile?: () => Profile | undefined): string {
+  return tables.query(gameQuery(input), {
+    savedSkill: (name) => {
+      const p = profile?.();
+      const skill = p && findSkill(p, name);
+      return skill ? { name: skill.gem.gem.name, sockets: skill.gem.gem.supportSockets, supports: skill.supports.map((s) => s.name) } : undefined;
+    },
+  });
+}
+
+export function makeToolRunner({ wiki, rates, tables, profile }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -89,15 +176,45 @@ export function makeToolRunner({ wiki, rates }: ToolBackends): ToolRunner {
         const amount = typeof input.amount === "number" && input.amount > 0 ? input.amount : 1;
         return describeRate(await rates.rate(need("have"), need("want"), typeof input.league === "string" && input.league ? input.league : undefined), amount);
       }
-      case "list_table_fields":
+      case "list_table_fields": {
+        refuseReplaced(tables, need("table"));
         return wiki.tableFields(need("table"));
+      }
       case "query_wiki_table": {
+        refuseReplaced(tables, need("table"));
         const opt = (key: string) => (typeof input[key] === "string" && input[key] ? (input[key] as string) : undefined);
         const q: TableQuery = { table: need("table"), fields: need("fields"), where: opt("where"), group_by: opt("group_by"), order_by: opt("order_by"), limit: typeof input.limit === "number" ? input.limit : undefined };
         return wiki.table(q);
+      }
+      case "query_game_data": {
+        if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
+        return runGameData(tables, input, profile);
       }
       default:
         throw new Error(`Unknown tool ${call.name}`);
     }
   };
+}
+
+function refuseReplaced(tables: GameTables | undefined, table: string): void {
+  const replacement = tables && REPLACED_WIKI_TABLES[table];
+  if (replacement) throw new Error(`The wiki's ${table} table is out of date. Use query_game_data with table "${replacement}" instead.`);
+}
+
+/** The model's input as a query. Loose about shapes a model plausibly sends (a single condition, a field as a string); strict about meaning, which the query checks. */
+function gameQuery(input: Record<string, unknown>): QueryInput {
+  const q: QueryInput = { table: String(input.table ?? "") };
+  if (typeof input.name === "string") q.name = input.name;
+  const where = input.where;
+  if (Array.isArray(where)) q.where = where as QueryInput["where"];
+  else if (where && typeof where === "object") q.where = [where as NonNullable<QueryInput["where"]>[number]];
+  else if (where !== undefined) throw new Error('where must be a list of {field, op, value}, e.g. [{"field":"act","op":"equals","value":2}].');
+  const fields = input.fields;
+  if (Array.isArray(fields)) q.fields = fields.map(String);
+  else if (typeof fields === "string" && fields.trim()) q.fields = fields.split(",").map((f) => f.trim()).filter(Boolean);
+  if (typeof input.sort === "string") q.sort = input.sort;
+  if (typeof input.limit === "number") q.limit = input.limit;
+  if (typeof input.count === "boolean") q.count = input.count;
+  if (typeof input.group_by === "string") q.group_by = input.group_by;
+  return q;
 }

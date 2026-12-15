@@ -23,7 +23,8 @@ export interface PlaceView {
 }
 
 const MAX_BEFORE = 3;
-const MAX_CONNECTIONS = 6;
+/** Kingsmarch, the widest, has 12. */
+const MAX_CONNECTIONS = 13;
 
 export interface ViewOptions {
   lookup?: AreaLookup;
@@ -84,7 +85,7 @@ export function placeLine(v: PlaceView, now: number): string {
   if (v.before.length) parts.push(`Before that: ${v.before[0] ? labelOf(v.before[0]) : ""}${v.before.length > 1 ? `, and earlier ${v.before.slice(1).map(labelOf).join(", ")}` : ""}.`);
   if (v.waypoint) parts.push("There is a waypoint here.");
   if (v.bosses?.length) parts.push(`Bosses here: ${v.bosses.join(", ")}.`);
-  if (v.connections?.length && !v.town) parts.push(`Connects to: ${v.connections.slice(0, MAX_CONNECTIONS).join(", ")}.`);
+  if (v.connections?.length) parts.push(`Connects to: ${v.connections.slice(0, MAX_CONNECTIONS).join(", ")}.`);
   if (v.deaths > 0) parts.push(`The player has died ${v.deaths === 1 ? "once" : `${v.deaths} times`} here this session.`);
   return parts.join(" ");
 }

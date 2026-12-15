@@ -4,6 +4,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ScriptedProvider } from "../answer/providers/scripted";
 import { GameDataIndex } from "../engine/data/gamedata";
+import type { GameTablesFile } from "../engine/data/tables";
+import { GameTables } from "../engine/data/tablesQuery";
+import miniTables from "../engine/testdata/mini-game-tables.json";
 import type { GameData } from "../engine/data/types";
 import { RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
 import mini from "../engine/testdata/mini-game-data.json";
@@ -11,7 +14,7 @@ import { resolveModel } from "../answer/models";
 import { CaseError, loadCases, selectCases, usesWeb, validateCase, versionFits } from "./cases";
 import { ageInDays, runCheck, runChecks, type CheckEnv, type Subject } from "./checks";
 import { parseArgs, runCli } from "./cli";
-import { buildCaseContext } from "./engine";
+import { buildCaseContext, engineValue } from "./engine";
 import { estimateRun } from "./estimate";
 import { parseVerdict } from "./judge";
 import { caseRows, kindOf, renderMarkdown } from "./report";
@@ -21,6 +24,12 @@ import { Tape, tapeKey } from "./tape";
 import type { CheckSpec, EvalCase } from "./types";
 
 const index = new GameDataIndex(mini as GameData);
+const tables = new GameTables(miniTables as unknown as GameTablesFile);
+// The small test file holds every area but only a few skills and passives. The counts the cases expect come from the full data
+// (npm run data), which CI doesn't have, so for those the tests are given the real numbers: they check the cases' checks, not the data.
+const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38 };
+const countWhere = tables.countWhere.bind(tables);
+tables.countWhere = (table, where) => FULL_COUNTS[`${table}|${where.map((w) => `${w.field}=${String(w.value)}`).join(",")}`] ?? countWhere(table, where);
 const root = path.resolve(import.meta.dirname, "../..");
 
 const base = (over: Partial<EvalCase> = {}): EvalCase => ({ id: "c1", category: "data", question: "q", source: "test", gameVersion: "1.0", checks: [{ type: "contains", text: "yes" }], ...over });
@@ -346,17 +355,17 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
   const RATES: Record<string, number> = { "Divine Orb>Exalted Orb": 140, "Chaos Orb>Exalted Orb": 7 };
   const run = async (c: EvalCase, text: string) => {
     const { text: body, sources } = splitSources(text);
-    const tools = ["search_wiki", ...(sources.some((x) => /^Data:/i.test(x.title) || /areas/.test(x.title)) ? ["query_wiki_table"] : []), ...(sources.some((x) => /Currency Exchange/i.test(x.title)) ? ["currency_rate"] : [])];
+    const tools = ["search_wiki", ...(sources.some((x) => /^Data:/i.test(x.title)) ? ["query_wiki_table"] : []), ...(sources.some((x) => /^Game data/i.test(x.title)) ? ["query_game_data"] : []), ...(sources.some((x) => /Currency Exchange/i.test(x.title)) ? ["currency_rate"] : [])];
     const s: Subject = { text: body, sources, components: {}, lookups: tools.map((t) => lookup(t)), wikiText: sources.map((x) => x.title).join("\n") };
-    return runChecks(c, s, { engine: { context: buildCaseContext(c, index), gameVersion: "1.0.0.4", wikiVersion: "1.0.0", rate: async (have, want) => RATES[`${have}>${want}`] ?? 1 } });
+    return runChecks(c, s, { engine: { context: buildCaseContext(c, index), tables, gameVersion: "1.0.0.4", wikiVersion: "1.0.0", rate: async (have, want) => RATES[`${have}>${want}`] ?? 1 } });
   };
 
   it("there are at least 20 of them, in every type, and each has the proof of its facts in its notes", () => {
     expect(hard.length).toBeGreaterThanOrEqual(20);
-    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(7);
+    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(8);
     for (const c of hard) {
       expect(c.examples, c.id).toBeDefined();
-      expect(c.notes, c.id).toMatch(/\b(wiki|engine|table|index|exchange)\b/i);
+      expect(c.notes, c.id).toMatch(/\b(wiki|engine|tables?|index|exchange)\b/i);
     }
   });
 
@@ -374,8 +383,13 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
     const byId = (id: string) => cases.find((c) => c.id === id)!;
     const passes = async (id: string, text: string) => (await run(byId(id), text)).filter((k) => k.scored).every((k) => k.ok === true);
     expect(await passes("trap-efficiency-spirit-premise", "No. Efficiency II reduces Cost and cannot support skills that reserve Spirit, which includes War Banner.\n\nSources: Efficiency II")).toBe(true);
-    expect(await passes("trap-towns-count", "There are 8 (the table's 9th row is the login screen).\n\nData: areas")).toBe(true);
-    expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints; the table's 24 rows include two unused and two duplicates.\n\nData: areas")).toBe(true);
+    expect(await passes("trap-towns-count", "There are 7 towns: six in the acts and the Ziggurat Refuge in the endgame.\n\nSources: Game data")).toBe(true);
+    expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints (19 without the town Kingsmarch).\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-count-support-gems", "About 700 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-kalguur-limit", "You can use four Kalguuran support gems at level 50 (five from level 65).\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-conflict-cooldown-recovery-ii", "Supported skills recover cooldowns 40 percent faster, i.e. 40% increased rate.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-recommended-saved-skill", "I'd go for Open Wound: the game recommends it for Bloodied Blade and it isn't in your sockets yet (you have Brutality II and Rapid Attacks I).\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-act6-waypoint-names", "Eight: All That Remains (town), Corrupted Expanse, Asala\u2019s Dream, Doryani\u2019s Dream, Tavakai\u2019s Dream, Oriana\u2019s Dream, Domain of the Beast and Nexus of Nightmare.\n\nSources: Game data")).toBe(true);
     expect(await passes("reason-ilvl-best-available", "Attack speed (T8 to T7).\n\nThe phys mods need item level 33.")).toBe(true);
     expect(await passes("multi-three-way-tie", "Trinity and Rhoa Mount are level at 100 Spirit each; Wolf Pack is 60.\n\nSources: Trinity; Rhoa Mount; Wolf Pack")).toBe(true);
     expect(await passes("follow-up-gem-difference", "Ten percentage points: 40% against 30%.")).toBe(true);
@@ -549,5 +563,49 @@ describe("how often each case passes", () => {
     const withWeb = estimateRun({ cases: 10, judgedChecks: 0, models: [opus], runs: 1, webCases: 4 }).total!;
     expect(withWeb).toBeGreaterThan(plain * 1.5);
     expect(estimateRun({ cases: 10, judgedChecks: 0, models: [resolveModel("gpt-5")], runs: 1, webCases: 4 }).total).toBeNull();
+  });
+});
+
+describe("game data values and saved skills in cases", () => {
+  const ctx = (c: EvalCase) => ({ context: buildCaseContext(c, index), tables, gameVersion: "1.0.0.4", rate: async () => 1 });
+
+  it("computes counts and fields from the tables at run time", async () => {
+    const c = base();
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6", ctx(c))).toBe(101);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6,kind=campaign", ctx(c))).toBe(96);
+    expect(await engineValue("gamedata:count:areas:town=true", ctx(c))).toBe(7);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act=5", ctx(c))).toBe(17);
+    expect(await engineValue("gamedata:field:skills:Spark:manaCost20", ctx(c))).toBe(56);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act=4+2", ctx(c))).toBe(22);
+    await expect(engineValue("gamedata:count:areas:colour=red", ctx(c))).rejects.toThrow(/no field "colour"/);
+    await expect(engineValue("gamedata:count:areas:waypoint", ctx(c))).rejects.toThrow(/Can't read the condition/);
+    await expect(engineValue("gamedata:count:areas:town=true", { ...ctx(c), tables: undefined })).rejects.toThrow(/no game tables/);
+  });
+
+  it("an engineValue check with alternatives accepts any of them and says which it expected", async () => {
+    const spec: CheckSpec = { type: "engineValue", value: "gamedata:count:areas:waypoint=true,act<=6|gamedata:count:areas:waypoint=true,act<=6,kind=campaign" };
+    const run = (text: string) => runCheck(spec, subject({ text }), { engine: ctx(base()) });
+    expect((await run("**101.**")).ok).toBe(true);
+    expect((await run("**96.**")).ok).toBe(true);
+    const wrong = await run("**98.**");
+    expect(wrong.ok).toBe(false);
+    expect(wrong.detail).toContain("101 or 96");
+  });
+
+  it("saves a case's skills with their supports, so the model's character block shows the free sockets", () => {
+    const c = base({ skills: [{ gem: "fixture:GEM_BLOODIED_BLADE", supports: ["Brutality II", "Rapid Attacks I"] }] });
+    const built = buildCaseContext(c, index);
+    expect(built.character).toContain("Bloodied Blade");
+    expect(built.character).toContain("supports Brutality II, Rapid Attacks I, 2 free support sockets");
+    expect(() => validateCase({ ...base(), skills: [{ gem: "fixture:NOPE" }] }, "f.json")).toThrow(/unknown gem fixture/);
+    expect(() => validateCase({ ...base(), skills: "Spark" }, "f.json")).toThrow(/"skills" must be a list/);
+  });
+
+  it("a Game data source counts as read when the first search had it or the tool was used", async () => {
+    const spec: CheckSpec = { type: "noInventedSources" };
+    const sources = [{ title: "Game data 1.0.0.4", url: "" }];
+    expect((await check(spec, subject({ sources }))).ok).toBe(false);
+    expect((await check(spec, subject({ sources, dataText: "- Spark (skill gem)" }))).ok).toBe(true);
+    expect((await check(spec, subject({ sources, lookups: [lookup("query_game_data")] }))).ok).toBe(true);
   });
 });

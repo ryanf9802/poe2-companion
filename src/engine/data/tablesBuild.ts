@@ -1,0 +1,638 @@
+import { cleanText } from "./build";
+import { TABLE_SCHEMA, type GameTablesFile, type Row, type TableName } from "./tables";
+
+// Turns the repoe-fork/poe2 export into the compact tables of decision 0022. Pure functions over parsed JSON: the download,
+// the worker and the tests all call buildGameTables. Every cleaning rule counts what it removed, so the build can say.
+
+// ---------------------------------------------------------------- raw shapes (only the fields we read)
+
+interface RawArea {
+  id: string;
+  name: string;
+  act: number;
+  area_level: number;
+  has_waypoint: boolean;
+  is_town: boolean;
+  bosses: string[];
+  connections: string[];
+  tags: string[];
+  parent_town: string | null;
+}
+
+interface RawGem {
+  base_item: { display_name: string; id: string; release_state: string };
+  color: string;
+  crafting_level: number;
+  gem_type: "active" | "spirit" | "support";
+  grants_skills: string[];
+  is_lineage?: boolean;
+  recommended_supports?: string[];
+  requirement_weights: { dexterity: number; intelligence: number; strength: number };
+  support_text: string | null;
+  tags: string[];
+}
+
+interface RawStatSet {
+  label: [string, string, boolean, boolean, boolean] | null;
+  per_level: Record<string, { stat_text?: Record<string, string>; damage_multiplier?: number }>;
+  static: {
+    crit_chance?: number;
+    damage_multiplier?: number;
+    stat_text?: Record<string, string>;
+    quality_stats?: Array<{ stat: string; stats: Record<string, number> }>;
+  };
+}
+
+interface RawSkill {
+  active_skill?: { description?: string; weapon_restrictions?: string[] };
+  cast_time?: number;
+  per_level: Record<string, { costs?: Record<string, number> | null; reservations?: Record<string, number> | null }>;
+  stat_sets: RawStatSet[];
+  static: { cooldown?: number; stored_uses?: number; cost_multiplier?: number; reservations?: Record<string, number> | null; attack_speed_multiplier?: number };
+  support_gem?: { allowed_types: string[] | null; excluded_types: string[] | null };
+}
+
+interface RawKeyword {
+  definition: string;
+  term: string;
+}
+
+interface RawAugment {
+  categories: Record<string, { stat_text?: string[]; bonded_stat_text?: string[] }>;
+  limit?: string;
+  required_level?: number;
+  type_name: string;
+}
+
+interface RawUnique {
+  id: string;
+  name: string;
+  item_class: string;
+  is_alternate_art?: boolean;
+}
+
+interface RawAscendancy {
+  name: string;
+  character: [string, string, ...unknown[]];
+  disabled: boolean;
+}
+
+interface RawCharacter {
+  name: string;
+  base_stats: { strength: number; dexterity: number; intelligence: number; life: number; mana: number };
+}
+
+interface RawPassive {
+  name: string;
+  ascendancy?: string;
+  is_keystone: boolean;
+  is_notable: boolean;
+  is_ascendancy_starting_node?: boolean;
+  stats: Record<string, number>;
+}
+
+interface RawMod {
+  text?: string | null;
+  stats?: Array<{ id: string }>;
+}
+
+export interface RawExport {
+  areas: Record<string, RawArea>;
+  gems: Record<string, RawGem>;
+  skills: Record<string, RawSkill>;
+  keywords: Record<string, RawKeyword>;
+  augments: Record<string, RawAugment>;
+  /** The base items, for the names of runes and soul cores. */
+  baseNames: Record<string, { name: string; release_state?: string }>;
+  uniques: Record<string, RawUnique>;
+  ascendancies: Record<string, RawAscendancy>;
+  characters: RawCharacter[];
+  passives: Record<string, RawPassive>;
+  /** Item modifiers, for the wording of passive effects (the export's own stat translations for passives are empty). */
+  mods: Record<string, RawMod>;
+}
+
+// ---------------------------------------------------------------- helpers
+
+type Drops = Record<string, number>;
+const drop = (drops: Drops, rule: string): void => {
+  drops[rule] = (drops[rule] ?? 0) + 1;
+};
+
+/** Plain text from the game's markup: "[Critical|Critical Hit]" becomes "Critical Hit", line breaks become spaces. */
+export function plain(text: string | null | undefined): string {
+  return cleanText((text ?? "").replace(/\r\n?/g, "\n"))
+    .replace(/\s*\n\s*/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * A definition with its line breaks kept as separators: a break before a capital or a digit starts a new item
+ * ("Level 1+: 1\nLevel 17+: 2" becomes "Level 1+: 1; Level 17+: 2"), a blank line starts a new paragraph, and a break before
+ * a lowercase letter is only a wrapped line.
+ */
+export function plainDefinition(text: string | null | undefined): string {
+  const paragraphs = cleanText((text ?? "").replace(/\r\n?/g, "\n")).split(/\n\s*\n/);
+  return paragraphs
+    .map((para) =>
+      para
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .reduce((acc, line) => (!acc ? line : /^[a-z]/.test(line) || acc.endsWith(":") ? `${acc} ${line}` : `${acc}; ${line}`), "")
+        .replace(/\s{2,}/g, " "),
+    )
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+}
+
+/** A name the game marks as unused or a developer's: "[DNT-UNUSED] Ice Cistern", "[DNT] Ship". */
+const isDeveloperName = (name: string): boolean => /^\s*\[DNT/i.test(name) || /\[DNT/i.test(name);
+
+/** 1.5, not 1.5000000000000002. */
+const num = (v: number): number => Math.round(v * 1000) / 1000;
+const fmt = (v: number): string => String(num(v));
+
+const title = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+
+// ---------------------------------------------------------------- areas
+
+/**
+ * Areas the game has but a player never sees as a place: developer test areas, login scenes, filming copies, the world map
+ * screens, the conqueror town maps. By id, since their names are the plain words of real places ("Design", "Atlas").
+ */
+const NOT_A_PLACE_ID = /^(NULL|CharacterSelect|CurrentTown|BlackTest|Design|Design_Lite|Programming|Programming_Lite|G_login|GallowsLoginFilming|DomesFilming|TN_WorldMap)$|_WorldMap$|^Conquerors_Town/;
+
+export function buildAreas(raw: Record<string, RawArea>, drops: Drops): Row[] {
+  const byId = new Map(Object.values(raw).map((a) => [a.id, a]));
+  const nameOf = (id: string): string | null => byId.get(id)?.name || null;
+  const kept: Array<{ area: RawArea; row: Row }> = [];
+  for (const a of Object.values(raw)) {
+    if (!a.name?.trim()) {
+      drop(drops, "no name");
+      continue;
+    }
+    if (isDeveloperName(a.name)) {
+      drop(drops, "developer name ([DNT...])");
+      continue;
+    }
+    if (NOT_A_PLACE_ID.test(a.id)) {
+      drop(drops, "developer, login, filming or world-map area");
+      continue;
+    }
+    // Hideouts: the ones you can claim in the endgame ("MapHideout...") and the decorative ones ("Hideout...", "... Hideout").
+    if (/Hideout/.test(a.id) || /Hideout$/.test(a.name)) {
+      drop(drops, "hideout");
+      continue;
+    }
+    const act = a.act >= 1 && a.act <= 6 ? a.act : null;
+    const isMap = a.tags.includes("map");
+    const kind = isMap ? "map" : /^G[1-6]_/.test(a.id) ? "campaign" : act !== null ? "side" : "endgame";
+    kept.push({
+      area: a,
+      row: {
+        name: a.name,
+        id: a.id,
+        kind,
+        act,
+        level: a.area_level,
+        waypoint: !!a.has_waypoint,
+        town: !!a.is_town,
+        bosses: a.bosses.length,
+        connections: [...new Set(a.connections.map(nameOf).filter((n): n is string => !!n && n !== a.name))],
+        parentTown: a.parent_town ? nameOf(a.parent_town) : null,
+      },
+    });
+  }
+  // Several ids for one place (the Halani Gates has two, Arastas two, the Sekhemas trial sixteen): keep one per name, act and kind.
+  // Judgement call: prefer the one with a waypoint, since that is the one a player travels to; otherwise the first.
+  const best = new Map<string, { area: RawArea; row: Row }>();
+  for (const k of kept) {
+    const key = `${k.row.name}|${k.row.act}|${k.row.kind}`;
+    const have = best.get(key);
+    if (!have) best.set(key, k);
+    else {
+      drop(drops, "another id for the same place (same name, act and kind)");
+      if (!have.area.has_waypoint && k.area.has_waypoint) best.set(key, k);
+    }
+  }
+  return [...best.values()].map((k) => k.row);
+}
+
+// ---------------------------------------------------------------- skills
+
+const ATTRIBUTE_TAGS = new Set(["strength", "dexterity", "intelligence", "grants_active_skill", "support", "lineage"]);
+const WEAPON_TAGS = new Set(["sword", "bow", "crossbow", "mace", "axe", "spear", "staff", "quarterstaff", "dagger", "claw", "wand", "flail", "sceptre", "talisman", "unarmed", "shield"]);
+const TAG_NAMES: Record<string, string> = { area: "AoE", dot: "DoT" };
+const COLORS: Record<string, string> = { r: "red", g: "green", b: "blue", w: "white" };
+
+/** Where a gem comes from, by its id. Judgement call, from the naming of the game's own ids. */
+function gemSource(id: string): string {
+  const leaf = id.split("/").pop() ?? id;
+  if (/^SkillGemPlayerDefault|^SkillGemParry|^SkillGemShieldBlock|^SkillGemPlayerDefault/.test(leaf)) return "weapon";
+  if (/^SkillGemAscendancy/.test(leaf)) return "ascendancy";
+  if (/^SkillGemTriggered/.test(leaf)) return "triggered";
+  if (/^(Unique)?SkillGemUnique|^UniqueSkillGem/.test(leaf)) return "item";
+  return "gem";
+}
+
+/** A name that is not a real gem: "Coming Soon" placeholders, "Removed Skill", the developers' playtest skills. */
+const isPlaceholderGem = (name: string): boolean => !name || isDeveloperName(name) || /^(Coming Soon|Removed Skill)$/i.test(name) || /^Playtest /i.test(name);
+
+function attributeOf(w: RawGem["requirement_weights"]): string {
+  const parts: Array<[string, number]> = [["Strength", w.strength], ["Dexterity", w.dexterity], ["Intelligence", w.intelligence]];
+  const used = parts.filter(([, v]) => v > 0).map(([k]) => k);
+  return used.length ? used.join("/") : "None";
+}
+
+/** The text lines of a stat-text map, markup removed, empty ones dropped. */
+const lines = (m: Record<string, string> | undefined): string[] => Object.values(m ?? {}).map(plain).filter(Boolean);
+
+function costText(label: string, at1: number | undefined, at20: number | undefined): string | null {
+  if (at1 === undefined && at20 === undefined) return null;
+  if (at1 === at20 || at20 === undefined) return `${fmt(at1 ?? 0)} ${label}`;
+  if (at1 === undefined) return `${fmt(at20)} ${label} at level 20`;
+  return `${fmt(at1)} ${label} at level 1, ${fmt(at20)} at level 20`;
+}
+
+const COST_LABELS: Record<string, string> = { Mana: "Mana", Life: "Life", ES: "Energy Shield", Ward: "Ward", ManaPerMinute: "Mana per minute", LifePerMinute: "Life per minute", WardPerMinute: "Ward per minute" };
+
+function levelLines(skill: RawSkill, level: number): string {
+  const sets = skill.stat_sets.filter((s) => s.label?.[0] !== "Hidden");
+  const out: string[] = [];
+  for (const set of sets) {
+    const at = set.per_level[String(level)];
+    const own = lines(at?.stat_text);
+    const dm = at?.damage_multiplier ?? set.static.damage_multiplier;
+    if (dm !== undefined) own.unshift(`Attack damage ${fmt(dm)}% of base`);
+    if (!own.length) continue;
+    const name = sets.length > 1 && set.label?.[1] ? `${plain(set.label[1])}: ` : "";
+    out.push(`${name}${own.join("; ")}`);
+  }
+  return out.join(" | ");
+}
+
+function staticLines(skill: RawSkill): string {
+  const sets = skill.stat_sets.filter((s) => s.label?.[0] !== "Hidden");
+  const out: string[] = [];
+  const a = skill.static.attack_speed_multiplier;
+  if (a) out.push(`Attack speed ${a > 0 ? "+" : ""}${fmt(a)}%`);
+  if (skill.static.stored_uses && skill.static.stored_uses > 1) out.push(`${skill.static.stored_uses} uses stored`);
+  for (const set of sets) {
+    const own = lines(set.static.stat_text);
+    if (!own.length) continue;
+    const name = sets.length > 1 && set.label?.[1] ? `${plain(set.label[1])}: ` : "";
+    out.push(`${name}${own.join("; ")}`);
+  }
+  return out.join(" | ");
+}
+
+/** "At 20% quality: 30% increased Projectile Speed". Quality values in the export are thousandths per 1%. */
+function qualityText(skill: RawSkill): string | null {
+  const q = skill.stat_sets[0]?.static.quality_stats ?? [];
+  const out = q
+    .map((entry) =>
+      plain(
+        entry.stat.replace(/\{([^}/]+)(?:\/[^}]*)?\}/g, (_, id: string) => {
+          const v = entry.stats[id];
+          return v === undefined ? "?" : fmt((v * 20) / 1000);
+        }),
+      ),
+    )
+    .filter((t) => t && !t.includes("?"));
+  return out.length ? `At 20% quality: ${out.join("; ")}` : null;
+}
+
+export function buildSkills(raw: RawExport, drops: Drops): Row[] {
+  const nameById = new Map(Object.entries(raw.gems).map(([id, g]) => [id, g.base_item.display_name]));
+  type Candidate = { id: string; gem: RawGem; order: number };
+  const byName = new Map<string, Candidate>();
+  let order = 0;
+  for (const [id, gem] of Object.entries(raw.gems)) {
+    const name = gem.base_item.display_name?.trim();
+    order++;
+    if (gem.base_item.release_state !== "released") {
+      drop(drops, "not released");
+      continue;
+    }
+    if (isPlaceholderGem(name)) {
+      drop(drops, "unused, placeholder or test gem ([DNT...], Coming Soon, Removed Skill, Playtest)");
+      continue;
+    }
+    if (!gem.grants_skills?.length || !raw.skills[gem.grants_skills[0]!]) {
+      drop(drops, "no skill data");
+      continue;
+    }
+    const key = `${gem.gem_type === "support" ? "support" : "skill"}|${name.toLowerCase()}`;
+    const have = byName.get(key);
+    if (!have) {
+      byName.set(key, { id, gem, order });
+      continue;
+    }
+    // Several gems share one name (Parry for each weapon, the Elemental Penetration leftovers, a unique item's copy of a skill).
+    // Judgement call: keep the one that drops from monsters (crafting level above 0), then one that is an ordinary gem, then the first.
+    drop(drops, "another gem with the same name");
+    const score = (c: Candidate): number => (c.gem.crafting_level > 0 ? 2 : 0) + (gemSource(c.id) === "gem" ? 1 : 0);
+    if (score({ id, gem, order }) > score(have)) byName.set(key, { id, gem, order });
+  }
+
+  const rows: Row[] = [];
+  for (const { id, gem } of byName.values()) {
+    const skill = raw.skills[gem.grants_skills[0]!]!;
+    const kind = gem.gem_type === "support" ? "support" : gem.gem_type === "spirit" ? "spirit" : "skill";
+    const tags = gem.tags.filter((t) => !ATTRIBUTE_TAGS.has(t)).map((t) => TAG_NAMES[t] ?? title(t));
+    const weapons = gem.tags.filter((t) => WEAPON_TAGS.has(t)).map(title);
+    const pl1 = skill.per_level["1"];
+    const pl20 = skill.per_level["20"] ?? skill.per_level[String(Math.max(...Object.keys(skill.per_level).map(Number)))];
+    const costParts: string[] = [];
+    for (const key of new Set([...Object.keys(pl1?.costs ?? {}), ...Object.keys(pl20?.costs ?? {})])) {
+      const t = costText(COST_LABELS[key] ?? key, pl1?.costs?.[key], pl20?.costs?.[key]);
+      if (t && (pl1?.costs?.[key] || pl20?.costs?.[key])) costParts.push(t);
+    }
+    const spiritStatic = skill.static.reservations?.spirit;
+    const sp1 = pl1?.reservations?.spirit;
+    const sp20 = pl20?.reservations?.spirit;
+    const reservation = spiritStatic !== undefined ? `${fmt(spiritStatic)} Spirit` : costText("Spirit", sp1, sp20);
+    const row: Row = {
+      name: gem.base_item.display_name.trim(),
+      kind,
+      lineage: !!gem.is_lineage,
+      source: gemSource(id),
+      color: COLORS[gem.color] ?? gem.color,
+      attribute: attributeOf(gem.requirement_weights),
+      tags,
+      weapons,
+      description: plain(kind === "support" ? gem.support_text : skill.active_skill?.description),
+      castTime: skill.cast_time ? num(skill.cast_time / 1000) : null,
+      critChance: skill.stat_sets[0]?.static.crit_chance ? num(skill.stat_sets[0].static.crit_chance / 100) : null,
+      cooldown: skill.static.cooldown ? num(skill.static.cooldown / 1000) : null,
+      cost: costParts.length ? costParts.join(", ") : null,
+      manaCost: pl1?.costs?.Mana ?? null,
+      manaCost20: pl20?.costs?.Mana ?? null,
+      spirit: spiritStatic ?? sp20 ?? sp1 ?? null,
+      reservation,
+      costMultiplier: kind === "support" ? (skill.static.cost_multiplier ?? null) : null,
+      appliesTo: (skill.support_gem?.allowed_types ?? []).map(plain),
+      excludes: (skill.support_gem?.excluded_types ?? []).map(plain),
+      stats: staticLines(skill) || null,
+      level1: levelLines(skill, 1) || null,
+      level10: levelLines(skill, 10) || null,
+      level20: levelLines(skill, 20) || null,
+      quality: qualityText(skill),
+      recommendedSupports: [...new Set((gem.recommended_supports ?? []).map((sid) => nameById.get(sid)).filter((n): n is string => !!n))],
+    };
+    // A support's description says what it supports; its numbers are in `stats`. Level lines add nothing for a support with no levels.
+    if (kind === "support" && row.level10 === row.level1) row.level10 = null;
+    if (kind === "support" && row.level20 === row.level1) row.level20 = null;
+    rows.push(row);
+  }
+  return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+// ---------------------------------------------------------------- the smaller tables
+
+export function buildKeywords(raw: Record<string, RawKeyword>, drops: Drops): Row[] {
+  const seen = new Set<string>();
+  const rows: Row[] = [];
+  for (const k of Object.values(raw)) {
+    const name = plain(k.term);
+    const definition = plainDefinition(k.definition);
+    if (!name || !definition) {
+      drop(drops, "no term or no definition");
+      continue;
+    }
+    if (isDeveloperName(name) || /DNT/.test(definition)) {
+      drop(drops, "developer name or text ([DNT...])");
+      continue;
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) {
+      drop(drops, "same term twice");
+      continue;
+    }
+    seen.add(key);
+    rows.push({ name, definition });
+  }
+  return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+export function buildAugments(raw: RawExport, drops: Drops): Row[] {
+  const seen = new Set<string>();
+  const rows: Row[] = [];
+  for (const [id, a] of Object.entries(raw.augments)) {
+    const base = raw.baseNames[id];
+    const name = base?.name?.trim();
+    if (!name || isDeveloperName(name)) {
+      drop(drops, "no name or developer name");
+      continue;
+    }
+    if (base?.release_state && base.release_state !== "released") {
+      drop(drops, "not released");
+      continue;
+    }
+    const cats = Object.entries(a.categories ?? {});
+    if (!cats.length) {
+      drop(drops, "no effects");
+      continue;
+    }
+    if (seen.has(name.toLowerCase())) {
+      drop(drops, "same name twice");
+      continue;
+    }
+    seen.add(name.toLowerCase());
+    const effects = cats
+      .map(([cat, c]) => {
+        const text = (c.stat_text ?? []).map(plain).filter(Boolean).join("; ");
+        const bonded = (c.bonded_stat_text ?? []).map(plain).filter(Boolean).join("; ");
+        return `${cat}: ${text}${bonded ? ` (bonded: ${bonded})` : ""}`;
+      })
+      .join(" | ");
+    rows.push({
+      name,
+      type: plain(a.type_name),
+      requiredLevel: a.required_level ?? null,
+      limit: a.limit ? plain(a.limit) : null,
+      appliesTo: cats.map(([cat]) => cat),
+      effects,
+    });
+  }
+  return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+export function buildUniques(raw: Record<string, RawUnique>, drops: Drops): Row[] {
+  const seen = new Set<string>();
+  const rows: Row[] = [];
+  for (const u of Object.values(raw)) {
+    const name = u.name?.trim();
+    if (!name || isDeveloperName(name)) {
+      drop(drops, "no name or developer name");
+      continue;
+    }
+    if (u.is_alternate_art) {
+      drop(drops, "alternate art of another unique");
+      continue;
+    }
+    if (seen.has(name.toLowerCase())) {
+      drop(drops, "same name twice");
+      continue;
+    }
+    seen.add(name.toLowerCase());
+    rows.push({ name, class: u.item_class });
+  }
+  return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+// ---------------------------------------------------------------- passives, ascendancies, classes
+
+const FLIP: Array<[RegExp, string]> = [
+  [/\bincreased\b/, "reduced"],
+  [/\breduced\b/, "increased"],
+  [/\bmore\b/, "less"],
+  [/\bless\b/, "more"],
+  [/\bfaster\b/, "slower"],
+  [/\bslower\b/, "faster"],
+];
+
+/**
+ * The export's stat translations for the passive tree are empty, so effect wording comes from item modifiers. A modifier with
+ * one line per stat, each with one number, such as "(51-60)% increased chance to Shock", is a template for that stat's id.
+ */
+export function statTemplates(mods: Record<string, RawMod>): Map<string, string> {
+  const templates = new Map<string, string>();
+  const slot = /\(\s*-?\d+(?:\.\d+)?\s*[-–]\s*-?\d+(?:\.\d+)?\s*\)|-?\d+(?:\.\d+)?/g;
+  for (const m of Object.values(mods)) {
+    if (!m.text || !m.stats?.length) continue;
+    // One line per stat, in order, each with one number: line i is the wording of stat i. Mods that don't fit that are skipped.
+    const textLines = m.text.split("\n");
+    if (textLines.length !== m.stats.length) continue;
+    textLines.forEach((line, i) => {
+      const id = m.stats![i]!.id;
+      if (templates.has(id) || (line.match(slot) ?? []).length !== 1) return;
+      templates.set(id, plain(line.replace(slot, "{v}")));
+    });
+  }
+  return templates;
+}
+
+export function passiveText(stats: Record<string, number>, templates: Map<string, string>): string {
+  const out: string[] = [];
+  for (const [id, value] of Object.entries(stats)) {
+    const t = templates.get(id);
+    // One stat without wording would leave a passive that looks complete and isn't: say nothing instead.
+    if (!t) return "";
+    let text = t;
+    let v = value;
+    // A negative value for a "+" template ("increased") is the opposite wording ("reduced").
+    if (v < 0) {
+      for (const [re, to] of FLIP) {
+        if (re.test(text)) {
+          text = text.replace(re, to);
+          v = -v;
+          break;
+        }
+      }
+    }
+    out.push(text.replace("{v}", fmt(v)));
+  }
+  return out.join("; ");
+}
+
+const isReleasedAscendancy = (a: RawAscendancy): boolean => !!a.name && !isDeveloperName(a.name) && !a.disabled;
+
+export function buildAscendancyTables(raw: RawExport, dropsBy: Record<string, Drops>): { ascendancies: Row[]; passives: Row[]; classes: Row[] } {
+  const asc = new Map<string, RawAscendancy>(); // by id: "Witch3"
+  for (const [id, a] of Object.entries(raw.ascendancies)) {
+    if (isReleasedAscendancy(a)) asc.set(id, a);
+    else drop(dropsBy.ascendancies!, "unused or disabled ([DNT...] or disabled)");
+  }
+
+  const templates = statTemplates(raw.mods);
+  const passives: Row[] = [];
+  const seen = new Set<string>();
+  const notablesOf = new Map<string, string[]>();
+  for (const p of Object.values(raw.passives)) {
+    if (!p.name?.trim() || (!p.is_keystone && !p.is_notable)) continue;
+    if (isDeveloperName(p.name) || p.is_ascendancy_starting_node) {
+      drop(dropsBy.passives!, "developer name or ascendancy start node");
+      continue;
+    }
+    let ascName: string | null = null;
+    let className: string | null = null;
+    if (p.ascendancy) {
+      const a = asc.get(p.ascendancy);
+      if (!a) {
+        drop(dropsBy.passives!, "belongs to an unused ascendancy");
+        continue;
+      }
+      ascName = a.name;
+      className = a.character[1];
+    }
+    const key = `${p.name.toLowerCase()}|${ascName ?? ""}`;
+    if (seen.has(key)) {
+      drop(dropsBy.passives!, "same passive twice");
+      continue;
+    }
+    seen.add(key);
+    const kind = p.is_keystone ? "keystone" : "notable";
+    passives.push({ name: p.name.trim(), kind, ascendancy: ascName, class: className, text: passiveText(p.stats, templates) || null });
+    if (ascName && kind === "notable") notablesOf.set(ascName, [...(notablesOf.get(ascName) ?? []), p.name.trim()]);
+  }
+  passives.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  const ascendancies: Row[] = [...asc.values()]
+    .map((a): Row => {
+      const notables = (notablesOf.get(a.name) ?? []).sort((x, y) => x.localeCompare(y));
+      return { name: a.name, class: a.character[1], notables, notableCount: notables.length };
+    })
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  const classes: Row[] = [];
+  for (const c of raw.characters) {
+    const ascs = ascendancies.filter((a) => a.class === c.name).map((a) => String(a.name));
+    if (!ascs.length) {
+      drop(dropsBy.classes!, "no released ascendancy");
+      continue;
+    }
+    const { strength, dexterity, intelligence } = c.base_stats;
+    const top = Math.max(strength, dexterity, intelligence);
+    const primary = [strength === top ? "Strength" : "", dexterity === top ? "Dexterity" : "", intelligence === top ? "Intelligence" : ""].filter(Boolean).join("/");
+    classes.push({ name: c.name, strength, dexterity, intelligence, life: c.base_stats.life, mana: c.base_stats.mana, primaryAttribute: primary, ascendancies: ascs });
+  }
+  classes.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return { ascendancies, passives, classes };
+}
+
+// ---------------------------------------------------------------- everything
+
+export function buildGameTables(raw: RawExport, gameVersion: string, source: string): GameTablesFile {
+  const dropped: Record<TableName, Drops> = { areas: {}, skills: {}, keywords: {}, augments: {}, uniques: {}, ascendancies: {}, passives: {}, classes: {} };
+  const { ascendancies, passives, classes } = buildAscendancyTables(raw, dropped);
+  return {
+    schema: TABLE_SCHEMA,
+    gameVersion,
+    source,
+    builtAt: new Date().toISOString(),
+    tables: {
+      areas: buildAreas(raw.areas, dropped.areas),
+      skills: buildSkills(raw, dropped.skills),
+      keywords: buildKeywords(raw.keywords, dropped.keywords),
+      augments: buildAugments(raw, dropped.augments),
+      uniques: buildUniques(raw.uniques, dropped.uniques),
+      ascendancies,
+      passives,
+      classes,
+    },
+    dropped,
+  };
+}
+
+export function validateGameTables(file: GameTablesFile): void {
+  const t = file.tables;
+  if (t.areas.length < 100 || t.skills.length < 500 || t.keywords.length < 100 || t.passives.length < 200 || t.classes.length < 5) {
+    throw new Error(
+      `Game tables look wrong: ${t.areas.length} areas, ${t.skills.length} skills, ${t.keywords.length} keywords, ${t.passives.length} passives, ${t.classes.length} classes.`,
+    );
+  }
+}

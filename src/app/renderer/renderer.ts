@@ -863,7 +863,8 @@ window.panel.onConceal(() => root.classList.remove("open"));
 /** The "Source:" line under an answer. A saved answer's licence line is left out: the wiki's is shown with the answer when it is given. */
 function sourcesInner(sources: { title: string; url: string }[], attribution = ""): string {
   return `Source: ${sources
-    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>`)
+    // The game data has no page to open: it shows its version as plain text.
+    .map((s) => (s.url ? `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>` : `<span>${esc(s.title)}</span>`))
     .join(", ")}${attribution ? `<div>${esc(attribution)}</div>` : ""}`;
 }
 

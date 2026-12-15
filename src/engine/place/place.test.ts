@@ -165,11 +165,11 @@ describe("the line the model gets", () => {
     expect(placeLine(placeView(vs)!, now)).not.toContain("died");
   });
 
-  it("uses what a real area table adds: waypoint, bosses, exits (not for towns)", () => {
+  it("uses what a real area table adds: waypoint, bosses, exits, also from a town", () => {
     const lookup = (id: string) => (id === "G1_2" ? { id, name: "Clearfell", act: 1, waypoint: true, bosses: ["Beira of the Rotten Pack"], connections: ["Clearfell Encampment", "Mud Burrow", "The Grelwood"] } : id === "G1_town" ? { id, name: "Clearfell Encampment", act: 1, town: true, connections: ["a", "b"] } : undefined);
     const line = placeLine(placeView(visits(START, gen("02:00:00", 2, "G1_2")), { lookup })!, now);
     expect(line).toBe("The player is in Clearfell (Act 1, area level 2), entered 4 min ago. There is a waypoint here. Bosses here: Beira of the Rotten Pack. Connects to: Clearfell Encampment, Mud Burrow, The Grelwood.");
-    expect(placeLine(placeView(visits(START, gen("02:00:00", 15, "G1_town")), { lookup })!, now)).not.toContain("Connects");
+    expect(placeLine(placeView(visits(START, gen("02:00:00", 15, "G1_town")), { lookup })!, now)).toContain("Connects to: ");
   });
 
   it("wraps it with how to use it, and says nothing about opening with the location", () => {

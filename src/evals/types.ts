@@ -23,7 +23,9 @@ export type CheckSpec = Base &
     | { type: "numberInRange"; min: number; max: number }
     /**
      * A number matching a value the engine computes at run time ("dps", "bestUpgrade", "compare:DPS:pct", "tier:Physical",
-     * "rate:Divine Orb:Exalted Orb:3"). A value may end in "+N" to add N ("rate:Divine Orb:Exalted Orb:3+200").
+     * "rate:Divine Orb:Exalted Orb:3", "gamedata:count:areas:waypoint=true,act<=6", "gamedata:field:skills:Spark:manaCost20").
+     * A value may end in "+N" to add N ("rate:Divine Orb:Exalted Orb:3+200"), and several values separated by "|" are alternatives:
+     * the answer matches if any of them does (a count that is fairly 96 or 101, depending on whether side areas are counted).
      * `tolerance` is in the value's own units, `tolerancePct` a share of it (for live rates that differ slightly by path).
      */
     | { type: "engineValue"; value: string; tolerance?: number; tolerancePct?: number; abs?: boolean; pattern?: string }
@@ -67,6 +69,8 @@ export interface EvalCase {
   gear?: Partial<Record<SlotId, string>>;
   /** The player's one-line build. */
   build?: string;
+  /** Skills the player saved: the gem as copied in game (or "fixture:GEM_NAME" from src/engine/gem/fixtures.ts) and the supports in its sockets, by name. */
+  skills?: { gem: string; supports?: string[] }[];
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */
