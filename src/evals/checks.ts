@@ -200,7 +200,8 @@ export async function runCheck(spec: CheckSpec, subject: Subject, env: CheckEnv)
   }
   try {
     const r = await evaluate(spec, subject, env);
-    return { label, ok: r.ok, detail: r.detail, scored: !unverified, kind: "code", unverified };
+    // Length is style, not correctness: a right answer that runs long is still right. Reported on its own.
+    return { label, ok: r.ok, detail: r.detail, scored: !unverified && spec.type !== "maxWords", kind: "code", unverified, ...(spec.type === "maxWords" ? { style: true } : {}) };
   } catch (err) {
     return { label, ok: false, detail: err instanceof Error ? err.message : String(err), scored: !unverified, kind: "code", unverified };
   }

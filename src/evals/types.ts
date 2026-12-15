@@ -72,5 +72,7 @@ export interface CheckOutcome {
   /** Counts in the pass rate. False for unverified checks, judge checks and checks that didn't run. */
   scored: boolean;
   kind: "code" | "judge";
+  /** About how the answer is written (its length), not whether it is right. Never scored; reported as "kept short". */
+  style?: boolean;
   unverified?: string;
 }

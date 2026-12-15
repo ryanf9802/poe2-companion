@@ -33,6 +33,9 @@ export interface ModelSummary {
   graded: number;
   passed: number;
   byCategory: Partial<Record<Category, { graded: number; passed: number }>>;
+  /** Answers within their word limit, out of those that have one. */
+  short: number;
+  measured: number;
   /** Mean over answers whose cost is known; undefined when none is. */
   avgCost?: number;
   unpriced: number;
@@ -57,12 +60,15 @@ export function summarize(run: EvalRun): ModelSummary[] {
       if (a.passed) e.passed++;
     }
     const priced = ran.filter((a) => a.cost !== null);
+    const style = ran.flatMap((a) => a.checks.filter((k) => k.style));
     return {
       model,
       provider: list[0]!.provider,
       graded: g.length,
       passed: g.filter((a) => a.passed).length,
       byCategory,
+      short: style.filter((k) => k.ok).length,
+      measured: style.length,
       avgCost: mean(priced.map((a) => a.cost!)),
       unpriced: ran.length - priced.length,
       totalCost: priced.reduce((s, a) => s + a.cost!, 0),
@@ -95,10 +101,10 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
   if (run.stoppedForCost) out.push(`- **Stopped early:** the next answers could have passed the cost limit, so ${run.attempts.filter((a) => a.reason === "cost limit").length} weren't started.`);
   out.push("");
 
-  out.push("## Accuracy (code-checked cases)", "", "Meta cases and judged checks are not in these numbers. Unverified checks are left out of the score.", "");
+  out.push("## Accuracy (code-checked cases)", "", "Meta cases and judged checks are not in these numbers. Unverified checks are left out of the score. \"Kept short\" is the share of answers within their word limit; it doesn't affect accuracy.", "");
   const used = CATEGORIES.filter((c) => c !== "meta" && summaries.some((s) => s.byCategory[c]));
-  out.push(`| Model | Overall | ${used.join(" | ")} |`, `|---|---|${used.map(() => "---").join("|")}|`);
-  for (const s of summaries) out.push(`| ${s.model} | ${pct(s.passed, s.graded)} | ${used.map((c) => pct(s.byCategory[c]?.passed ?? 0, s.byCategory[c]?.graded ?? 0)).join(" | ")} |`);
+  out.push(`| Model | Overall | ${used.join(" | ")} | Kept short |`, `|---|---|${used.map(() => "---").join("|")}|---|`);
+  for (const s of summaries) out.push(`| ${s.model} | ${pct(s.passed, s.graded)} | ${used.map((c) => pct(s.byCategory[c]?.passed ?? 0, s.byCategory[c]?.graded ?? 0)).join(" | ")} | ${pct(s.short, s.measured)} |`);
   out.push("");
 
   out.push("## Cost and time per answer", "", "| Model | Avg cost | Total cost | Avg time | Median time | Avg lookups | Errors | Skipped |", "|---|---|---|---|---|---|---|---|");

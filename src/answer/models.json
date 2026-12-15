@@ -21,12 +21,12 @@
       "label": "Claude Sonnet 5.5",
       "inputPerM": 2,
       "outputPerM": 10,
-      "cacheReadPerM": 0.2,
+      "cacheReadPerM": 0.1,
       "cacheWritePerM": 2.5,
       "searchPerK": null,
       "pricesChecked": "2026-12-14",
       "capabilities": { "caching": true, "webSearch": true, "effort": true, "fallbacks": false },
-      "note": "Input and output prices from the maintainer. Cache prices use the standard 0.1x and 1.25x multipliers. Whether the effort setting and fallbacks apply to this model isn't confirmed; fallbacks stay off."
+      "note": "Input and output prices from the maintainer. Cache reads are $0.10 for this model, below the usual 0.1x. Effort works; fallbacks stay off until confirmed."
     },
     {
       "id": "claude-haiku-5-5",
