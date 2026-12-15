@@ -7,6 +7,7 @@ import {
   type LogEvent,
   type Profile,
   type SlotId,
+  type StoredGear,
   type StoredProfile,
 } from "./types";
 
@@ -29,6 +30,11 @@ export const SLOT_LABELS: Record<SlotId, string> = {
   ring1: "Ring 1",
   ring2: "Ring 2",
   belt: "Belt",
+  lifeFlask: "Life flask",
+  manaFlask: "Mana flask",
+  charm1: "Charm 1",
+  charm2: "Charm 2",
+  charm3: "Charm 3",
 };
 
 const FIXED: Record<string, SlotId[]> = {
@@ -39,6 +45,9 @@ const FIXED: Record<string, SlotId[]> = {
   Amulets: ["amulet"],
   Rings: ["ring1", "ring2"],
   Belts: ["belt"],
+  "Life Flasks": ["lifeFlask"],
+  "Mana Flasks": ["manaFlask"],
+  Charms: ["charm1", "charm2", "charm3"],
 };
 const OFFHAND = /^(Shields|Bucklers|Quivers|Foci|Focuses)$/;
 const WEAPON =
@@ -70,7 +79,7 @@ export function blocksOffhand(weaponClass: string, offhandClass?: string): boole
 
 /** A profile with no character yet: the player can describe their build and record gear before the log shows a level-up. */
 export function emptyProfile(): Profile {
-  return { schemaVersion: PROFILE_SCHEMA_VERSION, damageTags: [], defenceTags: [], skills: [], gear: {} };
+  return { schemaVersion: PROFILE_SCHEMA_VERSION, damageTags: [], defenceTags: [], skills: [], gear: {}, parked: {}, others: [] };
 }
 
 /** Longest build description we keep. It is one line sent with every question. */
@@ -86,44 +95,95 @@ export function setBuild(profile: Profile | undefined, text: string): Profile {
 
 export function createProfile(name: string, className: string, level: number, levelAt?: number): Profile {
   return {
-    schemaVersion: PROFILE_SCHEMA_VERSION,
+    ...emptyProfile(),
     character: { name, className, level, ...(levelAt !== undefined ? { levelAt } : {}) },
-    damageTags: [],
-    defenceTags: [],
-    skills: [],
-    gear: {},
   };
 }
+
+/** Level-ups needed before an unknown name counts as the player's character. Strangers in town show up once. */
+const LEVELS_TO_ADOPT = 2;
+/** To replace a character we already have, a name above this level needs more: the player's new characters start low. */
+const NEW_CHARACTER_LEVEL = 10;
+const LEVELS_TO_REPLACE = 5;
+const MAX_OTHERS = 300;
 
 /**
- * Apply a log event. A level line for a different character starts a fresh profile (gear belongs to one
- * character). Levels never go down for the same character.
+ * Apply new log lines. The log prints level-ups for everyone nearby, so a name is only taken as the player's when
+ * it was never seen joining or leaving the area and has levelled more than once. Nothing here ever deletes gear:
+ * switching character parks the old one's gear and build, and brings back the new one's.
  */
-export function applyLogEvent(profile: Profile | undefined, event: LogEvent): Profile {
-  if (!profile?.character) {
-    // Gear and the build recorded before any character was known belong to this one.
-    return { ...(profile ?? emptyProfile()), character: createProfile(event.name, event.className, event.level, event.at).character };
+export function applyLogEvents(profile: Profile | undefined, events: LogEvent[]): Profile | undefined {
+  if (!events.length) return profile;
+  let p = profile ?? emptyProfile();
+  const others = new Set(p.others);
+  for (const e of events) if (e.type === "presence") others.add(e.name);
+  if (others.size !== p.others.length) p = { ...p, others: [...others].slice(-MAX_OTHERS) };
+  if (p.character && others.has(p.character.name)) p = forgetCharacter(p);
+
+  // Find who the player ends up as before changing anything: one batch can span several characters.
+  let who = p.character?.name;
+  let candidate = p.candidate;
+  let logAt = p.logAt;
+  const latest = new Map<string, NonNullable<Profile["character"]>>();
+  for (const e of events) {
+    if (e.type !== "level" || others.has(e.name)) continue;
+    if (e.at !== undefined && p.logAt !== undefined && e.at <= p.logAt) continue;
+    if (e.at !== undefined) logAt = Math.max(logAt ?? 0, e.at);
+    latest.set(e.name, { name: e.name, className: e.className, level: e.level, ...(e.at !== undefined ? { levelAt: e.at } : {}) });
+    if (e.name === who) {
+      candidate = undefined;
+      continue;
+    }
+    // A character the player has used before is taken back at once.
+    const needed = p.parked[e.name] ? 1 : who && e.level > NEW_CHARACTER_LEVEL ? LEVELS_TO_REPLACE : LEVELS_TO_ADOPT;
+    const count = candidate?.name === e.name ? candidate.count + 1 : 1;
+    candidate = { name: e.name, count };
+    if (count >= needed) {
+      who = e.name;
+      candidate = undefined;
+    }
   }
-  if (profile.character.name !== event.name) {
-    // Gear belongs to one character. The build line is the player's own words, so it carries over.
-    const fresh = createProfile(event.name, event.className, event.level, event.at);
-    return profile.build ? { ...fresh, build: profile.build } : fresh;
+  if (!latest.size) return p;
+
+  const { candidate: _old, ...rest } = p;
+  void _old;
+  p = { ...rest, ...(candidate ? { candidate } : {}), ...(logAt !== undefined ? { logAt } : {}) };
+  const seen = who ? latest.get(who) : undefined;
+  if (!seen) return p;
+  if (p.character?.name === seen.name) {
+    return { ...p, character: { ...p.character, ...seen, level: Math.max(p.character.level, seen.level) } };
   }
+  return switchTo(p, seen);
+}
+
+function switchTo(p: Profile, character: NonNullable<Profile["character"]>): Profile {
+  // Gear and a build saved before any character was known belong to this one.
+  if (!p.character) return { ...p, character };
+  const { [character.name]: back, ...parked } = p.parked;
+  const { build, ...rest } = p;
   return {
-    ...profile,
-    character: {
-      ...profile.character,
-      className: event.className,
-      level: Math.max(profile.character.level, event.level),
-      ...(event.at !== undefined ? { levelAt: event.at } : {}),
-    },
+    ...rest,
+    character,
+    ...(back?.build ? { build: back.build } : {}),
+    gear: back?.gear ?? {},
+    parked: { ...parked, [p.character.name]: { character: p.character, gear: p.gear, ...(build ? { build } : {}) } },
   };
 }
 
-export function applyLogEvents(profile: Profile | undefined, events: LogEvent[]): Profile | undefined {
-  let p = profile;
-  for (const e of events) p = applyLogEvent(p, e);
-  return p;
+/** The character was someone else's. The gear and build are the player's own, so they stay. */
+function forgetCharacter(p: Profile): Profile {
+  const { character: _gone, ...rest } = p;
+  void _gone;
+  return rest;
+}
+
+/** The player says the detected character isn't theirs. The log then has to be read again to find the right one. */
+export function notMyCharacter(p: Profile): Profile {
+  if (!p.character) return p;
+  const { logAt: _at, candidate: _c, ...rest } = forgetCharacter({ ...p, others: [...new Set([...p.others, p.character.name])] });
+  void _at;
+  void _c;
+  return rest;
 }
 
 /** Record that the player wears this item in this slot. A two-hander empties that weapon set's off-hand (a bow keeps its quiver). */
@@ -198,13 +258,18 @@ export function deriveDefenceTags(profile: Profile): string[] {
 
 // ---------- storage ----------
 
-export function serialize(profile: Profile): string {
-  const gear: StoredProfile["gear"] = {};
+function storeGear(gear: Profile["gear"]): StoredGear {
+  const out: StoredGear = {};
   for (const slot of SLOTS) {
-    const e = profile.gear[slot];
-    if (e) gear[slot] = { raw: e.raw, syncedAt: e.syncedAt, ...(e.syncedLevel !== undefined ? { syncedLevel: e.syncedLevel } : {}) };
+    const e = gear[slot];
+    if (e) out[slot] = { raw: e.raw, syncedAt: e.syncedAt, ...(e.syncedLevel !== undefined ? { syncedLevel: e.syncedLevel } : {}) };
   }
-  const stored: StoredProfile = { ...profile, gear };
+  return out;
+}
+
+export function serialize(profile: Profile): string {
+  const parked = Object.fromEntries(Object.entries(profile.parked).map(([name, c]) => [name, { ...c, gear: storeGear(c.gear) }]));
+  const stored: StoredProfile = { ...profile, gear: storeGear(profile.gear), parked };
   return JSON.stringify(stored, null, 2);
 }
 
@@ -213,11 +278,41 @@ function migrate(data: Record<string, unknown>): Record<string, unknown> | undef
   const version = data.schemaVersion;
   if (typeof version !== "number" || version > PROFILE_SCHEMA_VERSION) return undefined;
   // v1 -> v2: `build` added and `character` became optional. Nothing to rewrite: v1 files are valid v2 files.
-  if (version < 2) data.schemaVersion = 2;
+  // v2 -> v3: `parked`, `others`, `candidate` and `logAt` added. Before v3 the character could be anyone nearby, so it is
+  // dropped and found again from the log. Gear and the build are kept.
+  if (version < 3) delete data.character;
+  data.schemaVersion = PROFILE_SCHEMA_VERSION;
   return data;
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+function readCharacter(v: unknown): Profile["character"] {
+  const c = v as Partial<NonNullable<Profile["character"]>> | undefined | null;
+  if (!c || typeof c.name !== "string" || typeof c.className !== "string" || typeof c.level !== "number") return undefined;
+  return {
+    name: c.name,
+    className: c.className,
+    level: c.level,
+    ...(typeof c.levelAt === "number" ? { levelAt: c.levelAt } : {}),
+    ...(typeof c.ascendancy === "string" ? { ascendancy: c.ascendancy } : {}),
+  };
+}
+
+function readGear(v: unknown): Profile["gear"] {
+  const gear = (v ?? {}) as Record<string, { raw?: unknown; syncedAt?: unknown; syncedLevel?: unknown }>;
+  const out: Profile["gear"] = {};
+  for (const slot of SLOTS) {
+    const g = gear[slot];
+    if (!g || typeof g.raw !== "string" || typeof g.syncedAt !== "number") continue;
+    try {
+      out[slot] = { raw: g.raw, item: parseItem(g.raw), syncedAt: g.syncedAt, ...(typeof g.syncedLevel === "number" ? { syncedLevel: g.syncedLevel } : {}) };
+    } catch {
+      // A copy the parser no longer accepts is dropped rather than failing the whole profile.
+    }
+  }
+  return out;
+}
 
 /** Read a stored profile. Returns undefined for anything unusable (corrupt, or written by a newer app). */
 export function deserialize(text: string): Profile | undefined {
@@ -230,31 +325,20 @@ export function deserialize(text: string): Profile | undefined {
   if (!data || typeof data !== "object") return undefined;
   const d = migrate(data as Record<string, unknown>);
   if (!d) return undefined;
-  const c = d.character as Profile["character"] | undefined;
-  let profile = emptyProfile();
-  if (c !== undefined && c !== null) {
-    if (typeof c.name !== "string" || typeof c.className !== "string" || typeof c.level !== "number") return undefined;
-    profile = { ...profile, character: createProfile(c.name, c.className, c.level, c.levelAt).character };
-    if (typeof c.ascendancy === "string") profile.character!.ascendancy = c.ascendancy;
-  }
+  const character = readCharacter(d.character);
+  let profile: Profile = { ...emptyProfile(), ...(character ? { character } : {}) };
   if (typeof d.build === "string") profile = setBuild(profile, d.build);
   profile.damageTags = strings(d.damageTags);
   profile.defenceTags = strings(d.defenceTags);
   profile.skills = strings(d.skills);
-  const gear = (d.gear ?? {}) as Record<string, { raw?: unknown; syncedAt?: unknown; syncedLevel?: unknown }>;
-  for (const slot of SLOTS) {
-    const g = gear[slot];
-    if (!g || typeof g.raw !== "string" || typeof g.syncedAt !== "number") continue;
-    try {
-      profile.gear[slot] = {
-        raw: g.raw,
-        item: parseItem(g.raw),
-        syncedAt: g.syncedAt,
-        ...(typeof g.syncedLevel === "number" ? { syncedLevel: g.syncedLevel } : {}),
-      };
-    } catch {
-      // A copy the parser no longer accepts is dropped rather than failing the whole profile.
-    }
+  profile.gear = readGear(d.gear);
+  profile.others = strings(d.others);
+  if (typeof d.logAt === "number") profile.logAt = d.logAt;
+  const cand = d.candidate as Profile["candidate"];
+  if (cand && typeof cand.name === "string" && typeof cand.count === "number") profile.candidate = { name: cand.name, count: cand.count };
+  for (const [name, v] of Object.entries((d.parked ?? {}) as Record<string, Record<string, unknown>>)) {
+    const c = readCharacter(v?.character);
+    if (c) profile.parked[name] = { character: c, gear: readGear(v.gear), ...(typeof v.build === "string" ? { build: v.build } : {}) };
   }
   return profile;
 }

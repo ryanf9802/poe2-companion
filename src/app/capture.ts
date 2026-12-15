@@ -1,29 +1,67 @@
 import { clipboard } from "electron";
 import { uIOhook, UiohookKey } from "uiohook-napi";
-import { looksLikeItem } from "../engine/item/parse";
+import { looksLikeItem, normalizeItemText } from "../engine/item/parse";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Longer than one frame at 30 fps, so the game sees each key go down before the next change. */
+const KEY_HOLD_MS = 40;
+/** In game, copies arrived within about 100 ms of C going down. After this the cursor is most likely over nothing. */
+const ANSWER_MS = 160;
+/** Keep watching this long for a slow frame's answer, and only then restore the clipboard. */
+const LATE_MS = 500;
+
+/** The previous copy, until it has finished watching for a late answer and restored the clipboard. */
+let settling: Promise<void> | undefined;
+let giveUpWaiting = false;
 
 /**
  * Copy the item under the cursor with one Ctrl+C (decision 0005) and read it from the clipboard.
- * Not Ctrl+Alt+C: pressing Alt over an item makes PoE2 pin its tooltip. The engine works out tiers
- * from roll ranges, so the plain copy is enough. The previous clipboard text is restored afterwards.
- * Returns undefined when nothing item-like was copied (cursor over nothing).
+ * - No Alt: PoE2 binds "Pin Popups" to Alt by default, so Ctrl+Alt+C left the item's tooltip pinned.
+ *   Since 1.0 a plain Ctrl+C includes the mod names, tiers and ranges as well.
+ * - Keys are held, not tapped: with an instant Ctrl+C every copy in game came back empty.
+ * The previous clipboard text is restored afterwards.
+ * Returns undefined when nothing item-like was copied in time (cursor over nothing). If an item still turns up
+ * shortly after, `onLate` gets it.
  */
-export async function copyHoveredItem(timeoutMs = 400): Promise<string | undefined> {
+export async function copyHoveredItem(onLate?: (text: string) => void): Promise<string | undefined> {
+  giveUpWaiting = true;
+  await settling;
+  giveUpWaiting = false;
   const previous = await clipboard.readText();
   await clipboard.writeText("");
-  // Let the hotkey's own keys settle before sending ours.
-  await sleep(30);
-  uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]);
+
+  const read = async (until: number, stop: () => boolean = () => false): Promise<string> => {
+    for (;;) {
+      const text = await clipboard.readText();
+      if (text || Date.now() >= until || stop()) return text;
+      await sleep(5);
+    }
+  };
+  const item = (text: string) => (text && looksLikeItem(text) ? normalizeItemText(text) : undefined);
 
   let text = "";
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    await sleep(20);
-    text = await clipboard.readText();
-    if (text) break;
+  let pressed = 0;
+  uIOhook.keyToggle(UiohookKey.Ctrl, "down");
+  try {
+    await sleep(KEY_HOLD_MS);
+    pressed = Date.now();
+    uIOhook.keyToggle(UiohookKey.C, "down");
+    try {
+      text = await read(pressed + KEY_HOLD_MS);
+    } finally {
+      uIOhook.keyToggle(UiohookKey.C, "up");
+    }
+    if (!text) text = await read(pressed + ANSWER_MS);
+  } finally {
+    uIOhook.keyToggle(UiohookKey.Ctrl, "up");
+    if (text) await clipboard.writeText(previous);
+    else {
+      settling = (async () => {
+        const late = item(await read(pressed + LATE_MS, () => giveUpWaiting));
+        await clipboard.writeText(previous);
+        if (late) onLate?.(late);
+      })().finally(() => (settling = undefined));
+    }
   }
-  await clipboard.writeText(previous);
-  return text && looksLikeItem(text) ? text : undefined;
+  return item(text);
 }

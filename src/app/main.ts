@@ -7,13 +7,14 @@ import { downloadGameData, latestUpstreamVersion } from "../engine/data/download
 import type { GameData } from "../engine/data/types";
 import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
+import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
+import { splitSources } from "../engine/wiki/lookup";
 import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey } from "./ai";
-import { copyHoveredItem } from "./capture";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
-import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
+import { AutoHide, distanceTo } from "./autoHide";
 import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
-import { pauseHotkey, setHotkey, startHotkey, stopHotkey, watchEscape } from "./hotkey";
+import { pauseHotkey, setHotkey } from "./hotkey";
 import {
   currentRecording,
   finishRecording,
@@ -22,18 +23,23 @@ import {
   getProfile,
   isRecording,
   loadProfile,
+  notMe,
   noteRecording,
   panelInfo,
   recordCapture,
   refreshFromLog,
   saveBuild,
   startRecording,
+  SLOT_COUNT,
   undoLastRecord,
   wearItem,
+  whoLabel,
   type RecordingInfo,
 } from "./profile";
 import { profileSummary, type SlotId } from "../engine/profile";
 import { paths } from "./paths";
+import { realPlatform } from "./platform";
+import { startTestControl, testPlatform } from "./testPlatform";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
@@ -42,10 +48,10 @@ import { installCrashLogging, log, logDir } from "./log";
 
 installCrashLogging();
 
+const platform = process.env.POE2C_APP_TEST ? testPlatform : realPlatform;
+
 const WIDTH = 440;
 const HEIGHT = 560;
-/** Hide the unfocused panel when the cursor moves this far from where it opened (and isn't over the panel). */
-const HIDE_DISTANCE = 260;
 
 let win: BrowserWindow | undefined;
 let tray: Tray | undefined;
@@ -56,7 +62,11 @@ let currentItemText: string | undefined;
 let currentThreadId: string | undefined;
 let currentItemName: string | undefined;
 let askId = 0;
-let anchor: { x: number; y: number } | undefined;
+let autoHide: AutoHide | undefined;
+/** The last question's answer: still coming, or finished but not on screen long enough to read. Reopening then shows it. */
+let answerState: "none" | "waiting" | "unread" = "none";
+const READ_MS = 5000;
+let readTimer: NodeJS.Timeout | undefined;
 let watchTimer: NodeJS.Timeout | undefined;
 let registeredHotkey = "";
 let busy = false;
@@ -64,6 +74,9 @@ let panelVisible = false;
 /** Recording mode ends after this long without a hotkey press. The timer only ends the mode; it never reads anything. */
 const RECORD_IDLE_MS = 2 * 60_000;
 let recordTimer: NodeJS.Timeout | undefined;
+/** The gear list shown after recording closes by itself after this long, unless the player is using it. */
+const SUMMARY_MS = 4000;
+let summaryTimer: NodeJS.Timeout | undefined;
 
 const appDir = paths.appDir;
 const dataFile = path.join(paths.dataDir, "game-data.json");
@@ -127,7 +140,7 @@ async function checkGameVersion(): Promise<void> {
   if (after !== before) {
     log("gameVersion", { before, after });
     updateTray();
-    if (dataLagsGame()) void refreshGameData();
+    if (dataLagsGame() && !platform.simulated) void refreshGameData();
   }
 }
 
@@ -146,19 +159,25 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      offscreen: platform.simulated,
     },
   });
   w.setAlwaysOnTop(true, "screen-saver");
   void w.loadFile(path.join(appDir, "out", "index.html"));
   // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
-  w.on("blur", () => hidePanel(false));
+  // Not while recording gear or showing its summary: focus goes back to the game but the panel stays up.
+  w.on("blur", () => {
+    const ours = handingBack;
+    handingBack = false;
+    if (!ours && !isRecording() && !summaryTimer) hidePanel(false);
+  });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
   // presentation mode, which looks like flipping in and out of exclusive fullscreen.
   w.once("ready-to-show", () => {
     w.setOpacity(0);
     w.setIgnoreMouseEvents(true);
-    w.showInactive();
+    platform.present(w);
   });
   return w;
 }
@@ -174,9 +193,10 @@ function panelOpen(): boolean {
  */
 function showPanel(focus: boolean): void {
   if (!win) return;
+  handingBack = false;
   log("showPanel", { focus, wasOpen: panelVisible });
   if (!panelVisible) {
-    const cursor = screen.getCursorScreenPoint();
+    const cursor = platform.cursor();
     const area = screen.getDisplayNearestPoint(cursor).workArea;
     const [width, height] = win.getSize() as [number, number];
     const onRight = cursor.x > area.x + area.width / 2;
@@ -185,15 +205,16 @@ function showPanel(focus: boolean): void {
     const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
     win.setPosition(Math.round(x), Math.round(y));
   }
-  anchor = screen.getCursorScreenPoint();
+  autoHide = new AutoHide(platform.cursor());
   panelVisible = true;
+  startReading();
   win.setIgnoreMouseEvents(false);
   win.setOpacity(1);
-  if (!win.isVisible()) win.showInactive();
+  if (!win.isVisible()) platform.present(win);
   if (focus) {
     stopCursorWatch();
-    rememberGameWindow();
-    win.focus();
+    platform.rememberGameWindow();
+    platform.focusPanel(win);
     win.webContents.send("focusInput");
   } else {
     startCursorWatch();
@@ -203,24 +224,25 @@ function showPanel(focus: boolean): void {
 /** Close the panel: invisible and click-through. Hands focus back to the game if the panel had it. */
 function hidePanel(returnFocus = true): void {
   if (!win || !panelVisible) return;
-  log("hidePanel", { returnFocus, hadFocus: win.isFocused() });
+  log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
+  if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
-  const hadFocus = win.isFocused();
+  const hadFocus = platform.panelFocused(win);
   win.setOpacity(0);
   win.setIgnoreMouseEvents(true);
-  if (hadFocus && returnFocus) focusGame();
+  if (hadFocus && returnFocus) platform.focusGame();
 }
 
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    if (!win || !panelVisible || win.isFocused() || !anchor) return;
-    const c = screen.getCursorScreenPoint();
-    const b = win.getBounds();
-    const overPanel = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
-    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) {
-      log("autoHide", { distance: Math.round(Math.hypot(c.x - anchor.x, c.y - anchor.y)) });
+    // While recording gear the player moves between slots, so the checklist stays put.
+    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || isRecording() || summaryTimer) return;
+    const cursor = platform.cursor();
+    const panel = win.getBounds();
+    if (autoHide.moved(cursor, panel)) {
+      log("autoHide", { cursor, panel });
       hidePanel();
     }
   }, 120);
@@ -232,8 +254,10 @@ function stopCursorWatch(): void {
 }
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
+  if (summaryTimer) clearTimeout(summaryTimer);
+  summaryTimer = undefined;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gearCount: gearCount(), compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -246,8 +270,23 @@ async function saveCapture(text: string): Promise<void> {
   }
 }
 
-function showItem(text: string): void {
+/** An answer counts as read once it has been on screen for a few seconds. */
+function startReading(): void {
+  if (readTimer) clearTimeout(readTimer);
+  if (answerState !== "unread" || !panelOpen()) return;
+  readTimer = setTimeout(() => {
+    if (answerState === "unread") answerState = "none";
+  }, READ_MS);
+}
+
+/** Leave the current question behind: a late answer to it is ignored. */
+function dropAnswer(): void {
   askId++;
+  answerState = "none";
+}
+
+function showItem(text: string): void {
+  dropAnswer();
   currentThreadId = undefined;
   currentItemName = undefined;
   currentItemText = text;
@@ -265,20 +304,37 @@ function showItem(text: string): void {
   }
 }
 
+let pressId = 0;
+/** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
+let handingBack = false;
+/** The game answered the copy after we'd stopped waiting (a slow frame): swap "No item" for the item. */
+function onLateItem(text: string, press: number): void {
+  const stillEmpty = press === pressId && !currentItemText && !currentThreadId && answerState === "none" && !isRecording();
+  log("lateCapture", { item: itemLabel(text) ?? null, used: stillEmpty });
+  if (!stillEmpty || !panelOpen()) return;
+  showItem(text);
+  showPanel(false);
+  if (platform.panelFocused(win)) {
+    handingBack = true;
+    platform.focusGame();
+  }
+}
+
 /**
  * The app's one hotkey:
  * - over an item: show it (panel without focus)
- * - again on the same item, or over nothing: focus the panel to ask or change settings
+ * - again on the same item, or over nothing: the question box, focused
  * - while the panel has focus: close it
  */
 async function onHotkey(): Promise<void> {
-  const ctx = { panelOpen: panelOpen(), focused: !!win?.isFocused(), recording: isRecording(), busy };
+  const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), recording: isRecording(), busy };
   if (!win || busy) {
     log("hotkeyIgnored", ctx);
     return;
   }
   log("hotkey", ctx);
-  if (panelOpen() && win.isFocused()) {
+  platform.rememberGameWindow();
+  if (panelOpen() && platform.panelFocused(win)) {
     // While recording, the hotkey on a focused panel ends recording, so there is always a way out.
     if (isRecording()) await endRecording();
     else hidePanel();
@@ -291,22 +347,28 @@ async function onHotkey(): Promise<void> {
       return;
     }
     const started = Date.now();
-    const text = await copyHoveredItem();
+    const press = ++pressId;
+    const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started });
-    if (text) await Promise.all([refreshFromLog(), checkGameVersion()]);
+    // Not worth waiting for: they only matter to the next question and the version notice.
+    if (text) void Promise.all([refreshFromLog(), checkGameVersion()]);
     const visible = panelOpen();
-    if (text && (!visible || text !== currentItemText)) {
+    if (!visible && answerState !== "none" && (!text || text === currentItemText)) {
+      // The panel was closed before the player saw the answer: bring the conversation back.
+      log("reopenAnswer", { answer: answerState });
+      showPanel(true);
+    } else if (text && (!visible || text !== currentItemText)) {
       showItem(text);
       showPanel(false);
     } else if (visible) {
       showPanel(true);
     } else {
-      askId++;
+      dropAnswer();
       currentThreadId = undefined;
       currentItemName = undefined;
       currentFacts = undefined;
       currentItemText = undefined;
-      sendState({ kind: "empty", message: "No item under the cursor." });
+      sendState({ kind: "empty" });
       showPanel(true);
     }
   } catch (err) {
@@ -320,7 +382,7 @@ async function onHotkey(): Promise<void> {
 
 function summarizeRecording(info: RecordingInfo | undefined): Record<string, unknown> | undefined {
   if (!info) return undefined;
-  return { active: info.active, filled: info.slots.filter((s) => s.state === "filled").length, message: info.message, summary: info.summary };
+  return { active: info.active, filled: info.rows.filter((r) => r.state === "new").length, message: info.message, summary: info.summary };
 }
 
 function armRecordTimer(): void {
@@ -335,6 +397,16 @@ function armRecordTimer(): void {
 function showRecording(info: RecordingInfo): void {
   sendState({ kind: "recording", info });
   showPanel(false);
+  if (!info.active) {
+    summaryTimer = setTimeout(() => {
+      summaryTimer = undefined;
+      // Reading or using it: leave it to the usual rules from here.
+      if (win && (platform.panelFocused(win) || distanceTo(win.getBounds(), platform.cursor()) === 0)) return;
+      hidePanel();
+    }, SUMMARY_MS);
+  }
+  // Clicking a control in the panel gave it focus; the game needs it back for the next item.
+  if (platform.panelFocused(win)) platform.focusGame();
 }
 
 /** Leave recording mode and show the summary. `onlyIfOpen` keeps a timed-out session from popping the panel up. */
@@ -343,7 +415,7 @@ async function endRecording(onlyIfOpen = false): Promise<void> {
   if (!isRecording()) return;
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = undefined;
-  const info = await finishRecording();
+  const info = finishRecording();
   updateTray();
   if (!onlyIfOpen || panelOpen()) showRecording(info);
   else sendState({ kind: "recording", info });
@@ -351,7 +423,7 @@ async function endRecording(onlyIfOpen = false): Promise<void> {
 
 /** One press while recording: one copy keypress, then straight to the slot. The panel never takes focus. */
 async function onRecordingHotkey(): Promise<void> {
-  const text = await copyHoveredItem();
+  const text = await platform.copyItem();
   log("recordCapture", { item: itemLabel(text) ?? null });
   armRecordTimer();
   if (!text) {
@@ -413,8 +485,8 @@ ipcMain.on("resize", (_e, height: number) => {
 });
 ipcMain.on("focus", () => {
   stopCursorWatch();
-  rememberGameWindow();
-  win?.focus();
+  platform.rememberGameWindow();
+  if (win) platform.focusPanel(win);
 });
 ipcMain.handle("wear", async (_e, slot: SlotId) => {
   if (!currentItemText) return { ok: false, message: "No item to save." };
@@ -427,14 +499,21 @@ ipcMain.on("recordStart", () => {
   startRecording();
   updateTray();
   armRecordTimer();
-  // Hand focus back to the game; the checklist appears with the first item you press the hotkey over.
-  hidePanel();
+  // Hand focus back to the game and keep the checklist on screen, without focus, while the player records.
+  showRecording(currentRecording());
+});
+// The saved gear, opened from settings or the question box. It keeps the focus the panel already has.
+ipcMain.on("openGear", () => sendState({ kind: "recording", info: currentRecording() }));
+ipcMain.on("notMe", async () => {
+  log("notMe", { who: whoLabel() ?? null });
+  await notMe();
   sendState({ kind: "recording", info: currentRecording() });
 });
 ipcMain.handle("recordUndo", async () => {
   log("recordUndo");
   const info = await undoLastRecord();
   armRecordTimer();
+  if (platform.panelFocused(win)) platform.focusGame();
   return info;
 });
 ipcMain.on("recordDone", () => void endRecording());
@@ -479,7 +558,13 @@ ipcMain.on("ask", async (event, question: string) => {
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string }) => {
-    if (id === askId) event.sender.send("answer", payload);
+    if (id !== askId) return;
+    if (payload.type === "start") answerState = "waiting";
+    else if (payload.type === "done" || payload.type === "error") {
+      answerState = "unread";
+      startReading();
+    }
+    event.sender.send("answer", payload);
   };
   send({ type: "start" });
   const started = Date.now();
@@ -496,22 +581,27 @@ ipcMain.on("ask", async (event, question: string) => {
     if (!itemTerms.length && currentItemName) itemTerms = [currentItemName];
     const wiki = wikiContextFor(question, itemTerms);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
-    if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
     if (!aiConfigured()) {
+      if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
       // No AI key: show the best wiki excerpt itself.
       send({ type: "delta", text: wiki?.excerpt ?? "Nothing on the wiki matched that." });
       send({ type: "done" });
       return;
     }
-    const answer = await ask(
-      currentFacts,
-      contextTurns(getThread(threadId)),
+    const raw = await ask({
+      facts: currentFacts,
+      history: contextTurns(getThread(threadId)),
       question,
-      (delta) => send({ type: "delta", text: delta }),
-      wiki?.text,
-      characterSummary(),
-      compatPromptNote(),
-    );
+      wiki: wiki?.text,
+      character: characterSummary(),
+      compatNote: compatPromptNote(),
+      onText: (delta) => send({ type: "delta", text: delta }),
+      onLookup: (label) => send({ type: "lookup", text: label }),
+    });
+    // The model names the pages it used on a last line; show them as links instead.
+    const { text: answer, sources } = splitSources(raw);
+    send({ type: "final", text: answer });
+    if (sources.length) send({ type: "sources", sources, attribution: WIKI_ATTRIBUTION });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now() });
     send({ type: "done" });
@@ -528,13 +618,13 @@ ipcMain.handle("history:threads", () => listThreads());
 ipcMain.handle("history:recall", () => questionRecall());
 ipcMain.handle("history:current", () => getThread(currentThreadId) ?? null);
 ipcMain.on("history:newThread", () => {
-  askId++;
+  dropAnswer();
   currentThreadId = undefined;
 });
 ipcMain.handle("history:resume", (_e, id: string) => {
   const thread = getThread(id);
   if (!thread) return null;
-  askId++;
+  dropAnswer();
   currentThreadId = thread.id;
   currentFacts = thread.facts;
   currentItemName = thread.item;
@@ -576,25 +666,31 @@ app.whenReady().then(async () => {
   await refreshGameVersion();
   win = createWindow();
   const hotkey = applyHotkey(getSettings().hotkey);
-  createTray();
-  // Fires only while the game or the panel is the active window; the key works normally everywhere else.
-  startHotkey(() => gameIsForeground() || !!win?.isFocused(), () => void onHotkey());
-  // Esc ends gear recording (the only thing it does). The game still receives the key.
-  watchEscape(() => {
-    const recording = isRecording();
-    if (recording) log("escape", { recording, game: gameIsForeground(), focused: !!win?.isFocused() });
-    if (recording && (gameIsForeground() || win?.isFocused())) void endRecording();
-  });
+  if (!platform.simulated) createTray();
+  // Both only count while the game or the panel is the active window; the keys work normally everywhere else.
+  const inUse = () => platform.gameIsForeground() || platform.panelFocused(win);
+  platform.startInput(
+    inUse,
+    () => void onHotkey(),
+    // Esc ends gear recording (the only thing it does). The game still receives the key.
+    () => {
+      if (!isRecording()) return;
+      log("escape", { recording: true, game: platform.gameIsForeground(), focused: platform.panelFocused(win) });
+      if (inUse()) void endRecording();
+    },
+  );
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
-    void refreshGameData();
+    if (!platform.simulated) void refreshGameData();
   } catch (err) {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
-  startAutoUpdate();
+  if (platform.simulated) startTestControl(win, () => ({ open: panelOpen(), recording: isRecording() }));
+  else startAutoUpdate();
+  log("started");
   if (process.argv.includes("--demo")) {
     if (win.webContents.isLoading()) win.webContents.once("did-finish-load", () => void runDemo(win!));
     else void runDemo(win);
@@ -603,7 +699,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   log("quit");
-  stopHotkey();
+  platform.stopInput();
 });
 app.on("window-all-closed", () => {
   /* keep running in the tray */

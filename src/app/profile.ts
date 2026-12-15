@@ -1,14 +1,14 @@
 import { app } from "electron";
-import { open, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, open, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseItem } from "../engine/item/parse";
 import {
   applyLogEvents,
   emptyProfile,
   equippedFor,
-  isRecordingComplete,
   newRecordSession,
-  recordingChecklist,
+  gearRows,
+  notMyCharacter,
   recordingSummary,
   recordItem,
   setBuild,
@@ -20,11 +20,14 @@ import {
   deserialize,
   setSlot,
   SLOT_LABELS,
+  SLOTS,
+  type GearRow,
   slotChoices,
   type Profile,
   type RecordSession,
   type SlotId,
 } from "../engine/profile";
+import { log } from "./log";
 
 /** What the panel needs to show about the profile for the item it is displaying. */
 export interface ProfilePanelInfo {
@@ -35,16 +38,17 @@ export interface ProfilePanelInfo {
   equipped: Array<{ slot: SlotId; label: string; name: string; ageText: string; stale: boolean; sameAsThis: boolean }>;
 }
 
-/** What the panel shows while recording gear (or right after it ends). */
+/** The gear view: every slot and what's saved in it, while recording (`active`) or not. */
 export interface RecordingInfo {
   active: boolean;
-  /** Every slot, in display order. */
-  slots: Array<{ slot: SlotId; label: string; state: "filled" | "empty" | "unused" }>;
+  rows: GearRow[];
+  /** "Nadoros, level 59 Master at Arms", when known. */
+  who?: string;
   /** The most recent save, or why the last press saved nothing. */
   lastSaved?: { label: string; name: string };
   message?: string;
   canUndo: boolean;
-  /** Set once recording has ended, e.g. "Saved 9 slots". */
+  /** Set right after recording ended, e.g. "Saved 9 items". */
   summary?: string;
 }
 
@@ -63,19 +67,28 @@ export function getProfile(): Profile | undefined {
 
 export async function loadProfile(): Promise<Profile | undefined> {
   try {
-    profile = deserialize(await readFile(file(), "utf8"));
+    const text = await readFile(file(), "utf8");
+    // Keep the last file we started from: recording gear again is tedious.
+    await copyFile(file(), `${file()}.bak`).catch(() => undefined);
+    profile = deserialize(text);
+    log("profile", { gear: gearCount(), who: whoLabel() ?? null });
   } catch {
     profile = undefined;
   }
   return profile;
 }
 
-async function persist(): Promise<void> {
-  if (!profile) return;
+/** Write the profile. A crash part-way can't damage the old file: the new one replaces it only when complete. */
+async function persist(): Promise<boolean> {
+  if (!profile) return true;
   try {
-    await writeFile(file(), serialize(profile));
+    const tmp = `${file()}.tmp`;
+    await writeFile(tmp, serialize(profile));
+    await rename(tmp, file());
+    return true;
   } catch (err) {
-    console.warn("Could not save profile:", err);
+    log("profileSaveFailed", err instanceof Error ? err : { error: String(err) });
+    return false;
   }
 }
 
@@ -143,7 +156,10 @@ export async function refreshFromLog(): Promise<void> {
     logOffset = start + Buffer.byteLength(complete);
     const before = profile;
     profile = applyLogEvents(profile, parseLogText(complete));
-    if (profile !== before) await persist();
+    if (profile !== before) {
+      if (profile?.character?.name !== before?.character?.name) log("character", { from: before?.character?.name ?? null, to: profile?.character?.name ?? null, gear: gearCount() });
+      await persist();
+    }
   } catch (err) {
     console.warn("Could not read the game log:", err);
   }
@@ -171,7 +187,22 @@ export async function saveBuild(text: string): Promise<string> {
   return profile.build ?? "";
 }
 
-/** How many of the 12 slots hold gear, for the settings line. */
+/** "Nadoros, level 59 Master at Arms", once the log has shown who the player is. */
+export function whoLabel(): string | undefined {
+  const c = profile?.character;
+  return c && `${c.name}, level ${c.level} ${c.ascendancy ?? c.className}`;
+}
+
+/** The detected character is someone else: forget it and look through the recent log again. */
+export async function notMe(): Promise<void> {
+  if (!profile) return;
+  profile = notMyCharacter(profile);
+  logOffset = -1;
+  await persist();
+  await refreshFromLog();
+}
+
+/** How many slots hold gear. */
 export function gearCount(): number {
   return Object.keys(profile?.gear ?? {}).length;
 }
@@ -190,25 +221,24 @@ export function startRecording(): void {
   lastNote = undefined;
 }
 
-function recordingInfo(summary?: string): RecordingInfo {
-  const s = session ?? newRecordSession();
-  const p = profile ?? emptyProfile();
-  const last = s.last;
+function recordingInfo(): RecordingInfo {
+  const last = session?.last;
   return {
     active: session !== undefined,
-    slots: recordingChecklist(p, s),
-    ...(last && s.filled.includes(last.slot) ? { lastSaved: { label: SLOT_LABELS[last.slot], name: last.name } } : {}),
+    rows: gearRows(profile ?? emptyProfile(), session),
+    who: whoLabel(),
+    ...(last && session!.filled.includes(last.slot) ? { lastSaved: { label: SLOT_LABELS[last.slot], name: last.name } } : {}),
     ...(lastNote ? { message: lastNote } : {}),
-    canUndo: session !== undefined && !!s.last,
-    ...(summary ? { summary } : {}),
+    canUndo: !!last,
   };
 }
 
+/** The gear view as it stands, recording or not. */
 export function currentRecording(): RecordingInfo {
   return recordingInfo();
 }
 
-/** Save a captured item straight to its slot. Ends the session when every slot is done. */
+/** Save a captured item straight to its slot. */
 export async function recordCapture(raw: string): Promise<RecordingInfo> {
   if (!session) return recordingInfo();
   const result = recordItem(profile ?? emptyProfile(), session, raw, Date.now());
@@ -219,8 +249,8 @@ export async function recordCapture(raw: string): Promise<RecordingInfo> {
   lastNote = undefined;
   profile = result.profile;
   session = result.session;
-  await persist();
-  return isRecordingComplete(profile, session) ? await finishRecording() : recordingInfo();
+  if (!(await persist())) lastNote = "Couldn't write this to disk. It will be lost when the app closes.";
+  return recordingInfo();
 }
 
 export async function undoLastRecord(): Promise<RecordingInfo> {
@@ -239,14 +269,16 @@ export function noteRecording(message: string): RecordingInfo {
 }
 
 /** End recording (Done, Esc, all slots filled, or the idle timeout). Returns the final panel info with its summary. */
-export async function finishRecording(): Promise<RecordingInfo> {
+export function finishRecording(): RecordingInfo {
   if (!session) return recordingInfo();
-  const summary = recordingSummary(session);
-  const info = recordingInfo(summary);
+  const info = { ...recordingInfo(), active: false, canUndo: false, summary: recordingSummary(session) };
   session = undefined;
   lastNote = undefined;
-  return { ...info, active: false, canUndo: false, summary };
+  return info;
 }
+
+/** Slots in total, for "11 of 17". */
+export const SLOT_COUNT = SLOTS.length;
 
 export function panelInfo(raw: string | undefined, now: number = Date.now()): ProfilePanelInfo {
   if (!raw) return { character: profile?.character?.name, choices: [], equipped: [] };

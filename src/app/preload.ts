@@ -9,9 +9,10 @@ export interface PanelSettings {
 }
 
 export interface AnswerEvent {
-  type: "start" | "delta" | "done" | "error" | "sources";
+  /** "lookup": a wiki lookup is running (text says which). "final": the finished answer, replacing what was streamed. */
+  type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final";
   text?: string;
-  sources?: { title: string; url: string; lastEdited: string }[];
+  sources?: { title: string; url: string }[];
   attribution?: string;
 }
 
@@ -24,12 +25,13 @@ interface Common {
   /** The player's one-line build description; empty when not set. */
   build: string;
   /** How many gear slots are recorded. */
-  gearCount: number;
+  /** Saved gear, e.g. "11 of 17", and the detected character. */
+  gear: { saved: number; slots: number; who?: string };
 }
 
 export type PanelState =
   | (Common & { kind: "item"; report: unknown; facts: string; profile?: ProfilePanelInfo })
-  | (Common & { kind: "empty"; message: string })
+  | (Common & { kind: "empty" })
   | (Common & { kind: "error"; message: string })
   | (Common & { kind: "settings" })
   | (Common & { kind: "recording"; info: RecordingInfo });
@@ -65,6 +67,8 @@ const api = {
   wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
   recordStart: () => ipcRenderer.send("recordStart"),
+  openGear: () => ipcRenderer.send("openGear"),
+  notMe: () => ipcRenderer.send("notMe"),
   recordDone: () => ipcRenderer.send("recordDone"),
   recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>

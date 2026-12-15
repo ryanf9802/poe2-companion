@@ -1,4 +1,4 @@
-import type { WikiIndexFile } from "./types";
+import type { WikiIndexFile, WikiPage } from "./types";
 
 // Pure-JS BM25 over wiki sections (decision: no native modules, see docs/decisions/0012-wiki-search.md).
 // Title and heading matches count extra, a page whose title appears in the question gets a bonus,
@@ -138,6 +138,12 @@ export class WikiSearch {
     const df = this.postings.get(term)?.length ?? 0;
     const n = this.chunks.length;
     return Math.log(1 + (n - df + 0.5) / (df + 0.5));
+  }
+
+  /** A page by title, ignoring case. */
+  page(title: string): WikiPage | undefined {
+    const t = title.trim().toLowerCase();
+    return this.data.pages.find((p) => p.title.toLowerCase() === t);
   }
 
   search(question: string, opts: SearchOptions = {}): WikiHit[] {

@@ -68,7 +68,8 @@
       .empty { color: var(--muted); padding: 10px 0; }
       .hint { color: var(--muted); font-size: 11.5px; }
       footer { border-top: 1px solid var(--line); padding: 8px 14px 10px; background: var(--panel); }
-      footer:empty { display: none; }
+      footer:empty, main:empty { display: none; }
+      main:empty + footer { border-top: none; padding-top: 10px; }
       .suggestions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
       .suggestions button {
         background: rgba(217,178,106,0.1); border: 1px solid var(--line); color: var(--text);
@@ -79,8 +80,16 @@
         color: var(--text); padding: 7px 10px; font: inherit; outline: none; user-select: text;
       }
       input:focus { border-color: var(--gold); }
-      .answer ul { margin: 4px 0; padding-left: 18px; }
-      .answer p { margin: 4px 0; }
+      .answer ul, .answer ol { margin: 6px 0; padding-left: 20px; }
+      .answer li { margin: 3px 0; }
+      .answer p { margin: 0 0 8px; }
+      .answer p:last-child { margin-bottom: 0; }
+      .answer h4 { margin: 10px 0 4px; font-size: 12px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.04em; }
+      .answer b { color: #f3e7cf; }
+      .answer code { background: rgba(255,255,255,0.06); padding: 0 4px; border-radius: 3px; font-size: 12px; }
+      .answer table { border-collapse: collapse; margin: 6px 0 8px; width: 100%; font-size: 12px; }
+      .answer th, .answer td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; }
+      .answer th { color: var(--gold); font-weight: 600; background: rgba(217,178,106,0.06); }
       .qa { padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--line); user-select: text; }
       .sources { margin-top: 5px; color: var(--muted); font-size: 11px; }
       .sources .linkbtn { font-size: 11px; text-decoration: underline; }
@@ -105,10 +114,17 @@
       #thread { max-height: 45vh; overflow-y: auto; }
       .threadbar { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
       .hist input[type=text] { margin-bottom: 4px; }
-      .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
-      .chip { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
-      .chip.filled { color: var(--good); border-color: var(--good); }
-      .chip.unused { opacity: 0.4; text-decoration: line-through; }
+      .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; margin: 4px 0 8px; }
+      .slot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 2px 0; border-bottom: 1px solid rgba(160,130,90,0.12); min-width: 0; }
+      .slot span { color: var(--muted); white-space: nowrap; }
+      .slot b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .slot.new b { color: var(--good); }
+      .slot.empty b, .slot.unused b { color: var(--muted); opacity: 0.6; }
+      .gearactions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+      .rechint { margin-bottom: 8px; }
+      .yes { color: var(--good); }
+      kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font: inherit; color: var(--gold); }
+      .gearline { margin-top: 6px; }
       .buildline { margin-top: 6px; }
       .buildline input[type=text] { padding: 4px 8px; font-size: 12px; }
       .hbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 2px 0 6px; }

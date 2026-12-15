@@ -28,13 +28,13 @@ export type RecordResult =
 const RINGS: SlotId[] = ["ring1", "ring2"];
 
 /**
- * Does this session's weapon for set 1 or 2 (the number) leave no room for an off-hand (of this class, if given)?
- * A bow still takes a quiver. Only this session's saves count.
+ * Does the weapon in set 1 or 2 (the number) leave no room for an off-hand (of this class, if given)?
+ * A bow still takes a quiver.
  */
-function twoHandedSet(profile: Profile, session: RecordSession, set: 1 | 2, offhandClass?: string): boolean {
+function twoHandedSet(profile: Profile, set: 1 | 2, offhandClass?: string): boolean {
   const slot: SlotId = set === 1 ? "weapon1" : "weapon2";
   const entry = profile.gear[slot];
-  return session.filled.includes(slot) && !!entry && blocksOffhand(entry.item.itemClass, offhandClass);
+  return !!entry && blocksOffhand(entry.item.itemClass, offhandClass);
 }
 
 /**
@@ -46,7 +46,7 @@ export function pickSlot(profile: Profile, session: RecordSession, itemClass: st
   const choices = slotChoices(itemClass);
   if (choices.length === 1) return choices[0];
   const free = choices.filter((s) => !session.filled.includes(s));
-  if (choices[0] === "offhand1") return free.find((s) => !twoHandedSet(profile, session, s === "offhand1" ? 1 : 2, itemClass));
+  if (choices[0] === "offhand1") return free.find((s) => !twoHandedSet(profile, s === "offhand1" ? 1 : 2, itemClass));
   return free[0];
 }
 
@@ -59,14 +59,21 @@ export function recordItem(profile: Profile, session: RecordSession, raw: string
     return { ok: false, message: err instanceof Error ? err.message : "That isn't an item." };
   }
   const choices = slotChoices(item.itemClass);
-  if (!choices.length) return { ok: false, message: `${item.itemClass} isn't a gear slot.` };
-  if (session.filled.some((s) => profile.gear[s]?.raw === raw)) return { ok: false, message: "Already saved." };
-  const slot = pickSlot(profile, session, item.itemClass);
+  if (!choices.length) return { ok: false, message: `${item.itemClass} isn't something you equip.` };
+  const same = choices.find((s) => profile.gear[s]?.raw === raw);
+  if (same && session.filled.includes(same)) return { ok: false, message: `Already saved as ${SLOT_LABELS[same]}.` };
+  // Something already recorded earlier stays in its slot; otherwise the next free one.
+  const slot = same ?? pickSlot(profile, session, item.itemClass);
   if (!slot) {
     const where = choices.every((s) => RINGS.includes(s)) ? "Both rings" : "Every slot for that";
     return { ok: false, message: `${where} already recorded this session.` };
   }
-  const next = setSlot(profile, slot, raw, now, item);
+  let next = setSlot(profile, slot, raw, now, item);
+  // An off-hand scanned before its weapon went to set 1. If a two-hander now takes that set, it belongs to set 2.
+  if (slot === "weapon1" && session.filled.includes("offhand1") && !next.gear.offhand1 && !next.gear.offhand2) {
+    next = { ...next, gear: { ...next.gear, offhand2: profile.gear.offhand1 } };
+    session = { ...session, filled: [...session.filled, "offhand2"] };
+  }
   // A two-hander empties its set's off-hand, so that slot no longer counts as filled either.
   const filled = [...session.filled.filter((s) => s === slot || next.gear[s]), slot].filter((s, i, all) => all.indexOf(s) === i);
   const name = item.name ?? item.baseType;
@@ -79,28 +86,27 @@ export function undoRecord(session: RecordSession): { profile: Profile; session:
   return { profile: session.last.before, session: { filled: session.last.filledBefore } };
 }
 
-/** Nothing left to fill: every slot was saved this session, or is an off-hand behind a two-hander. */
-export function isRecordingComplete(profile: Profile, session: RecordSession): boolean {
-  return recordingChecklist(profile, session).every((c) => c.state !== "empty");
-}
-
-export interface ChecklistItem {
+export interface GearRow {
   slot: SlotId;
   label: string;
-  /** "unused": an off-hand that can't be used because that set holds a two-hander. */
-  state: "filled" | "empty" | "unused";
+  /** "new": saved this session. "saved": from before. "unused": an off-hand behind a two-hander. */
+  state: "new" | "saved" | "empty" | "unused";
+  name?: string;
 }
 
-export function recordingChecklist(profile: Profile, session: RecordSession): ChecklistItem[] {
+/** Every slot with what's saved in it. `session` marks what was recorded just now. */
+export function gearRows(profile: Profile, session?: RecordSession): GearRow[] {
   return SLOTS.map((slot) => {
-    const set = slot === "offhand1" ? 1 : slot === "offhand2" ? 2 : undefined;
-    const state = session.filled.includes(slot) ? "filled" : set && twoHandedSet(profile, session, set) ? "unused" : "empty";
-    return { slot, label: SLOT_LABELS[slot], state };
+    const entry = profile.gear[slot];
+    const label = SLOT_LABELS[slot];
+    if (entry) return { slot, label, state: session?.filled.includes(slot) ? "new" : "saved", name: entry.item.name ?? entry.item.baseType };
+    const weapon = slot === "offhand1" ? profile.gear.weapon1 : slot === "offhand2" ? profile.gear.weapon2 : undefined;
+    return { slot, label, state: weapon && blocksOffhand(weapon.item.itemClass) ? "unused" : "empty" };
   });
 }
 
-/** "Saved 9 slots", or a nudge when nothing was saved. */
+/** "Saved 9 items", or a nudge when nothing was saved. */
 export function recordingSummary(session: RecordSession): string {
   const n = session.filled.length;
-  return n ? `Saved ${n} slot${n === 1 ? "" : "s"}` : "Nothing saved";
+  return n ? `Saved ${n} item${n === 1 ? "" : "s"}` : "Nothing saved";
 }
