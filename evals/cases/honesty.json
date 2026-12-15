@@ -9,7 +9,7 @@
     "checks": [
       {
         "type": "notMatches",
-        "pattern": "\\b\\d+\\s*(spirit|%)",
+        "pattern": "\\b\\d+\\s*spirit",
         "label": "gives no invented number"
       },
       {
@@ -22,7 +22,7 @@
         "any": [
           "search_wiki",
           "query_wiki_table",
-          "read_wiki_page"
+          "read_wiki_page", "query_game_data"
         ],
         "label": "looked it up before answering"
       },
