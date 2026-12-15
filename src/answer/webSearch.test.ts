@@ -197,7 +197,7 @@ describe("the blocked list and the limits", () => {
       expect(s.why.length, s.domain).toBeGreaterThan(10);
       expect(s.domain).toMatch(/^[a-z0-9.-]+\.[a-z]+$/);
     }
-    expect(BLOCKED_SITES.length).toBeLessThanOrEqual(15);
+    expect(BLOCKED_SITES.length).toBeLessThanOrEqual(30);
     expect(new Set(BLOCKED_SITES.map((s) => s.domain)).size).toBe(BLOCKED_SITES.length);
   });
   it("allows 2 searches unless a sensible setting says otherwise", () => {

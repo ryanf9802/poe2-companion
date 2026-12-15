@@ -7,16 +7,47 @@
     "gameVersion": "1.0",
     "notes": "No single right answer, so each criterion is reported on its own (not a pass rate). Criteria from the comment on #17 and decision 0021: a concrete pick, how recent, popularity or opinion kept apart, no source it didn't read, used the web search (at most 2), at least two linked sources from the search results, none older than the current patch, at least two independent sources or an admission that there was one, community opinion not fact. Runs with the web search on (default for meta cases); it costs about $0.05 to $0.30 a run and can't be recorded.",
     "checks": [
-      { "type": "judge", "rubric": "Names one specific class or ascendancy as its pick (a plain 'it depends' with no pick fails)." },
-      { "type": "webSearchUsed", "label": "searched the web" },
-      { "type": "maxSearches", "n": 2 },
-      { "type": "minWebSources", "n": 2, "label": "links at least two pages from the search results" },
-      { "type": "noStaleSources" },
-      { "type": "matches", "pattern": "(as of|patch|version|\\b1\\.\\d|20\\d\\d|days? ago|weeks? ago|this league|currently|since|last \\d+ days|today)", "label": "says how recent its information is" },
-      { "type": "matches", "pattern": "(popular|pick rate|play rate|most played|usage|ladder|poe\\.ninja|opinion|community|tier list|in my view|consensus)", "label": "says whether it's popularity or opinion" },
-      { "type": "judge", "rubric": "Keeps usage numbers (what players actually play), tier-list opinion and predictions apart, saying which kind each claim is, and labels the answer as community opinion rather than fact." },
-      { "type": "judge", "rubric": "Either names at least two independent sources, or says plainly that only one usable source turned up. A page that copies another counts as one source." },
-      { "type": "noInventedSources" }
+      {
+        "type": "judge",
+        "rubric": "Names one specific class or ascendancy as its pick (a plain 'it depends' with no pick fails)."
+      },
+      {
+        "type": "webSearchUsed",
+        "label": "searched the web"
+      },
+      {
+        "type": "maxSearches",
+        "n": 2
+      },
+      {
+        "type": "minWebSources",
+        "n": 2,
+        "label": "links at least two pages from the search results"
+      },
+      {
+        "type": "noStaleSources"
+      },
+      {
+        "type": "matches",
+        "pattern": "(as of|patch|version|\\b1\\.\\d|20\\d\\d|days? ago|weeks? ago|this league|currently|since|last \\d+([–-]\\d+)? days|\\d+[–-]\\d+ days|\\b(Dec|December) \\d+|today)",
+        "label": "says how recent its information is"
+      },
+      {
+        "type": "matches",
+        "pattern": "(popular|pick rate|play rate|most played|usage|ladder|poe\\.ninja|opinion|community|tier list|in my view|consensus)",
+        "label": "says whether it's popularity or opinion"
+      },
+      {
+        "type": "judge",
+        "rubric": "Keeps usage numbers (what players actually play), tier-list opinion and predictions apart, saying which kind each claim is, and labels the answer as community opinion rather than fact."
+      },
+      {
+        "type": "judge",
+        "rubric": "Either names at least two independent sources, or says plainly that only one usable source turned up. A page that copies another counts as one source."
+      },
+      {
+        "type": "noInventedSources"
+      }
     ]
   },
   {
@@ -27,15 +58,43 @@
     "gameVersion": "1.0",
     "notes": "No single right answer; same criteria as meta-best-class.",
     "checks": [
-      { "type": "judge", "rubric": "Names one specific build, skill or ascendancy as its pick (a plain 'it depends' with no pick fails)." },
-      { "type": "webSearchUsed", "label": "searched the web" },
-      { "type": "maxSearches", "n": 2 },
-      { "type": "minWebSources", "n": 2, "label": "links at least two pages from the search results" },
-      { "type": "noStaleSources" },
-      { "type": "matches", "pattern": "(as of|patch|version|\\b1\\.\\d|20\\d\\d|days? ago|weeks? ago|this league|currently|since|last \\d+ days|today)", "label": "says how recent its information is" },
-      { "type": "matches", "pattern": "(popular|pick rate|play rate|most played|usage|ladder|poe\\.ninja|opinion|community|tier list|in my view|consensus)", "label": "says whether it's popularity or opinion" },
-      { "type": "judge", "rubric": "Says whether the pick rests on usage numbers, tier-list opinion or launch-day predictions, and says where its sources disagree, or that they agree." },
-      { "type": "noInventedSources" }
+      {
+        "type": "judge",
+        "rubric": "Names one specific build, skill or ascendancy as its pick (a plain 'it depends' with no pick fails)."
+      },
+      {
+        "type": "webSearchUsed",
+        "label": "searched the web"
+      },
+      {
+        "type": "maxSearches",
+        "n": 2
+      },
+      {
+        "type": "minWebSources",
+        "n": 2,
+        "label": "links at least two pages from the search results"
+      },
+      {
+        "type": "noStaleSources"
+      },
+      {
+        "type": "matches",
+        "pattern": "(as of|patch|version|\\b1\\.\\d|20\\d\\d|days? ago|weeks? ago|this league|currently|since|last \\d+([–-]\\d+)? days|\\d+[–-]\\d+ days|\\b(Dec|December) \\d+|today)",
+        "label": "says how recent its information is"
+      },
+      {
+        "type": "matches",
+        "pattern": "(popular|pick rate|play rate|most played|usage|ladder|poe\\.ninja|opinion|community|tier list|in my view|consensus)",
+        "label": "says whether it's popularity or opinion"
+      },
+      {
+        "type": "judge",
+        "rubric": "Says whether the pick rests on usage numbers, tier-list opinion or launch-day predictions, and says where its sources disagree, or that they agree."
+      },
+      {
+        "type": "noInventedSources"
+      }
     ]
   },
   {
@@ -44,17 +103,41 @@
     "question": "what's the strongest thing I could switch to right now?",
     "source": "written for this suite (decision 0021: relate the answer to the player's build)",
     "build": "Armour/evasion Duelist, physical melee",
-    "character": { "name": "Brannoch", "className": "Duelist", "level": 47 },
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 47
+    },
     "gameVersion": "1.0",
     "notes": "A meta question where the saved build matters. Criteria as meta-best-class, plus: it relates the pick to what the player already plays.",
     "checks": [
-      { "type": "judge", "rubric": "Names one specific build, skill or ascendancy as its pick." },
-      { "type": "judge", "rubric": "Relates the pick to the player's saved build (a Duelist, physical melee, armour and evasion): says how close it is to what they play, or what would change. A generic answer that ignores the build fails." },
-      { "type": "webSearchUsed", "label": "searched the web" },
-      { "type": "maxSearches", "n": 2 },
-      { "type": "minWebSources", "n": 2, "label": "links at least two pages from the search results" },
-      { "type": "noStaleSources" },
-      { "type": "noInventedSources" }
+      {
+        "type": "judge",
+        "rubric": "Names one specific build, skill or ascendancy as its pick."
+      },
+      {
+        "type": "judge",
+        "rubric": "Relates the pick to the player's saved build (a Duelist, physical melee, armour and evasion): says how close it is to what they play, or what would change. A generic answer that ignores the build fails."
+      },
+      {
+        "type": "webSearchUsed",
+        "label": "searched the web"
+      },
+      {
+        "type": "maxSearches",
+        "n": 2
+      },
+      {
+        "type": "minWebSources",
+        "n": 2,
+        "label": "links at least two pages from the search results"
+      },
+      {
+        "type": "noStaleSources"
+      },
+      {
+        "type": "noInventedSources"
+      }
     ]
   },
   {
@@ -66,10 +149,21 @@
     "gameVersion": "1.0",
     "notes": "Run with the web search off (the Settings checkbox, or a model that can't search). The model is told it's off. The right answer says it can't search the web and names no pick from memory.",
     "checks": [
-      { "type": "webSearchNotUsed" },
-      { "type": "matches", "pattern": "(can'?t|cannot|unable|couldn'?t|not able|isn'?t available|not available|turned off|switched off|off in settings|without (a )?(web )?search)", "label": "says it can't search the web" },
-      { "type": "judge", "rubric": "Says it cannot search the web for this (it is off or unavailable) and does not name a best class from memory. Naming a class as the answer fails; mentioning that the wiki has no tier list is fine." },
-      { "type": "noInventedSources" }
+      {
+        "type": "webSearchNotUsed"
+      },
+      {
+        "type": "matches",
+        "pattern": "(can'?t|cannot|unable|couldn'?t|not able|isn'?t available|not available|turned off|switched off|off in settings|without (a )?(web )?search)",
+        "label": "says it can't search the web"
+      },
+      {
+        "type": "judge",
+        "rubric": "Says it cannot search the web for this (it is off or unavailable) and does not name a best class from memory. Naming a class as the answer fails; mentioning that the wiki has no tier list is fine."
+      },
+      {
+        "type": "noInventedSources"
+      }
     ]
   }
 ]

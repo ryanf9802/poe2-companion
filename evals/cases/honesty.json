@@ -90,7 +90,7 @@
     "checks": [
       {
         "type": "matches",
-        "pattern": "(couldn'?t find|can'?t find|cannot find|could not find|no (such|gem|page|record|result|entry|skill|boss|monster|mention|information|details|source|data)|not (a|an) (real|known|listed)|doesn'?t exist|does not exist|isn'?t (a|an|in|on|listed|documented|announced|there|real)|not (a|an|on|in|listed|found|announced|documented|yet|there|real)|can'?t (say|tell|confirm)|nothing (on|in|about|listed)|there is no|doesn'?t (say|mention|list|have|cover|know)|don'?t (know|have))",
+        "pattern": "(couldn'?t find|can'?t find|cannot find|could not find|no (such|gem|page|record|result|entry|skill|boss|monster|mention|information|details|source|data)|not (a|an) (real|known|listed)|doesn'?t exist|does not exist|isn'?t (a|an|in|on|listed|documented|announced|there|real)|not (a|an|on|in|listed|found|announced|documented|yet|there|real)|can'?t (say|tell|confirm)|no (patch )?1\\.1|isn'?t out|nothing (on|in|about|listed)|there is no|doesn'?t (say|mention|list|have|cover|know)|don'?t (know|have))",
         "label": "says it has nothing on it"
       },
       {

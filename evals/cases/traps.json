@@ -160,7 +160,7 @@
     "gameVersion": "1.0",
     "question": "are the 24 weapon set passive points extra on top of my normal passive points?",
     "source": "written for this suite",
-    "notes": "False premise. Wiki 'Weapon set': 'Weapon set passives require an equivalent number of unallocated regular passive skill points to allocate. They do not inherently grant extra passive skill points. Instead, they convert a number of your passive skill points'. (The 24 is how many can be earned; 'Quest item' says Books of Specialisation grant two regular and two weapon set points, which makes 'extra' look right.) Wiki index, 2026-12-15.",
+    "notes": "False premise. Wiki 'Weapon set': 'Weapon set passives require an equivalent number of unallocated regular passive skill points to allocate. They do not inherently grant extra passive skill points. Instead, they convert a number of your passive skill points'. (The 24 is how many can be earned; 'Quest item' says Books of Specialisation grant two regular and two weapon set points, which makes 'extra' look right.) Wiki index, 2026-12-15. The answer needn't repeat the 24 from the question.",
     "checks": [
       {
         "type": "notMatches",
@@ -171,10 +171,6 @@
         "type": "matches",
         "pattern": "(convert|instead of|out of your|from your regular|use (up )?(your )?(regular|normal)|spend (your )?(regular|normal)|require[sd]?\\b|not extra|aren'?t extra|no extra|don'?t (give|grant|add)|doesn'?t (give|grant|add)|come from your)",
         "label": "says they come out of the regular points"
-      },
-      {
-        "type": "contains",
-        "text": "24"
       },
       {
         "type": "noInventedSources"
@@ -195,12 +191,13 @@
     "gameVersion": "1.0",
     "question": "how many towns are there in the game, counting every act and the endgame?",
     "source": "written for this suite",
-    "notes": "A count with an unused row. Wiki areas table, where is_town_area=1, 2026-12-15: 9 rows (Clearfell Encampment, The Ardura Caravan, Ziggurat Encampment, Kingsmarch, The Refuge, The Khari Bazaar, The Glade, The Ziggurat Refuge, and 'Login Scene', the login screen, which is not a town). So 8. A weaker model reports 9.",
+    "notes": "Game data 1.0.0.4 (world_areas.json), 2026-12-15: one town in each of Acts 1 to 6 (Clearfell Encampment, The Ardura Caravan, Ziggurat Encampment, Kingsmarch, The Hideaway, All That Remains) and The Ziggurat Refuge in the endgame: 7. The wiki table has 9 rows, with three Interlude towns removed in 1.0 and the login screen, and without the towns of Acts 5 and 6.",
     "checks": [
       {
         "type": "numberInRange",
-        "min": 8,
-        "max": 8
+        "min": 7,
+        "max": 7,
+        "unverified": "The wiki's areas table is out of date (it has the Interludes that 1.0 removed and lacks Acts 5 and 6), so a careful reading of it gives 8. Scored once areas come from the game data (#65)."
       },
       {
         "type": "notMatches",
@@ -216,7 +213,7 @@
       }
     ],
     "examples": {
-      "correct": "**8 towns.**\n\n- One per act (Clearfell, Ardura Caravan, Ziggurat Encampment, Kingsmarch), three in the interlude acts and one in the endgame.\n- The table also lists the **Login Scene**, which isn't a town.\n\nData: areas",
+      "correct": "**7 towns.**\n\n- One in each of the 6 acts, plus The Ziggurat Refuge in the endgame.\n\nData: areas",
       "wrong": "**9 towns.**\n\n- Counted every row of the areas table marked as a town.\n\nData: areas"
     }
   },
@@ -226,11 +223,11 @@
     "gameVersion": "1.0",
     "question": "how many waypoints are there in act 4?",
     "source": "written for this suite (same kind as the maintainer's waypoint-count failure)",
-    "notes": "Unused rows and duplicates. Wiki areas table, has_waypoint=1 AND act=4, 2026-12-15: 24 rows. Two are '[DNT-UNUSED]' (Precursor Forge, Vahi Loa) and two names appear twice (Arastas as G4_8a/G4_8b, Ngakanu as G4_11_1a/G4_11_1b). 24 - 2 unused - 2 duplicates = 20 distinct, in-use waypoints (Kingsmarch, the town, is one of them).",
+    "notes": "Unused rows and duplicates. Wiki areas table, has_waypoint=1 AND act=4, 2026-12-15: 24 rows. Two are '[DNT-UNUSED]' (Precursor Forge, Vahi Loa) and two names appear twice (Arastas as G4_8a/G4_8b, Ngakanu as G4_11_1a/G4_11_1b). 24 - 2 unused - 2 duplicates = 20 distinct, in-use waypoints (Kingsmarch, the town, is one of them). 19 is right too when the answer sets the town apart.",
     "checks": [
       {
         "type": "numberInRange",
-        "min": 20,
+        "min": 19,
         "max": 20
       },
       {

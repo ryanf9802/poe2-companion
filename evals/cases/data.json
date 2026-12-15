@@ -5,7 +5,7 @@
     "question": "how many waypoints are in the game",
     "source": "maintainer report 2026-12-14 (real failure)",
     "gameVersion": "1.0",
-    "notes": "Maintainer: a number near 100. Checked against the wiki's areas table on 2026-12-15: 104 rows with has_waypoint=1 (includes variants), so the range is 85 to 115.",
+    "notes": "Maintainer: a number near 100. Checked against the wiki's areas table on 2026-12-15: 104 rows with has_waypoint=1 (includes variants), so the range is 85 to 115. The game data 1.0.0.4 (world_areas.json) gives about 101 in the campaign, with a different breakdown: the wiki table lacks Acts 5 and 6 (#65).",
     "checks": [
       {
         "type": "numberInRange",
