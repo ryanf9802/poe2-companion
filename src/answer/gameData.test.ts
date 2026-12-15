@@ -120,6 +120,9 @@ describe("answering with the game data", () => {
   });
 
   it("names the game data without a version when it doesn't know it, and never invents a link for it", () => {
+    // A table the game data replaced means the game data; without the tables it is still the wiki's.
+    expect(finishAnswer("**x**\n\nData: areas", undefined, undefined, [], undefined, "1.0.0.4").sources).toEqual([{ title: "Game data 1.0.0.4", url: "" }]);
+    expect(finishAnswer("**x**\n\nData: areas", undefined).sources[0]!.url).toContain("CargoTables/areas");
     expect(finishAnswer("**x**\n\nSources: the game data", undefined).sources).toEqual([{ title: "Game data", url: "" }]);
     // A version the model wrote is its own guess: the app shows its own, or none.
     expect(finishAnswer("**x**\n\nSources: Game data 1.0.0.9", undefined).sources).toEqual([{ title: "Game data", url: "" }]);

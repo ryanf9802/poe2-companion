@@ -9,6 +9,8 @@ import { linkWebSources } from "./webSources";
 
 /** The source the model names for anything it took from the game data. It has no page to link to: it shows the version. */
 export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$/i;
+/** Wiki tables the game data replaces (decision 0022). */
+const REPLACED_TABLE = /^Data:\s*(areas|skill_gems|ascendancy_classes|augments|skills|keywords|passives|ascendancies|uniques|classes)$/i;
 
 export interface FinishedAnswer {
   /** The answer without its sources line. */
@@ -28,14 +30,16 @@ export function finishAnswer(
   gameDataVersion?: string,
 ): FinishedAnswer {
   const split = splitSources(raw);
+  // "Data: areas" is how wiki tables are named; a table the game data has replaced can only mean the game data.
+  const fromGameData = (title: string): boolean => GAME_DATA_SOURCE.test(title) || (!!gameDataVersion && REPLACED_TABLE.test(title));
   const text = split.text;
   // The game data is named as "Game data" and shown with its version, without a link. A web page links to the URL of the search result it names, never to anything the model wrote.
   const sources = linkWebSources(
-    split.sources.filter((s) => !GAME_DATA_SOURCE.test(s.title)),
+    split.sources.filter((s) => !fromGameData(s.title)),
     webResults,
     onSourceDropped,
   );
-  if (split.sources.some((s) => GAME_DATA_SOURCE.test(s.title))) sources.unshift({ title: gameDataVersion ? `Game data ${gameDataVersion}` : "Game data", url: "" });
+  if (split.sources.some((s) => fromGameData(s.title))) sources.unshift({ title: gameDataVersion ? `Game data ${gameDataVersion}` : "Game data", url: "" });
   const components: Record<string, ComponentData> = {};
   if (refLookup) {
     for (const m of findMarkers(text)) {

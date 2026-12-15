@@ -369,6 +369,9 @@ describe("the first search", () => {
 
   it("stays quiet about everyday words that happen to be names, unless the question asks what they are", () => {
     expect(names("is pin worth using on my build")).toEqual([]);
+    // A rule whose name the player only half says.
+    expect(names("how many Kalguuran support gems can I use?")).toEqual(["Kalguuran Support Gem Limit"]);
+    expect(names("how many support gems can I use")).toEqual([]);
     expect(names("does deep cuts stack with bleed")).toEqual([]);
     expect(names("how much spirit do I have")).toEqual([]);
     expect(names("what is pin")).toContain("Pin");

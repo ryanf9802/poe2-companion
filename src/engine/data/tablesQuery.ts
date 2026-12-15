@@ -421,7 +421,32 @@ export class GameTables {
         used += text.length;
       }
     }
+    // Rules have names players don't know ("Kalguuran Support Gem Limit"), so a keyword mostly covered by the question counts too.
+    for (const row of this.nearKeywords(words)) {
+      if (names.length >= maxEntries || names.some((n) => n.table === "keywords" && n.name === row.name)) continue;
+      const text = compactEntry("keywords", row);
+      if (used + text.length > maxChars) continue;
+      parts.push(text);
+      names.push({ table: "keywords", name: String(row.name) });
+      used += text.length;
+    }
     return parts.length ? { text: parts.join("\n"), entries: names, version: this.gameVersion } : undefined;
+  }
+
+  /** Keywords of three or more words, most of them in the question and at least one of those not an everyday word. Best two. */
+  private nearKeywords(question: string[]): Row[] {
+    const asked = new Set(question);
+    return this.tables.keywords
+      .map((row) => {
+        const term = [...new Set(nameTokens(String(row.name)))];
+        const found = term.filter((w) => asked.has(w));
+        const share = found.length / term.length;
+        return { row, score: term.length >= 3 && share >= 0.7 && found.some((w) => w.length > 3 && !EVERYDAY.has(w)) ? share : 0 };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2)
+      .map((x) => x.row);
   }
 }
 
