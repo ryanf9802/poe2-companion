@@ -5,7 +5,10 @@ import { createProfile, setSlot } from "../engine/profile";
 import { answer, finishAnswer, withoutFilterAdvice } from "./pipeline";
 import { systemPromptFor } from "./prompt";
 import { ScriptedProvider } from "./providers/scripted";
-import { makeToolRunner, MARKET_TOOL, runMarketTool, toolsFor } from "./tools";
+import { makeToolRunner, MARKET_TOOL, PRICE_TOOL, runMarketTool, runPriceCheck, toolsFor } from "./tools";
+import { analyzeItem } from "../engine/analyze";
+import { parseItem } from "../engine/item/parse";
+import { PRICE_CURRENCY, PRICE_HELM, PRICE_MAGIC, PRICE_UNIQUE, priceIndex } from "../engine/market/pricefixtures";
 
 const profile = setSlot(createProfile("Me", "Duelist", 64), "helmet", HELMET_TEXT(66, 10), 0);
 const backend = () => ({ index, profile: () => profile, cards: new Map<string, MarketCardData>() });
@@ -72,5 +75,40 @@ describe("what the answer says beside the card", () => {
     expect(withoutFilterAdvice(text)).toBe("**Look for life first.**\n\n[[market:m1]]\n\n- **Life** matters most.\n- Your helmet has **78 life**.");
     expect(withoutFilterAdvice("**Gloves can't roll movement speed.** It only rolls on boots.")).toBe("**Gloves can't roll movement speed.** It only rolls on boots.");
     expect(withoutFilterAdvice("**Start with fire.**\n\n[[market:m1]]\n\nIf nothing shows, drop the life minimum.")).toBe("**Start with fire.**\n\n[[market:m1]]");
+  });
+});
+
+describe("the price_check tool", () => {
+  const report = (text: string) => analyzeItem(parseItem(text), priceIndex);
+  const pb = (text?: string) => ({ index: priceIndex, profile: () => undefined, cards: new Map<string, MarketCardData>(), hovered: () => (text ? report(text) : undefined) });
+
+  it("is offered with the market tool, and takes no input", () => {
+    expect(toolsFor(true).map((t) => t.name)).not.toContain("price_check");
+    expect(toolsFor(true, true).map((t) => t.name)).toContain("price_check");
+    expect(PRICE_TOOL.parameters.properties).toEqual({});
+  });
+
+  it("makes the card, and tells the model it must state no price", async () => {
+    const b = pb(PRICE_HELM);
+    const text = await runPriceCheck(b);
+    expect(text).toContain("[[market:p1]]");
+    expect(text).toMatch(/knows no price: never state, estimate or compare one/);
+    expect(text).toContain("search at least 70");
+    expect(b.cards.get("p1")).toMatchObject({ type: "market", name: "Doom Crown" });
+  });
+
+  it("needs an item, says plainly what can't be checked, and uses the exchange for currency", async () => {
+    await expect(runPriceCheck(pb())).rejects.toThrow(/isn't hovering/);
+    expect(await runPriceCheck(pb(PRICE_MAGIC))).toMatch(/magic item/);
+    expect(await runPriceCheck(pb(PRICE_CURRENCY), async (n, a) => `${a} ${n} = 140 Exalted Orb`)).toContain("3 Divine Orb = 140 Exalted Orb");
+  });
+
+  it("works end to end through the answer pipeline", async () => {
+    const b = pb(PRICE_UNIQUE);
+    const provider = new ScriptedProvider((r) => (r.messages.at(-1)!.role !== "tool" ? { toolCalls: [{ name: "price_check", input: {} }] } : { text: "**Movement speed is what makes it.**\n\n[[market:p1]]" }));
+    const run = makeToolRunner({ wiki: undefined as never, rates: undefined as never, market: b });
+    const r = await answer({ provider, run, tools: toolsFor(false, true), marketCards: b.cards, history: [], question: "what's this worth" });
+    expect(r.components["market:p1"]).toMatchObject({ searchName: "Bramblejack" });
+    expect(provider.requests[0]!.system).toContain("price_check");
   });
 });

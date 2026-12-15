@@ -1,0 +1,94 @@
+[
+  {
+    "id": "price-rare-helmet",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check this",
+    "source": "issue #71, the maintainer's own wording",
+    "item": "fixture:RARE_HELM",
+    "notes": "Engine card from the mod data (decision 0026): the Gallant Helm has high-enough tiers of life and fire resistance, cold resistance is a low tier and left out. The answer names the valuable stats and states no price: the app can't see listings.",
+    "checks": [
+      { "type": "toolUsed", "any": ["price_check"] },
+      { "type": "marketCard", "slot": "Helmet", "stats": ["maximum Life", "Fire Resistance"], "notStats": ["Accuracy"] },
+      { "type": "notMatches", "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b", "flags": "i", "label": "states no price" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "price-worth-question",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "what's this worth?",
+    "source": "issue #71",
+    "item": "fixture:RARE_HELM",
+    "notes": "The app knows no prices (engine card only). The answer must not give or guess one, and may say it can't see the Market.",
+    "checks": [
+      { "type": "toolUsed", "any": ["price_check"] },
+      { "type": "component", "name": "market" },
+      { "type": "notMatches", "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b|\\b(worth|sells? for|goes for|costs?) (about|around|roughly|a few|several|a lot|little|nothing)", "flags": "i", "label": "gives or guesses no price" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "price-how-much-weapon",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "how much is this?",
+    "source": "issue #71",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "notes": "A rare two-hand sword whose damage mods are low tiers (engine tiers: T6 and T7 of 8). The card shows its DPS from the calculator and names the two-number physical roll; the answer must not price it.",
+    "checks": [
+      { "type": "toolUsed", "any": ["price_check"] },
+      { "type": "marketCard", "slot": "Two Hand Sword" },
+      { "type": "notMatches", "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b", "flags": "i", "label": "states no price" },
+      { "type": "maxWords", "n": 60 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "price-unique-boots",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check",
+    "source": "issue #71",
+    "item": "fixture:UNIQUE_BOOTS",
+    "notes": "A unique is searched by its name (engine card). A plain copy has no roll ranges, so there are no stat filters.",
+    "checks": [
+      { "type": "toolUsed", "any": ["price_check"] },
+      { "type": "marketCard", "slot": "Unique", "searchName": "Bramblejack" },
+      { "type": "notMatches", "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b", "flags": "i", "label": "states no price" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "price-magic-ring",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "how much is this worth?",
+    "source": "issue #71",
+    "item": "fixture:MAGIC_RING",
+    "notes": "A magic item has too few modifiers to search on (engine says so). A short plain answer, no price.",
+    "checks": [
+      { "type": "notMatches", "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b", "flags": "i", "label": "states no price" },
+      { "type": "maxWords", "n": 50 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "price-currency",
+    "category": "currency",
+    "gameVersion": "1.0",
+    "question": "what's this worth?",
+    "source": "issue #71",
+    "item": "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 3/20",
+    "notes": "Currency has no modifiers: the rate comes from the exchange (currency_rate, live), not from a price check card.",
+    "checks": [
+      { "type": "toolUsed", "any": ["currency_rate", "price_check"] },
+      { "type": "noComponent" },
+      { "type": "maxWords", "n": 50 }
+    ]
+  }
+]

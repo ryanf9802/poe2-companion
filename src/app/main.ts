@@ -64,13 +64,15 @@ import { profileSummary, type GearEntry, SLOT_LABELS, type SlotId } from "../eng
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
-import { runMarketTool } from "../answer/tools";
+import { runMarketTool, runPriceCheck } from "../answer/tools";
+import { priceCheck, priceHeadline } from "../engine/market";
+import { describeRate } from "../engine/exchange";
 import type { MarketCardData } from "../engine/market";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
 import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, setDataSupports, supportNames, wikiContextFor, wikiReady } from "./wiki";
+import { loadWikiIndex, lookupBackends, setDataSupports, supportNames, wikiContextFor, wikiReady } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { installCrashLogging, log, logDir } from "./log";
@@ -790,11 +792,9 @@ function characterSummary(): string | undefined {
   return profile ? profileSummary(profile) || undefined : undefined;
 }
 
-ipcMain.on("ask", async (event, question: string) => {
-  const id = askId;
-  currentThreadId ??= newThreadId();
-  const threadId = currentThreadId;
-  const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
+/** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
+function answerSender(event: Electron.IpcMainEvent, id: number) {
+  return (payload: { type: string; text?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
     if (payload.type === "start") {
@@ -807,6 +807,47 @@ ipcMain.on("ask", async (event, question: string) => {
     }
     event.sender.send("answer", payload);
   };
+}
+
+/** The price check button (decision 0026): the item in the box as a Market card, from the engine alone. No model, no key. */
+ipcMain.on("priceCheck", async (event) => {
+  const id = askId;
+  const report = currentReport;
+  currentThreadId ??= newThreadId();
+  const threadId = currentThreadId;
+  const send = answerSender(event, id);
+  send({ type: "start" });
+  currentSources = [];
+  if (!report) {
+    send({ type: "error", text: currentGem ? "Gems aren't priced by modifiers. Search the Market for the gem's name and set its level and quality." : "There is no item to price check." });
+    return;
+  }
+  const name = report.item.name ?? report.item.baseType;
+  log("priceCheck", { item: name, rarity: report.item.rarity });
+  let text: string;
+  let components: Record<string, ComponentData> = {};
+  const r = priceCheck(report);
+  if ("card" in r) {
+    text = `**${priceHeadline(r.card)}**\n\n[[market:p1]]`;
+    components = { "market:p1": r.card };
+  } else if ("currency" in r) {
+    try {
+      text = platform.simulated ? "**The exchange isn't available in the app test.**" : `**${describeRate(await lookupBackends().rates.rate(r.currency.name, /^exalted/i.test(r.currency.name) ? "Divine Orb" : "Exalted Orb"), r.currency.amount)}**`;
+    } catch (err) {
+      text = `**Can't reach the currency exchange.** ${err instanceof Error ? err.message : ""}`.trim();
+    }
+  } else text = `**${r.message}**`;
+  send({ type: "final", text, components });
+  log("answer", { priceCheck: true, rows: (components["market:p1"] as { rows?: unknown[] } | undefined)?.rows?.length ?? 0 });
+  if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: `Price check: ${name}`, a: text, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
+  send({ type: "done" });
+});
+
+ipcMain.on("ask", async (event, question: string) => {
+  const id = askId;
+  currentThreadId ??= newThreadId();
+  const threadId = currentThreadId;
+  const send = answerSender(event, id);
   send({ type: "start" });
   currentSources = [];
   const started = Date.now();
@@ -851,6 +892,7 @@ ipcMain.on("ask", async (event, question: string) => {
       onLookup: (label: string) => send({ type: "lookup", text: label }),
       refLookup,
       index,
+      hovered: () => currentReport,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
@@ -859,7 +901,11 @@ ipcMain.on("ask", async (event, question: string) => {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
       const call = takeMarketCall();
-      if (call && index) log("marketFilters", { facts: runMarketTool({ index, profile: getProfile, cards }, call).length });
+      if (call && index) {
+        const { __price, ...input } = call;
+        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => currentReport }) : runMarketTool({ index, profile: getProfile, cards }, input);
+        log("marketFilters", { facts: facts.length, price: !!__price });
+      }
       finished = finishAnswer(raw, refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;

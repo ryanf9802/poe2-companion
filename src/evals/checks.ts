@@ -249,6 +249,7 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       for (const p of spec.notStats ?? []) if (card.rows.some((r) => new RegExp(p, "i").test(r.text))) problems.push(`has a row for ${p}`);
       if (spec.maxPrice && !new RegExp(spec.maxPrice, "i").test(card.maxPrice ?? "")) problems.push(`max price is ${card.maxPrice ?? "none"}`);
       if (spec.noMaxPrice && card.maxPrice) problems.push(`max price is ${card.maxPrice}`);
+      if (spec.searchName && card.searchName?.toLowerCase() !== spec.searchName.toLowerCase()) problems.push(`search name is ${card.searchName ?? "none"}`);
       if (spec.minRows !== undefined && card.rows.length < spec.minRows) problems.push(`${card.rows.length} rows`);
       return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${card.slot}: ${card.rows.map((r) => r.text).join("; ")}` };
     }

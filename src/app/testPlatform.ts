@@ -43,8 +43,8 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   lastPrompt = messages[messages.length - 1]?.text ?? "";
   const next = replies.shift() ?? "**OK.**";
   // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
-  const call = /^@market (\{.*\})\r?\n/.exec(next);
-  marketCall = call ? (JSON.parse(call[1]!) as Record<string, unknown>) : undefined;
+  const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
+  marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
   const text = call ? next.slice(call[0].length) : next;
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));

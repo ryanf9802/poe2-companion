@@ -1,0 +1,312 @@
+import type { ItemReport, ModReport } from "../analyze";
+import { templateOf, textSlots } from "../data/gamedata";
+import type { ParsedMod } from "../item/types";
+import { displayText } from "./catalog";
+import type { MarketCardData, MarketRow } from "./types";
+
+// Decision 0026. A price check turns one item into a Market search that finds comparable items.
+// The game's own Shift+Alt+click filters on everything the item has, at its exact rolls, so it usually finds nothing.
+// Here: a few modifiers that drive value, at or below the item's own roll. Pure: no model, no network, no prices.
+
+export type PriceCheck =
+  | { card: MarketCardData }
+  /** Currency has no modifiers: the caller looks up the exchange rate for `name`. */
+  | { currency: { name: string; amount: number } }
+  /** Something this way of checking can't do, said plainly. */
+  | { message: string };
+
+/** Filters the search starts with. Every filter has to match at once, so more of them find fewer items. */
+export const START_FILTERS = 2;
+/** Filters on the card at all; the rest of the modifiers are listed as left out. */
+export const MAX_FILTERS = 5;
+
+/**
+ * How much a kind of modifier says about what an item is worth, by the words of its text (no game numbers here).
+ * The first pattern that matches decides. Filler modifiers weigh nothing and are left out.
+ */
+const WEIGHTS: Array<[RegExp, number]> = [
+  [/Accuracy Rating|Light Radius|Attribute Requirements|to (Strength|Dexterity|Intelligence)$|Stun Threshold|Life Regeneration|Mana Regeneration|per enemy killed|Gain # (Life|Mana) per|Leech|Flask/i, 0],
+  [/to Level of all|to Level of/i, 5],
+  [/increased Physical Damage|Attack Speed|Cast Speed|Critical Hit Chance|Critical Damage Bonus|Elemental Damage with Attacks/i, 5],
+  [/Movement Speed|Spirit|maximum Life|Skill Speed/i, 4],
+  [/Resistance/i, 3],
+];
+const DEFAULT_WEIGHT = 2;
+
+/** A modifier in the lower half of its tiers says little about the item. */
+function lowTier(tier: number, count: number): boolean {
+  return (count - tier + 1) / count < 0.5;
+}
+
+const SINGLE_ELEMENT = /\bto (fire|cold|lightning) resistance$/i;
+const round = (n: number): number => Math.round(n * 100) / 100;
+
+interface Line {
+  /** What to type in the Market: the mod's text with #. */
+  text: string;
+  key: string;
+  value?: number;
+  /** The range the line rolled in, from the game data's tier (or the copy, for a unique). */
+  range?: [number, number];
+  /** The next tier down, for loosening. */
+  lowerTierMin?: number;
+  tier: number;
+  tierCount: number;
+  twoNumbers: boolean;
+  /** The roll as written, for a line with two numbers. */
+  shown: string;
+}
+
+const words = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/** The lines of one modifier that can be searched, or named when they have two numbers. */
+function linesOf(r: ModReport): Line[] {
+  const m: ParsedMod = r.mod;
+  const copied = [m.text, ...(m.extraLines ?? [])];
+  const match = r.match;
+  const defLines = match ? match.def.text.split("\n").map((l) => l.trim()) : [];
+  const lower = match ? match.ladder[match.tier] : undefined;
+  const lowerLines = lower ? lower.text.split("\n").map((l) => l.trim()) : [];
+  return copied.map((line, i) => {
+    const key = templateOf(line);
+    const slots = textSlots(line);
+    const def = defLines.find((d) => templateOf(d) === key) ?? defLines[i];
+    const defSlots = def ? textSlots(def) : [];
+    const lowerDef = lowerLines.find((d) => templateOf(d) === key);
+    const lowerSlots = lowerDef ? textSlots(lowerDef) : [];
+    const tier = match?.tier ?? 0;
+    const tierCount = match?.tierCount ?? 0;
+    const single = slots.length === 1;
+    // A unique has no tiers: the copy's own range, when it showed one (Ctrl+Alt+C).
+    const copyRange = i === 0 && single ? m.ranges[0] : undefined;
+    const range: [number, number] | undefined = single ? (defSlots.length === 1 ? defSlots[0] : copyRange ?? undefined) : undefined;
+    return {
+      text: displayText(def ?? line),
+      key,
+      ...(single ? { value: slots[0]![0] } : {}),
+      ...(range ? { range } : {}),
+      ...(lowerSlots.length === 1 ? { lowerTierMin: lowerSlots[0]![0] } : {}),
+      tier,
+      tierCount,
+      twoNumbers: slots.length > 1,
+      shown: words(line),
+    };
+  });
+}
+
+function weightOf(text: string): number {
+  return WEIGHTS.find(([re]) => re.test(text))?.[1] ?? DEFAULT_WEIGHT;
+}
+
+const FACT_NUMBER = (n: number): string => String(Math.round(n * 10) / 10);
+
+function factsOf(report: ItemReport): string[] {
+  const facts: string[] = [];
+  const w = report.weapon?.modeled;
+  if (w) {
+    const split = w.elementalDps > 0 ? `physical ${FACT_NUMBER(w.physicalDps)} and elemental ${FACT_NUMBER(w.elementalDps)}` : "all physical";
+    facts.push(`${FACT_NUMBER(w.totalDps)} DPS (${split}), ${w.attacksPerSecond} attacks per second`);
+  }
+  const d = report.defence?.modeled;
+  if (d) {
+    const parts = [d.armour && `${d.armour} armour`, d.evasion && `${d.evasion} evasion`, d.energyShield && `${d.energyShield} energy shield`].filter(Boolean);
+    if (parts.length) facts.push(parts.join(", "));
+  }
+  return facts;
+}
+
+const label = (item: ItemReport["item"]): string => item.name ?? item.baseType;
+
+/**
+ * The rule. For each searchable modifier line of a rare item:
+ * - the minimum is the lower bound of the tier it rolled in (so an item that rolled the same tier or better matches, and never one below the item's own roll);
+ * - its value is the weight of its kind (life, speed, skill levels and weapon damage over resistances over the rest, filler nothing) times how high its tier is (T1 = 1, falling to 0 at the bottom of the ladder);
+ * - low tiers (lower half of the ladder) and filler are left out, but named;
+ * - the best two start the search, up to three more wait under "Too many results? Add:";
+ * - of several elemental resistances only the best starts the search, and a total of all of them is offered as one filter (wording unverified).
+ */
+export function priceCheck(report: ItemReport): PriceCheck {
+  const item = report.item;
+  const name = label(item);
+  if (item.rarity === "Gem") return { message: "Gems aren't priced by modifiers. Search the Market for the gem's name and set its level and quality." };
+  if (/currency/i.test(item.rarity) || /Stackable Currency/i.test(item.itemClass)) {
+    const stack = Number(/^\d+/.exec(item.properties["Stack Size"] ?? "")?.[0] ?? 1);
+    return { currency: { name: item.name ?? item.baseType, amount: stack > 0 ? stack : 1 } };
+  }
+  if (item.unidentified) return { message: "Unidentified: its modifiers aren't known yet, so there is nothing to search by. Identify it first." };
+  if (item.rarity === "Normal") return { message: "A normal item has no modifiers. Search by its base type only if the base itself is rare or high level." };
+  if (item.rarity === "Magic") return { message: "A magic item has too few modifiers to search on. Only its base type and one or two modifiers tell it apart, and that is rarely worth a search." };
+
+  const notes: string[] = [];
+  if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
+  if (item.mods.some((m) => m.unrevealed)) notes.push("A hidden (unrevealed) modifier isn't searched.");
+
+  const base = { type: "market" as const, name, gameVersion: report.gameVersion, notes, loosen: [] as string[] };
+  const facts = factsOf(report);
+
+  if (item.rarity === "Unique") return uniqueCard(report, base, facts);
+
+  if (!report.base) return { message: `This kind of item isn't in the game data (${item.baseType}), so its tiers can't be read.` };
+
+  const lines: Array<Line & { mod: ModReport }> = [];
+  for (const r of report.mods) {
+    const k = r.mod.kind;
+    if (r.mod.unrevealed || (k !== "explicit" && k !== "fractured" && k !== "crafted" && k !== "desecrated")) continue;
+    for (const l of linesOf(r)) lines.push({ ...l, mod: r });
+  }
+
+  const twoNumber: string[] = [];
+  const leftOutAll: string[] = [];
+  const leftOut = { push: (t: string): void => void (leftOutAll.includes(t) || leftOutAll.push(t)) };
+  const candidates: Array<Line & { mod: ModReport; score: number }> = [];
+  for (const l of lines) {
+    if (l.twoNumbers) {
+      twoNumber.push(`${l.shown}${l.tierCount ? ` (T${l.tier} of ${l.tierCount})` : ""}`);
+      continue;
+    }
+    if (l.value === undefined) continue;
+    if (!l.tierCount || !l.range) {
+      leftOut.push(`${displayText(l.shown)} (tier not found in the game data)`);
+      continue;
+    }
+    const weight = weightOf(l.text);
+    if (weight === 0) {
+      leftOut.push(`${l.text} (filler)`);
+      continue;
+    }
+    if (lowTier(l.tier, l.tierCount)) {
+      leftOut.push(`${l.text} (T${l.tier} of ${l.tierCount}, low tier)`);
+      continue;
+    }
+    candidates.push({ ...l, score: weight * ((l.tierCount - l.tier + 1) / l.tierCount) });
+  }
+  candidates.sort((a, b) => b.score - a.score);
+
+  // Of several single elemental resistances, the best starts the search; a total covers them all. The others wait behind the rest.
+  const resists = candidates.filter((c) => SINGLE_ELEMENT.test(c.text));
+  const final = [...candidates.filter((c) => !SINGLE_ELEMENT.test(c.text) || c === resists[0]), ...resists.slice(1)];
+
+  const rows: MarketRow[] = final.slice(0, MAX_FILTERS).map((c, i) => ({
+    text: c.text,
+    min: Math.min(c.range![0], c.value!),
+    need: i < START_FILTERS ? "must" : "nice",
+    current: c.value!,
+    basis: "item",
+    top: c.range![1],
+    tier: c.tier,
+    tierCount: c.tierCount,
+    range: c.range!,
+  }));
+  for (const c of final.slice(MAX_FILTERS)) leftOut.push(`${c.text} (T${c.tier} of ${c.tierCount}, fewer filters work better)`);
+
+  const pseudoParts = candidates.filter((c) => SINGLE_ELEMENT.test(c.text));
+  const pseudo = pseudoParts.length >= 2 ? { text: "total Elemental Resistance", min: round(pseudoParts.reduce((s, c) => s + Math.min(c.range![0], c.value!), 0)) } : undefined;
+
+  if (!rows.length) notes.push("No modifier in the top half of its tiers, so there is little to search on beyond the base type.");
+
+  const loosen: string[] = [];
+  const musts = final.slice(0, START_FILTERS);
+  const lowerable = musts.filter((c) => c.lowerTierMin !== undefined && c.lowerTierMin < Math.min(c.range![0], c.value!));
+  if (lowerable.length) {
+    const c = lowerable[lowerable.length - 1]!;
+    loosen.push(`Lower "${c.text}" to ${c.lowerTierMin}`);
+  }
+  if (musts.length > 1) loosen.push(`Drop "${musts[musts.length - 1]!.text}"`);
+  if (item.corrupted) loosen.push("Allow uncorrupted items");
+
+  return {
+    card: {
+      ...base,
+      slot: report.base ? report.base.itemClass : item.itemClass,
+      category: report.base.itemClass,
+      base: { label: item.baseType, from: "this item" },
+      ...(facts.length ? { facts } : {}),
+      rows,
+      ...(leftOutAll.length ? { leftOut: leftOutAll } : {}),
+      ...(twoNumber.length ? { twoNumber } : {}),
+      ...(pseudo ? { pseudo } : {}),
+      loosen,
+    },
+  };
+}
+
+type CardBase = Pick<MarketCardData, "type" | "name" | "gameVersion" | "notes" | "loosen">;
+
+/** A unique is searched by name. Only a roll that is well up its range, with its range known (Ctrl+Alt+C), is worth a filter. */
+function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceCheck {
+  const item = report.item;
+  const rows: MarketRow[] = [];
+  const leftOut: string[] = [];
+  const twoNumber: string[] = [];
+  const rolls: Array<{ text: string; value: number; range: [number, number]; share: number }> = [];
+  for (const m of item.mods) {
+    if (m.kind === "implicit" || m.kind === "rune" || m.kind === "enchant" || m.unrevealed) continue;
+    const lines = [m.text, ...(m.extraLines ?? [])];
+    lines.forEach((line, i) => {
+      const slots = textSlots(line);
+      if (slots.length > 1) {
+        twoNumber.push(words(line));
+        return;
+      }
+      const range = i === 0 && slots.length === 1 ? m.ranges[0] : undefined;
+      if (slots.length !== 1 || !range || range[0] === range[1]) return;
+      const value = slots[0]![0];
+      rolls.push({ text: displayText(line), value, range, share: (value - range[0]) / (range[1] - range[0]) });
+    });
+  }
+  // Only rolls in the upper half of their range raise the item above another copy of it.
+  const good = rolls.filter((r) => r.share >= 0.5).sort((a, b) => b.share - a.share).slice(0, START_FILTERS);
+  for (const r of good) {
+    // Halfway between the bottom of the range and the roll, rounded down: copies at least that good match.
+    const min = Math.floor(r.range[0] + (r.value - r.range[0]) / 2);
+    rows.push({ text: r.text, min, need: "must", current: r.value, basis: "item", top: r.range[1], tier: 0, tierCount: 0, range: r.range });
+  }
+  for (const r of rolls) if (!good.includes(r)) leftOut.push(`${r.text} (rolled ${r.value} of ${r.range[0]}\u2013${r.range[1]}, not high enough to matter)`);
+  if (!rolls.length && !item.advanced) base.notes.push("Copy it with Ctrl+Alt+C to see each roll's range: then the best rolls can be added as filters.");
+  const loosen = rows.length ? [`Drop "${rows[rows.length - 1]!.text}"`] : [];
+  return {
+    card: {
+      ...base,
+      slot: "Unique",
+      category: report.base?.itemClass ?? item.itemClass,
+      searchName: item.name ?? item.baseType,
+      base: { label: item.baseType, from: "this item" },
+      ...(facts.length ? { facts } : {}),
+      rows,
+      ...(leftOut.length ? { leftOut } : {}),
+      ...(twoNumber.length ? { twoNumber } : {}),
+      loosen,
+    },
+  };
+}
+
+/** The card as plain text for the model, with the rule that it never gives a price. */
+export function priceFacts(c: MarketCardData, id: string): string {
+  const out: string[] = [];
+  out.push(`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`);
+  out.push("The app can't see the Market, so it knows no price: never state, estimate or compare one, and never say what is for sale.");
+  if (c.searchName) out.push(`A unique: search by its name "${c.searchName}".`);
+  for (const f of c.facts ?? []) out.push(`Item: ${f}.`);
+  for (const r of c.rows) {
+    const range = r.range ? `, rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : "";
+    out.push(`- ${r.text}: search at least ${r.min}${r.tierCount ? ` (T${r.tier} of ${r.tierCount})` : ""}${range}; ${r.need === "must" ? "valuable, a starting filter" : "valuable, added only when there are too many results"}`);
+  }
+  if (c.pseudo) out.push(`A total "${c.pseudo.text}" of at least ${c.pseudo.min} covers the resistances (wording not verified; the card says so).`);
+  for (const t of c.twoNumber ?? []) out.push(`Rolls with two numbers, so no minimum: ${t}. Valuable if high; the card names it.`);
+  for (const l of c.leftOut ?? []) out.push(`Filler or low tier, left out: ${l}`);
+  for (const n of c.notes) out.push(`Note: ${n}`);
+  return out.join("\n");
+}
+
+/** The sentence a price check of something that has no card gives, for the model. */
+export function priceMessageFacts(message: string): string {
+  return `${message}\nSay this in one short line. The app knows no prices.`;
+}
+
+/** The bold line over a price check card when no model wrote one. States no price. */
+export function priceHeadline(c: MarketCardData): string {
+  if (c.searchName) return c.rows.length ? `Search "${c.searchName}" by name, then add its best roll.` : `Search "${c.searchName}" by name.`;
+  const starts = c.rows.filter((r) => r.need === "must").map((r) => r.text.replace(/[+#%]/g, "").replace(/\s+/g, " ").trim().replace(/^to /i, ""));
+  if (!starts.length) return "Nothing stands out to search on.";
+  return `Start with ${starts.join(" and ")}.`;
+}

@@ -135,6 +135,8 @@ describe("checks", () => {
     expect((await check({ type: "marketCard", notStats: ["Life"] }, m)).ok).toBe(false);
     expect((await check({ type: "marketCard", noMaxPrice: true }, m)).ok).toBe(false);
     expect((await check({ type: "marketCard", slot: "Ring" }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", searchName: "Bramblejack" }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", searchName: "bramblejack" }, subject({ components: { "market:p1": { ...card, searchName: "Bramblejack" } } }))).ok).toBe(true);
     expect((await check({ type: "marketCard" }, subject())).ok).toBe(false);
     expect((await check({ type: "maxWords", n: 3 }, subject({ text: "one two three four" }))).ok).toBe(false);
     expect((await check({ type: "maxWords", n: 3 }, subject({ text: "one two\n\n[[item:hovered]]" }))).ok).toBe(true);

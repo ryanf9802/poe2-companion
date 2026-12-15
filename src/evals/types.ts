@@ -49,7 +49,7 @@ export type CheckSpec = Base &
      * The Market card the answer placed (decision 0025): for this slot, with a row matching each pattern in `stats`
      * (case-insensitive, against the row's text), none matching `notStats`, and the max price the player gave.
      */
-    | { type: "marketCard"; slot?: string; stats?: string[]; notStats?: string[]; maxPrice?: string; noMaxPrice?: boolean; minRows?: number }
+    | { type: "marketCard"; slot?: string; stats?: string[]; notStats?: string[]; maxPrice?: string; noMaxPrice?: boolean; minRows?: number; searchName?: string }
     | { type: "noComponent" }
     | { type: "maxWords"; n: number }
     /** The sources line names at least one of these pages (or tables, "Data: areas"). */

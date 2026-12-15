@@ -6,7 +6,7 @@ import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
-import { runGameData, runMarketTool, toolsFor, type ToolRunner } from "../answer/tools";
+import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
 import type { MarketCardData } from "../engine/market";
 import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
@@ -181,7 +181,13 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, () => ctx.profile))
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, profile: () => ctx.profile, cards }, call.input ?? {}))
-        : wikiTools(call);
+        : call.name === "price_check"
+          ? runPriceCheck({ index: cfg.env.index, profile: () => ctx.profile, cards, hovered: () => ctx.report }, (name, amount) => rateText(name, amount))
+          : wikiTools(call);
+  const rateText = async (name: string, amount: number): Promise<string> => {
+    const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
+    return wikiTools({ id: "price", name: "currency_rate", input: { have: name, want: other, amount } });
+  };
   const budget = new Budget(cfg.maxCost, () => cfg.judge?.cost() ?? 0);
   const providers = new Map<string, Provider>();
   const providerOf = (m: ModelInfo): Provider => {

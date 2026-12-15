@@ -12,12 +12,15 @@ export interface MarketRow {
   /** Which slot `current` is from, when it isn't the only candidate ("Ring 2"). */
   currentSlot?: string;
   /** Where `min` came from: the tier rule, the player's own item (min is one step above it), or "capped": the player's item is already at the top of what their level can have. */
-  basis: "tier" | "yours" | "capped";
+  basis: "tier" | "yours" | "capped" | "item";
   /** The best a character of this level can roll, for the card's "up to". */
   top: number;
   /** Tier of the lowest roll the minimum accepts, T1 being the best on the base. */
   tier: number;
+  /** 0 when the stat has no tiers (a unique's roll). */
   tierCount: number;
+  /** A price check (basis "item"): the item's own roll is `current`; this is the range it rolled in, when the copy showed it. */
+  range?: [number, number];
 }
 
 export interface MarketPseudo {
@@ -40,7 +43,17 @@ export interface MarketCardData {
   base?: { label: string; from: string };
   /** The player's own words, passed through. The app never checks a price. */
   maxPrice?: string;
+  /** Set for a price check (decision 0026): the item's name or base type, for the card's title. */
+  name?: string;
+  /** A price check of a unique: the name to search for. */
+  searchName?: string;
+  /** Plain facts about the item to show above the rows: its DPS, its defences. */
+  facts?: string[];
   rows: MarketRow[];
+  /** Modifiers left out on purpose (low tier, filler, tier unknown), each with the reason. */
+  leftOut?: string[];
+  /** Rolls with two numbers ("Adds # to # Physical Damage"): they roll, but a filter needs one minimum, so they are named here. */
+  twoNumber?: string[];
   pseudo?: MarketPseudo;
   /** What to change first when nothing is found, best first. */
   loosen: string[];

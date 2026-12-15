@@ -8,6 +8,7 @@ import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
 import { playerModel, resolveModel } from "../answer/models";
+import type { ItemReport } from "../engine/analyze";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { MarketCardData } from "../engine/market";
 import { makeToolRunner, toolsFor } from "../answer/tools";
@@ -41,6 +42,8 @@ export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "q
   gameVersion?: string;
   /** The modifier data. Without it the Market card (decision 0025) isn't offered. */
   index?: GameDataIndex;
+  /** The item the player is hovering, for a price check. */
+  hovered?: () => ItemReport | undefined;
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -63,7 +66,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!o.facts, failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, index, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, hovered, ...rest } = o;
     void _gameVersion;
     const marketCards = new Map<string, MarketCardData>();
     const result = await answer({
@@ -77,7 +80,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards } }),
+      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards, hovered } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,

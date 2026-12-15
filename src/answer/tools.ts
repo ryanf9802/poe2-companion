@@ -2,7 +2,8 @@ import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
 import { describeRate, type ExchangeRates } from "../engine/exchange";
-import { marketFacts, marketClasses, planMarket, type MarketCardData } from "../engine/market";
+import type { ItemReport } from "../engine/analyze";
+import { marketFacts, marketClasses, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
 import { findSkill, type Profile } from "../engine/profile";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
@@ -143,9 +144,17 @@ export const MARKET_TOOL: ToolDef = {
   },
 };
 
+export const PRICE_TOOL: ToolDef = {
+  name: "price_check",
+  description:
+    "Price check of the item the player is hovering: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes no input. " +
+    "It never knows what anything costs or what is for sale. You may say which stats make the item valuable and which are filler, from the result, never a price.",
+  parameters: { type: "object", properties: {} },
+};
+
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
 export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL] : [])];
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -156,6 +165,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
   if (name === "market_filters") return "Working out the Market filters";
+  if (name === "price_check") return "Checking the item's modifiers";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
@@ -182,6 +192,20 @@ export interface MarketBackend {
   profile: () => Profile | undefined;
   /** The cards this answer's tool calls made, by the id the marker names. */
   cards: Map<string, MarketCardData>;
+  /** The item the player is hovering, for a price check. */
+  hovered?: () => ItemReport | undefined;
+}
+
+/** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
+export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>): Promise<string> {
+  const report = backend.hovered?.();
+  if (!report) throw new Error("The player isn't hovering an item, so there is nothing to price check.");
+  const r = priceCheck(report);
+  if ("message" in r) return priceMessageFacts(r.message);
+  if ("currency" in r) return priceMessageFacts(currency ? await currency(r.currency.name, r.currency.amount) : "Currency isn't checked this way: use currency_rate.");
+  const id = `p${backend.cards.size + 1}`;
+  backend.cards.set(id, r.card);
+  return priceFacts(r.card, id);
 }
 
 /** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */
@@ -240,6 +264,13 @@ export function makeToolRunner({ wiki, rates, tables, profile, notes, market }: 
         const opt = (key: string) => (typeof input[key] === "string" && input[key] ? (input[key] as string) : undefined);
         const q: TableQuery = { table: need("table"), fields: need("fields"), where: opt("where"), group_by: opt("group_by"), order_by: opt("order_by"), limit: typeof input.limit === "number" ? input.limit : undefined };
         return wiki.table(q);
+      }
+      case "price_check": {
+        if (!market) throw new Error("The modifier data isn't loaded on this PC.");
+        return runPriceCheck(market, async (name, amount) => {
+          const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
+          return describeRate(await rates.rate(name, other), amount);
+        });
       }
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");

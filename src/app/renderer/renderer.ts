@@ -117,12 +117,21 @@ function compareHtml(d: CompareData): string {
 /** What the row says about the player's own item, and where the minimum came from. */
 function marketNote(r: MarketRow): string {
   const own = r.current === undefined ? "" : r.current === 0 ? `${r.currentSlot ?? "yours"}: none` : `${r.currentSlot ?? "yours"}: ${r.current}`;
+  if (r.basis === "item") {
+    // A price check: the item's own roll, and the range or tier it came from.
+    const where = r.range ? `rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : `rolled ${r.current}`;
+    return [where, r.tierCount ? `T${r.tier} of ${r.tierCount}` : ""].filter(Boolean).join(" \u00b7 ");
+  }
   const why = r.basis === "capped" ? "yours is at the top for your level" : r.basis === "yours" ? "one above yours" : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;
   return [why, own].filter(Boolean).join(" \u00b7 ");
 }
 
 /** The Market card: every number is the engine's. A Copy button puts the stat text on the clipboard; nothing is typed in the game. */
 function marketHtml(d: MarketCardData): string {
+  const named = d.searchName
+    ? `<div class="mkt-name"><button class="mcopy" data-copy="${esc(d.searchName)}" title="Copy, then paste into the Market's item name search">Copy</button><span>Search by name: <b>${esc(d.searchName)}</b></span></div>`
+    : "";
+  const facts = d.facts?.length ? `<div class="mkt-facts">${d.facts.map(esc).join(" \u00b7 ")}</div>` : "";
   const head = [
     `<span><b>${esc(d.category)}</b></span>`,
     d.base ? `<span>${esc(d.base.label)}</span>` : "",
@@ -139,8 +148,12 @@ function marketHtml(d: MarketCardData): string {
     ? `<div class="mkt-line">Or one filter: <button class="mcopy" data-copy="${esc(d.pseudo.text)}">Copy</button> <b>${esc(d.pseudo.text)}</b> \u2265 ${d.pseudo.min} (counts any mix; the Market's wording isn't verified)</div>`
     : "";
   const loosen = d.loosen.length ? `<div class="mkt-line"><b>No results?</b> ${d.loosen.map(esc).join(" \u00b7 ")}</div>` : "";
+  const two = d.twoNumber?.length
+    ? `<div class="mkt-line"><b>Also rolls, no minimum</b> (two numbers: add it by name without a value, higher is better): ${d.twoNumber.map(esc).join("; ")}</div>`
+    : "";
+  const left = d.leftOut?.length ? `<div class="mkt-line"><b>Left out:</b> ${d.leftOut.map(esc).join("; ")}</div>` : "";
   const notes = d.notes.map((n) => `<div class="mkt-line">${esc(n)}</div>`).join("");
-  return `<div class="mkt"><div class="mkt-head">${head}</div><div class="mkt-rows">${rows}</div>${pseudo}${loosen}${notes}</div>`;
+  return `<div class="mkt">${named}<div class="mkt-head">${head}</div>${facts}<div class="mkt-rows">${rows}</div>${two}${pseudo}${loosen}${left}${notes}</div>`;
 }
 
 function componentHtml(d: ComponentData): string {
@@ -218,7 +231,7 @@ function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
 
 // ---------- the question box ----------
 
-const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+," };
+const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+,", price: "Ctrl+P" };
 
 function renderChip(): void {
   const slot = document.getElementById("chipSlot");
@@ -239,6 +252,9 @@ function renderChip(): void {
     };
   }
   updatePlaceholder();
+  // A price check is for the item in the box, before anything has been asked about something else.
+  const price = document.getElementById("qPrice");
+  if (price) price.hidden = !chip;
 }
 
 function updatePlaceholder(): void {
@@ -254,7 +270,7 @@ function renderAsk(): void {
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
   content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear and gems${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear and gems${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
     ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
@@ -263,6 +279,7 @@ function renderAsk(): void {
   $("qHist").onclick = () => void openHistoryView();
   $("qGear").onclick = () => window.panel.openGear();
   $("qSettings").onclick = () => openSettingsView();
+  $("qPrice").onclick = () => priceCheck();
   document.getElementById("toSettings")?.addEventListener("click", openSettingsView);
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
@@ -376,6 +393,24 @@ function offerBuild(question: string): void {
   box.innerHTML = `<button class="linkbtn" id="saveAsBuild">Save as my build?</button>`;
   streamingEl.parentElement.appendChild(box);
   $("saveAsBuild").onclick = () => openBuildInput("buildOffer", question);
+}
+
+/** Price check of the item in the box: the main process answers with a Market card, no model involved. */
+function priceCheck(): void {
+  if (!thread || !chip) return;
+  document.getElementById("peek")?.remove();
+  const q = `Price check: ${chip.name}`;
+  noteQuestion(q);
+  const block = document.createElement("div");
+  block.className = "qa";
+  block.innerHTML = `<div class="q">${esc(q)}</div><div class="a">\u2026</div>`;
+  thread.appendChild(block);
+  streamingEl = block.querySelector(".a") as HTMLElement;
+  streamingText = "";
+  streamingComponents = undefined;
+  renderChip();
+  window.panel.priceCheck();
+  thread.scrollTop = thread.scrollHeight;
 }
 
 function submit(question: string): void {
@@ -976,7 +1011,7 @@ document.addEventListener("keydown", (e) => {
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey && !recordingActive) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => openSettingsView() : undefined;
+    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => openSettingsView() : k === "p" && view === "ask" && chip ? () => priceCheck() : undefined;
     if (run) {
       e.preventDefault();
       run();
