@@ -32,11 +32,17 @@ An in-game overlay for Path of Exile 2 that answers questions in a few seconds. 
 2. **Claim it:** assign yourself, swap the label to `status:in-progress`, and comment with a short plan.
 3. **Branch** from `main` as `<issue-number>-<short-slug>`, e.g. `12-weapon-dps-calc`. One issue per branch and per PR.
 4. **Work in small steps.** At meaningful points (a decision made, a dead end, a surprise), add a short checkpoint comment to the issue. If your session ends unexpectedly, the next contributor continues from the thread.
-5. **Verify** with `npm run check` (lint, typecheck, tests) before opening a PR. *(The tooling doesn't exist yet; this becomes true with the first code PR.)*
+5. **Verify** with `npm run check` (lint, typecheck, tests) before opening a PR. CI runs the same command.
 6. **Open a PR** whose body includes `Closes #<number>`, and fill in the template. If behaviour or a design decision changed, update or add a decision record in the same PR.
 7. **Hand off.** End with a comment on the issue: what's done, what isn't, and anything the next person should know.
 
 **Stop and ask** when a choice is the maintainer's to make: product direction, spending money, anything public-facing, data licensing, or an ambiguous requirement. Label the issue `status:needs-human` and ask one specific question in a comment. Don't guess and carry on.
+
+## Setup
+
+1. Install Node.js LTS (22 or newer).
+2. `npm ci`
+3. `npm run check`
 
 ## Labels
 
