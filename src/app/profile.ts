@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { copyFile, open, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gemFacts } from "../engine/gem/describe";
 import { parseGem } from "../engine/gem/parse";
@@ -40,7 +40,9 @@ import {
   type RecordSession,
   type SlotId,
 } from "../engine/profile";
+import { LogTail } from "./logTail";
 import { log } from "./log";
+import { feedPlace } from "./place";
 import type { Platform } from "./platform";
 import { supportNames } from "./wiki";
 
@@ -77,12 +79,11 @@ export interface RecordingInfo {
 
 const file = (): string => path.join(app.getPath("userData"), "profile.json");
 
-/** Bytes read from the end of the log on startup, and the most read in one refresh. Client.txt can be gigabytes. */
-const TAIL_BYTES = 4 * 1024 * 1024;
+/** The log is read from its last 4 MB on startup, then only what was appended. Client.txt can be gigabytes. */
+const tail = new LogTail();
 
 let profile: Profile | undefined;
 let logPath: string | undefined;
-let logOffset = -1; // -1: not read yet
 
 export function getProfile(): Profile | undefined {
   return profile;
@@ -148,37 +149,24 @@ export async function findLogPath(): Promise<string | undefined> {
  * Read new character lines from the log. Reads only what was appended since the last call (or the last
  * few MB at startup), so it's cheap enough to run on every hotkey press. No timers.
  */
-export async function refreshFromLog(): Promise<void> {
+export function refreshFromLog(): Promise<void> {
+  // One read at a time: two overlapping reads would take in the same lines twice.
+  refreshing = refreshing.then(readLog, readLog);
+  return refreshing;
+}
+let refreshing: Promise<void> = Promise.resolve();
+
+async function readLog(): Promise<void> {
   try {
     logPath ??= await findLogPath();
     if (!logPath) return;
-    const size = (await stat(logPath)).size;
-    let start = logOffset;
-    if (start < 0 || start > size) start = Math.max(0, size - TAIL_BYTES); // first read, or the log was reset
-    else if (size - start > TAIL_BYTES) start = size - TAIL_BYTES;
-    if (size === start) {
-      logOffset = size;
-      return;
-    }
-    const fh = await open(logPath, "r");
-    let text: string;
-    try {
-      const buf = Buffer.alloc(size - start);
-      const { bytesRead } = await fh.read(buf, 0, buf.length, start);
-      text = buf.subarray(0, bytesRead).toString("utf8");
-    } finally {
-      await fh.close();
-    }
-    // Only whole lines: leave a half-written last line for the next read.
-    const end = text.lastIndexOf("\n");
-    if (end < 0) {
-      logOffset = start;
-      return;
-    }
-    const complete = text.slice(0, end + 1);
-    logOffset = start + Buffer.byteLength(complete);
+    // Whole lines only (a half-written last line waits), and a log that was truncated or replaced is read again from its tail.
+    const read = await tail.read(logPath);
+    if (!read) return;
+    await feedPlace(read, tail, logPath);
+    if (!read.text) return;
     const before = profile;
-    profile = applyLogEvents(profile, parseLogText(complete));
+    profile = applyLogEvents(profile, parseLogText(read.text));
     if (profile !== before) {
       if (profile?.character?.name !== before?.character?.name) log("character", { from: before?.character?.name ?? null, to: profile?.character?.name ?? null, gear: gearCount() });
       await persist();
@@ -220,7 +208,7 @@ export function whoLabel(): string | undefined {
 export async function notMe(): Promise<void> {
   if (!profile) return;
   profile = notMyCharacter(profile);
-  logOffset = -1;
+  tail.forget();
   await persist();
   await refreshFromLog();
 }

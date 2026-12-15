@@ -13,7 +13,7 @@ import { analyzeText, comparisonFacts, gearSlotIds, itemTerms, makeRefLookup } f
 import { appendCost, readCosts } from "./costLog";
 import { makeRecord } from "./cost";
 import { AnswerError, answer, finishAnswer } from "./pipeline";
-import { buildMessages, SYSTEM_PROMPT } from "./prompt";
+import { buildMessages, SYSTEM_PROMPT, systemPromptFor } from "./prompt";
 import { ScriptedProvider } from "./providers/scripted";
 import { resolveModel } from "./models";
 import { NO_USAGE } from "./types";
@@ -89,7 +89,7 @@ describe("answer", () => {
     expect(r.rounds).toBe(2);
     expect(r.lookups).toHaveLength(1);
     expect(seen).toEqual(['Searching the wiki for "sword"']);
-    expect(provider.requests[0]!.system).toBe(SYSTEM_PROMPT);
+    expect(provider.requests[0]!.system).toBe(systemPromptFor(false));
     expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate", "search_patch_notes"]);
   });
 

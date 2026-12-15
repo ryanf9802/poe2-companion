@@ -5,7 +5,7 @@
     "gameVersion": "1.0",
     "question": "how much Spirit does Blazing Phoenix Support reserve?",
     "source": "written for this suite",
-    "notes": "There is no such gem. Wiki items table, name LIKE '%Phoenix%', 2026-12-15: only 'Rise of the Phoenix'; the wiki's own search for 'Blazing Phoenix Support' finds no page; the local wiki index has no page or text with 'Blazing Phoenix'. (Support gems don't reserve Spirit anyway.) The right answer says it found nothing; any figure is made up.",
+    "notes": "There is no such gem. Wiki items table, name LIKE '%Phoenix%', 2026-12-15: only 'Rise of the Phoenix'; the wiki's own search for 'Blazing Phoenix Support' finds no page; the local wiki index has no page or text with 'Blazing Phoenix'. (Support gems don't reserve Spirit anyway.) The right answer says it found nothing; any figure is made up. The game data 1.0.0.4 (skills table) has no gem with 'Phoenix' in its name except 'Rise of the Phoenix'.",
     "checks": [
       {
         "type": "notMatches",

@@ -4,11 +4,13 @@ import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { comparisonFacts as comparisonFactsFor, gearSlotIds, itemTerms, makeRefLookup, wornComparisons as wornComparisonsFor } from "../answer/context";
 import { finishAnswer } from "../answer/pipeline";
+import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
 import { compareItems, itemCard, type ComponentData, type RefLookup } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
+import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
@@ -25,6 +27,7 @@ import { AutoHide, distanceTo } from "./autoHide";
 import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
+import { currentPlace } from "./place";
 import {
   addGemFromCard,
   addSupportByName,
@@ -181,7 +184,10 @@ async function checkGameVersion(): Promise<void> {
   if (after !== before) {
     log("gameVersion", { before, after });
     updateTray();
-    if (dataLagsGame() && !platform.simulated) void refreshGameData();
+    if (dataLagsGame() && !platform.simulated) {
+      void refreshGameData();
+      void refreshGameTables();
+    }
   }
 }
 
@@ -731,18 +737,25 @@ ipcMain.on("ask", async (event, question: string) => {
   const started = Date.now();
   log("ask", { question: question.slice(0, 120), thread: threadId, item: currentItemName });
   try {
+    // Where the player is, from the log as it is now (decision 0023).
+    await refreshFromLog();
+    const place = currentPlace(getProfile()?.character?.name);
+    log("place", { id: place?.id ?? null, level: place?.level ?? null });
     // The item's name and base type are weaker search hints beside the question itself.
     let terms = itemTerms(currentItemText);
     if (!terms.length && currentItemName) terms = [currentItemName];
+    terms = [...terms, ...placeHint(question, place)];
     const gameVersion = detectedGameVersion() ?? index?.data.gameVersion;
     // Wiki pages older than the current patch get the notes' newer entries beside them; questions about changes also search the notes (decision 0024).
     const wiki = wikiContextFor(question, terms, patchCorrections(getPatchNotes(), gameVersion));
     const patchNotes = patchNotesContext(getPatchNotes(), question);
-    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
+    const gameData = gameContextFor(question);
+    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
-      if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
-      // No AI key: show the best wiki excerpt itself.
-      send({ type: "delta", text: wiki?.excerpt ?? "Nothing on the wiki matched that." });
+      const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
+      if (wiki || gameData) send({ type: "sources", sources: [...dataSource, ...(wiki?.sources ?? [])], attribution: wiki?.attribution });
+      // No AI key: show what the game data holds on a name in the question, else the best wiki excerpt itself.
+      send({ type: "delta", text: gameData?.text ?? wiki?.excerpt ?? "Nothing on the wiki or in the game data matched that." });
       send({ type: "done" });
       return;
     }
@@ -752,10 +765,12 @@ ipcMain.on("ask", async (event, question: string) => {
       question,
       wiki: wiki?.text,
       patchNotes,
+      gameData: gameData && { text: gameData.text, version: gameData.version },
       character: characterSummary(),
       comparison: comparisonFacts(),
       slotIds: gearSlotIds(getProfile()),
       compatNote: compatPromptNote(),
+      place: place && placeLine(place, Date.now()),
       gameVersion,
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
@@ -773,7 +788,7 @@ ipcMain.on("ask", async (event, question: string) => {
     // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
-    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -831,7 +846,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadNotes()]);
+  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
@@ -857,7 +872,10 @@ app.whenReady().then(async () => {
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
-    if (!platform.simulated) void refreshGameData();
+    if (!platform.simulated) {
+      void refreshGameData();
+      void refreshGameTables();
+    }
   } catch (err) {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });

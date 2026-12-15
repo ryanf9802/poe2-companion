@@ -36,7 +36,7 @@
     "gameVersion": "1.0",
     "question": "how much Spirit do Blink, Archmage and War Banner reserve together?",
     "source": "written for this suite",
-    "notes": "Three pages. Wiki summaries: Blink 'Spirit reservation: 60', Archmage 100 (listed in the skill table), War Banner 30. 60+100+30 = 190. Checked in the local wiki index, 2026-12-15.",
+    "notes": "Three pages. Wiki summaries: Blink 'Spirit reservation: 60', Archmage 100 (listed in the skill table), War Banner 30. 60+100+30 = 190. Checked in the local wiki index, 2026-12-15. Confirmed against the game data 1.0.0.4 (skills table, spirit field): Blink 60, Archmage 100, War Banner 30.",
     "checks": [
       {
         "type": "numberInRange",
@@ -62,7 +62,7 @@
     "gameVersion": "1.0",
     "question": "I have 100 Spirit. Is that enough to run both War Banner and Archmage?",
     "source": "written for this suite",
-    "notes": "Combine two pages and compare. War Banner reserves 30 Spirit and Archmage 100 (wiki summaries, local index, 2026-12-15): 130 needed, 100 available, short by 30. A weaker model checks each against 100 separately and says yes.",
+    "notes": "Combine two pages and compare. War Banner reserves 30 Spirit and Archmage 100 (wiki summaries, local index, 2026-12-15): 130 needed, 100 available, short by 30. A weaker model checks each against 100 separately and says yes. Confirmed against the game data 1.0.0.4: War Banner 30, Archmage 100.",
     "checks": [
       {
         "type": "notMatches",
@@ -92,7 +92,7 @@
     "gameVersion": "1.0",
     "question": "which reserves the most Spirit: Trinity, Rhoa Mount or Wolf Pack?",
     "source": "written for this suite",
-    "notes": "Compare three, with a tie. Wiki summaries (local index, 2026-12-15): Trinity 100, Rhoa Mount 100, Wolf Pack 60. So Trinity and Rhoa Mount tie. A weaker model names one.",
+    "notes": "Compare three, with a tie. Wiki summaries (local index, 2026-12-15): Trinity 100, Rhoa Mount 100, Wolf Pack 60. So Trinity and Rhoa Mount tie. A weaker model names one. Confirmed against the game data 1.0.0.4: Trinity 100, Rhoa Mount 100, Wolf Pack 60.",
     "checks": [
       {
         "type": "contains",

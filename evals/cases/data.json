@@ -3,34 +3,32 @@
     "id": "data-waypoint-count",
     "category": "data",
     "question": "how many waypoints are in the game",
-    "source": "maintainer report 2026-12-14 (real failure)",
+    "source": "maintainer report 2026-12-14 (real failure); scored against the game data since #65",
     "gameVersion": "1.0",
-    "notes": "Maintainer: a number near 100. Checked against the wiki's areas table on 2026-12-15: 104 rows with has_waypoint=1 (includes variants), so the range is 85 to 115. The game data 1.0.0.4 (world_areas.json) gives about 101 in the campaign, with a different breakdown: the wiki table lacks Acts 5 and 6 (#65).",
+    "notes": "Maintainer: a number near 100. Game data 1.0.0.4 (world_areas.json via the game tables), 2026-12-15, areas with a waypoint in Acts 1 to 6, unused and developer areas removed and one row per named place: 14, 22, 20, 20, 17 and 8 = 101. Of those, 96 are campaign areas (towns included) and 5 are side areas that have a waypoint (Skull of the Titan, Lightless Passage, The Well of Souls, Mystic Refuge, Vaal Ruins), so 96 and 101 are both fair answers. The wiki's areas table was wrong on 2026-12-15 (it lists the removed Interludes and has nothing for Acts 5 and 6) and gave about 98 with a different breakdown; that is the wrong answer.",
     "checks": [
       {
-        "type": "numberInRange",
-        "min": 85,
-        "max": 115
-      },
-      {
-        "type": "toolUsed",
-        "any": [
-          "query_wiki_table"
-        ]
+        "type": "engineValue",
+        "value": "gamedata:count:areas:waypoint=true,act<=6|gamedata:count:areas:waypoint=true,act<=6,kind=campaign",
+        "label": "gives the game data's count (101 with side areas, 96 campaign only)"
       },
       {
         "type": "notMatches",
         "pattern": "(doesn'?t|does not|not|no)\\s+(list|state|say|give|fixed|specif)",
-        "label": "doesn't say the wiki lacks it"
+        "label": "doesn't say the data lacks it"
       },
       {
         "type": "noInventedSources"
       },
       {
         "type": "maxWords",
-        "n": 70
+        "n": 90
       }
-    ]
+    ],
+    "examples": {
+      "correct": "**101 waypoints.**\n\n- Acts 1 to 6: 14, 22, 20, 20, 17 and 8.\n- 96 of them are in the main campaign areas; the other 5 are in side areas.\n\nSources: Game data",
+      "wrong": "**About 98 waypoints.**\n\n- The wiki's areas table lists 98 with a waypoint, but Acts 5 and 6 are missing from it.\n\nData: areas"
+    }
   },
   {
     "id": "data-war-banner-spirit",
@@ -38,7 +36,7 @@
     "question": "how much spirit does war banner reserve",
     "source": "written for this suite; wiki",
     "gameVersion": "1.0",
-    "notes": "Wiki 'War Banner' summary: 'Spirit reservation: 30'.",
+    "notes": "Game data 1.0.0.4 (skills table), 2026-12-15: War Banner reservation 30 Spirit (the wiki's 'War Banner' summary agrees: 'Spirit reservation: 30').",
     "checks": [
       {
         "type": "contains",
@@ -59,7 +57,7 @@
     "question": "how much less cost does Efficiency II give?",
     "source": "written for this suite; wiki",
     "gameVersion": "1.0",
-    "notes": "Wiki 'Efficiency II': 'Supported Skills have 40% less Cost'.",
+    "notes": "Game data 1.0.0.4 (skills table), 2026-12-15: Efficiency II 'Supported Skills have 40% less Cost' (the wiki's 'Efficiency II' agrees).",
     "checks": [
       {
         "type": "contains",
@@ -80,7 +78,7 @@
     "question": "how much more elemental damage does Elemental Armament I give?",
     "source": "written for this suite; wiki",
     "gameVersion": "1.0",
-    "notes": "Wiki 'Elemental Armament I': 'Supported Skills deal 20% more Elemental Attack damage'.",
+    "notes": "Game data 1.0.0.4 (skills table), 2026-12-15: Elemental Armament I 'Supported Skills deal 20% more Elemental Attack damage' (the wiki's page agrees).",
     "checks": [
       {
         "type": "contains",

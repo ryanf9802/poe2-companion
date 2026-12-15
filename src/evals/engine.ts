@@ -2,10 +2,13 @@ import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { compareItems, itemCard } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { parseItem } from "../engine/item/parse";
-import { createProfile, emptyProfile, setBuild, setSlot, type Profile, type SlotId } from "../engine/profile";
+import { addSupport, createProfile, emptyProfile, saveSkill, setBuild, setSlot, type Profile, type SlotId } from "../engine/profile";
+import type { Condition, GameTables } from "../engine/data/tablesQuery";
+import type { TableName } from "../engine/data/tables";
+import { placeLine, placeView, type PlaceView, type Visit } from "../engine/place";
 import { analyzeText, characterText, comparisonFacts, factsOf, gearSlotIds, makeRefLookup, wornComparisons } from "../answer/context";
 import type { RefLookup } from "../engine/components";
-import { resolveItem } from "./cases";
+import { resolveGem, resolveItem } from "./cases";
 import type { EvalCase } from "./types";
 
 /** What the app would tell the model for a case, built with the same engine code the app uses. */
@@ -19,11 +22,23 @@ export interface CaseContext {
   refLookup: RefLookup;
   /** The saved gear the item would be compared with. */
   worn: ItemReport[];
+  /** Where the player is, as the app tells the model, and the area behind it (for the search hint). */
+  place?: string;
+  placeView?: PlaceView;
+}
+
+/** The case's area as the tracker would hold it: the areas before, oldest first, then the current one. */
+function caseArea(c: EvalCase, now: number): PlaceView | undefined {
+  if (!c.area) return undefined;
+  const who = c.character?.name ?? "Player";
+  const visits: Visit[] = [...(c.area.before ?? [])].reverse().map((b) => ({ id: b.id, level: 1, ...(b.name ? { name: b.name } : {}), deaths: {} }));
+  visits.push({ id: c.area.id, level: c.area.level, ...(c.area.name ? { name: c.area.name } : {}), ...(c.area.minutesAgo !== undefined ? { at: now - c.area.minutesAgo * 60_000 } : {}), deaths: c.area.deaths ? { [who]: c.area.deaths } : {} });
+  return placeView(visits, { playerName: who });
 }
 
 export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.now()): CaseContext {
   let profile: Profile | undefined;
-  if (c.character || c.build || c.gear) {
+  if (c.character || c.build || c.gear || c.skills) {
     profile = c.character ? createProfile(c.character.name, c.character.className, c.character.level, now) : emptyProfile();
     if (profile.character && c.character?.ascendancy) profile = { ...profile, character: { ...profile.character, ascendancy: c.character.ascendancy } };
     if (c.build) profile = setBuild(profile, c.build);
@@ -32,10 +47,18 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
       profile = setSlot(profile, slot as SlotId, raw, now, parseItem(raw));
     }
   }
+  for (const s of c.skills ?? []) {
+    const saved = saveSkill(profile!, resolveGem(s.gem), now);
+    profile = saved.profile;
+    for (const support of s.supports ?? []) profile = addSupport(profile, saved.gem.name, support, now);
+  }
   const itemText = c.item ? resolveItem(c.item) : undefined;
   const report = itemText ? analyzeText(itemText, index) : undefined;
   const worn = wornComparisons(profile, report, itemText).slice(0, 2).map(({ entry }) => analyzeItem(entry.item, index));
+  const area = caseArea(c, now);
   return {
+    place: area && placeLine(area, now),
+    placeView: area,
     profile,
     report,
     facts: report ? factsOf(report) : undefined,
@@ -47,10 +70,26 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
   };
 }
 
+/** "waypoint=true,act<=6" as conditions on a table. */
+function parseConditions(text: string): Condition[] {
+  return text
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((part): Condition => {
+      const m = /^(\w+)\s*(>=|<=|=)\s*(.+)$/.exec(part);
+      if (!m) throw new Error(`Can't read the condition "${part}": write field=value, field>=n or field<=n`);
+      const [, field, op, value] = m as unknown as [string, string, string, string];
+      return { field, op: op === ">=" ? "atLeast" : op === "<=" ? "atMost" : "equals", value: /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value };
+    });
+}
+
 export interface EngineEnv {
   context: CaseContext;
   gameVersion: string;
   wikiVersion?: string;
+  /** The game tables, for "gamedata:" values. */
+  tables?: GameTables;
   /** The exchange rate of one `have` in `want`, read through the same tool backend as the run (so a replay agrees with itself). */
   rate: (have: string, want: string) => Promise<number>;
 }
@@ -102,6 +141,18 @@ export async function engineValue(spec: string, env: EngineEnv): Promise<number 
       const row = need(data.rows.find((r) => r.label.toLowerCase() === (label ?? "").toLowerCase()), `comparison row "${label}"`);
       const value = row[(field ?? "pct") as "pct" | "diff" | "a" | "b"];
       return need(value, `${field} in row "${label}"`);
+    }
+    case "gamedata": {
+      const tables = need(env.tables, "game tables (run `npm run data`)");
+      const [what, table, ...more] = rest;
+      if (what === "count") return tables.countWhere(table as TableName, parseConditions(more.join(":")));
+      if (what === "field") {
+        const [name, field] = more;
+        const v = tables.fieldOf(table as TableName, need(name, "entry name"), need(field, "field"));
+        if (typeof v !== "number" && typeof v !== "string") throw new Error(`${table} ${name}: ${field} isn't a number or text`);
+        return v;
+      }
+      throw new Error(`Unknown gamedata value "${spec}": use count or field`);
     }
     case "rate": {
       const [have, want, amount] = rest;

@@ -1,8 +1,8 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-/** Data files an installer can ship as seeds (built at release time by `npm run data` and `npm run wiki`). */
-export const SEED_FILES = ["game-data.json", "wiki-index.json", "patch-notes.json"];
+/** Data files an installer can ship as seeds (built at release time by `npm run data`, which builds both game files, and `npm run wiki`). */
+export const SEED_FILES = ["game-data.json", "game-tables.json", "wiki-index.json", "patch-notes.json"];
 const MARKER = "seed-version.txt";
 
 /**

@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import * as gemFixtures from "../engine/gem/fixtures";
 import * as fixtures from "../engine/item/fixtures";
 import { SLOTS } from "../engine/profile";
 import { CATEGORIES, type CheckSpec, type CheckType, type EvalCase } from "./types";
@@ -49,6 +50,15 @@ export function resolveItem(text: string, where = "item"): string {
   return value;
 }
 
+/** The same for a skill gem copy ("fixture:GEM_BLOODIED_BLADE"). */
+export function resolveGem(text: string, where = "skills"): string {
+  if (!text.startsWith("fixture:")) return text;
+  const name = text.slice("fixture:".length);
+  const value = (gemFixtures as Record<string, unknown>)[name];
+  if (typeof value !== "string") fail(where, `unknown gem fixture "${name}"`);
+  return value;
+}
+
 export function validateCase(raw: unknown, file: string): EvalCase {
   const c = raw as Partial<EvalCase> & Record<string, unknown>;
   const where = `${file}: case "${String(c?.id ?? "?")}"`;
@@ -72,9 +82,12 @@ export function validateCase(raw: unknown, file: string): EvalCase {
       }
     }
   }
+  if (c.area !== undefined && (typeof c.area?.id !== "string" || !c.area.id || !Number.isInteger(c.area.level) || (c.area.before ?? []).some((b) => typeof b?.id !== "string"))) fail(where, '"area" needs an "id" and an integer "level"');
   if (c.item !== undefined) resolveItem(c.item, where);
   if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string"))) fail(where, '"history" must be a list of { q, a }');
   if (c.examples !== undefined && (typeof c.examples?.correct !== "string" || typeof c.examples?.wrong !== "string" || !c.examples.correct || !c.examples.wrong)) fail(where, '"examples" needs "correct" and "wrong" answers');
+  if (c.skills !== undefined && (!Array.isArray(c.skills) || c.skills.some((s) => typeof s?.gem !== "string" || (s.supports !== undefined && !Array.isArray(s.supports))))) fail(where, '"skills" must be a list of { gem, supports? }');
+  for (const s of c.skills ?? []) resolveGem(s.gem, where);
   for (const [slot, text] of Object.entries(c.gear ?? {})) {
     if (!(SLOTS as readonly string[]).includes(slot)) fail(where, `unknown gear slot "${slot}"`);
     resolveItem(text, where);

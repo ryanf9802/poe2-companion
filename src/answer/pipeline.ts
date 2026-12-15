@@ -2,10 +2,15 @@ import { resolveMarker, type ComponentData, type RefLookup } from "../engine/com
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
-import { buildMessages, SYSTEM_PROMPT, type PromptInput } from "./prompt";
+import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
-import type { Effort, Provider, StopReason, Usage, WebResult, WebSearchRequest } from "./types";
+import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
+
+/** The source the model names for anything it took from the game data. It has no page to link to: it shows the version. */
+export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$/i;
+/** Wiki tables the game data replaces (decision 0022). */
+const REPLACED_TABLE = /^Data:\s*(areas|skill_gems|ascendancy_classes|augments|skills|keywords|passives|ascendancies|uniques|classes)$/i;
 
 export interface FinishedAnswer {
   /** The answer without its sources line. */
@@ -22,11 +27,19 @@ export function finishAnswer(
   onDropped?: (marker: string, why: string) => void,
   webResults: readonly WebResult[] = [],
   onSourceDropped?: (title: string) => void,
+  gameDataVersion?: string,
 ): FinishedAnswer {
   const split = splitSources(raw);
+  // "Data: areas" is how wiki tables are named; a table the game data has replaced can only mean the game data.
+  const fromGameData = (title: string): boolean => GAME_DATA_SOURCE.test(title) || (!!gameDataVersion && REPLACED_TABLE.test(title));
   const text = split.text;
-  // A web page links to the URL of the search result it names, never to anything the model wrote.
-  const sources = linkWebSources(split.sources, webResults, onSourceDropped);
+  // The game data is named as "Game data" and shown with its version, without a link. A web page links to the URL of the search result it names, never to anything the model wrote.
+  const sources = linkWebSources(
+    split.sources.filter((s) => !fromGameData(s.title)),
+    webResults,
+    onSourceDropped,
+  );
+  if (split.sources.some((s) => fromGameData(s.title))) sources.unshift({ title: gameDataVersion ? `Game data ${gameDataVersion}` : "Game data", url: "" });
   const components: Record<string, ComponentData> = {};
   if (refLookup) {
     for (const m of findMarkers(text)) {
@@ -53,6 +66,10 @@ export interface AnswerOptions extends PromptInput {
   onLookup?: (label: string) => void;
   onTool?: (info: { name: string; input: unknown; ms: number; chars: number; error?: string }) => void;
   onComponentDropped?: (marker: string, why: string) => void;
+  /** The tools to offer. Default: the wiki and the exchange rate. With the game tables, includes query_game_data (and the prompt says to use it first). */
+  tools?: ToolDef[];
+  /** The game version of the game tables, shown on a "Game data" source. */
+  gameDataVersion?: string;
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -78,9 +95,9 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: SYSTEM_PROMPT,
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data")),
       messages: buildMessages(o),
-      tools: TOOLS,
+      tools: o.tools ?? TOOLS,
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,
       effort: o.effort ?? "medium",
@@ -90,7 +107,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onLookup: o.onLookup,
       onTool: o.onTool,
     });
-    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped);
+    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion);
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);

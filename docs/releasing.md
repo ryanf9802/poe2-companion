@@ -15,7 +15,7 @@ Releases are cut by hand from `main` (decision [0014](decisions/0014-releases.md
 5. **Review the draft** under Releases: the installer (`poe2c-Setup-<version>.exe`), `latest.yml`, the blockmap and the generated notes. Edit the notes if needed.
 6. **Publish** the release. Installed apps pick it up within hours and install it when they next quit. Drafts and prereleases are never offered to the app.
 
-Local test build: `npm run data && npm run wiki && npm run dist` produces the installer in `release/`. `npm run dist:dir` makes just the unpacked app. Without the data files the build has no seeds.
+Local test build: `npm run data && npm run wiki && npm run dist` produces the installer in `release/` (`npm run data` builds both `game-data.json` and `game-tables.json`; the second downloads about 65 MB). `npm run dist:dir` makes just the unpacked app. Without the data files the build has no seeds.
 
 ## Not signed yet
 
