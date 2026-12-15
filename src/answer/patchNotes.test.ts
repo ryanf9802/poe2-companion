@@ -58,6 +58,13 @@ describe("search_patch_notes", () => {
     expect(runPatchNotesTool(notes, { version: "9.9.9" })).toMatch(/There are no patch notes for "9\.9\.9"/);
   });
 
+  it("gives a small patch whole, so reading it takes one lookup", () => {
+    const out = runPatchNotesTool(notes, { version: "0.4.0" });
+    expect(out).toContain("All of them:");
+    expect(out).toContain("Disabled the Ricochet III Support Gem.");
+    expect(out).not.toContain("Read one section");
+  });
+
   it("limits by version and says when the notes aren't loaded", () => {
     const out = runPatchNotesTool(notes, { query: "gas arrow", to: "0.2.0" });
     expect(out).not.toContain("Patch notes 1.0.0");
@@ -116,8 +123,8 @@ describe("correcting wiki pages that predate the patch", () => {
   it("adds the newer entries about the same thing, labelled with their version", () => {
     const fix = patchCorrections(notes, "1.0.0b")!;
     const ricochet = fix(page("Ricochet III", "2025-12-05"))!;
-    expect(ricochet).toMatch(/^Patch notes about "Ricochet III" since this page was last edited \(2025-12-05\)\..*where they differ they win:\n- 0\.4\.0 \(2025-12-12\): Disabled the Ricochet III Support Gem\.$/s);
-    expect(fix(page("Toughness", "2025-10-10"))).toContain("- 0.5.3 (2026-06-18): Further reduced the toughness scaling");
+    expect(ricochet).toMatch(/^Patch notes about "Ricochet III" since this page was last edited \(2025-12-05\)\..*where they differ they win:\n- Patch notes 0\.4\.0 \(2025-12-12\): Disabled the Ricochet III Support Gem\.$/s);
+    expect(fix(page("Toughness", "2025-10-10"))).toContain("- Patch notes 0.5.3 (2026-06-18): Further reduced the toughness scaling");
   });
 
   it("leaves a page alone when it was edited after the patch, has nothing to correct, or was already annotated", () => {

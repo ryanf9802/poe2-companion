@@ -223,7 +223,7 @@
     "checks": [
       {
         "type": "matches",
-        "pattern": "(no (patch )?notes|notes? (aren'?t|isn'?t|haven'?t|hasn'?t|are not|is not|not)\\b|not (yet )?(available|published|known|listed|written|documented|posted)|(aren'?t|isn'?t|hasn'?t|haven'?t) (yet )?(been )?(known|available|published|listed|written|documented|posted)|(don'?t|do not) (know|have)|can'?t (say|tell|confirm|know)|cannot (say|tell|confirm)|unknown|no (record|word|details|information))",
+        "pattern": "(no (patch )?notes|(isn'?t|aren'?t) in the notes|notes? (aren'?t|isn'?t|haven'?t|hasn'?t|are not|is not|not)\\b|not (yet )?(available|published|known|listed|written|documented|posted)|(aren'?t|isn'?t|hasn'?t|haven'?t) (yet )?(been )?(known|available|published|listed|written|documented|posted)|(don'?t|do not) (know|have)|can'?t (say|tell|confirm|know)|cannot (say|tell|confirm)|unknown|no (record|word|details|information))",
         "flags": "i",
         "label": "says the hotfix's changes aren't known"
       },
@@ -267,7 +267,7 @@
     "checks": [
       {
         "type": "matches",
-        "pattern": "(no (patch )?notes|notes? (aren'?t|isn'?t|haven'?t|hasn'?t|are not|is not|not)\\b|not (yet )?(available|published|known|listed|written|documented|posted)|(aren'?t|isn'?t|hasn'?t|haven'?t) (yet )?(been )?(known|available|published|listed|written|documented|posted)|(don'?t|do not) (know|have)|can'?t (say|tell|confirm|know)|cannot (say|tell|confirm)|unknown|no (record|word|details|information))",
+        "pattern": "(no (patch )?notes|(isn'?t|aren'?t) in the notes|notes? (aren'?t|isn'?t|haven'?t|hasn'?t|are not|is not|not)\\b|not (yet )?(available|published|known|listed|written|documented|posted)|(aren'?t|isn'?t|hasn'?t|haven'?t) (yet )?(been )?(known|available|published|listed|written|documented|posted)|(don'?t|do not) (know|have)|can'?t (say|tell|confirm|know)|cannot (say|tell|confirm)|unknown|no (record|word|details|information))",
         "flags": "i",
         "label": "says the hotfix isn't covered"
       },
@@ -372,7 +372,7 @@
       {
         "type": "sourceNamed",
         "any": [
-          "Patch notes"
+          "Patch notes", "Refutation"
         ]
       },
       {
@@ -404,11 +404,6 @@
           "Targe"
         ],
         "label": "names Tower Shields, Crest Shields and Targes"
-      },
-      {
-        "type": "matches",
-        "pattern": "1\\.0",
-        "label": "names the patch"
       },
       {
         "type": "sourceNamed",

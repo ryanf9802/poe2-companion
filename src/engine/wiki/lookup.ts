@@ -168,6 +168,8 @@ export function splitSources(answer: string): { text: string; sources: { title: 
     .replace(/\.\s+(?=Game data\b)/gi, ";")
     .split(";")
     .map((t) => t.replace(/[*_[\]]/g, "").replace(/\.$/, "").trim())
+    // "Patch notes 0.2.0, 0.3.0 and 1.0.0" is three pages.
+    .flatMap((t) => (/^Patch notes \d/i.test(t) ? [...t.matchAll(/\d+\.\d+\.\d+[a-z]?/g)].map((m) => `Patch notes ${m[0]}`) : [t]))
     .filter((t) => t && !/^(none|n\/a|-|engine|your (saved )?(gear|profile|build))\b/i.test(t))
     // "Data:" must name a real table; anything else ("Data: engine facts") isn't something we can link to.
     .filter((t) => !/^Data:/i.test(t) || /^Data:\s*currency exchange$/i.test(t) || Object.hasOwn(WIKI_TABLES, t.replace(/^Data:\s*/i, "").trim()))

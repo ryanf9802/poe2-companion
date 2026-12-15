@@ -83,19 +83,24 @@ function nearest(query: string, hits: { phrase: boolean }[]): string {
   return exact ? `No entry contains "${query}" as a phrase; these are the nearest by words, newest first:\n\n` : "Newest first:\n\n";
 }
 
-/** Summary of one version (or series) by section, with counts. */
+/** A patch this small is given whole: a summary would only cost another lookup. */
+const SMALL_PATCH = 15;
+
+/** Summary of one version (or series) by section, with counts. A small patch on its own comes with all its entries. */
 export function summaryText(notes: PatchNotes, version: string): string {
   const pages = notes.summary(version);
   if (!pages.length) return `There are no patch notes for "${version}". ${coverage(notes)}`;
   return pages
     .map(({ version: v, groups }) => {
       const total = groups.reduce((n, g) => n + g.count, 0);
+      const whole = pages.length === 1 && total <= SMALL_PATCH;
       const head = `Patch notes ${v.version}${v.date ? `, released ${v.date}` : ""}${v.before ? `, after ${v.before}` : ""}${v.after ? `, before ${v.after}` : ""}: ${total} entries.`;
+      if (whole) return `${head} All of them:\n\n${listing(notes.section(v.version, ""), OUTPUT_BUDGET, SMALL_PATCH)}`;
       const lines = groups.slice(0, 40).map((g) => `- ${g.section}: ${g.count}${g.sub.length ? ` (${g.sub.slice(0, 8).map((s) => `${s.section} ${s.count}`).join(", ")}${g.sub.length > 8 ? ", ..." : ""})` : ""}`);
       return `${head}\n${lines.join("\n")}`;
     })
     .join("\n\n")
-    .concat("\n\nRead one section with version and section (part of the heading).");
+    .concat(pages.length === 1 && pages[0]!.groups.reduce((n, g) => n + g.count, 0) <= SMALL_PATCH ? "" : "\n\nRead one section with version and section (part of the heading).");
 }
 
 const need = (input: Record<string, unknown>, key: string): string | undefined => {
@@ -190,6 +195,6 @@ export function patchCorrections(notes: PatchNotes | undefined, gameVersion: str
     done.add(page.title);
     const entries = notes.about(page.title, { since: edited, limit: 3 });
     if (!entries.length) return undefined;
-    return `Patch notes about "${page.title}" since this page was last edited (${edited}). They are newer than the page, so where they differ they win:\n${entries.map((e) => `- ${e.version}${e.date ? ` (${e.date})` : ""}: ${clip(e.text.replace(/\n/g, " "), 260)}`).join("\n")}`;
+    return `Patch notes about "${page.title}" since this page was last edited (${edited}). They are newer than the page, so where they differ they win:\n${entries.map((e) => `- Patch notes ${e.version}${e.date ? ` (${e.date})` : ""}: ${clip(e.text.replace(/\n/g, " "), 260)}`).join("\n")}`;
   };
 }
