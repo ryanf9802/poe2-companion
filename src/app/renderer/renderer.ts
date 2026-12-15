@@ -1,4 +1,5 @@
 import type { ItemReport, ModReport, UpgradeOption } from "../../engine/analyze";
+import type { ProfilePanelInfo } from "../profile";
 import type { PanelApi, PanelSettings, PanelState } from "../preload";
 
 declare global {
@@ -99,6 +100,7 @@ function renderItem(report: ItemReport): void {
     parts.push(`<div class="best"><span class="gain">+${best.changePercent}% ${metric}</span><div class="label">Best upgrade</div>${esc(best.label)}</div>`);
   }
   parts.push(`<div id="mods">${report.mods.map(renderMod).join("")}</div>`);
+  parts.push(`<div id="wear" class="wear"></div>`);
 
   const others = report.upgrades.filter((u) => u !== best);
   if (others.length || report.notes.length) {
@@ -124,12 +126,46 @@ function renderItem(report: ItemReport): void {
     };
   }
 
+  renderWear(state?.kind === "item" ? state.profile : undefined);
+
   suggestions = [];
   if (report.weapon || report.defence) suggestions.push("Which affix should I upgrade, and is it worth it?");
   if (report.maxPrefixes !== undefined && report.prefixes + report.suffixes < report.maxPrefixes * 2) suggestions.push("How should I fill the open slot?");
   if (item.rarity === "Unique") suggestions.push("What builds use this?");
   suggestions.push("Is this good for my level?");
   suggestions = suggestions.slice(0, 3);
+}
+
+// ---------- equipped gear (profile) ----------
+
+/** One compact line: what you wear in the matching slot(s), and a "Wearing this" action. */
+function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
+  const box = document.getElementById("wear");
+  if (!box || !info || !info.choices.length) {
+    if (box) box.innerHTML = "";
+    return;
+  }
+  const lines = info.equipped.map((e) => {
+    const age = `synced ${esc(e.ageText)}${e.stale ? ` · <span class="no">may be outdated</span>` : ""}`;
+    return e.sameAsThis
+      ? `<div class="hint">Wearing this (${esc(e.label)}) · ${age}</div>`
+      : `<div class="hint">Compare to equipped, ${esc(e.label)}: <b>${esc(e.name)}</b> · ${age}</div>`;
+  });
+  const worn = info.equipped.some((e) => e.sameAsThis);
+  const buttons = worn
+    ? ""
+    : `<span class="hint">Wearing this?</span> ${info.choices
+        .map((c) => `<button class="linkbtn wearbtn" data-slot="${c.slot}">${info.choices.length > 1 ? esc(c.label) : "Yes, save"}</button>`)
+        .join(" · ")}`;
+  box.innerHTML = `${lines.join("")}<div>${buttons}${message ? ` <span class="no">${esc(message)}</span>` : ""}</div>`;
+  box.querySelectorAll<HTMLButtonElement>(".wearbtn").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const res = await window.panel.wear(b.dataset.slot!);
+        if (state?.kind === "item") state = { ...state, profile: res.profile };
+        renderWear(res.profile, res.ok ? "" : (res.message ?? "Couldn't save."));
+      }),
+  );
 }
 
 // ---------- footer: ask box (AI) ----------

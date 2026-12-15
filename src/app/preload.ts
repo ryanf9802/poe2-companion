@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { ProfilePanelInfo } from "./profile";
 
 export interface PanelSettings {
   hotkey: string;
@@ -11,7 +12,7 @@ interface Common {
 }
 
 export type PanelState =
-  | (Common & { kind: "item"; report: unknown; facts: string })
+  | (Common & { kind: "item"; report: unknown; facts: string; profile?: ProfilePanelInfo })
   | (Common & { kind: "empty"; message: string })
   | (Common & { kind: "error"; message: string })
   | (Common & { kind: "settings" });
@@ -36,7 +37,8 @@ const api = {
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),
   resize: (height: number) => ipcRenderer.send("resize", height),
   setKey: (key: string): Promise<Result> => ipcRenderer.invoke("setKey", key),
-  clearKey: (): Promise<Result> => ipcRenderer.invoke("clearKey"),
+  wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
+  clearKey:(): Promise<Result> => ipcRenderer.invoke("clearKey"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };

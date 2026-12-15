@@ -11,6 +11,8 @@ import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey, type Turn } f
 import { copyHoveredItem } from "./capture";
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
+import { loadProfile, panelInfo, refreshFromLog, wearItem } from "./profile";
+import type { SlotId } from "../engine/profile";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 
 const WIDTH = 440;
@@ -182,7 +184,7 @@ function showItem(text: string): void {
     if (!index) throw new Error("Game data is still loading. Try again in a moment.");
     const report = analyzeItem(parseItem(text), index);
     currentFacts = summarizeReport(report);
-    sendState({ kind: "item", report, facts: currentFacts });
+    sendState({ kind: "item", report, facts: currentFacts, profile: panelInfo(text) });
   } catch (err) {
     currentFacts = undefined;
     sendState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
@@ -204,6 +206,7 @@ async function onHotkey(): Promise<void> {
   busy = true;
   try {
     const text = await copyHoveredItem();
+    if (text) await refreshFromLog();
     const visible = panelOpen();
     if (text && (!visible || text !== currentItemText)) {
       showItem(text);
@@ -263,7 +266,12 @@ ipcMain.on("focus", () => {
   rememberGameWindow();
   win?.focus();
 });
-ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
+ipcMain.handle("wear", async (_e, slot: SlotId) => {
+  if (!currentItemText) return { ok: false, message: "No item to save." };
+  const result = await wearItem(slot, currentItemText);
+  return { ...result, profile: panelInfo(currentItemText) };
+});
+ipcMain.on("copy",(_e, text: string) => void clipboard.writeText(text));
 ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
 ipcMain.handle("setKey", async (_e, key: string) => {
   try {
@@ -327,7 +335,8 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
-  await Promise.all([loadStoredKey(), loadSettings()]);
+  await Promise.all([loadStoredKey(), loadSettings(), loadProfile()]);
+  void refreshFromLog();
   win = createWindow();
   const hotkey = applyHotkey(getSettings().hotkey);
   createTray();
