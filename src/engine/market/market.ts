@@ -1,7 +1,7 @@
 import { templateOf, textSlots, type GameDataIndex } from "../data/gamedata";
 import type { BaseItem } from "../data/types";
 import { SLOT_LABELS, SLOTS, type GearEntry, type Profile, type SlotId } from "../profile";
-import { buildCatalog, resolveStat, type Catalog, type StatEntry } from "./catalog";
+import { buildCatalog, namesLine, resolveStat, type Catalog, type StatEntry } from "./catalog";
 import { defaultStatsFor } from "./defaults";
 import type { MarketCardData, MarketPseudo, MarketRow } from "./types";
 
@@ -26,6 +26,8 @@ export interface MarketPlan {
   available: string[];
   /** Stats that exist on the slot but need a higher level. */
   tooHigh: string[];
+  /** Lines with two numbers that roll here but can't be a row with one minimum. */
+  twoNumbers: string[];
   /** True when the stats were the app's default order, not the model's. */
   usedDefault: boolean;
 }
@@ -255,13 +257,15 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; prof
   const entries: StatEntry[] = [];
   const unresolved: MarketPlan["unresolved"] = [];
   for (const name of names) {
+    const pair = usedDefault ? undefined : catalog.twoNumbers.find((l) => namesLine(name, l));
+    if (pair) notes.push(`Also rolls here: "${pair}". It has two numbers, so add it without a minimum from this card.`);
     const r = resolveStat(name, catalog.entries);
     if ("entry" in r) {
       if (!entries.includes(r.entry)) entries.push(r.entry);
     } else if (!usedDefault) {
       const high = resolveStat(name, catalog.tooHigh);
       if ("entry" in high) notes.push(`"${high.entry.text}" can't roll at level ${level} yet.`);
-      else unresolved.push({ name, candidates: r.candidates.map((c) => c.text) });
+      else if (!pair || r.candidates.length) unresolved.push({ name, candidates: r.candidates.map((c) => c.text) });
     }
   }
   if (entries.length > MAX_ROWS) entries.length = MAX_ROWS;
@@ -292,7 +296,7 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; prof
     notes,
     gameVersion: index.data.gameVersion,
   };
-  return { card, unresolved, available: catalog.entries.map((e) => e.text), tooHigh: catalog.tooHigh.map((e) => e.text), usedDefault };
+  return { card, unresolved, available: catalog.entries.map((e) => e.text), tooHigh: catalog.tooHigh.map((e) => e.text), twoNumbers: catalog.twoNumbers, usedDefault };
 }
 
 function pick(m: ReturnType<typeof minimumFor>): Pick<MarketRow, "min" | "basis" | "top" | "tier" | "tierCount"> {
@@ -318,6 +322,7 @@ export function marketFacts(plan: MarketPlan, id: string): string {
   if (plan.usedDefault) out.push("You named no stats, so the app used its default order for this slot. Name 3 to 5 from the list below if the question or the build points to others.");
   for (const u of plan.unresolved) out.push(`Not used: "${u.name}" ${u.candidates.length ? `fits several: ${u.candidates.join("; ")}` : "matches no stat that can roll on this slot"}. Call again with a stat from the list.`);
   out.push(`Stats that can roll here (name them in this order of importance, 3 to 5): ${plan.available.join("; ")}`);
+  if (plan.twoNumbers.length) out.push(`These roll here too, but have two numbers, so the card can't give a minimum (never say they can't roll): ${plan.twoNumbers.join("; ")}`);
   if (plan.tooHigh.length) out.push(`Not at this level yet: ${plan.tooHigh.join("; ")}`);
   return out.join("\n");
 }

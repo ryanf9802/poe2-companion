@@ -29,6 +29,8 @@ export interface Catalog {
   entries: StatEntry[];
   /** Entries a character of this level can't roll yet. */
   tooHigh: StatEntry[];
+  /** Lines with two numbers ("Adds # to # Lightning Damage") that roll here too. They have no single minimum, so they can't be a row. */
+  twoNumbers: string[];
 }
 
 /** The mod text with its number or range replaced by #, in the case the game writes it. */
@@ -50,12 +52,14 @@ export function tagSets(bases: BaseItem[]): Array<Set<string>> {
 export function buildCatalog(index: GameDataIndex, bases: BaseItem[], level: number | undefined): Catalog {
   const sets = tagSets(bases);
   const byKey = new Map<string, { text: string; lines: Array<{ mod: ModDef; min: number; max: number; hybrid: boolean }> }>();
+  const two = new Set<string>();
   for (const mod of index.data.mods) {
     if (mod.domain !== "item") continue;
     if (!sets.some((tags) => weightFor(mod, tags) > 0)) continue;
     const lines = mod.text.split("\n").map((l) => l.trim()).filter(Boolean);
     for (const line of lines) {
       const slots = textSlots(line);
+      if (slots.length > 1 && (level === undefined || mod.requiredLevel <= level)) two.add(displayText(line));
       if (slots.length !== 1) continue;
       const key = templateOf(line);
       const entry = byKey.get(key) ?? { text: displayText(line), lines: [] };
@@ -78,7 +82,7 @@ export function buildCatalog(index: GameDataIndex, bases: BaseItem[], level: num
     (tiers.some((t) => t.wearable) ? entries : tooHigh).push(entry);
   }
   const byText = (a: StatEntry, b: StatEntry): number => a.text.localeCompare(b.text);
-  return { entries: entries.sort(byText), tooHigh: tooHigh.sort(byText) };
+  return { entries: entries.sort(byText), tooHigh: tooHigh.sort(byText), twoNumbers: [...two].sort() };
 }
 
 // ---------- matching what the model names ----------
@@ -95,6 +99,13 @@ function tokens(text: string): string[] {
 }
 
 export type Resolved = { entry: StatEntry } | { candidates: StatEntry[] };
+
+/** Does this line have every word of the name? */
+export function namesLine(name: string, line: string): boolean {
+  const wanted = tokens(name);
+  const have = tokens(line);
+  return wanted.length > 0 && wanted.every((w) => have.some((h) => h === w || (w.length >= 3 && h.startsWith(w))));
+}
 
 /** The entry a stat name points at, or the entries that fit equally well. Every word of the name must be in the stat's text (a word may be the start of one). */
 export function resolveStat(name: string, entries: StatEntry[]): Resolved {

@@ -208,3 +208,16 @@ describe("resolveStat", () => {
     expect(resolveStat("zzz", [])).toEqual({ candidates: [] });
   });
 });
+
+describe("rolls with two numbers", () => {
+  it("are named as rolling there, never as missing", async () => {
+    const { readFileSync, existsSync } = await import("node:fs");
+    if (!existsSync("data/game-data.json")) return; // the real file isn't in the repo
+    const { GameDataIndex } = await import("../data/gamedata");
+    const real = new GameDataIndex(JSON.parse(readFileSync("data/game-data.json", "utf8")));
+    const r = ok(planMarket({ slot: "weapon1", itemClass: "Bow", stats: ["lightning damage", "attack speed"] }, { index: real }));
+    expect(r.card.notes.join(" ")).toContain("Adds # to # Lightning Damage");
+    expect(r.unresolved).toEqual([]);
+    expect(marketFacts(r, "m1")).toMatch(/roll here too[^\n]*Adds # to # Lightning Damage/);
+  });
+});

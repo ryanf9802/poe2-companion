@@ -90,6 +90,7 @@
     "notes": "A weapon slot with nothing recorded: the model must name the kind of item. Engine data: bows roll physical and attack speed stats, not armour ones.",
     "checks": [
       { "type": "marketCard", "stats": ["Physical|Attack Speed|Critical"], "notStats": ["Armour"], "minRows": 3 },
+      { "type": "notMatches", "pattern": "(can'?t|cannot|don'?t|no|not)\\b[^.]{0,40}(flat )?lightning[^.]{0,40}(roll|bow|stat)|lightning[^.]{0,40}(can'?t|cannot|don'?t) roll", "flags": "i", "label": "doesn't say lightning damage can't roll on a bow (it does: Adds # to # Lightning Damage)" },
       { "type": "maxWords", "n": 60 },
       { "type": "noInventedSources" }
     ]
