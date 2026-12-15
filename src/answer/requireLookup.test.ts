@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ExchangeRates } from "../engine/exchange";
 import type { WikiLookup } from "../engine/wiki/lookup";
-import { LOOKUP_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { LOOKUP_NUDGE, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { runLoop } from "./loop";
 import { answer } from "./pipeline";
 import { ScriptedProvider } from "./providers/scripted";
@@ -105,5 +105,39 @@ describe("answer(): screen questions and pushbacks", () => {
       expect((p.requests[0]!.messages.at(-1) as { text: string }).text).not.toContain("lookup_required");
       expect(p.requests).toHaveLength(1);
     }
+  });
+});
+
+describe("considering ordinary notables when recommending what to instil", () => {
+  const offTree = { toolCalls: [{ name: "query_game_data", input: { table: "passives", where: [{ field: "access", op: "equals", value: "off the tree" }] } }] };
+  const normal = { toolCalls: [{ name: "query_game_data", input: { table: "passives", where: [{ field: "access", op: "equals", value: "normal" }] } }] };
+  const tables = { query: () => "rows" } as never;
+  const withTables = { ...base, run: makeToolRunner({ wiki, rates: {} as ExchangeRates, tables }) };
+
+  it("asks once to search the ordinary notables when only the off-the-tree ones were searched", async () => {
+    const provider = new ScriptedProvider([offTree, { text: "I only compared the 17." }, normal, { text: "Battle Fever beats Growing Peril." }]);
+    const r = await runLoop({ ...withTables, provider, considerOrdinaryNotables: true });
+    expect(r.text).toBe("Battle Fever beats Growing Peril.");
+    expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: ORDINARY_NOTABLES_NUDGE });
+    expect(r.warnings.join()).toContain("instil-exclusive");
+  });
+
+  it("asks only once, and not when ordinary notables were searched or the question isn't a recommendation", async () => {
+    const stubborn = new ScriptedProvider([offTree, { text: "only 17" }]);
+    expect((await runLoop({ ...withTables, provider: stubborn, considerOrdinaryNotables: true })).rounds).toBe(3);
+    const both = new ScriptedProvider([offTree, normal, { text: "both" }]);
+    expect((await runLoop({ ...withTables, provider: both, considerOrdinaryNotables: true })).rounds).toBe(3);
+    const off = new ScriptedProvider([offTree, { text: "17" }]);
+    expect((await runLoop({ ...withTables, provider: off })).rounds).toBe(2);
+  });
+
+  it("is switched on by answer() for an instilling recommendation only", async () => {
+    const run1 = async (question: string) => {
+      const p = new ScriptedProvider([offTree, { text: "only 17" }, { text: "both" }]);
+      await answer({ provider: p, run: withTables.run, history: [], question });
+      return p.requests.length;
+    };
+    expect(await run1("what's the best notable to instil for my build?")).toBe(3);
+    expect(await run1("how many notables exist only through instilling?")).toBe(2);
   });
 });

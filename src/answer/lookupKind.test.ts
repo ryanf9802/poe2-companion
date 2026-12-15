@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPushback, isScreenLocationQuestion, lookupKindOf } from "./lookupKind";
+import { isInstilRecommendation, isPushback, isScreenLocationQuestion, lookupKindOf, onlyOffTreeLooked } from "./lookupKind";
 
 const earlier = [
   { role: "user" as const },
@@ -68,5 +68,38 @@ describe("pushback", () => {
     expect(lookupKindOf("I don't see it", earlier)).toBe("pushback");
     expect(lookupKindOf("are you sure? where do I see it", earlier)).toBe("pushback");
     expect(lookupKindOf("how many waypoints are there", earlier)).toBeUndefined();
+  });
+});
+
+describe("recommendations about instilling", () => {
+  it.each([
+    "what's the best notable to instil on my amulet for my build?",
+    "which notable should I instil?",
+    "what should I anoint on my amulet",
+    "best passive to instill for a bleed build",
+    "is it worth instilling Grace of the Ancestors",
+  ])("%s", (q) => expect(isInstilRecommendation(q)).toBe(true));
+
+  it.each([
+    "how many notables exist only through instilling an amulet?",
+    "how does instilling work",
+    "what is instilling",
+    "what are liquid emotions used for",
+    "what is the best helmet for my build",
+    "which tab shows my stats",
+  ])("not: %s", (q) => expect(isInstilRecommendation(q)).toBe(false));
+
+  const q = (where: unknown, extra: Record<string, unknown> = {}) => ({ name: "query_game_data", input: { table: "passives", where, ...extra } });
+  const offTree = [{ field: "access", op: "equals", value: "off the tree" }];
+
+  it("sees when only the off-the-tree passives were searched", () => {
+    expect(onlyOffTreeLooked([q(offTree)])).toBe(true);
+    expect(onlyOffTreeLooked([q(offTree), q({ field: "access", op: "equals", value: "Off the Tree" })])).toBe(true);
+    expect(onlyOffTreeLooked([q(offTree), q([{ field: "access", op: "equals", value: "normal" }])])).toBe(false);
+    expect(onlyOffTreeLooked([q(offTree), q([{ field: "text", op: "contains", value: "bleed" }])])).toBe(false);
+    expect(onlyOffTreeLooked([q(undefined)])).toBe(false);
+    expect(onlyOffTreeLooked([])).toBe(false);
+    expect(onlyOffTreeLooked([{ name: "search_wiki", input: { query: "instil" } }])).toBe(false);
+    expect(onlyOffTreeLooked([q(offTree, { name: "Growing Peril" })])).toBe(false);
   });
 });

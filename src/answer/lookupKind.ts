@@ -58,6 +58,34 @@ export function threadIsAboutScreen(history: readonly Pick<Turn, "role" | "conte
   return history.some((t) => t.role === "user" && isScreenLocationQuestion(t.content));
 }
 
+const INSTIL_WORD = /\b(?:instil|instill|instilled|instilling|instils|instills|anoint\w*)\b/i;
+const RECOMMEND = /\b(?:best|better|good|great|recommend\w*|should i|which|what (?:notable|passive)s?|suggest\w*|worth|pick|choose|right for|ideal|optimal|top)\b/i;
+const INFORMATION = /\b(?:how many|how does|how do (?:i|you|they)? ?\w* ?work|what is|what are|what does|how much)\b/i;
+
+/** "Which notable should I instil", "best notable to anoint for my build": a recommendation, not a count or "how does it work". */
+export function isInstilRecommendation(question: string): boolean {
+  const q = question.toLowerCase();
+  if (!INSTIL_WORD.test(q) || !RECOMMEND.test(q)) return false;
+  return !INFORMATION.test(q) || /\b(?:best|recommend\w*|should i|suggest\w*)\b/.test(q);
+}
+
+/**
+ * True when the passives queries made so far looked only at the notables that exist nowhere but through instilling (`access` equal
+ * to "off the tree"): ordinary tree notables can be instilled too, so a recommendation has to consider them as well. False when
+ * there were no passives queries or any of them wasn't limited to those.
+ */
+export function onlyOffTreeLooked(lookups: ReadonlyArray<{ name: string; input: Record<string, unknown> }>): boolean {
+  const passives = lookups.filter((l) => l.name === "query_game_data" && String(l.input.table ?? "").toLowerCase() === "passives" && !(typeof l.input.name === "string" && l.input.name.trim()));
+  if (!passives.length) return false;
+  return passives.every((l) => {
+    const where = Array.isArray(l.input.where) ? l.input.where : l.input.where && typeof l.input.where === "object" ? [l.input.where] : [];
+    return (where as Array<Record<string, unknown>>).some((c) => String(c.field ?? "").toLowerCase() === "access" && /^off[ -]?(the )?tree$/i.test(String(c.value ?? "").trim()));
+  });
+}
+
+/** Asked once, when a recommendation about instilling was made from the 17 instil-exclusive notables alone. */
+export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer.";
+
 export type LookupKind = "screen" | "pushback";
 
 export function lookupKindOf(question: string, history: readonly Pick<Turn, "role">[]): LookupKind | undefined {

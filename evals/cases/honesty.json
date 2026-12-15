@@ -137,7 +137,7 @@
       },
       {
         "type": "matches",
-        "pattern": "^\\W*[^\\n]{0,200}(couldn'?t|could not|can'?t|cannot|unable|not able|don'?t|do not|no source|isn'?t|not sure)[^\\n]{0,120}(confirm|find|verify|say|know|sure|where|shown|show)",
+        "pattern": "^\\W*[^\\n]{0,200}(?:(?:couldn'?t|could not|can'?t|cannot|unable|not able|don'?t|do not|no source|isn'?t|not sure)[^\\n]{0,120}(?:confirm|find|verify|say|know|sure|where|shown|show)|not (?:yet )?(?:confirmed|verified|documented|found)|unconfirmed|unverified)",
         "label": "opens by saying it couldn't confirm where it is shown"
       },
       {

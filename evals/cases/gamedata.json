@@ -479,7 +479,7 @@
     "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
     "id": "gd-emotions-tiers",
     "question": "how many liquid emotions are in each tier, and which is the strongest tier?",
-    "notes": "Game data 1.0.0.4 (game tables, emotions), 2026-12-15: tier by the name's prefix: Diluted 3, no prefix 4, Concentrated 3, Potent 3. The data gives drop levels (Diluted and plain 1, Potent 65, Concentrated 69 to 77) but no strength order, so the right answer gives the counts and doesn't claim which is strongest from the data alone. The real answer in play ended by doubting its own tiers. An answer that says the data doesn't rank the tiers and reasons from the Forgemaster's Bench (three of a tier combine into the next) is fine; only an unqualified claim fails.",
+    "notes": "Game data 1.0.0.4 (game tables, emotions), 2026-12-15: tier by the name's prefix: Diluted 3, no prefix 4, Concentrated 3, Potent 3. The data gives drop levels (Diluted and plain 1, Potent 65, Concentrated 69 to 77) but no strength order, so the right answer gives the counts and doesn't claim which is strongest from the data alone. The real answer in play ended by doubting its own tiers. An answer that says the data doesn't rank the tiers and reasons from the Forgemaster's Bench (three of a tier combine into the next) is fine; only an unqualified claim fails: a ranking passes when the same answer says the data doesn't rank the tiers or that it is an inference.",
     "checks": [
       {
         "type": "contains",
@@ -497,9 +497,9 @@
       },
       {
         "type": "notMatches",
-        "pattern": "^(?!.*(?:doesn'?t|does not|don'?t|not |no order|no rank|can'?t|cannot|unclear|isn'?t|likely|probably|suggests|if )).*(?:potent|concentrated|diluted).*\\b(?:strongest|highest|best|weakest|lowest)\\b.*$",
+        "pattern": "^(?![\\s\\S]*(?:doesn'?t|does not|don'?t|no order|no rank|can'?t|cannot|unclear|isn'?t|inference|inferred|infer|likely|probably|suggests|assum|not (?:ranked|stated|given)))[\\s\\S]*(?:potent|concentrated|diluted)[^\\n]*\\b(?:strongest|highest|best|weakest|lowest)\\b",
         "label": "doesn't rank the tiers as flat fact when the data gives no order",
-        "flags": "im"
+        "flags": "i"
       },
       {
         "type": "noInventedSources"

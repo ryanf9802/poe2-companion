@@ -4,14 +4,14 @@ import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../e
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
-import { lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
 
 /** The source the model names for anything it took from the game data. It has no page to link to: it shows the version. */
-export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$/i;
+export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$|\(\s*(the )?game ?data\b[^)]*\)\s*$/i;
 /** Wiki tables the game data replaces (decision 0022). */
 const REPLACED_TABLE = /^Data:\s*(areas|skill_gems|ascendancy_classes|augments|skills|keywords|passives|ascendancies|uniques|classes|emotions)$/i;
 
@@ -128,6 +128,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: !!lookup,
+      considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
       tools: o.tools ?? TOOLS,
       run: o.run,

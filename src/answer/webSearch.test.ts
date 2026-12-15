@@ -242,3 +242,38 @@ describe("freshness and the prompt", () => {
     expect(await currentPatch({ query: async () => ({ cargoquery: [] }) }, "1.2.0")).toEqual({ version: "1.2.0" });
   });
 });
+
+describe("web source titles with notes", () => {
+  const results = [
+    { title: "Early Access Feedback - Stun Threshold not showing - Forum - Path of Exile", url: "https://www.pathofexile.com/forum/view-thread/3717363" },
+    { title: "Early Access Feedback - Player Stun Threshold - Forum - Path of Exile", url: "https://www.pathofexile.com/forum/view-thread/3652797" },
+    { title: "PoE 2 Guide: Character Sheet Explained", url: "https://mobalytics.gg/poe-2/guides/character-sheet" },
+  ];
+  const link = (title: string) => linkWebSources([{ title, url: "" }], results);
+
+  it("links a shortened title with the site, a date or a note added", () => {
+    const url = "https://www.pathofexile.com/forum/view-thread/3717363";
+    expect(link("Early Access Feedback - Stun Threshold not showing (pathofexile.com forum, Feb 2025)")[0]!.url).toBe(url);
+    expect(link("Early Access Feedback - Stun Threshold not showing (pathofexile.com forum)")[0]!.url).toBe(url);
+    expect(link("Early Access Feedback - Stun Threshold not showing")[0]!.url).toBe(url);
+    expect(link("PoE 2 Guide: Character Sheet Explained (mobalytics.gg, updated 5 days ago)")[0]!.url).toBe("https://mobalytics.gg/poe-2/guides/character-sheet");
+  });
+
+  it("never links a page that wasn't returned: wrong site, little overlap, or no site and a short title", () => {
+    const dropped: string[] = [];
+    const out = linkWebSources(
+      [
+        { title: "Early Access Feedback - Stun Threshold not showing (reddit.com, Feb 2025)", url: "" },
+        { title: "A completely different guide (pathofexile.com forum, Feb 2025)", url: "" },
+        { title: "Stun", url: "https://www.poe2wiki.net/wiki/Stun" },
+        { title: "Stun Threshold (game data)", url: "" },
+        { title: "Early Access Feedback", url: "" },
+      ],
+      results,
+      (t) => dropped.push(t),
+    );
+    expect(dropped).toEqual(["Early Access Feedback - Stun Threshold not showing (reddit.com, Feb 2025)", "A completely different guide (pathofexile.com forum, Feb 2025)"]);
+    // The two unlinked ones share an empty URL, so they are kept as one; the point is that neither became a link.
+    expect(out.map((o) => o.url)).toEqual(["https://www.poe2wiki.net/wiki/Stun", ""]);
+  });
+});

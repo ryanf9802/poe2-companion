@@ -1,4 +1,4 @@
-import { COULDNT_CONFIRM, LOOKUP_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { COULDNT_CONFIRM, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
 
@@ -36,6 +36,8 @@ export interface LoopOptions {
    * search made, is asked once to search the web first.
    */
   webIfUnconfirmed?: boolean;
+  /** A recommendation about instilling: asked once to look at ordinary notables too if only the instil-exclusive ones were searched. */
+  considerOrdinaryNotables?: boolean;
   /** A web search is starting (its query, when known). */
   onWebSearch?: (query: string) => void;
   onText?: (delta: string) => void;
@@ -80,6 +82,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let pauses = 0;
   let nudged = false;
   let webNudged = false;
+  let ordinaryNudged = false;
   try {
     for (let round = 0; ; round++) {
       const reply = await o.provider.chat({
@@ -112,6 +115,13 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         warnings.push("answered without a lookup; asked again");
         o.onLookup?.("Looking it up");
         messages.push(message, { role: "user", text: LOOKUP_NUDGE });
+        continue;
+      }
+      if (o.considerOrdinaryNotables && !ordinaryNudged && reply.stop === "answered" && !message.toolCalls.length && onlyOffTreeLooked(lookups)) {
+        ordinaryNudged = true;
+        warnings.push("looked only at instil-exclusive notables; asked again");
+        o.onLookup?.("Checking ordinary notables");
+        messages.push(message, { role: "user", text: ORDINARY_NOTABLES_NUDGE });
         continue;
       }
       if (o.webIfUnconfirmed && o.webSearch && !webNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && COULDNT_CONFIRM.test(message.text)) {
