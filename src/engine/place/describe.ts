@@ -114,6 +114,7 @@ const PLACE_QUESTION: RegExp[] = [
   /\b(?:area|zone|map) level\b|\bwhat level is (?:this|the) (?:area|zone|map|place)\b/,
   /\bhidden (?:room|area|path|passage|door|chest|treasure)s?\b|\bsecret (?:room|area|path|passage|door|chest)s?\b|\bdead end\b|\bi(?:m| am) (?:stuck|lost)\b|\bcant (?:find|get past|progress)\b[^.?!]{0,20}\b(?:exit|way|door|boss|waypoint|objective)\b/,
   /\b(?:drop|drops|loot)\b[^.?!]{0,20}\b(?:here|this (?:area|zone|boss))\b|\bwhat (?:monsters|enemies|mobs) (?:are )?(?:here|in this)\b|\b(?:current|this) (?:quest|objective)\b/,
+  /\b(?:pois?|points? of interest|(?:side|optional|bonus|map) (?:objective|encounter|content|area|quest)s?|objectives)\b|\bwhat(?:s| is| else is)(?: there)?(?: to do)? (?:here|in this (?:area|zone))\b|\b(?:miss|missed|missing) (?:anything|something) (?:here|in this)\b/,
 ];
 
 /** Is the question about the place the player is in, or the way ahead? Wording only: no area is looked at. */

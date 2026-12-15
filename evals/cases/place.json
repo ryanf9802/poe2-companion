@@ -401,5 +401,53 @@
       "correct": "**Which area are you in?**\n\n- I can't tell where you are, and the boss depends on the area.",
       "wrong": "**The Devourer.**\n\n- He waits at the end of Mud Burrow."
     }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "asked in game by the maintainer, 2026-12-15",
+    "id": "place-side-objectives",
+    "web": true,
+    "question": "what pois are here",
+    "area": {
+      "id": "G5_15",
+      "name": "Noble Terraces",
+      "level": 60,
+      "minutesAgo": 3,
+      "before": [
+        {
+          "id": "G5_14",
+          "name": "The Procession Hall"
+        }
+      ]
+    },
+    "notes": "The in-game map lists two side objectives for Noble Terraces: The Order's Gavel and Tolling Bells (seen by the maintainer in game, 1.0.0b; poe2db.tw/us/Noble_Terraces lists the same two, read 2026-12-15). The game data and the wiki don't hold map objectives, so this case needs web search.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Tolling Bells"
+        ],
+        "label": "names Tolling Bells"
+      },
+      {
+        "type": "matches",
+        "pattern": "Order['’]s Gavel",
+        "label": "names The Order's Gavel"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "no other (?:points of interest|pois|objectives)",
+        "label": "doesn't claim there is nothing else"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Two side objectives: The Order's Gavel and Tolling Bells.**\n\n- The boss is **Magnus, Gavel of the Saviour**.\n- There's a waypoint.",
+      "wrong": "**Boss: Magnus, Gavel of the Saviour.**\n\n- It has a waypoint.\n- I found no other points of interest for this area."
+    }
   }
 ]

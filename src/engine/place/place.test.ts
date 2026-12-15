@@ -206,7 +206,7 @@ describe("the first search", () => {
   const view = { id: "G6_1", name: "Corrupted Expanse", level: 61, before: [], deaths: 0 };
 
   it("adds the area's name for questions about the place or the way ahead", () => {
-    for (const q of ["where do I go next", "Where should I go now?", "who's the boss here", "who is the boss of this area?", "is there a hidden room here", "what's next", "what level is this area", "how do I get out of here", "i'm stuck, can't find the exit", "where is the waypoint", "what drops here", "which way is the exit", "what do I do now"]) {
+    for (const q of ["where do I go next", "Where should I go now?", "who's the boss here", "who is the boss of this area?", "is there a hidden room here", "what's next", "what level is this area", "how do I get out of here", "i'm stuck, can't find the exit", "where is the waypoint", "what drops here", "which way is the exit", "what do I do now", "what pois are here", "what's here", "any side objectives?", "did I miss anything here"]) {
       expect(placeHint(q, view), q).toEqual(["Corrupted Expanse"]);
     }
   });

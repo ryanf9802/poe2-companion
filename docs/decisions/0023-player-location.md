@@ -29,6 +29,7 @@
 - **First wiki search.** For a question about the place or the way ahead (matched by wording only: "where do I go", "boss here", "hidden room", "what's next", "area level", "I'm stuck"), the area's name is added as a hint, like an item's name. It isn't added to other questions, or when the question names something itself (a capitalised word after the first), so "who is the boss of the Grelwood" isn't pulled to the area the player is in.
 - **History.** Each question is saved with its area name (`area` on the turn, optional, old files load). The history list shows the latest question's area next to the time when the thread has no item.
 - **Evals.** A case may give `area` (id, level, name, minutes ago, areas before it); the runner builds the same line and hint as the app. The `place-` cases cover the way on, the boss, the area level, an area named that isn't the current one, a follow-up after moving, an unknown id, no known area, and two unrelated questions in which the area must not appear.
+- **Map objectives** (the named side encounters the world map lists, like Tolling Bells in Noble Terraces) are in neither the repoe-fork export nor, so far, the wiki. For those questions the system prompt allows a web search, the one exception to keeping it for meta questions ([0021](0021-web-search-for-meta.md)). Without a search, or when it finds none, the answer says its sources don't list them and never implies the boss and waypoint are all there is.
 - Nothing is added to the question panel.
 
 ## Consequences
