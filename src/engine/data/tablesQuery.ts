@@ -282,7 +282,7 @@ export class GameTables {
     const exact = this.find(name, table);
     if (exact.length) {
       const entry = exact[0]!;
-      const note = table === "skills" ? this.savedNote(entry.row, ctx) : "";
+      const note = table === "skills" ? `${this.savedNote(entry.row, ctx)}${this.buffSupports(entry.row)}` : "";
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
       return `${this.header()}\n${fullEntry(table, entry.row)}${note}${more}`;
     }
@@ -298,6 +298,20 @@ export class GameTables {
     throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.`);
   }
 
+  /**
+   * For a persistent buff the game recommends nothing for (most ascendancy buffs): the supports made for such skills. Each adds
+   * an effect of its own while the buff is on and reserves Spirit, which is easy to miss when looking for "more damage".
+   */
+  private buffSupports(row: Row): string {
+    const has = (r: Row, field: string): string[] => (Array.isArray(r[field]) ? (r[field] as string[]) : []);
+    const tags = has(row, "tags");
+    if (row.kind === "support" || has(row, "recommendedSupports").length || !tags.includes("Buff") || !tags.includes("Persistent")) return "";
+    const fits = this.rows("skills").filter((s) => s.kind === "support" && typeof s.spirit === "number" && has(s, "appliesTo").join() === "Persistent,Buff,AND");
+    if (!fits.length) return "";
+    const what = (s: Row): string => String(s.description ?? "").replace(/^Supports Persistent Buff Skills, /i, "").replace(/\s+while the (Supported )?Skill is active\.?/i, "").split(/(?<=\.)\s/)[0]!.slice(0, 120);
+    return `\nThe game recommends no supports for it, but these are made for Persistent Buff Skills like this one, and each reserves extra Spirit. Suggest from these what fits the player's build and spare Spirit:\n${fits.map((s) => `- ${s.name} (${s.spirit} Spirit): ${what(s)}`).join("\n")}`;
+  }
+
   /** What the player's saved skill adds to a lookup: the sockets, what is in them, and the game's recommendations not yet used. */
   private savedNote(row: Row, ctx: QueryContext): string {
     const saved = ctx.savedSkill?.(String(row.name));
@@ -310,7 +324,7 @@ export class GameTables {
     const free = Math.max(0, saved.sockets - saved.supports.length);
     return [
       "",
-      !saved.sockets ? `The player's saved ${saved.name} has these supports: ${saved.supports.join(", ") || "none"}. How many sockets it has isn't known.` : `The player's saved ${saved.name}: ${saved.sockets} support socket${saved.sockets === 1 ? "" : "s"}, ${saved.supports.length} used (${saved.supports.join(", ") || "none"}), ${free} free.`,
+      !saved.sockets ? `The player's saved ${saved.name} has these supports: ${saved.supports.join(", ") || "none"}. It takes supports like any skill, but how many sockets it has isn't known: never say it has none.` : `The player's saved ${saved.name}: ${saved.sockets} support socket${saved.sockets === 1 ? "" : "s"}, ${saved.supports.length} used (${saved.supports.join(", ") || "none"}), ${free} free.`,
       `Of the game's recommended supports, already in it: ${used.join(", ") || "none"}.`,
       `Recommended and not in it yet: ${notYet.join(", ") || "none"}.`,
       other.length ? `In it but not in the game's list: ${other.join(", ")}.` : "",
@@ -414,7 +428,7 @@ export class GameTables {
     for (const h of taken) {
       for (const e of h.entries.slice(0, h.alias ? 3 : 2)) {
         if (names.length >= maxEntries) break;
-        const text = compactEntry(e.table, e.row);
+        const text = `${compactEntry(e.table, e.row)}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
         if (used + text.length > maxChars && parts.length) continue;
         parts.push(text);
         names.push({ table: e.table, name: String(e.row.name) });

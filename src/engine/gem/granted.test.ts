@@ -58,6 +58,6 @@ describe("skills without a gem", () => {
     const again = recordCopy(r.profile, newRecordSession(), text, 2000);
     const more = again.ok && recordSupportName(again.profile, again.session, "Bleed I", 2000);
     expect(more && more.ok && more.profile.skills[0]!.supports).toHaveLength(3);
-    expect(profileSummary(r.profile, 2000)).toContain("Sword Slash: supports Brutality II, Rapid Attacks I");
+    expect(profileSummary(r.profile, 2000)).toMatch(/Sword Slash: supports Brutality II, Rapid Attacks I, takes supports like any skill.*never say it has none/);
   });
 });

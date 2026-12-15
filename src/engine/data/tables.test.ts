@@ -390,3 +390,18 @@ describe("the first search", () => {
     expect(tables.contextFor("what is the best build for league start")).toBeUndefined();
   });
 });
+
+describe("supports for a persistent buff with no recommendations", () => {
+  it("are listed with their Spirit, in a lookup and in the first search", () => {
+    const file = structuredClone(mini) as unknown as GameTablesFile;
+    const blank = Object.fromEntries(Object.keys(file.tables.skills[0]!).map((k) => [k, null]));
+    file.tables.skills.push(
+      { ...blank, name: "Arena Blood", kind: "skill", source: "ascendancy", tags: ["Buff", "Persistent"], appliesTo: [], excludes: [], recommendedSupports: [], description: "A buff." },
+      { ...blank, name: "Feasting I", kind: "support", source: "gem", spirit: 15, tags: [], appliesTo: ["Persistent", "Buff", "AND"], excludes: [], recommendedSupports: [], description: "Supports Persistent Buff Skills, causing you to recover Life on kill while the Skill is active." },
+    );
+    const tables = new GameTables(file);
+    expect(tables.query({ table: "skills", name: "Arena Blood" })).toContain("- Feasting I (15 Spirit): causing you to recover Life on kill");
+    expect(tables.contextFor("which supports for Arena Blood")!.text).toContain("Feasting I (15 Spirit)");
+    expect(tables.contextFor("what does Arena Blood do")!.text).not.toContain("Feasting I");
+  });
+});
