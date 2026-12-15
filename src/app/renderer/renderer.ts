@@ -488,8 +488,8 @@ let knownSupports: string[] | undefined;
 
 function skillHtml(s: RecordingInfo["skills"][number], recording: boolean): string {
   const sups = s.supports
-    .map((x) => `<span class="sup">${esc(x)}${recording ? "" : `<button class="x rmsup" data-skill="${esc(s.name)}" data-sup="${esc(x)}" title="Remove ${esc(x)}" aria-label="Remove ${esc(x)}"></button>`}</span>`)
-    .join(" \u00b7 ");
+    .map((x, i) => `<span class="sup">${i ? "\u00b7 " : ""}${esc(x)}${recording ? "" : `<button class="x rmsup" data-skill="${esc(s.name)}" data-sup="${esc(x)}" title="Remove ${esc(x)}" aria-label="Remove ${esc(x)}"></button>`}</span>`)
+    .join(" ");
   const over = s.sockets > 0 && s.supports.length > s.sockets;
   const meta = `Lv ${s.level ?? "?"}${s.sockets ? ` \u00b7 <span${over ? ` class="over"` : ""}>${s.supports.length}/${s.sockets}</span>` : ""}`;
   const act = recording
@@ -565,7 +565,7 @@ function renderRecording(info: RecordingInfo): void {
 async function openSupportPicker(skill: string): Promise<void> {
   window.panel.focus();
   document.getElementById("picker")?.remove();
-  knownSupports ??= await window.panel.supportNames();
+  knownSupports = await window.panel.supportNames();
   const row = [...content.querySelectorAll<HTMLElement>(".skill")].find((el) => el.dataset.skill === skill);
   if (!row) return;
   const box = document.createElement("div");

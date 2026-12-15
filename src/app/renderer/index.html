@@ -179,7 +179,7 @@
       .skill .smeta { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
       .skill .smeta .over { color: var(--bad); }
       .skill .sups { color: var(--muted); }
-      .skill .sup { white-space: nowrap; }
+      .skill .sup { white-space: nowrap; position: relative; }
       .skill .x:empty::before { content: "\00d7"; }
       .skill.new .sname::before { content: "\2713"; margin-right: 4px; color: var(--good); }
       .skill.target { background: rgba(79,196,184,0.08); box-shadow: -3px 0 0 var(--gem); padding-left: 5px; }
@@ -187,7 +187,7 @@
       .skill .act { float: right; display: flex; gap: 6px; align-items: center; margin-left: 6px; }
       .skill .x { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; padding: 0 2px; opacity: 0.55; line-height: 1; }
       .skill .x:hover { opacity: 1; color: var(--bad); }
-      .skill .sup .x { font-size: 11px; padding: 0 1px; opacity: 0; }
+      .skill .sup .x { font-size: 11px; padding: 0 2px; opacity: 0; position: absolute; right: -9px; top: 0; background: var(--bg); z-index: 1; }
       .skill:hover .sup .x, .skill .sup .x:focus-visible { opacity: 0.6; }
       .skill .addsup { font-size: 11px; opacity: 0.7; }
       .skill .addsup:hover { opacity: 1; }

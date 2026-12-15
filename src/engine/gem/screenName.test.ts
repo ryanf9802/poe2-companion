@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { enlargeAround, matchSupportName, type ScreenLine } from "./screenName";
-import { filterSupports, supportNamesFromIndex } from "./supports";
+import { filterSupports, mergeSupportNames, supportNamesFromIndex } from "./supports";
 
 const KNOWN = [
   "Efficiency I", "Efficiency II", "Efficiency III", "Puppet Master I", "Puppet Master II", "Direstrike I", "Direstrike II",
@@ -80,5 +80,12 @@ describe("the list of known supports", () => {
     expect(filterSupports(KNOWN, "master ii")).toEqual(["Puppet Master II"]);
     expect(filterSupports(KNOWN, "zzz")).toEqual([]);
     expect(filterSupports(KNOWN, "").length).toBe(8);
+  });
+});
+
+describe("mergeSupportNames", () => {
+  it("joins the game data's list with the wiki's, without repeats", () => {
+    expect(mergeSupportNames(["Puppet Master II", "Reprieve"], ["Efficiency II", "Reprieve"])).toEqual(["Efficiency II", "Puppet Master II", "Reprieve"]);
+    expect(mergeSupportNames(undefined, ["Efficiency II"])).toEqual(["Efficiency II"]);
   });
 });

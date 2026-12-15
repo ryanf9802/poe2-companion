@@ -4,7 +4,7 @@ import path from "node:path";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
 import { ExchangeRates } from "../engine/exchange";
-import { supportNamesFromIndex } from "../engine/gem/supports";
+import { mergeSupportNames, supportNamesFromIndex } from "../engine/gem/supports";
 import { WikiLookup } from "../engine/wiki/lookup";
 import { WikiSearch } from "../engine/wiki/search";
 import type { WikiIndexFile } from "../engine/wiki/types";
@@ -14,6 +14,7 @@ import { paths } from "./paths";
 
 let search: WikiSearch | undefined;
 let supports: string[] = [];
+let dataSupports: string[] | undefined;
 
 export async function loadWikiIndex(): Promise<void> {
   try {
@@ -29,9 +30,14 @@ export async function loadWikiIndex(): Promise<void> {
   }
 }
 
-/** Every support gem the wiki index knows, tiers included. Empty without the index. */
+/** The support gems in the game data, when it has them. */
+export function setDataSupports(names: string[] | undefined): void {
+  dataSupports = names;
+}
+
+/** Every support gem we know, tiers included: from the game data and the wiki index. */
 export function supportNames(): string[] {
-  return supports;
+  return mergeSupportNames(dataSupports, supports);
 }
 
 export function wikiReady(): boolean {

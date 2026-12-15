@@ -56,7 +56,7 @@ import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
 import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, supportNames, wikiContextFor, wikiReady } from "./wiki";
+import { loadWikiIndex, setDataSupports, supportNames, wikiContextFor, wikiReady } from "./wiki";
 import { installCrashLogging, log, logDir } from "./log";
 
 installCrashLogging();
@@ -135,6 +135,7 @@ async function loadGameData(): Promise<GameDataIndex> {
   console.log(`Game data ${data.gameVersion}: ${data.mods.length} mods, ${data.bases.length} bases`);
   log("gameData", { version: data.gameVersion, mods: data.mods.length, bases: data.bases.length });
   setDataVersion(data.gameVersion);
+  setDataSupports(data.supports);
   return new GameDataIndex(data);
 }
 
@@ -146,12 +147,14 @@ async function refreshGameData(): Promise<void> {
   setDataRefreshing(true);
   try {
     const latest = await latestUpstreamVersion();
-    if (latest && latest !== index.data.gameVersion) {
+    // A file from an older app version may lack parts added since.
+    if ((latest && latest !== index.data.gameVersion) || !index.data.supports) {
       log("gameDataUpdate", { from: index.data.gameVersion, to: latest });
       const fresh = await downloadGameData();
       await writeFile(dataFile, JSON.stringify(fresh));
       index = new GameDataIndex(fresh);
       setDataVersion(fresh.gameVersion);
+      setDataSupports(fresh.supports);
     }
   } catch (err) {
     log("gameDataUpdateFailed", err instanceof Error ? err : { error: String(err) });
