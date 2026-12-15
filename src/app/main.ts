@@ -38,6 +38,9 @@ import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
 import { loadWikiIndex, wikiContextFor, wikiReady } from "./wiki";
+import { installCrashLogging, log, logDir } from "./log";
+
+installCrashLogging();
 
 const WIDTH = 440;
 const HEIGHT = 560;
@@ -66,6 +69,16 @@ const appDir = paths.appDir;
 const dataFile = path.join(paths.dataDir, "game-data.json");
 const capturesDir = paths.capturesDir;
 
+/** Item class and name for the log (never the full text). */
+function itemLabel(text: string | undefined): string | undefined {
+  if (!text) return undefined;
+  const lines = text.split(/\r?\n/);
+  const cls = lines.find((l) => l.startsWith("Item Class:"))?.slice(11).trim();
+  const rarityAt = lines.findIndex((l) => l.startsWith("Rarity:"));
+  const name = rarityAt >= 0 ? lines[rarityAt + 1]?.trim() : undefined;
+  return [cls, name].filter(Boolean).join(": ");
+}
+
 async function loadGameData(): Promise<GameDataIndex> {
   let data: GameData | undefined;
   try {
@@ -79,6 +92,7 @@ async function loadGameData(): Promise<GameDataIndex> {
     await writeFile(dataFile, JSON.stringify(data));
   }
   console.log(`Game data ${data.gameVersion}: ${data.mods.length} mods, ${data.bases.length} bases`);
+  log("gameData", { version: data.gameVersion, mods: data.mods.length, bases: data.bases.length });
   setDataVersion(data.gameVersion);
   return new GameDataIndex(data);
 }
@@ -92,14 +106,14 @@ async function refreshGameData(): Promise<void> {
   try {
     const latest = await latestUpstreamVersion();
     if (latest && latest !== index.data.gameVersion) {
-      console.log(`Game data ${index.data.gameVersion} -> ${latest}, updating...`);
+      log("gameDataUpdate", { from: index.data.gameVersion, to: latest });
       const fresh = await downloadGameData();
       await writeFile(dataFile, JSON.stringify(fresh));
       index = new GameDataIndex(fresh);
       setDataVersion(fresh.gameVersion);
     }
   } catch (err) {
-    console.warn("Game data update check failed:", err);
+    log("gameDataUpdateFailed", err instanceof Error ? err : { error: String(err) });
   } finally {
     dataRefreshing = false;
     setDataRefreshing(false);
@@ -111,6 +125,7 @@ async function checkGameVersion(): Promise<void> {
   const before = detectedGameVersion();
   const after = await refreshGameVersion();
   if (after !== before) {
+    log("gameVersion", { before, after });
     updateTray();
     if (dataLagsGame()) void refreshGameData();
   }
@@ -159,6 +174,7 @@ function panelOpen(): boolean {
  */
 function showPanel(focus: boolean): void {
   if (!win) return;
+  log("showPanel", { focus, wasOpen: panelVisible });
   if (!panelVisible) {
     const cursor = screen.getCursorScreenPoint();
     const area = screen.getDisplayNearestPoint(cursor).workArea;
@@ -187,6 +203,7 @@ function showPanel(focus: boolean): void {
 /** Close the panel: invisible and click-through. Hands focus back to the game if the panel had it. */
 function hidePanel(returnFocus = true): void {
   if (!win || !panelVisible) return;
+  log("hidePanel", { returnFocus, hadFocus: win.isFocused() });
   panelVisible = false;
   stopCursorWatch();
   const hadFocus = win.isFocused();
@@ -202,7 +219,10 @@ function startCursorWatch(): void {
     const c = screen.getCursorScreenPoint();
     const b = win.getBounds();
     const overPanel = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
-    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) hidePanel();
+    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) {
+      log("autoHide", { distance: Math.round(Math.hypot(c.x - anchor.x, c.y - anchor.y)) });
+      hidePanel();
+    }
   }, 120);
 }
 
@@ -211,7 +231,8 @@ function stopCursorWatch(): void {
   watchTimer = undefined;
 }
 
-function sendState(state: object): void {
+function sendState(state: { kind: string } & Record<string, unknown>): void {
+  log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
   win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gearCount: gearCount(), compatNotice: compatReport().notice });
 }
 
@@ -221,7 +242,7 @@ async function saveCapture(text: string): Promise<void> {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     await writeFile(path.join(capturesDir, `${stamp}.txt`), text);
   } catch (err) {
-    console.warn("Could not save capture:", err);
+    log("saveCaptureFailed", err instanceof Error ? err : { error: String(err) });
   }
 }
 
@@ -238,6 +259,7 @@ function showItem(text: string): void {
     currentItemName = report.item.name ?? report.item.baseType;
     sendState({ kind: "item", report, facts: currentFacts, profile: panelInfo(text) });
   } catch (err) {
+    log("showItemFailed", err instanceof Error ? err : { error: String(err) });
     currentFacts = undefined;
     sendState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
   }
@@ -250,9 +272,16 @@ function showItem(text: string): void {
  * - while the panel has focus: close it
  */
 async function onHotkey(): Promise<void> {
-  if (!win || busy) return;
+  const ctx = { panelOpen: panelOpen(), focused: !!win?.isFocused(), recording: isRecording(), busy };
+  if (!win || busy) {
+    log("hotkeyIgnored", ctx);
+    return;
+  }
+  log("hotkey", ctx);
   if (panelOpen() && win.isFocused()) {
-    hidePanel();
+    // While recording, the hotkey on a focused panel ends recording, so there is always a way out.
+    if (isRecording()) await endRecording();
+    else hidePanel();
     return;
   }
   busy = true;
@@ -261,7 +290,9 @@ async function onHotkey(): Promise<void> {
       await onRecordingHotkey();
       return;
     }
+    const started = Date.now();
     const text = await copyHoveredItem();
+    log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started });
     if (text) await Promise.all([refreshFromLog(), checkGameVersion()]);
     const visible = panelOpen();
     if (text && (!visible || text !== currentItemText)) {
@@ -278,6 +309,8 @@ async function onHotkey(): Promise<void> {
       sendState({ kind: "empty", message: "No item under the cursor." });
       showPanel(true);
     }
+  } catch (err) {
+    log("hotkeyFailed", err instanceof Error ? err : { error: String(err) });
   } finally {
     busy = false;
   }
@@ -285,9 +318,17 @@ async function onHotkey(): Promise<void> {
 
 // ---------- gear recording ----------
 
+function summarizeRecording(info: RecordingInfo | undefined): Record<string, unknown> | undefined {
+  if (!info) return undefined;
+  return { active: info.active, filled: info.slots.filter((s) => s.state === "filled").length, message: info.message, summary: info.summary };
+}
+
 function armRecordTimer(): void {
   if (recordTimer) clearTimeout(recordTimer);
-  recordTimer = setTimeout(() => void endRecording(true), RECORD_IDLE_MS);
+  recordTimer = setTimeout(() => {
+    log("recordIdleTimeout");
+    void endRecording(true);
+  }, RECORD_IDLE_MS);
 }
 
 /** Show the checklist or summary without taking focus from the game. */
@@ -298,10 +339,12 @@ function showRecording(info: RecordingInfo): void {
 
 /** Leave recording mode and show the summary. `onlyIfOpen` keeps a timed-out session from popping the panel up. */
 async function endRecording(onlyIfOpen = false): Promise<void> {
+  log("recordEnd", { recording: isRecording(), onlyIfOpen });
   if (!isRecording()) return;
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = undefined;
   const info = await finishRecording();
+  updateTray();
   if (!onlyIfOpen || panelOpen()) showRecording(info);
   else sendState({ kind: "recording", info });
 }
@@ -309,6 +352,7 @@ async function endRecording(onlyIfOpen = false): Promise<void> {
 /** One press while recording: one copy keypress, then straight to the slot. The panel never takes focus. */
 async function onRecordingHotkey(): Promise<void> {
   const text = await copyHoveredItem();
+  log("recordCapture", { item: itemLabel(text) ?? null });
   armRecordTimer();
   if (!text) {
     showRecording(noteRecording("No item under the cursor."));
@@ -316,9 +360,10 @@ async function onRecordingHotkey(): Promise<void> {
   }
   await refreshFromLog();
   const info = await recordCapture(text);
-  if (!info.active && recordTimer) {
-    clearTimeout(recordTimer);
+  if (!info.active) {
+    if (recordTimer) clearTimeout(recordTimer);
     recordTimer = undefined;
+    updateTray();
   }
   showRecording(info);
 }
@@ -343,7 +388,9 @@ function updateTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
+      ...(isRecording() ? [{ label: "Stop recording gear", click: () => void endRecording() }] : []),
       { label: "Settings", click: openSettings },
+      { label: "Open logs folder", click: () => void shell.openPath(logDir()) },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ]),
@@ -376,18 +423,23 @@ ipcMain.handle("wear", async (_e, slot: SlotId) => {
 });
 ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
 ipcMain.on("recordStart", () => {
+  log("recordStart");
   startRecording();
+  updateTray();
   armRecordTimer();
   // Hand focus back to the game; the checklist appears with the first item you press the hotkey over.
   hidePanel();
   sendState({ kind: "recording", info: currentRecording() });
 });
 ipcMain.handle("recordUndo", async () => {
+  log("recordUndo");
   const info = await undoLastRecord();
   armRecordTimer();
   return info;
 });
 ipcMain.on("recordDone", () => void endRecording());
+// The renderer's own events and errors.
+ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
 // Source links under answers open in the default browser; only wiki pages are allowed.
 ipcMain.on("openLink", (_e, url: string) => {
@@ -407,6 +459,7 @@ ipcMain.handle("clearKey", async () => {
   return { ok: true };
 });
 ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
+  log("saveSettings", { keys: Object.keys(patch) });
   if (patch.hotkey !== undefined && patch.hotkey !== registeredHotkey) {
     const result = applyHotkey(patch.hotkey);
     if (!result.ok) return { ok: false, message: result.message, settings: getSettings() };
@@ -429,6 +482,8 @@ ipcMain.on("ask", async (event, question: string) => {
     if (id === askId) event.sender.send("answer", payload);
   };
   send({ type: "start" });
+  const started = Date.now();
+  log("ask", { question: question.slice(0, 120), thread: threadId, item: currentItemName });
   try {
     // The item's name and base type are weaker search hints beside the question itself.
     let itemTerms: string[] = [];
@@ -440,6 +495,7 @@ ipcMain.on("ask", async (event, question: string) => {
     }
     if (!itemTerms.length && currentItemName) itemTerms = [currentItemName];
     const wiki = wikiContextFor(question, itemTerms);
+    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
     if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
     if (!aiConfigured()) {
       // No AI key: show the best wiki excerpt itself.
@@ -456,11 +512,13 @@ ipcMain.on("ask", async (event, question: string) => {
       characterSummary(),
       compatPromptNote(),
     );
+    log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now() });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const hint = /api key|authentication|credential|401/i.test(message) ? " Check your API key in Settings." : "";
+    log("askFailed", { ms: Date.now() - started, error: message });
     send({ type: "error", text: message + hint });
   }
 });
@@ -508,6 +566,7 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron });
   if (paths.seedDir) {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
@@ -522,14 +581,18 @@ app.whenReady().then(async () => {
   startHotkey(() => gameIsForeground() || !!win?.isFocused(), () => void onHotkey());
   // Esc ends gear recording (the only thing it does). The game still receives the key.
   watchEscape(() => {
-    if (isRecording() && (gameIsForeground() || win?.isFocused())) void endRecording();
+    const recording = isRecording();
+    if (recording) log("escape", { recording, game: gameIsForeground(), focused: !!win?.isFocused() });
+    if (recording && (gameIsForeground() || win?.isFocused())) void endRecording();
   });
+  log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
     void refreshGameData();
   } catch (err) {
     console.error("Failed to load game data:", err);
+    log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
   startAutoUpdate();
   if (process.argv.includes("--demo")) {
@@ -538,7 +601,10 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on("will-quit", () => stopHotkey());
+app.on("will-quit", () => {
+  log("quit");
+  stopHotkey();
+});
 app.on("window-all-closed", () => {
   /* keep running in the tray */
 });
