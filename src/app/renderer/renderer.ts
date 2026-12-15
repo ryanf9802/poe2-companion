@@ -21,6 +21,7 @@ declare global {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const root = $<HTMLElement>("root");
 const header = $<HTMLElement>("header");
+const compat = $<HTMLElement>("compat");
 const content = $<HTMLElement>("content");
 const footer = $<HTMLElement>("footer");
 
@@ -492,7 +493,7 @@ function renderHistoryDetail(t: Thread): void {
     convo = resumed.turns.map((x) => ({ ...x }));
     resumedItem = resumed.item ?? "Conversation";
     histFrom = undefined;
-    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings }, true);
+    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
   });
 }
 // ---------- wiring ----------
@@ -503,6 +504,8 @@ function render(next: PanelState, focused = false): void {
   settings = next.settings;
   aiReady = next.aiReady;
   wikiReady = next.wikiReady;
+  compat.textContent = next.compatNotice ?? "";
+  compat.hidden = !next.compatNotice;
   thread = undefined;
   streamingEl = undefined;
   if (next.kind === "settings") {
@@ -581,7 +584,7 @@ function fit(): void {
   fitQueued = true;
   requestAnimationFrame(() => {
     fitQueued = false;
-    const desired = header.offsetHeight + content.scrollHeight + footer.offsetHeight + 4;
+    const desired = header.offsetHeight + compat.offsetHeight + content.scrollHeight + footer.offsetHeight + 4;
     window.panel.resize(Math.ceil(desired));
   });
 }

@@ -27,7 +27,7 @@ Rules:
 - Tier numbers: T1 is the best tier on that base.
 - "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
 - Use the <character> block when present. If the answer depends on the build and you don't know it, answer the common case and name the one thing that would change it.
-- Never add caveats about patches, game versions or data being out of date: the app tracks that itself and tells the player.
+- Never add caveats about patches, game versions or data being out of date: the app tracks that itself and tells the player. If the message carries an "App status" line, it is context only: the player has already been told, so don't repeat it.
 - When the message includes <wiki> excerpts from poe2wiki.net, prefer them over your own memory for mechanics. Cite pages once, at the end, like "(poe2wiki: Glory)". Use only what the excerpts say; if they don't cover the question, say "the wiki doesn't cover this" in a few words and answer from general knowledge. Never cite a page you weren't given.`;
 
 export type Turn = { role: "user" | "assistant"; content: string };
@@ -91,6 +91,8 @@ export async function ask(
   onText: (delta: string) => void,
   wiki?: string,
   character?: string,
+  /** Set only when the app knows its data or version doesn't match the game (src/app/compat.ts). */
+  compatNote?: string,
 ): Promise<string> {
   const itemContext =
     (facts
@@ -106,7 +108,8 @@ export async function ask(
     role: turn.role,
     content: i === 0 && turn.role === "user" ? `${itemContext}\n\nQuestion: ${turn.content}` : turn.content,
   }));
-  messages.push({ role: "user", content: `${history.length ? "" : `${itemContext}\n\n`}${wikiBlock}Question: ${question}` });
+  const statusBlock = compatNote ? `${compatNote}\n\n` : "";
+  messages.push({ role: "user", content: `${history.length ? "" : `${itemContext}\n\n`}${statusBlock}${wikiBlock}Question: ${question}` });
 
   const stream = getClient().beta.messages.stream({
     model: MODEL,

@@ -19,6 +19,8 @@ interface Common {
   aiReady: boolean;
   wikiReady: boolean;
   settings: PanelSettings;
+  /** One line shown under the header when the app and the game are out of step; absent otherwise. */
+  compatNotice?: string;
 }
 
 export type PanelState =

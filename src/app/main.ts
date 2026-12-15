@@ -9,6 +9,7 @@ import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
 import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey } from "./ai";
 import { copyHoveredItem } from "./capture";
+import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
@@ -53,22 +54,43 @@ async function loadGameData(): Promise<GameDataIndex> {
     data = await downloadGameData();
     await mkdir(path.dirname(dataFile), { recursive: true });
     await writeFile(dataFile, JSON.stringify(data));
-  } else {
-    // Refresh in the background when upstream has a newer export (decision 0003).
-    const loaded = data;
-    void latestUpstreamVersion()
-      .then(async (latest) => {
-        if (latest && latest !== loaded.gameVersion) {
-          console.log(`Game data ${loaded.gameVersion} -> ${latest}, updating...`);
-          const fresh = await downloadGameData();
-          await writeFile(dataFile, JSON.stringify(fresh));
-          index = new GameDataIndex(fresh);
-        }
-      })
-      .catch((err: unknown) => console.warn("Game data update check failed:", err));
   }
   console.log(`Game data ${data.gameVersion}: ${data.mods.length} mods, ${data.bases.length} bases`);
+  setDataVersion(data.gameVersion);
   return new GameDataIndex(data);
+}
+
+let dataRefreshing = false;
+/** Refresh in the background when upstream has a newer export (decision 0003). Runs at startup and when the game version changes. */
+async function refreshGameData(): Promise<void> {
+  if (dataRefreshing || !index) return;
+  dataRefreshing = true;
+  setDataRefreshing(true);
+  try {
+    const latest = await latestUpstreamVersion();
+    if (latest && latest !== index.data.gameVersion) {
+      console.log(`Game data ${index.data.gameVersion} -> ${latest}, updating...`);
+      const fresh = await downloadGameData();
+      await writeFile(dataFile, JSON.stringify(fresh));
+      index = new GameDataIndex(fresh);
+      setDataVersion(fresh.gameVersion);
+    }
+  } catch (err) {
+    console.warn("Game data update check failed:", err);
+  } finally {
+    dataRefreshing = false;
+    setDataRefreshing(false);
+  }
+}
+
+/** Re-read the game version from the log; when it changed and our data lags it, refresh the data. */
+async function checkGameVersion(): Promise<void> {
+  const before = detectedGameVersion();
+  const after = await refreshGameVersion();
+  if (after !== before) {
+    updateTray();
+    if (dataLagsGame()) void refreshGameData();
+  }
 }
 
 function createWindow(): BrowserWindow {
@@ -167,7 +189,7 @@ function stopCursorWatch(): void {
 }
 
 function sendState(state: object): void {
-  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings() });
+  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -213,7 +235,7 @@ async function onHotkey(): Promise<void> {
   busy = true;
   try {
     const text = await copyHoveredItem();
-    if (text) await refreshFromLog();
+    if (text) await Promise.all([refreshFromLog(), checkGameVersion()]);
     const visible = panelOpen();
     if (text && (!visible || text !== currentItemText)) {
       showItem(text);
@@ -244,19 +266,25 @@ function applyHotkey(text: string): { ok: boolean; message?: string } {
   if (!text) return { ok: false, message: "A hotkey is required." };
   if (!setHotkey(text)) return { ok: false, message: `${text} isn't a supported key.` };
   registeredHotkey = text;
-  tray?.setToolTip(`PoE2 Companion: hover an item and press ${text}`);
+  updateTray();
   return { ok: true };
 }
-function createTray(): void {
-  tray = new Tray(nativeImage.createFromPath(path.join(appDir, "assets", "icon.png")));
-  tray.setToolTip(`PoE2 Companion: hover an item and press ${registeredHotkey}`);
+function updateTray(): void {
+  if (!tray) return;
+  const game = detectedGameVersion();
+  tray.setToolTip(`PoE2 Companion: hover an item and press ${registeredHotkey}${game ? `\nGame ${game}` : ""}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
       { label: "Settings", click: openSettings },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ]),
   );
+}
+function createTray(): void {
+  tray = new Tray(nativeImage.createFromPath(path.join(appDir, "assets", "icon.png")));
+  updateTray();
 }
 
 ipcMain.on("hide", () => hidePanel());
@@ -345,6 +373,7 @@ ipcMain.on("ask", async (event, question: string) => {
       (delta) => send({ type: "delta", text: delta }),
       wiki?.text,
       characterSummary(),
+      compatPromptNote(),
     );
     if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now() });
     send({ type: "done" });
@@ -400,6 +429,7 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 app.whenReady().then(async () => {
   await Promise.all([loadStoredKey(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex()]);
   void refreshFromLog();
+  await refreshGameVersion();
   win = createWindow();
   const hotkey = applyHotkey(getSettings().hotkey);
   createTray();
@@ -408,6 +438,7 @@ app.whenReady().then(async () => {
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
+    void refreshGameData();
   } catch (err) {
     console.error("Failed to load game data:", err);
   }

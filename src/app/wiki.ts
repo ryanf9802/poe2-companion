@@ -25,6 +25,11 @@ export function wikiReady(): boolean {
   return search !== undefined;
 }
 
+/** Game version the wiki index reflects (newest version page when it was built), if known. */
+export function wikiVersion(): string | undefined {
+  return search?.meta.latestVersion;
+}
+
 /** Top wiki sections for a question, plus the item's name and base type as weaker hints. */
 export function wikiContextFor(question: string, itemTerms: (string | undefined)[] = []): WikiContext | undefined {
   if (!search) return undefined;
