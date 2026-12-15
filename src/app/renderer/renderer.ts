@@ -218,7 +218,7 @@ function renderFooter(focused: boolean): void {
   }
   // Without an AI key the box searches the wiki and shows the best excerpt.
   const shown = aiReady ? suggestions : [];
-  footer.innerHTML = `${shown.length ? `<div class="suggestions">${shown.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("")}</div>` : ""}
+  footer.innerHTML = `${shown.length ? `<div class="suggestions">${shown.map((s, i) => `<button data-i="${i}">${esc(s)}</button>`).join("")}</div>` : ""}
     <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" />${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}<div class="answer" id="thread"></div>`;
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
@@ -679,11 +679,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && !document.querySelector(".key.recording")) window.panel.hide();
-  const input = document.getElementById("question") as HTMLInputElement | null;
-  if (input && !input.value && /^[1-3]$/.test(e.key) && suggestions[Number(e.key) - 1]) {
-    e.preventDefault();
-    submit(suggestions[Number(e.key) - 1]!);
-  }
 });
 
 // Keep the window exactly as tall as its content, so empty space never blocks clicks on the game.
