@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fakeSkill, GEM_BLOODIED_BLADE, GEM_HERALD_OF_BLOOD, GEM_SUPPORT_EFFICIENCY_II, GEM_SUPPORT_ODD_CLASS } from "../../src/engine/gem/fixtures";
-import { addSupport, createProfile, saveSkill, serialize } from "../../src/engine/profile";
+import { addSupport, createProfile, saveSkill, serialize, setSlot } from "../../src/engine/profile";
 import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 import { iconChecks } from "./iconChecks";
 
@@ -155,6 +155,128 @@ const COMPARE_ANSWER = `**Yes: more DPS.**
 
 Sources: Game data; Efficiency II`;
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `- Point number ${i + 1} about how glory works in the game`).join("\n");
+
+const MARKET_HELM = `Item Class: Helmets
+Rarity: Rare
+Doom Crown
+Gallant Helm
+--------
+Armour: 169
+Evasion Rating: 153
+--------
+Requires: Level 61, 62 Str, 62 Dex
+--------
+Item Level: 62
+--------
++78 to maximum Life
++22% to Fire Resistance
++9% to Cold Resistance`;
+const MARKET_STATS = `"stats":["life","fire resistance","cold resistance","lightning resistance","movement speed"]`;
+const marketReply = (call: string, line = "**Search armour/evasion helmets, level 64 or lower.**"): string => `@market ${call}\n${line}\n\n[[market:m1]]\n\nLife and resistances first.`;
+
+/** The Market card (decision 0025): what it shows, and that the panel stays up while the player uses the in-game Market. */
+async function marketChecks(): Promise<void> {
+  console.log("\nMarket filters");
+  const profileFile = path.join(userData, "profile.json");
+  const keep = readFileSync(profileFile, "utf8");
+  await stop();
+  writeFileSync(profileFile, serialize(setSlot(createProfile("Brannoch", "Duelist", 64), "helmet", MARKET_HELM, Date.now())));
+  await start();
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  let l = await askScripted("I need a new helmet", marketReply(`{"slot":"helmet",${MARKET_STATS},"budget_amount":2,"budget_currency":"Divine Orb"}`), 600);
+  check("the card shows the category, level, base type and max price", /Helmet/.test(l.text) && /Level \u2264 64/.test(l.text) && /armour\/evasion/.test(l.text) && /Max price 2 Divine Orb/.test(l.text), l.text.slice(0, 400));
+  check("it lists stat rows with a minimum, and the player's own value", /\+# to maximum Life/.test(l.text) && /\u2265 \d+/.test(l.text) && /yours: 78/.test(l.text) && /yours: 22/.test(l.text), l.text.slice(0, 700));
+  check("a stat that can't roll on a helmet isn't a row, and the marker is gone", !/Movement/.test(l.text) && !l.text.includes("[["), l.text);
+  check("it says what to loosen first", /No results\? Drop /.test(l.text), l.text);
+  check("there is a Copy button per row", (await send<number>("count", { arg: ".mcopy" })) >= 4);
+  await shot("market-card");
+  const copied = await send<string>("copiedText");
+  check("nothing was copied by showing it", copied === undefined || copied === null);
+
+  await send("clickGame");
+  await sleep(400);
+  await send("hover", { x: 1500, y: 900 });
+  await sleep(700);
+  l = await look();
+  check("the panel stays up when the game takes focus and the cursor moves away", settled(l, true) && l.active === "game", l);
+  check("the panel still takes clicks", l.clickable, l);
+  await click(".mcopy");
+  await sleep(200);
+  l = await look();
+  const text = await send<string | undefined>("copiedText");
+  check("Copy puts the stat text on the clipboard", text === "+# to maximum Life", text);
+  check("and gives focus back to the game, with the card still up", l.active === "game" && settled(l, true), l);
+  check("the card says the minimum came from the tiers", /T\d+ of \d+/.test(l.text), l.text.slice(0, 500));
+
+  console.log("\nMarket filters: closing and capturing");
+  await send("hover", { x: 400, y: 400, arg: RARE_SWORD_ADVANCED });
+  await press();
+  l = await look();
+  check("the hotkey over an item still captures it, and opens a fresh box", l.open && l.active === "panel" && /Morbid Saw/.test(l.text) && !/Level \u2264/.test(l.text), l.text.slice(0, 300));
+  await send("clickGame");
+  await sleep(300);
+  check("and with no card up, clicking the game closes it again", settled(await look(), false), await look());
+
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await askScripted("I need a new helmet", marketReply(`{"slot":"helmet"}`), 500);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  l = await look();
+  check("the hotkey over nothing closes the card", settled(l, false) && l.active === "game", l);
+  await press();
+  await askScripted("I need a new helmet", marketReply(`{"slot":"helmet"}`), 500);
+  await send("clickGame");
+  await sleep(300);
+  await send("escape");
+  await sleep(300);
+  check("Esc in the game closes the card", settled(await look(), false), await look());
+  await press();
+  await askScripted("I need a new helmet", marketReply(`{"slot":"helmet"}`), 500);
+  await send("escape");
+  await sleep(300);
+  check("Esc in the panel closes it", settled(await look(), false), await look());
+  await press();
+  await askScripted("is this fine", "**OK.**\n\n- fine", 400);
+  await send("clickGame");
+  await sleep(300);
+  check("any other answer still closes when the game is clicked", settled(await look(), false), await look());
+
+  console.log("\nMarket filters: history and no profile");
+  await press();
+  await askScripted("I need a new helmet", marketReply(`{"slot":"helmet","stats":["life","fire resistance"]}`), 500);
+  await click("#qHist");
+  const row = await send<string>("firstRow");
+  await click(`.hrow[data-id="${row}"]`);
+  l = await look();
+  check("history draws the card again", /Level \u2264 64/.test(l.text) && /\+# to maximum Life/.test(l.text) && !l.text.includes("[["), l.text.slice(0, 300));
+  await click("#cont");
+  await sleep(200);
+  await send("clickGame");
+  await sleep(300);
+  check("a card brought back from history stays up as well", settled(await look(), true), await look());
+  await send("escape");
+  await sleep(300);
+  await stop();
+  rmSync(profileFile, { force: true });
+  await start();
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await askScripted("ring with fire res under 2 divine", marketReply(`{"slot":"ring","stats":["life","fire res","cold res"],"budget_amount":2,"budget_currency":"Divine Orb"}`, "**Search a ring with life and resistances, under 2 Divine.**"), 600);
+  check("without a profile the card still works, and says the level is unknown", /Ring/.test(l.text) && /Max price 2 Divine Orb/.test(l.text) && /Level unknown/.test(l.text) && !/Level \u2264/.test(l.text), l.text.slice(0, 500));
+  check("and has no comparison with an item it doesn't have", !/yours:/.test(l.text), l.text.slice(0, 500));
+  await shot("market-card-no-profile");
+  await send("escape");
+  await sleep(300);
+  await stop();
+  writeFileSync(profileFile, keep);
+  await start();
+  await send("ai", { arg: "on" });
+}
 
 async function main(): Promise<void> {
   await start();
@@ -733,6 +855,8 @@ async function main(): Promise<void> {
   writeFileSync(logFile, sessionStart(0) + move(0, 15, "G1_town", "Clearfell Encampment"));
   placePrompt = await promptAfter("where do I go next");
   check("a truncated log is read again too", /The player is in Clearfell Encampment \(Act 1, town, area level 15\)/.test(placePrompt) && !/Valley/.test(placePrompt), placePrompt.slice(0, 500));
+  await marketChecks();
+
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();
   await start();

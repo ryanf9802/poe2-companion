@@ -8,6 +8,8 @@ import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
 import { resolveModel } from "../answer/models";
+import type { GameDataIndex } from "../engine/data/gamedata";
+import type { MarketCardData } from "../engine/market";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
 import { hasCredentials, keyFor } from "./keys";
@@ -37,6 +39,8 @@ export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "q
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
   gameVersion?: string;
+  /** The modifier data. Without it the Market card (decision 0025) isn't offered. */
+  index?: GameDataIndex;
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -59,8 +63,9 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!o.facts, failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, ...rest } = o;
     void _gameVersion;
+    const marketCards = new Map<string, MarketCardData>();
     const result = await answer({
       ...rest,
       freshness,
@@ -72,8 +77,9 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes }),
-      tools: toolsFor(!!tables),
+      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards } }),
+      tools: toolsFor(!!tables, !!index),
+      marketCards,
       gameDataVersion: tables?.gameVersion,
       onTool: (info) => log("lookup", info),
       onComponentDropped: (marker, why) => log("componentDropped", { marker, why }),

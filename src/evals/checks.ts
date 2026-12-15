@@ -1,5 +1,6 @@
 import type { LookupTrace } from "../answer/loop";
 import type { WebResult } from "../answer/types";
+import type { MarketCardData } from "../engine/market";
 import { engineValue, type EngineEnv } from "./engine";
 import type { CheckOutcome, CheckSpec, EvalCase } from "./types";
 
@@ -119,6 +120,8 @@ export function describeCheck(spec: CheckSpec): string {
       return "cites no web page older than the current patch";
     case "component":
       return `used a ${spec.name} component`;
+    case "marketCard":
+      return `Market card${spec.slot ? ` for ${spec.slot}` : ""}${spec.stats?.length ? ` with ${spec.stats.join(", ")}` : ""}${spec.notStats?.length ? ` without ${spec.notStats.join(", ")}` : ""}${spec.maxPrice ? ` and max price ${spec.maxPrice}` : ""}${spec.noMaxPrice ? " and no max price" : ""}`;
     case "noComponent":
       return "used no component";
     case "maxWords":
@@ -236,6 +239,18 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     case "component": {
       const names = Object.keys(s.components).map((k) => k.split(":")[0]);
       return { ok: names.includes(spec.name), detail: `components: ${names.join(", ") || "none"}` };
+    }
+    case "marketCard": {
+      const card = Object.values(s.components).find((c) => (c as { type?: string }).type === "market") as MarketCardData | undefined;
+      if (!card) return { ok: false, detail: `components: ${Object.keys(s.components).join(", ") || "none"}` };
+      const problems: string[] = [];
+      if (spec.slot && card.slot.toLowerCase() !== spec.slot.toLowerCase()) problems.push(`slot is ${card.slot}`);
+      for (const p of spec.stats ?? []) if (!card.rows.some((r) => new RegExp(p, "i").test(r.text))) problems.push(`no row for ${p}`);
+      for (const p of spec.notStats ?? []) if (card.rows.some((r) => new RegExp(p, "i").test(r.text))) problems.push(`has a row for ${p}`);
+      if (spec.maxPrice && !new RegExp(spec.maxPrice, "i").test(card.maxPrice ?? "")) problems.push(`max price is ${card.maxPrice ?? "none"}`);
+      if (spec.noMaxPrice && card.maxPrice) problems.push(`max price is ${card.maxPrice}`);
+      if (spec.minRows !== undefined && card.rows.length < spec.minRows) problems.push(`${card.rows.length} rows`);
+      return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${card.slot}: ${card.rows.map((r) => r.text).join("; ")}` };
     }
     case "noComponent":
       return { ok: !Object.keys(s.components).length, detail: `components: ${Object.keys(s.components).join(", ") || "none"}` };

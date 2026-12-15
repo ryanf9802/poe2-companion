@@ -154,6 +154,12 @@ describe("normalizeThreads", () => {
     expect(normalizeThreads(saved)[0]!.turns[0]!.components).toEqual({ "item:hovered": card });
   });
 
+  it("keeps a Market card, so history can show it again", () => {
+    const card = { type: "market", slot: "Helmet", category: "Helmet", rows: [], loosen: [], notes: [], gameVersion: "1" };
+    const saved = { threads: [{ id: "a", created: 1, updated: 2, turns: [{ q: "q", a: "[[market:m1]]", at: 2, components: { "market:m1": card } }] }] };
+    expect(normalizeThreads(saved)[0]!.turns[0]!.components).toEqual({ "market:m1": card });
+  });
+
   it("keeps a saved answer's Game data source, which has no link, and drops any other source without a safe link", () => {
     const sources = [{ title: "Game data 1.0.0.4", url: "" }, { title: "Waypoint", url: "https://www.poe2wiki.net/wiki/Waypoint" }, { title: "Other", url: "" }, { title: "Bad", url: "http://x.example" }];
     const saved = { threads: [{ id: "a", created: 1, updated: 2, turns: [{ q: "q", a: "a", at: 2, sources }] }] };

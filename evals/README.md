@@ -14,6 +14,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | `meta` | No single right answer. Offered the web search; scored per criterion, not as a pass rate (decision [0021](../docs/decisions/0021-web-search-for-meta.md)). |
 | `traps`, `multistep`, `reasoning`, `profile`, `honesty`, `following` | Harder cases, where a weaker model plausibly goes wrong. Ids start `trap-`, `multi-`, `reason-`, `profile-`, `honest-`, `follow-`. |
 | `patchnotes` | 13 questions about what changed and when, answered from the official notes (decision [0024](../docs/decisions/0024-patch-notes.md)). Ids start `patch-`. |
+| `market` | What to search for in the in-game Market (decision [0025](../docs/decisions/0025-market-filters.md)): the model picks the stats, the engine makes the card. Checked on the card (`marketCard`), not on the prose. Ids start `market-`. |
 | `place` | Where the player is (decision [0023](../docs/decisions/0023-player-location.md)). A case gives `area`: the id and level from the log, the name, minutes since entering and the areas before. Ids start `place-`. |
 
 The harder cases:

@@ -60,7 +60,9 @@ import {
 import { profileSummary, type GearEntry, SLOT_LABELS, type SlotId } from "../engine/profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { scriptedAnswer, startTestControl, testAiOn, testPlatform } from "./testPlatform";
+import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { runMarketTool } from "../answer/tools";
+import type { MarketCardData } from "../engine/market";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
@@ -95,6 +97,11 @@ let currentSources: { title: string; url: string }[] = [];
 let currentItemName: string | undefined;
 let askId = 0;
 let autoHide: AutoHide | undefined;
+/**
+ * A Market card (decision 0025) is on screen: the player is about to click and type in the game's Market, so the panel
+ * stays up when the game takes focus and the cursor leaves it. Esc, the close button and the hotkey still close it.
+ */
+let marketPin = false;
 /** The last question's answer: still coming, or finished but not on screen long enough to read. Reopening then shows it. */
 let answerState: "none" | "waiting" | "unread" = "none";
 const READ_MS = 5000;
@@ -216,7 +223,7 @@ function createWindow(): BrowserWindow {
   w.on("blur", () => {
     const ours = handingBack;
     handingBack = false;
-    if (!ours && !isRecording() && !summaryTimer) hidePanel(false);
+    if (!ours && !isRecording() && !summaryTimer && !marketPin) hidePanel(false);
   });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
@@ -290,6 +297,7 @@ function hidePanel(returnFocus = true): void {
   if (!win || !panelVisible) return;
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
+  marketPin = false;
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win);
@@ -306,7 +314,7 @@ function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
     // While recording gear the player moves between slots, so the checklist stays put.
-    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || isRecording() || summaryTimer) return;
+    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || isRecording() || summaryTimer || marketPin) return;
     const cursor = platform.cursor();
     const panel = win.getBounds();
     if (autoHide.moved(cursor, panel)) {
@@ -356,6 +364,13 @@ function startReading(): void {
 function dropAnswer(): void {
   askId++;
   answerState = "none";
+  marketPin = false;
+}
+
+/** Does the conversation on screen end in an answer with a Market card? Then the panel stays up while the player uses the Market. */
+function syncMarketPin(): void {
+  const turn = getThread(currentThreadId)?.turns.at(-1);
+  marketPin = !!turn?.components && Object.values(turn.components).some((c) => c.type === "market");
 }
 
 function clearItem(): void {
@@ -452,14 +467,24 @@ async function onHotkey(): Promise<void> {
     const press = ++pressId;
     // What an unread answer shows depends on the item, so that case waits for the copy.
     const reopen = !panelOpen() && answerState !== "none";
-    if (!reopen) openFresh();
+    // With a Market card up the box doesn't replace it until there is an item to ask about.
+    const pinned = marketPin && panelOpen();
+    if (!reopen && !pinned) openFresh();
     const text = await platform.copyItem((late) => void onLateItem(late, press));
-    log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started });
+    log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned });
+    if (pinned) {
+      if (!text) {
+        hidePanel();
+        return;
+      }
+      openFresh();
+    }
     // Not worth waiting for: they only matter to the next question and the version notice.
     if (text) void Promise.all([refreshFromLog(), checkGameVersion()]);
     if (reopen && (!text || text === currentItemText)) {
       // The panel was closed before the player saw the answer: bring the conversation back.
       log("reopenAnswer", { answer: answerState });
+      syncMarketPin();
       showPanel(true);
       return;
     }
@@ -483,6 +508,7 @@ function toggleFromIcon(): void {
   }
   platform.rememberGameWindow();
   if (answerState === "none") openFresh();
+  else syncMarketPin();
   showPanel(true);
 }
 
@@ -677,7 +703,17 @@ ipcMain.handle("addGem", async (_e, skill?: string) => {
 });
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
-ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
+/** What the app test's simulated player copied: the test never touches the real clipboard. */
+let copiedInTest: string | undefined;
+ipcMain.on("copy", (_e, text: string) => {
+  if (platform.simulated) copiedInTest = text;
+  else clipboard.writeText(text);
+  // A Market filter was copied: the next thing the player does is click into the game's search box, so give it focus back now, with the card staying up.
+  if (marketPin && win && platform.panelFocused(win)) {
+    handingBack = true;
+    platform.focusGame();
+  }
+});
 // Source links under answers open in the default browser. Wiki pages and the exchange docs always; a web page only if its
 // URL is exactly one attached to the answer on screen or to a saved answer (decision 0021).
 ipcMain.on("openLink", (_e, url: unknown) => {
@@ -725,7 +761,10 @@ ipcMain.on("ask", async (event, question: string) => {
   const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
-    if (payload.type === "start") answerState = "waiting";
+    if (payload.type === "start") {
+      answerState = "waiting";
+      marketPin = false;
+    } else if (payload.type === "final") marketPin = Object.values(payload.components ?? {}).some((c) => c.type === "market");
     else if (payload.type === "done" || payload.type === "error") {
       answerState = "unread";
       startReading();
@@ -775,13 +814,18 @@ ipcMain.on("ask", async (event, question: string) => {
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
       refLookup,
+      index,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
-    const finished =
-      platform.simulated && testAiOn()
-        ? finishAnswer(await scriptedAnswer(buildMessages(options), options.onText), refLookup, (marker, why) => log("componentDropped", { marker, why }))
-        : await ask(options);
+    let finished;
+    if (platform.simulated && testAiOn()) {
+      const raw = await scriptedAnswer(buildMessages(options), options.onText);
+      const cards = new Map<string, MarketCardData>();
+      const call = takeMarketCall();
+      if (call && index) log("marketFilters", { facts: runMarketTool({ index, profile: getProfile, cards }, call).length });
+      finished = finishAnswer(raw, refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
+    } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
     currentSources = sources;
@@ -814,6 +858,7 @@ ipcMain.handle("history:resume", (_e, id: string) => {
   clearItem();
   currentFacts = thread.facts;
   currentItemName = thread.item;
+  syncMarketPin();
   return thread;
 });
 
@@ -859,6 +904,12 @@ app.whenReady().then(async () => {
     () => void onHotkey(),
     // Esc ends gear recording (the only thing it does). The game still receives the key.
     () => {
+      // Esc in the game usually closes the Market: the card has done its job.
+      if (marketPin && panelOpen() && inUse()) {
+        log("escape", { market: true });
+        hidePanel();
+        return;
+      }
       if (!isRecording()) return;
       log("escape", { recording: true, game: platform.gameIsForeground(), focused: platform.panelFocused(win) });
       if (inUse()) void endRecording();
@@ -880,7 +931,7 @@ app.whenReady().then(async () => {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
-  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity() }));
+  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
   else {
     startAutoUpdate();
     startNotesUpdates(detectedGameVersion);

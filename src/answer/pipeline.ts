@@ -1,4 +1,5 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
+import type { MarketCardData } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
@@ -28,6 +29,7 @@ export function finishAnswer(
   webResults: readonly WebResult[] = [],
   onSourceDropped?: (title: string) => void,
   gameDataVersion?: string,
+  marketCards?: ReadonlyMap<string, MarketCardData>,
 ): FinishedAnswer {
   const split = splitSources(raw);
   // "Data: areas" is how wiki tables are named; a table the game data has replaced can only mean the game data.
@@ -41,11 +43,12 @@ export function finishAnswer(
   );
   if (split.sources.some((s) => fromGameData(s.title))) sources.unshift({ title: gameDataVersion ? `Game data ${gameDataVersion}` : "Game data", url: "" });
   const components: Record<string, ComponentData> = {};
-  if (refLookup) {
-    for (const m of findMarkers(text)) {
-      const data = resolveMarker(m.name, m.args, refLookup, (why) => onDropped?.(m.key, why));
-      if (data) components[m.key] = data;
-    }
+  const noRefs: RefLookup = () => undefined;
+  for (const m of findMarkers(text)) {
+    // Item and compare components need refs; a market card needs only the tool's own cards.
+    if (!refLookup && m.name !== "market") continue;
+    const data = resolveMarker(m.name, m.args, refLookup ?? noRefs, (why) => onDropped?.(m.key, why), marketCards);
+    if (data) components[m.key] = data;
   }
   return { text, sources, components };
 }
@@ -70,6 +73,8 @@ export interface AnswerOptions extends PromptInput {
   tools?: ToolDef[];
   /** The game version of the game tables, shown on a "Game data" source. */
   gameDataVersion?: string;
+  /** The cards the market_filters tool made during this answer, by the id its marker names. */
+  marketCards?: ReadonlyMap<string, MarketCardData>;
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -95,7 +100,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data")),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
       messages: buildMessages(o),
       tools: o.tools ?? TOOLS,
       run: o.run,
@@ -107,7 +112,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onLookup: o.onLookup,
       onTool: o.onTool,
     });
-    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion);
+    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, o.marketCards);
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);

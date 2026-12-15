@@ -44,7 +44,12 @@ export type CheckSpec = Base &
     | { type: "minWebSources"; n: number }
     /** No cited web page is older than the current major patch (by the age the search reports). Pages with no age pass, and are noted. */
     | { type: "noStaleSources" }
-    | { type: "component"; name: "item" | "compare" }
+    | { type: "component"; name: "item" | "compare" | "market" }
+    /**
+     * The Market card the answer placed (decision 0025): for this slot, with a row matching each pattern in `stats`
+     * (case-insensitive, against the row's text), none matching `notStats`, and the max price the player gave.
+     */
+    | { type: "marketCard"; slot?: string; stats?: string[]; notStats?: string[]; maxPrice?: string; noMaxPrice?: boolean; minRows?: number }
     | { type: "noComponent" }
     | { type: "maxWords"; n: number }
     /** The sources line names at least one of these pages (or tables, "Data: areas"). */

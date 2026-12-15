@@ -39,12 +39,24 @@ export const testAiOn = (): boolean => scriptedAi;
 /** Stand-in for the model call: streams the next scripted reply (or "**OK.**") and remembers what it was told. */
 export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; text?: string }>, onText: (delta: string) => void): Promise<string> {
   lastPrompt = messages[messages.length - 1]?.text ?? "";
-  const text = replies.shift() ?? "**OK.**";
+  const next = replies.shift() ?? "**OK.**";
+  // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
+  const call = /^@market (\{.*\})\r?\n/.exec(next);
+  marketCall = call ? (JSON.parse(call[1]!) as Record<string, unknown>) : undefined;
+  const text = call ? next.slice(call[0].length) : next;
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
     await new Promise((r) => setTimeout(r, 6));
   }
   return text;
+}
+
+let marketCall: Record<string, unknown> | undefined;
+/** The market_filters call the last scripted reply asked for, once. */
+export function takeMarketCall(): Record<string, unknown> | undefined {
+  const call = marketCall;
+  marketCall = undefined;
+  return call;
 }
 
 /** Windows reports the panel losing focus a moment after the fact, not during the call that caused it. */
@@ -165,6 +177,12 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "clickOther": // some other app becomes the active window
         activate("other");
         return true;
+      case "count": // how many elements match a selector
+        return js(`document.querySelectorAll(${JSON.stringify(c.arg)}).length`);
+      case "firstRow": // the id of the first thread in the history list
+        return js(`document.querySelector(".hrow")?.dataset.id`);
+      case "copiedText": // what the panel last put on the (simulated) clipboard
+        return state().copied;
       case "look":
         return {
           ...state(),

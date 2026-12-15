@@ -1,4 +1,5 @@
 import type { ComponentData, CompareData, ItemCardData } from "../../engine/components";
+import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
 import {
@@ -113,9 +114,50 @@ function compareHtml(d: CompareData): string {
   return `<div class="cmp"><div class="cmp-cap">${esc(cap)}</div><div class="cmp-grid"><span></span><span class="h">${esc(d.a.col)}</span><span class="h">${esc(d.b.col)}</span><span class="h"></span>${rows}</div></div>`;
 }
 
-function componentHtml(d: ComponentData): string {
-  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : "";
+/** What the row says about the player's own item, and where the minimum came from. */
+function marketNote(r: MarketRow): string {
+  const own = r.current === undefined ? "" : r.current === 0 ? `${r.currentSlot ?? "yours"}: none` : `${r.currentSlot ?? "yours"}: ${r.current}`;
+  const why = r.basis === "capped" ? "yours is at the top for your level" : r.basis === "yours" ? "one above yours" : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;
+  return [why, own].filter(Boolean).join(" \u00b7 ");
 }
+
+/** The Market card: every number is the engine's. A Copy button puts the stat text on the clipboard; nothing is typed in the game. */
+function marketHtml(d: MarketCardData): string {
+  const head = [
+    `<span><b>${esc(d.category)}</b></span>`,
+    d.base ? `<span>${esc(d.base.label)}</span>` : "",
+    d.maxLevel !== undefined ? `<span>Level \u2264 <b>${d.maxLevel}</b></span>` : "",
+    d.maxPrice ? `<span>Max price <b>${esc(d.maxPrice)}</b></span>` : "",
+  ].join("");
+  const rows = d.rows
+    .map(
+      (r) =>
+        `<div class="mkt-row ${r.need}"><button class="mcopy" data-copy="${esc(r.text)}" title="Copy, then paste into the Market's stat search">Copy</button><span class="stat">${esc(r.text)}</span><span class="min">\u2265 ${r.min}<small>${esc(marketNote(r))}</small></span></div>`,
+    )
+    .join("");
+  const pseudo = d.pseudo
+    ? `<div class="mkt-line">Or one filter: <button class="mcopy" data-copy="${esc(d.pseudo.text)}">Copy</button> <b>${esc(d.pseudo.text)}</b> \u2265 ${d.pseudo.min} (counts any mix; the Market's wording isn't verified)</div>`
+    : "";
+  const loosen = d.loosen.length ? `<div class="mkt-line"><b>No results?</b> ${d.loosen.map(esc).join(" \u00b7 ")}</div>` : "";
+  const notes = d.notes.map((n) => `<div class="mkt-line">${esc(n)}</div>`).join("");
+  return `<div class="mkt"><div class="mkt-head">${head}</div><div class="mkt-rows">${rows}</div>${pseudo}${loosen}${notes}</div>`;
+}
+
+function componentHtml(d: ComponentData): string {
+  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : d.type === "market" ? marketHtml(d) : "";
+}
+
+document.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".mcopy");
+  if (!btn?.dataset.copy) return;
+  window.panel.copy(btn.dataset.copy);
+  btn.textContent = "Copied";
+  btn.classList.add("done");
+  setTimeout(() => {
+    btn.textContent = "Copy";
+    btn.classList.remove("done");
+  }, 1500);
+});
 
 // "Show all N mods" on any card.
 document.addEventListener("click", (e) => {

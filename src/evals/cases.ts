@@ -28,6 +28,7 @@ const REQUIRED: Record<CheckType, string[]> = {
   minWebSources: ["n"],
   noStaleSources: [],
   component: ["name"],
+  marketCard: [],
   noComponent: [],
   maxWords: ["n"],
   sourceNamed: ["any"],

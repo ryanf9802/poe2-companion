@@ -1,5 +1,6 @@
 import { DEFENCE_STATS, DPS_STATS, type ItemReport, type ModReport } from "./analyze";
 import { templateOf } from "./data/gamedata";
+import type { MarketCardData } from "./market/types";
 
 // Visual components for answers. The model only names them (see markers.ts); every number here comes from the engine.
 // The data is small and plain JSON, so it is saved with an answer and an old answer keeps the numbers it was given.
@@ -53,7 +54,7 @@ export interface CompareData {
   rows: CompareRow[];
 }
 
-export type ComponentData = ItemCardData | CompareData;
+export type ComponentData = ItemCardData | CompareData | MarketCardData;
 
 const TOP_MODS = 4;
 export const MAX_COMPARE_ROWS = 8;
@@ -276,8 +277,12 @@ export type RefLookup = (ref: string) => { report: ItemReport; label: string } |
  * Data for one marker, or undefined when it can't be drawn (unknown name, unknown ref, wrong argument count).
  * `onDrop` hears why, for the log.
  */
-export function resolveMarker(name: string, args: string[], lookup: RefLookup, onDrop?: (why: string) => void): ComponentData | undefined {
+export function resolveMarker(name: string, args: string[], lookup: RefLookup, onDrop?: (why: string) => void, market?: ReadonlyMap<string, MarketCardData>): ComponentData | undefined {
   const drop = (why: string): undefined => (onDrop?.(why), undefined);
+  if (name === "market") {
+    const card = args.length === 1 ? market?.get(args[0]!) : undefined;
+    return card ?? drop(`no market card ${args.join(",") || "(none)"}`);
+  }
   if (name === "item") {
     if (args.length !== 1) return drop(`item takes one ref, got ${args.length}`);
     const found = lookup(args[0]!);

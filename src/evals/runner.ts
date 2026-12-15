@@ -6,7 +6,8 @@ import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
-import { runGameData, toolsFor, type ToolRunner } from "../answer/tools";
+import { runGameData, runMarketTool, toolsFor, type ToolRunner } from "../answer/tools";
+import type { MarketCardData } from "../engine/market";
 import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
 import { webSearchRequest } from "../answer/webSearchConfig";
@@ -175,7 +176,12 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     return ctx;
   };
   const wikiTools = cfg.tape.wrap(cfg.env.tools);
-  const runnerFor = (ctx: CaseContext): ToolRunner => (call) => (call.name === "query_game_data" && cfg.env.tables ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, () => ctx.profile)) : wikiTools(call));
+  const runnerFor = (ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
+    call.name === "query_game_data" && cfg.env.tables
+      ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, () => ctx.profile))
+      : call.name === "market_filters"
+        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, profile: () => ctx.profile, cards }, call.input ?? {}))
+        : wikiTools(call);
   const budget = new Budget(cfg.maxCost, () => cfg.judge?.cost() ?? 0);
   const providers = new Map<string, Provider>();
   const providerOf = (m: ModelInfo): Provider => {
@@ -214,7 +220,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const player = c.playerVersion ?? cfg.env.gameVersion;
       const wiki = wikiContextFor(cfg.env.search, c.question, [...itemTerms(itemText), ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player));
       const gameData = gameDataContextFor(cfg.env.tables, c.question);
-      const tools = runnerFor(ctx);
+      const marketCards = new Map<string, MarketCardData>();
+      const tools = runnerFor(ctx, marketCards);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
@@ -225,7 +232,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: cfg.env.tables ? toolsFor(true) : undefined,
+            tools: toolsFor(!!cfg.env.tables, true),
+            marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,

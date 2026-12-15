@@ -85,9 +85,16 @@ const FINDING_WIKI_ONLY = `Finding the answer:
 - If it still can't be settled, give your best estimate, say it's an estimate, and say what it rests on.
 - Call several tools at once when the lookups are independent. Don't narrate the lookups.`;
 
+/** Market filters (decision 0025). Only sent when the market_filters tool is offered. */
+const MARKET_RULES = `Market filters. When the player wants to find, buy or replace gear, or asks what stats to look for on a slot ("I need a helmet", "ring with fire res under 2 divine", "what stats should I look for on boots"), call market_filters:
+- Pass the slot, 3 to 5 stats that fit the question and the build (most important first, plain words are fine) and the budget only if they gave one. Don't ask first: with no build known, choose life and resistances.
+- Answer with a bold one-line verdict, then the [[market:ID]] line the tool gives, then at most one short line. The card holds every number and what to loosen: don't repeat them. No sources line.
+- Never invent a minimum, a stat or a price, and never say what is for sale or what anything costs: the app can't see the Market. A budget only goes into the max price filter.
+- If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. If nothing is recorded for the slot, the card still works: the minimums just can't be compared with their gear.`;
+
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean): string {
-  return `${PROMPT_HEAD}\n\n${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+export function systemPromptFor(gameData: boolean, market = false): string {
+  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);

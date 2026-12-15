@@ -129,6 +129,13 @@ describe("checks", () => {
     expect((await check({ type: "component", name: "item" }, s)).ok).toBe(true);
     expect((await check({ type: "component", name: "compare" }, s)).ok).toBe(false);
     expect((await check({ type: "noComponent" }, s)).ok).toBe(false);
+    const card = { type: "market", slot: "Helmet", maxPrice: "2 Divine Orb", rows: [{ text: "+# to maximum Life" }, { text: "+#% to Fire Resistance" }] };
+    const m = subject({ components: { "market:m1": card } });
+    expect((await check({ type: "marketCard", slot: "helmet", stats: ["life", "fire res"], notStats: ["Movement"], maxPrice: "2 Divine", minRows: 2 }, m)).ok).toBe(true);
+    expect((await check({ type: "marketCard", notStats: ["Life"] }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", noMaxPrice: true }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", slot: "Ring" }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard" }, subject())).ok).toBe(false);
     expect((await check({ type: "maxWords", n: 3 }, subject({ text: "one two three four" }))).ok).toBe(false);
     expect((await check({ type: "maxWords", n: 3 }, subject({ text: "one two\n\n[[item:hovered]]" }))).ok).toBe(true);
   });

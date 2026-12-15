@@ -153,7 +153,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
     for (const t of raw.turns) {
       if (!isObject(t) || typeof t.q !== "string") continue;
       const components = isObject(t.components)
-        ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare")))
+        ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare" || v.type === "market")))
         : undefined;
       const sources = Array.isArray(t.sources)
         ? t.sources.filter((x): x is { title: string; url: string } => isObject(x) && typeof x.title === "string" && typeof x.url === "string" && (x.url.startsWith("https://") || (x.url === "" && /^Game data\b/.test(x.title))))

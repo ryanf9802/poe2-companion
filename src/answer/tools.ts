@@ -1,6 +1,8 @@
 import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
+import type { GameDataIndex } from "../engine/data/gamedata";
 import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
 import { describeRate, type ExchangeRates } from "../engine/exchange";
+import { marketFacts, marketClasses, planMarket, type MarketCardData } from "../engine/market";
 import { findSkill, type Profile } from "../engine/profile";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
@@ -122,9 +124,28 @@ export const GAME_DATA_TOOL: ToolDef = {
   },
 };
 
-/** The tools for one answer: the wiki, the exchange rate, and the game tables when the app has them. */
-export function toolsFor(withGameData: boolean): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL];
+export const MARKET_TOOL: ToolDef = {
+  name: "market_filters",
+  description:
+    "What to type into the in-game Market to find gear: item category, max level, max price and 3 to 5 stat filters with a minimum each, worked out from the game's modifier data, the player's level and the gear they recorded. " +
+    "Use it when the player wants to find, buy or replace an item, or asks what stats to look for on a slot. You choose only the slot and which stats fit the question and the build, most important first; the app works out every number and compares with the player's own item. " +
+    "It never knows what is for sale or what anything costs. The result says which marker line to put in your answer, and lists the stats that can roll on that slot: if a stat you named didn't match, or you want others, call it again.",
+  parameters: {
+    type: "object",
+    properties: {
+      slot: str('One of helmet, bodyArmour, gloves, boots, amulet, ring, belt, weapon1, weapon2, offhand1, offhand2. "ring" means whichever ring is weaker.'),
+      item_class: str('Only for a weapon or off-hand slot with nothing recorded in it, or when no slot fits: the kind of item, e.g. "Bow", "Two Hand Sword", "Shield"'),
+      stats: { type: "array", items: { type: "string" }, description: 'The stats to ask for, 3 to 5, most important first, in plain words ("life", "fire resistance", "movement speed") or as the app lists them. Leave out to use the app\'s default order for the slot.' },
+      budget_amount: { type: "number", description: "Only if the player gave a price limit: the number" },
+      budget_currency: str('Only with budget_amount: the currency as the player said it, e.g. "Divine Orb", "Exalted Orb"'),
+    },
+    required: ["slot"],
+  },
+};
+
+/** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
+export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -134,6 +155,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
+  if (name === "market_filters") return "Working out the Market filters";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
@@ -151,6 +173,32 @@ export interface ToolBackends {
   tables?: GameTables;
   /** The player's saved profile, for the skills they saved. */
   profile?: () => Profile | undefined;
+  /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
+  market?: MarketBackend;
+}
+
+export interface MarketBackend {
+  index: GameDataIndex;
+  profile: () => Profile | undefined;
+  /** The cards this answer's tool calls made, by the id the marker names. */
+  cards: Map<string, MarketCardData>;
+}
+
+/** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */
+export function runMarketTool(backend: MarketBackend, input: Record<string, unknown>): string {
+  const slot = typeof input.slot === "string" ? input.slot.trim() : "";
+  if (!slot) throw new Error(`"slot" is required`);
+  const stats = Array.isArray(input.stats) ? input.stats.filter((s): s is string => typeof s === "string") : typeof input.stats === "string" ? input.stats.split(",") : [];
+  const amount = typeof input.budget_amount === "number" ? input.budget_amount : undefined;
+  const currency = typeof input.budget_currency === "string" ? input.budget_currency : "";
+  const plan = planMarket(
+    { slot, itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined },
+    { index: backend.index, profile: backend.profile() },
+  );
+  if ("error" in plan) throw new Error(`${plan.error} Kinds of item: ${marketClasses(backend.index).join(", ")}.`);
+  const id = `m${backend.cards.size + 1}`;
+  backend.cards.set(id, plan.card);
+  return marketFacts(plan, id);
 }
 
 /** One query_game_data call, with the player's saved skills available for the lookup of a skill. */
@@ -164,7 +212,7 @@ export function runGameData(tables: GameTables, input: Record<string, unknown>, 
   });
 }
 
-export function makeToolRunner({ wiki, rates, tables, profile, notes }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, profile, notes, market }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -192,6 +240,10 @@ export function makeToolRunner({ wiki, rates, tables, profile, notes }: ToolBack
         const opt = (key: string) => (typeof input[key] === "string" && input[key] ? (input[key] as string) : undefined);
         const q: TableQuery = { table: need("table"), fields: need("fields"), where: opt("where"), group_by: opt("group_by"), order_by: opt("order_by"), limit: typeof input.limit === "number" ? input.limit : undefined };
         return wiki.table(q);
+      }
+      case "market_filters": {
+        if (!market) throw new Error("The modifier data isn't loaded on this PC.");
+        return runMarketTool(market, input);
       }
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
