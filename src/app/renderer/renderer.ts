@@ -1,5 +1,5 @@
 import type { ItemReport, ModReport, UpgradeOption } from "../../engine/analyze";
-import type { PanelApi, PanelSettings, PanelState } from "../preload";
+import type { AnswerEvent, PanelApi, PanelSettings, PanelState } from "../preload";
 
 declare global {
   interface Window {
@@ -16,6 +16,7 @@ const footer = $<HTMLElement>("footer");
 let state: PanelState | undefined;
 let settings: PanelSettings = { hotkey: "`", showDetails: false };
 let aiReady = false;
+let wikiReady = false;
 let suggestions: string[] = [];
 let thread: HTMLElement | undefined;
 let streamingEl: HTMLElement | undefined;
@@ -135,7 +136,7 @@ function renderItem(report: ItemReport): void {
 // ---------- footer: ask box (AI) ----------
 
 function renderFooter(focused: boolean): void {
-  if (!aiReady) {
+  if (!aiReady && !wikiReady) {
     footer.innerHTML = focused || state?.kind === "empty"
       ? `<div class="hint">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button> to ask questions.</div>`
       : "";
@@ -143,11 +144,13 @@ function renderFooter(focused: boolean): void {
     return;
   }
   if (!focused) {
-    footer.innerHTML = state?.kind === "item" ? `<div class="hint">Press ${esc(settings.hotkey)} again to ask about this item.</div>` : "";
+    footer.innerHTML = state?.kind === "item" ? `<div class="hint">Press ${esc(settings.hotkey)} again to ${aiReady ? "ask about this item" : "search the wiki"}.</div>` : "";
     return;
   }
-  footer.innerHTML = `${suggestions.length ? `<div class="suggestions">${suggestions.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("")}</div>` : ""}
-    <input type="text" id="question" placeholder="Ask a question… (Esc to close)" autocomplete="off" /><div class="answer" id="thread"></div>`;
+  // Without an AI key the box searches the wiki and shows the best excerpt.
+  const shown = aiReady ? suggestions : [];
+  footer.innerHTML = `${shown.length ? `<div class="suggestions">${shown.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("")}</div>` : ""}
+    <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" /><div class="answer" id="thread"></div>`;
   thread = $("thread");
   const input = $<HTMLInputElement>("question");
   input.addEventListener("keydown", (e) => {
@@ -285,6 +288,7 @@ function render(next: PanelState, focused = false): void {
   state = next;
   settings = next.settings;
   aiReady = next.aiReady;
+  wikiReady = next.wikiReady;
   thread = undefined;
   streamingEl = undefined;
   if (next.kind === "settings") {
@@ -306,9 +310,22 @@ window.panel.onState((s) => render(s, false));
 window.panel.onFocusInput(() => {
   if (state && state.kind !== "settings") renderFooter(true);
 });
+function renderSources(e: AnswerEvent): void {
+  if (!streamingEl?.parentElement || !e.sources?.length) return;
+  const box = document.createElement("div");
+  box.className = "sources";
+  box.innerHTML = `Wiki: ${e.sources
+    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(`${s.title}, last edited ${s.lastEdited}`)}">${esc(s.title)}</button>`)
+    .join(", ")}<div>${esc(e.attribution ?? "")}</div>`;
+  box.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
+  streamingEl.parentElement.appendChild(box);
+}
+
 window.panel.onAnswer((e) => {
   if (!streamingEl) return;
-  if (e.type === "delta" && e.text) {
+  if (e.type === "sources") {
+    renderSources(e);
+  } else if (e.type === "delta" && e.text) {
     streamingText += e.text;
     streamingEl.innerHTML = formatAnswer(streamingText);
     streamingEl.scrollIntoView({ block: "end" });

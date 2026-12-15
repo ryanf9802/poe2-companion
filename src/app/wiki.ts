@@ -1,0 +1,33 @@
+import { app } from "electron";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
+import { WikiSearch } from "../engine/wiki/search";
+import type { WikiIndexFile } from "../engine/wiki/types";
+
+// Optional wiki index (data/wiki-index.json, built by `npm run wiki`). Without it everything else still works.
+
+let search: WikiSearch | undefined;
+
+export async function loadWikiIndex(): Promise<void> {
+  try {
+    const data = JSON.parse(await readFile(path.join(app.getAppPath(), "data", "wiki-index.json"), "utf8")) as WikiIndexFile;
+    if (data.schema !== 1) throw new Error("unsupported wiki index version");
+    search = new WikiSearch(data);
+    console.log(`Wiki index: ${search.pageCount} pages (${search.meta.latestVersion ? `wiki at ${search.meta.latestVersion}, ` : ""}built ${search.meta.builtAt.slice(0, 10)})`);
+  } catch {
+    search = undefined;
+    console.log("No wiki index (run `npm run wiki` to build one). Answers won't cite the wiki.");
+  }
+}
+
+export function wikiReady(): boolean {
+  return search !== undefined;
+}
+
+/** Top wiki sections for a question, plus the item's name and base type as weaker hints. */
+export function wikiContextFor(question: string, itemTerms: (string | undefined)[] = []): WikiContext | undefined {
+  if (!search) return undefined;
+  const hits = search.search(question, { extra: itemTerms.filter((t): t is string => !!t), limit: 6 });
+  return hits.length ? buildWikiContext(hits) : undefined;
+}

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeItem } from "../engine/analyze";
@@ -12,6 +12,7 @@ import { copyHoveredItem } from "./capture";
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
+import { loadWikiIndex, wikiContextFor, wikiReady } from "./wiki";
 
 const WIDTH = 440;
 const HEIGHT = 560;
@@ -160,7 +161,7 @@ function stopCursorWatch(): void {
 }
 
 function sendState(state: object): void {
-  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), settings: getSettings() });
+  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -264,6 +265,10 @@ ipcMain.on("focus", () => {
   win?.focus();
 });
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
+// Source links under answers open in the default browser; only wiki pages are allowed.
+ipcMain.on("openLink", (_e, url: string) => {
+  if (/^https:\/\/www\.poe2wiki\.net\/wiki\//.test(url)) void shell.openExternal(url);
+});
 ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
 ipcMain.handle("setKey", async (_e, key: string) => {
   try {
@@ -288,12 +293,28 @@ ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
 ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 ipcMain.on("ask", async (event, question: string) => {
   const id = askId;
-  const send = (payload: { type: string; text?: string }) => {
+  const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string }) => {
     if (id === askId) event.sender.send("answer", payload);
   };
   send({ type: "start" });
   try {
-    const answer = await ask(currentFacts, history, question, (delta) => send({ type: "delta", text: delta }));
+    // The item's name and base type are weaker search hints beside the question itself.
+    let itemTerms: string[] = [];
+    try {
+      const item = currentItemText ? parseItem(currentItemText) : undefined;
+      itemTerms = [item?.name, item?.baseType].filter((t): t is string => !!t);
+    } catch {
+      /* not a parseable item: search on the question alone */
+    }
+    const wiki = wikiContextFor(question, itemTerms);
+    if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
+    if (!aiConfigured()) {
+      // No AI key: show the best wiki excerpt itself.
+      send({ type: "delta", text: wiki?.excerpt ?? "Nothing on the wiki matched that." });
+      send({ type: "done" });
+      return;
+    }
+    const answer = await ask(currentFacts, history, question, (delta) => send({ type: "delta", text: delta }), wiki?.text);
     if (id === askId) history.push({ role: "user", content: question }, { role: "assistant", content: answer });
     send({ type: "done" });
   } catch (err) {
@@ -327,7 +348,7 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
-  await Promise.all([loadStoredKey(), loadSettings()]);
+  await Promise.all([loadStoredKey(), loadSettings(), loadWikiIndex()]);
   win = createWindow();
   const hotkey = applyHotkey(getSettings().hotkey);
   createTray();
