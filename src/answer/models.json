@@ -1,0 +1,71 @@
+{
+  "default": "claude-opus-5-5",
+  "judge": "claude-sonnet-5-5",
+  "models": [
+    {
+      "id": "claude-opus-5-5",
+      "provider": "anthropic",
+      "label": "Claude Opus 5.5",
+      "inputPerM": 4,
+      "outputPerM": 20,
+      "cacheReadPerM": 0.4,
+      "cacheWritePerM": 5,
+      "searchPerK": null,
+      "pricesChecked": "2026-12-14",
+      "capabilities": { "caching": true, "webSearch": true, "effort": true, "fallbacks": true },
+      "note": "Input and output prices from the maintainer. Cache prices use Anthropic's standard 0.1x (read) and 1.25x (write) of the input price and weren't re-checked for this model."
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "provider": "anthropic",
+      "label": "Claude Sonnet 5.5",
+      "inputPerM": 2,
+      "outputPerM": 10,
+      "cacheReadPerM": 0.2,
+      "cacheWritePerM": 2.5,
+      "searchPerK": null,
+      "pricesChecked": "2026-12-14",
+      "capabilities": { "caching": true, "webSearch": true, "effort": true, "fallbacks": false },
+      "note": "Input and output prices from the maintainer. Cache prices use the standard 0.1x and 1.25x multipliers. Whether the effort setting and fallbacks apply to this model isn't confirmed; fallbacks stay off."
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "provider": "anthropic",
+      "label": "Claude Haiku 5.5",
+      "inputPerM": 0.1,
+      "outputPerM": 0.5,
+      "cacheReadPerM": 0.01,
+      "cacheWritePerM": 0.125,
+      "searchPerK": null,
+      "pricesChecked": "2026-12-14",
+      "capabilities": { "caching": true, "webSearch": true, "effort": false, "fallbacks": false },
+      "note": "Input and output prices from the maintainer. Cache prices use the standard 0.1x and 1.25x multipliers. Effort and fallbacks stay off until confirmed for this model."
+    },
+    {
+      "id": "gpt-5",
+      "provider": "openai",
+      "label": "OpenAI GPT-5",
+      "inputPerM": null,
+      "outputPerM": null,
+      "cacheReadPerM": null,
+      "cacheWritePerM": null,
+      "searchPerK": null,
+      "pricesChecked": null,
+      "capabilities": { "caching": false, "webSearch": false, "effort": true, "fallbacks": false },
+      "note": "Price unknown, so its cost shows as unknown. The model id wasn't checked against the live service; other ids can be used with --models openai:<id>."
+    },
+    {
+      "id": "gpt-5-mini",
+      "provider": "openai",
+      "label": "OpenAI GPT-5 mini",
+      "inputPerM": null,
+      "outputPerM": null,
+      "cacheReadPerM": null,
+      "cacheWritePerM": null,
+      "searchPerK": null,
+      "pricesChecked": null,
+      "capabilities": { "caching": false, "webSearch": false, "effort": true, "fallbacks": false },
+      "note": "Price unknown, so its cost shows as unknown. The model id wasn't checked against the live service."
+    }
+  ]
+}

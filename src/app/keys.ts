@@ -1,0 +1,53 @@
+import { app, safeStorage } from "electron";
+import { existsSync } from "node:fs";
+import { readFile, unlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { checkKey } from "../answer/providers";
+import type { ProviderId } from "../answer/types";
+
+// API keys, one per provider, stored encrypted with the OS (never in plain text). No logging in this file:
+// the eval runner's Electron entry loads keys through it too.
+
+// anthropic-key.bin is where keys have always lived, so a key saved by an earlier version keeps working.
+const FILES: Record<ProviderId, string> = { anthropic: "anthropic-key.bin", openai: "openai-key.bin" };
+const ENV: Record<ProviderId, string[]> = { anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], openai: ["OPENAI_API_KEY"] };
+
+const stored: Partial<Record<ProviderId, string>> = {};
+
+const keyFile = (provider: ProviderId): string => path.join(app.getPath("userData"), FILES[provider]);
+
+/** Load the keys saved from the panel, if any. */
+export async function loadStoredKeys(): Promise<void> {
+  for (const provider of Object.keys(FILES) as ProviderId[]) {
+    try {
+      stored[provider] = safeStorage.decryptString(await readFile(keyFile(provider)));
+    } catch {
+      delete stored[provider];
+    }
+  }
+}
+
+/** The key to use: a saved one, else an environment variable. Undefined lets the SDK look for its own credentials. */
+export function keyFor(provider: ProviderId): string | undefined {
+  return stored[provider] ?? ENV[provider].map((name) => process.env[name]).find(Boolean);
+}
+
+/** Check a key with a free call, then store it encrypted. */
+export async function setApiKey(provider: ProviderId, key: string, baseUrl?: string): Promise<void> {
+  const trimmed = key.trim();
+  await checkKey(provider, trimmed, baseUrl);
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage isn't available on this system.");
+  await writeFile(keyFile(provider), safeStorage.encryptString(trimmed));
+  stored[provider] = trimmed;
+}
+
+export async function clearApiKey(provider: ProviderId): Promise<void> {
+  await unlink(keyFile(provider)).catch(() => undefined);
+  delete stored[provider];
+}
+
+/** True when credentials exist: a saved key, an API key env var, or (Anthropic) an `ant auth login` profile. */
+export function hasCredentials(provider: ProviderId): boolean {
+  return Boolean(stored[provider] || ENV[provider].some((name) => process.env[name]) || (provider === "anthropic" && existsSync(path.join(os.homedir(), ".config", "anthropic"))));
+}

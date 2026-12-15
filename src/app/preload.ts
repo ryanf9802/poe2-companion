@@ -8,6 +8,15 @@ export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
   showCompanionIcon: boolean;
+  /** The model that answers (an id from the app's model list). */
+  model: string;
+}
+
+/** A model the player can pick in Settings. */
+export interface ModelChoice {
+  id: string;
+  label: string;
+  provider: "anthropic" | "openai";
 }
 
 export interface AnswerEvent {
@@ -35,6 +44,7 @@ export interface Peek {
 
 interface Common {
   aiReady: boolean;
+  models: ModelChoice[];
   wikiReady: boolean;
   settings: PanelSettings;
   /** One line shown under the header when the app and the game are out of step; absent otherwise. */
@@ -87,8 +97,9 @@ const api = {
   openSettings: () => ipcRenderer.send("openSettings"),
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),
   resize: (height: number) => ipcRenderer.send("resize", height),
-  setKey: (key: string): Promise<Result> => ipcRenderer.invoke("setKey", key),
-  clearKey: (): Promise<Result> => ipcRenderer.invoke("clearKey"),
+  setKey: (key: string, provider: string): Promise<Result> => ipcRenderer.invoke("setKey", key, provider),
+  clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
+  costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
   historyRecall: (): Promise<string[]> => ipcRenderer.invoke("history:recall"),
   historyCurrent: (): Promise<Thread | null> => ipcRenderer.invoke("history:current"),
@@ -101,7 +112,7 @@ const api = {
   notMe: () => ipcRenderer.send("notMe"),
   recordDone: () => ipcRenderer.send("recordDone"),
   recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
-  saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>
+  saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };
 

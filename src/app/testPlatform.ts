@@ -28,9 +28,8 @@ let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => vo
 export const testAiOn = (): boolean => scriptedAi;
 
 /** Stand-in for the model call: streams the next scripted reply (or "**OK.**") and remembers what it was told. */
-export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; content?: unknown }>, onText: (delta: string) => void): Promise<string> {
-  const last = messages[messages.length - 1];
-  lastPrompt = typeof last?.content === "string" ? last.content : JSON.stringify(last?.content);
+export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; text?: string }>, onText: (delta: string) => void): Promise<string> {
+  lastPrompt = messages[messages.length - 1]?.text ?? "";
   const text = replies.shift() ?? "**OK.**";
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
