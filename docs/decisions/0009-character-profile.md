@@ -13,8 +13,10 @@ The profile is built only from sources inside our limits ([0005](0005-game-inter
 
 - **Character name, class and level** come from `Client.txt` level-up lines (`Name (Class) is now level N`). The app reads only the appended part of the file on each hotkey press (the last 4 MB at startup), with no background timer. A level line for a different character starts a fresh profile.
 - **Gear** is set by the player: on an item just captured, "Wearing this?" saves it to the slot its item class allows (rings and weapon sets ask which). One action per click, no extra hotkey.
+- **Record gear** is a mode the player starts from the item view or settings. Each hotkey press over an item (one copy keypress, as always) saves it straight to its slot: rings fill Ring 1 then 2, weapons and off-hands fill set 1 then 2 (off-hands skip a set holding a two-hander). It ends on Esc, Done, all slots filled, or 2 minutes without a press; the timer only ends the mode and reads nothing.
+- **Build** is one line of free text the player writes (settings, or a link in the ask footer). It is sent first in the `<character>` block, and works before any character is read from the log. It survives a character switch; gear doesn't.
 - The log gives one name for class or ascendancy, so `className` is stored as printed. `ascendancy`, `damageTags` and `skills` are optional and stay empty until a later source (PoB import, a panel control) fills them. Defence tags are derived from gear.
-- The profile is stored as `profile.json` in the app's user data folder. It holds the raw copied text per slot and re-parses it on load, so parser improvements apply to old saves. `schemaVersion` is 1; any change needs a migration step in `src/engine/profile/profile.ts`.
+- The profile is stored as `profile.json` in the app's user data folder. It holds the raw copied text per slot and re-parses it on load, so parser improvements apply to old saves. `schemaVersion` is 2 (v2 added `build` and made `character` optional, so gear and a build can exist before the log shows a level-up); any change needs a migration step in `src/engine/profile/profile.ts`.
 - Gear is "probably stale" after 5 levels or 7 days since it was synced.
 
 The GGG API can be added later as an extra source if the maintainer registers an application. It would fill the same schema.

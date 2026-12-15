@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_VEST } from "../item/fixtures";
+import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_VEST, UNIQUE_BOOTS } from "../item/fixtures";
 import {
   applyLogEvents,
   clearSlot,
   createProfile,
   deriveDefenceTags,
   deserialize,
+  emptyProfile,
+  isRecordingComplete,
+  looksLikeBuildStatement,
+  newRecordSession,
+  pickSlot,
+  recordingChecklist,
+  recordingSummary,
+  recordItem,
+  setBuild,
+  undoRecord,
   equippedFor,
   formatAge,
   isStale,
@@ -55,12 +65,12 @@ describe("profile from the log", () => {
     let p = createProfile("Bob", "Mercenary", 12);
     p = setSlot(p, "ring1", MAGIC_RING, NOW);
     const q = applyLogEvents(p, parseLogText("x [INFO Client 1] : Alice (Witch) is now level 3"))!;
-    expect(q.character.name).toBe("Alice");
+    expect(q.character?.name).toBe("Alice");
     expect(q.gear).toEqual({});
   });
   it("never lowers the level of the same character", () => {
     const p = applyLogEvents(createProfile("Bob", "Mercenary", 12), parseLogText("x [INFO Client 1] : Bob (Mercenary) is now level 5"))!;
-    expect(p.character.level).toBe(12);
+    expect(p.character?.level).toBe(12);
   });
 });
 
@@ -116,7 +126,7 @@ describe("staleness", () => {
     expect(isStale(base, entry, NOW + (STALE_DAYS + 1) * DAY)).toBe(true);
   });
   it("goes stale with levels", () => {
-    const later = { ...base, character: { ...base.character, level: 15 } };
+    const later = { ...base, character: { ...base.character!, level: 15 } };
     expect(isStale(later, entry, NOW)).toBe(true);
     expect(staleSlots(later, NOW)).toEqual(["ring1"]);
     expect(staleSlots(base, NOW)).toEqual([]);
@@ -133,13 +143,13 @@ describe("storage", () => {
   const p = setSlot(setSlot(createProfile("Bob", "Mercenary", 12, 5), "ring1", MAGIC_RING, NOW), "bodyArmour", RARE_VEST, NOW);
   it("round-trips and re-parses gear from the raw text", () => {
     const text = serialize({ ...p, skills: ["Lightning Arrow"], damageTags: ["lightning"] });
-    expect(JSON.parse(text).schemaVersion).toBe(1);
+    expect(JSON.parse(text).schemaVersion).toBe(2);
     expect(JSON.parse(text).gear.ring1.item).toBeUndefined();
     const back = deserialize(text)!;
     expect(back.skills).toEqual(["Lightning Arrow"]);
     expect(back.gear.bodyArmour?.item.baseType).toBe("Leather Vest");
     expect(back.gear.ring1?.syncedAt).toBe(NOW);
-    expect(back.character.levelAt).toBe(5);
+    expect(back.character?.levelAt).toBe(5);
   });
   it("rejects corrupt, unknown-version and malformed data", () => {
     expect(deserialize("{nope")).toBeUndefined();
@@ -165,5 +175,139 @@ describe("profileSummary", () => {
   });
   it("says so when no gear is recorded", () => {
     expect(profileSummary(createProfile("Bob", "Mercenary", 1), NOW)).toContain("none recorded");
+  });
+});
+
+describe("build description", () => {
+  it("sets, collapses whitespace, caps length and clears", () => {
+    const p = setBuild(undefined, "  Armour/evasion   Duelist,\n physical melee ");
+    expect(p.build).toBe("Armour/evasion Duelist, physical melee");
+    expect(p.character).toBeUndefined();
+    expect(setBuild(p, "x".repeat(500)).build).toHaveLength(200);
+    expect(setBuild(p, "   ").build).toBeUndefined();
+  });
+  it("leads the summary even with no character or gear", () => {
+    expect(profileSummary(setBuild(undefined, "Duelist, melee"), NOW)).toBe("Build: Duelist, melee\nEquipped gear: none recorded.");
+    expect(profileSummary(emptyProfile(), NOW)).toBe("");
+  });
+  it("puts the build before the character line", () => {
+    const text = profileSummary(setBuild(createProfile("Bob", "Mercenary", 12), "Crossbow ammo build"), NOW);
+    expect(text.split("\n")[0]).toBe("Build: Crossbow ammo build");
+    expect(text).toContain("Character: Bob");
+  });
+  it("is adopted by the first character and survives a character switch", () => {
+    const p = setSlot(setBuild(undefined, "Duelist"), "ring1", MAGIC_RING, NOW);
+    const adopted = applyLogEvents(p, parseLogText(LOG))!;
+    expect(adopted.character?.name).toBe("Bob");
+    expect(adopted.build).toBe("Duelist");
+    expect(adopted.gear.ring1).toBeDefined();
+    const other = applyLogEvents(adopted, parseLogText("x [INFO Client 1] : Alice (Witch) is now level 3"))!;
+    expect(other.build).toBe("Duelist");
+    expect(other.gear).toEqual({});
+  });
+  it("round-trips, and migrates a v1 file", () => {
+    const back = deserialize(serialize(setBuild(createProfile("Bob", "Mercenary", 3), "Duelist")))!;
+    expect(back.build).toBe("Duelist");
+    const v1 = JSON.stringify({ schemaVersion: 1, character: { name: "Bob", className: "Mercenary", level: 4 }, damageTags: [], defenceTags: [], skills: [], gear: {} });
+    const old = deserialize(v1)!;
+    expect(old.schemaVersion).toBe(2);
+    expect(old.character?.level).toBe(4);
+    expect(old.build).toBeUndefined();
+  });
+  it("round-trips a profile with no character", () => {
+    const back = deserialize(serialize(setBuild(undefined, "Duelist")))!;
+    expect(back.character).toBeUndefined();
+    expect(back.build).toBe("Duelist");
+  });
+  it("spots questions that state a build", () => {
+    expect(looksLikeBuildStatement("I'm a Witchhunter using crossbows, is this ring good?")).toBe(true);
+    expect(looksLikeBuildStatement("How does armour work?")).toBe(false);
+    expect(looksLikeBuildStatement("What does the witch ascendancy do?")).toBe(false);
+  });
+});
+
+const item = (cls: string, name: string) => `Item Class: ${cls}
+Rarity: Rare
+${name}
+Some Base
+--------
+Item Level: 20
+--------
++5 to Strength`;
+const SWORD = item("One Hand Swords", "Sword A");
+const SWORD2 = item("One Hand Swords", "Sword B");
+const SHIELD = item("Shields", "Shield A");
+const SHIELD2 = item("Shields", "Shield B");
+const HELM = item("Helmets", "Helm A");
+const RING2 = MAGIC_RING.replace("Glinting Iron Ring of the Lynx", "Glinting Iron Ring of the Fox");
+
+describe("gear recording", () => {
+  const rec = (steps: string[]) => {
+    let p = emptyProfile();
+    let s = newRecordSession();
+    for (const raw of steps) {
+      const r = recordItem(p, s, raw, NOW);
+      if (!r.ok) throw new Error(r.message);
+      p = r.profile;
+      s = r.session;
+    }
+    return { p, s };
+  };
+
+  it("fills Ring 1 then Ring 2, and refuses a third", () => {
+    const { p, s } = rec([MAGIC_RING, RING2]);
+    expect(p.gear.ring1?.item.name ?? p.gear.ring1?.item.baseType).toContain("Lynx");
+    expect(p.gear.ring2?.raw).toBe(RING2);
+    const third = recordItem(p, s, item("Rings", "Ring C"), NOW);
+    expect(third).toMatchObject({ ok: false, message: expect.stringContaining("Both rings") });
+  });
+  it("fills weapon set 1 then set 2, off-hands likewise", () => {
+    const { p } = rec([SWORD, SHIELD, SWORD2, SHIELD2]);
+    expect(Object.keys(p.gear).sort()).toEqual(["offhand1", "offhand2", "weapon1", "weapon2"]);
+    expect(p.gear.weapon2?.raw).toBe(SWORD2);
+    expect(p.gear.offhand2?.raw).toBe(SHIELD2);
+  });
+  it("a two-hander leaves that set's off-hand unused and sends off-hands to the other set", () => {
+    const { p, s } = rec([RARE_SWORD_ADVANCED, SHIELD]);
+    expect(p.gear.weapon1?.item.itemClass).toBe("Two Hand Swords");
+    expect(p.gear.offhand1).toBeUndefined();
+    expect(p.gear.offhand2?.raw).toBe(SHIELD);
+    expect(recordingChecklist(p, s).find((c) => c.slot === "offhand1")?.state).toBe("unused");
+  });
+  it("a two-hander recorded after the off-hand clears it and stops counting it as filled", () => {
+    const { p, s } = rec([SWORD, SHIELD, RARE_SWORD_ADVANCED]);
+    expect(p.gear.weapon2?.item.itemClass).toBe("Two Hand Swords");
+    const set1 = rec([RARE_SWORD_ADVANCED]);
+    expect(set1.p.gear.offhand1).toBeUndefined();
+    expect(s.filled).toContain("offhand1");
+  });
+  it("replaces earlier gear in single slots and ignores gear from before the session", () => {
+    const before = setSlot(emptyProfile(), "ring1", MAGIC_RING, NOW - DAY);
+    const r = recordItem(before, newRecordSession(), RING2, NOW);
+    expect(r.ok && r.slot).toBe("ring1");
+  });
+  it("rejects untracked items and duplicates", () => {
+    const { p, s } = rec([HELM]);
+    expect(recordItem(p, s, item("Flasks", "Flask"), NOW)).toMatchObject({ ok: false });
+    expect(recordItem(p, s, HELM, NOW)).toMatchObject({ ok: false, message: "Already saved." });
+    expect(pickSlot(p, s, "Boots")).toBe("boots");
+  });
+  it("undoes the last save, one step", () => {
+    const { p, s } = rec([HELM, UNIQUE_BOOTS]);
+    const u = undoRecord(s)!;
+    expect(u.profile.gear.boots).toBeUndefined();
+    expect(u.profile.gear.helmet).toBeDefined();
+    expect(u.session.filled).toEqual(["helmet"]);
+    expect(undoRecord(u.session)).toBeUndefined();
+    expect(p.gear.boots).toBeDefined();
+  });
+  it("is complete when every slot is saved or unusable", () => {
+    const set1 = [RARE_SWORD_ADVANCED, SWORD2, SHIELD2, HELM, RARE_VEST, item("Gloves", "G"), UNIQUE_BOOTS, item("Amulets", "A"), MAGIC_RING, RING2];
+    const partial = rec(set1);
+    expect(isRecordingComplete(partial.p, partial.s)).toBe(false);
+    const done = rec([...set1, item("Belts", "B")]);
+    expect(isRecordingComplete(done.p, done.s)).toBe(true);
+    expect(recordingSummary(done.s)).toBe("Saved 11 slots");
+    expect(recordingSummary(newRecordSession())).toBe("Nothing saved");
   });
 });

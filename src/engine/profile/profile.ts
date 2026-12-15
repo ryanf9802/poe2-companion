@@ -58,6 +58,22 @@ export function isTwoHanded(itemClass: string): boolean {
   return TWO_HANDED.test(itemClass);
 }
 
+/** A profile with no character yet: the player can describe their build and record gear before the log shows a level-up. */
+export function emptyProfile(): Profile {
+  return { schemaVersion: PROFILE_SCHEMA_VERSION, damageTags: [], defenceTags: [], skills: [], gear: {} };
+}
+
+/** Longest build description we keep. It is one line sent with every question. */
+export const MAX_BUILD_LENGTH = 200;
+
+/** Set the one-line build description. Whitespace is collapsed; empty clears it. */
+export function setBuild(profile: Profile | undefined, text: string): Profile {
+  const build = text.replace(/\s+/g, " ").trim().slice(0, MAX_BUILD_LENGTH).trim();
+  const { build: _old, ...rest } = profile ?? emptyProfile();
+  void _old;
+  return build ? { ...rest, build } : rest;
+}
+
 export function createProfile(name: string, className: string, level: number, levelAt?: number): Profile {
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION,
@@ -74,8 +90,14 @@ export function createProfile(name: string, className: string, level: number, le
  * character). Levels never go down for the same character.
  */
 export function applyLogEvent(profile: Profile | undefined, event: LogEvent): Profile {
-  if (!profile || profile.character.name !== event.name) {
-    return createProfile(event.name, event.className, event.level, event.at);
+  if (!profile?.character) {
+    // Gear and the build recorded before any character was known belong to this one.
+    return { ...(profile ?? emptyProfile()), character: createProfile(event.name, event.className, event.level, event.at).character };
+  }
+  if (profile.character.name !== event.name) {
+    // Gear belongs to one character. The build line is the player's own words, so it carries over.
+    const fresh = createProfile(event.name, event.className, event.level, event.at);
+    return profile.build ? { ...fresh, build: profile.build } : fresh;
   }
   return {
     ...profile,
@@ -100,7 +122,7 @@ export function setSlot(profile: Profile, slot: SlotId, raw: string, now: number
   if (!slotChoices(parsed.itemClass).includes(slot)) {
     throw new Error(`${parsed.itemClass} doesn't go in ${SLOT_LABELS[slot]}.`);
   }
-  const entry: GearEntry = { raw, item: parsed, syncedAt: now, syncedLevel: profile.character.level };
+  const entry: GearEntry = { raw, item: parsed, syncedAt: now, syncedLevel: profile.character?.level };
   const gear = { ...profile.gear, [slot]: entry };
   if ((slot === "weapon1" || slot === "weapon2") && isTwoHanded(parsed.itemClass)) {
     delete gear[slot === "weapon1" ? "offhand1" : "offhand2"];
@@ -127,7 +149,7 @@ export function equippedFor(profile: Profile, itemClass: string): Array<{ slot: 
 /** Is this slot's gear likely out of date? Gear changes between syncs, so we only say "probably". */
 export function isStale(profile: Profile, entry: GearEntry, now: number): boolean {
   if (now - entry.syncedAt > STALE_DAYS * DAY_MS) return true;
-  return entry.syncedLevel !== undefined && profile.character.level - entry.syncedLevel >= STALE_LEVELS;
+  return entry.syncedLevel !== undefined && profile.character !== undefined && profile.character.level - entry.syncedLevel >= STALE_LEVELS;
 }
 
 export function staleSlots(profile: Profile, now: number): SlotId[] {
@@ -178,7 +200,8 @@ export function serialize(profile: Profile): string {
 function migrate(data: Record<string, unknown>): Record<string, unknown> | undefined {
   const version = data.schemaVersion;
   if (typeof version !== "number" || version > PROFILE_SCHEMA_VERSION) return undefined;
-  // v1 is current; future versions: `if (version < 2) { ...; data.schemaVersion = 2 }`
+  // v1 -> v2: `build` added and `character` became optional. Nothing to rewrite: v1 files are valid v2 files.
+  if (version < 2) data.schemaVersion = 2;
   return data;
 }
 
@@ -196,9 +219,13 @@ export function deserialize(text: string): Profile | undefined {
   const d = migrate(data as Record<string, unknown>);
   if (!d) return undefined;
   const c = d.character as Profile["character"] | undefined;
-  if (!c || typeof c.name !== "string" || typeof c.className !== "string" || typeof c.level !== "number") return undefined;
-  const profile = createProfile(c.name, c.className, c.level, c.levelAt);
-  if (typeof c.ascendancy === "string") profile.character.ascendancy = c.ascendancy;
+  let profile = emptyProfile();
+  if (c !== undefined && c !== null) {
+    if (typeof c.name !== "string" || typeof c.className !== "string" || typeof c.level !== "number") return undefined;
+    profile = { ...profile, character: createProfile(c.name, c.className, c.level, c.levelAt).character };
+    if (typeof c.ascendancy === "string") profile.character!.ascendancy = c.ascendancy;
+  }
+  if (typeof d.build === "string") profile = setBuild(profile, d.build);
   profile.damageTags = strings(d.damageTags);
   profile.defenceTags = strings(d.defenceTags);
   profile.skills = strings(d.skills);

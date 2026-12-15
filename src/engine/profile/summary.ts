@@ -17,17 +17,19 @@ function itemLine(item: ParsedItem): string {
 export function profileSummary(profile: Profile, now: number = Date.now()): string {
   const c = profile.character;
   const out: string[] = [];
-  out.push(`Character: ${c.name}, level ${c.level} ${c.ascendancy ? `${c.ascendancy} (${c.className})` : c.className}`);
+  if (profile.build) out.push(`Build: ${profile.build}`);
+  if (c) out.push(`Character: ${c.name}, level ${c.level} ${c.ascendancy ? `${c.ascendancy} (${c.className})` : c.className}`);
   const defence = deriveDefenceTags(profile);
   const build = [
     profile.damageTags.length ? `damage: ${profile.damageTags.join(", ")}` : "",
     defence.length ? `defence: ${defence.join(", ")}` : "",
     profile.skills.length ? `skills: ${profile.skills.join(", ")}` : "",
   ].filter(Boolean);
-  if (build.length) out.push(`Build: ${build.join("; ")}`);
+  if (build.length) out.push(`Build tags: ${build.join("; ")}`);
 
   const worn = SLOTS.filter((s) => profile.gear[s]);
   if (!worn.length) {
+    if (!out.length) return "";
     out.push("Equipped gear: none recorded.");
     return out.join("\n");
   }

@@ -4,7 +4,15 @@ import path from "node:path";
 import { parseItem } from "../engine/item/parse";
 import {
   applyLogEvents,
+  emptyProfile,
   equippedFor,
+  isRecordingComplete,
+  newRecordSession,
+  recordingChecklist,
+  recordingSummary,
+  recordItem,
+  setBuild,
+  undoRecord,
   formatAge,
   isStale,
   parseLogText,
@@ -14,6 +22,7 @@ import {
   SLOT_LABELS,
   slotChoices,
   type Profile,
+  type RecordSession,
   type SlotId,
 } from "../engine/profile";
 
@@ -24,6 +33,19 @@ export interface ProfilePanelInfo {
   choices: Array<{ slot: SlotId; label: string }>;
   /** What is currently recorded in those slots. */
   equipped: Array<{ slot: SlotId; label: string; name: string; ageText: string; stale: boolean; sameAsThis: boolean }>;
+}
+
+/** What the panel shows while recording gear (or right after it ends). */
+export interface RecordingInfo {
+  active: boolean;
+  /** Every slot, in display order. */
+  slots: Array<{ slot: SlotId; label: string; state: "filled" | "empty" | "unused" }>;
+  /** The most recent save, or why the last press saved nothing. */
+  lastSaved?: { label: string; name: string };
+  message?: string;
+  canUndo: boolean;
+  /** Set once recording has ended, e.g. "Saved 9 slots". */
+  summary?: string;
 }
 
 const file = (): string => path.join(app.getPath("userData"), "profile.json");
@@ -129,11 +151,8 @@ export async function refreshFromLog(): Promise<void> {
 
 /** Record "I'm wearing this" for the item text the panel is showing. */
 export async function wearItem(slot: SlotId, raw: string): Promise<{ ok: boolean; message?: string }> {
-  if (!profile) {
-    return { ok: false, message: "No character found yet. Level up or change zone in game with the log enabled, then try again." };
-  }
   try {
-    profile = setSlot(profile, slot, raw, Date.now());
+    profile = setSlot(profile ?? emptyProfile(), slot, raw, Date.now());
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
@@ -141,8 +160,96 @@ export async function wearItem(slot: SlotId, raw: string): Promise<{ ok: boolean
   return { ok: true };
 }
 
+export function getBuild(): string {
+  return profile?.build ?? "";
+}
+
+/** Save the one-line build description. Works before any character is known. */
+export async function saveBuild(text: string): Promise<string> {
+  profile = setBuild(profile, text);
+  await persist();
+  return profile.build ?? "";
+}
+
+/** How many of the 12 slots hold gear, for the settings line. */
+export function gearCount(): number {
+  return Object.keys(profile?.gear ?? {}).length;
+}
+
+// ---------- gear recording ----------
+
+let session: RecordSession | undefined;
+let lastNote: string | undefined;
+
+export function isRecording(): boolean {
+  return session !== undefined;
+}
+
+export function startRecording(): void {
+  session = newRecordSession();
+  lastNote = undefined;
+}
+
+function recordingInfo(summary?: string): RecordingInfo {
+  const s = session ?? newRecordSession();
+  const p = profile ?? emptyProfile();
+  const last = s.last;
+  return {
+    active: session !== undefined,
+    slots: recordingChecklist(p, s),
+    ...(last && s.filled.includes(last.slot) ? { lastSaved: { label: SLOT_LABELS[last.slot], name: last.name } } : {}),
+    ...(lastNote ? { message: lastNote } : {}),
+    canUndo: session !== undefined && !!s.last,
+    ...(summary ? { summary } : {}),
+  };
+}
+
+export function currentRecording(): RecordingInfo {
+  return recordingInfo();
+}
+
+/** Save a captured item straight to its slot. Ends the session when every slot is done. */
+export async function recordCapture(raw: string): Promise<RecordingInfo> {
+  if (!session) return recordingInfo();
+  const result = recordItem(profile ?? emptyProfile(), session, raw, Date.now());
+  if (!result.ok) {
+    lastNote = result.message;
+    return recordingInfo();
+  }
+  lastNote = undefined;
+  profile = result.profile;
+  session = result.session;
+  await persist();
+  return isRecordingComplete(profile, session) ? await finishRecording() : recordingInfo();
+}
+
+export async function undoLastRecord(): Promise<RecordingInfo> {
+  const undone = session && undoRecord(session);
+  if (!undone) return recordingInfo();
+  lastNote = undefined;
+  profile = undone.profile;
+  session = undone.session;
+  await persist();
+  return recordingInfo();
+}
+
+export function noteRecording(message: string): RecordingInfo {
+  lastNote = message;
+  return recordingInfo();
+}
+
+/** End recording (Done, Esc, all slots filled, or the idle timeout). Returns the final panel info with its summary. */
+export async function finishRecording(): Promise<RecordingInfo> {
+  if (!session) return recordingInfo();
+  const summary = recordingSummary(session);
+  const info = recordingInfo(summary);
+  session = undefined;
+  lastNote = undefined;
+  return { ...info, active: false, canUndo: false, summary };
+}
+
 export function panelInfo(raw: string | undefined, now: number = Date.now()): ProfilePanelInfo {
-  if (!raw) return { character: profile?.character.name, choices: [], equipped: [] };
+  if (!raw) return { character: profile?.character?.name, choices: [], equipped: [] };
   const item = parseItem(raw);
   const choices = slotChoices(item.itemClass).map((slot) => ({ slot, label: SLOT_LABELS[slot] }));
   const equipped = profile
@@ -155,5 +262,5 @@ export function panelInfo(raw: string | undefined, now: number = Date.now()): Pr
         sameAsThis: entry.raw === raw,
       }))
     : [];
-  return { character: profile?.character.name, choices, equipped };
+  return { character: profile?.character?.name, choices, equipped };
 }
