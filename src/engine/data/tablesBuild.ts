@@ -201,7 +201,7 @@ export function buildAreas(raw: Record<string, RawArea>, drops: Drops): Row[] {
         waypoint: !!a.has_waypoint,
         town: !!a.is_town,
         bosses: a.bosses.length,
-        connections: [...new Set(a.connections.map(nameOf).filter((n): n is string => !!n && n !== a.name))],
+        connections: [...new Set(a.connections.map(nameOf).filter((n): n is string => !!n && n !== a.name && !isDeveloperName(n) && !/Hideout$/.test(n)))],
         parentTown: a.parent_town ? nameOf(a.parent_town) : null,
       },
     });

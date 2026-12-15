@@ -46,7 +46,7 @@ function raw(): RawExport {
   return {
     areas: {
       a: area("G1_town", "Clearfell Encampment", { has_waypoint: true, is_town: true }),
-      b: area("G1_2", "Clearfell", { has_waypoint: true, connections: ["G1_town", "G1_9"] }),
+      b: area("G1_2", "Clearfell", { has_waypoint: true, connections: ["G1_town", "G1_9", "G4_12", "HideoutCave"] }),
       c: area("G1_9", "The Grelwood"),
       d: area("G4_12", "[DNT-UNUSED] Precursor Forge", { act: 4, has_waypoint: true }),
       e: area("Programming", "Programming World", { act: 3, has_waypoint: true }),
@@ -167,6 +167,8 @@ describe("areas", () => {
 
   it("resolves connected ids to names", () => {
     expect(tables.areas.find((a) => a.name === "Clearfell")?.connections).toEqual(["Clearfell Encampment", "The Grelwood"]);
+    // Exits never name an area we dropped.
+    for (const a of tables.areas) for (const to of a.connections as string[]) expect(to).not.toMatch(/DNT|Hideout$/);
     expect(tables.areas.find((a) => a.name === "The Well of Souls")?.parentTown).toBe("The Ardura Caravan");
   });
 });
