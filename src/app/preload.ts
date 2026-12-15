@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { ProfilePanelInfo, RecordingInfo } from "./profile";
 
+import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
 
 export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
+  showCompanionIcon: boolean;
 }
 
 export interface AnswerEvent {
@@ -14,6 +16,21 @@ export interface AnswerEvent {
   text?: string;
   sources?: { title: string; url: string }[];
   attribution?: string;
+  /** With "final": data for the components the answer placed, by marker key. */
+  components?: Record<string, ComponentData>;
+}
+
+/** The hovered item, as the question box shows it. */
+export interface Chip {
+  name: string;
+  rarity: string;
+}
+
+/** What Enter on an empty box shows for the item: its card and comparisons, from the engine alone. */
+export interface Peek {
+  blocks: ComponentData[];
+  profile: ProfilePanelInfo;
+  gameVersion: string;
 }
 
 interface Common {
@@ -30,9 +47,7 @@ interface Common {
 }
 
 export type PanelState =
-  | (Common & { kind: "item"; report: unknown; facts: string; profile?: ProfilePanelInfo })
-  | (Common & { kind: "empty" })
-  | (Common & { kind: "error"; message: string })
+  | (Common & { kind: "ask"; chip?: Chip; notice?: string })
   | (Common & { kind: "settings" })
   | (Common & { kind: "recording"; info: RecordingInfo });
 
@@ -45,10 +60,25 @@ const api = {
   onFocusInput: (cb: () => void) => {
     ipcRenderer.on("focusInput", () => cb());
   },
+  /** The item arrived (or was dropped) after the box opened. */
+  onChip: (cb: (chip: Chip | undefined, notice?: string) => void) => {
+    ipcRenderer.on("chip", (_e, chip: Chip | undefined, notice?: string) => cb(chip, notice));
+  },
+  /** The panel opens: animate out of the icon, from this point in panel coordinates. */
+  onReveal: (cb: (origin: { x: number; y: number }, anchor: "top" | "bottom") => void) => {
+    ipcRenderer.on("reveal", (_e, origin, anchor) => cb(origin, anchor));
+  },
+  onConceal: (cb: () => void) => {
+    ipcRenderer.on("conceal", () => cb());
+  },
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
   ask: (question: string) => ipcRenderer.send("ask", question),
+  removeItem: () => ipcRenderer.send("removeItem"),
+  /** Whether the question box has text, so a late item doesn't change what the player is typing around. */
+  draft: (typed: boolean) => ipcRenderer.send("draft", typed),
+  peek: (): Promise<Peek | null> => ipcRenderer.invoke("peek"),
   hide: () => ipcRenderer.send("hide"),
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),

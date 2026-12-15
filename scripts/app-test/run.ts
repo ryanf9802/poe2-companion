@@ -4,10 +4,11 @@
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
+import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
+import { iconChecks } from "./iconChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const out = path.join(root, "app-test-out");
@@ -72,7 +73,27 @@ function send<T = unknown>(cmd: string, extra: { arg?: string; x?: number; y?: n
   });
 }
 
-interface Look { open: boolean; recording: boolean; active: string; text: string; contentHeight: number; bounds: Electron.Rectangle; workArea: Electron.Rectangle }
+interface Look {
+  open: boolean;
+  recording: boolean;
+  active: string;
+  text: string;
+  contentHeight: number;
+  /** Open and taking the mouse, rather than letting it through to the game. */
+  clickable: boolean;
+  bounds: Electron.Rectangle;
+  workArea: Electron.Rectangle;
+  winOpacity: number;
+  rootOpen: boolean;
+  rootOpacity: number;
+  rootTransform: string;
+  thread: { scrollHeight: number; clientHeight: number; scrollTop: number } | null;
+  inputTop: number | null;
+  inputBottom: number | null;
+  inputFocused: boolean;
+  moreHint: boolean;
+  ready: string | undefined;
+}
 const look = () => send<Look>("look");
 const press = async () => {
   await send("hotkey");
@@ -84,7 +105,26 @@ const click = async (selector: string) => {
   return found;
 };
 let shots = 0;
-const shot = (name: string) => send("screenshot", { arg: path.join(out, `${String(++shots).padStart(2, "0")}-${name}.png`) });
+async function shot(name: string): Promise<void> {
+  const file = path.join(out, `${String(++shots).padStart(2, "0")}-${name}.png`);
+  // The offscreen renderer sometimes fails a capture right after a resize; a second try works.
+  for (let i = 0; i < 4; i++) {
+    try {
+      await send("screenshot", { arg: file });
+      return;
+    } catch {
+      await sleep(200);
+    }
+  }
+  throw new Error(`Couldn't capture ${name}`);
+}
+/** Ask through the scripted model and wait for the answer to finish. */
+async function askScripted(question: string, reply: string, wait = 400): Promise<Look> {
+  await send("reply", { arg: reply });
+  await send("ask", { arg: question });
+  await sleep(wait);
+  return look();
+}
 
 let failed = 0;
 let total = 0;
@@ -93,82 +133,192 @@ function check(name: string, ok: boolean, seen?: unknown): void {
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || seen === undefined ? "" : `\n      saw: ${JSON.stringify(seen).slice(0, 400)}`}`);
 }
+/** Open and shown, or closed and invisible: never stuck half way. */
+const settled = (l: Look, open: boolean): boolean => (open ? l.open && l.rootOpen && l.rootOpacity === 1 && l.winOpacity === 1 : !l.open && !l.rootOpen && l.rootOpacity === 0 && l.winOpacity === 0);
+
+const COMPARE_ANSWER = `**Yes: more DPS.**
+
+[[compare:hovered,weapon1]]
+
+[[item:hovered]]
+
+[[item:ring9]]
+
+[[chart:hovered]]
+
+- The **physical roll** is the gain.
+
+Sources: Efficiency II`;
+const lines = (n: number) => Array.from({ length: n }, (_, i) => `- Point number ${i + 1} about how glory works in the game`).join("\n");
 
 async function main(): Promise<void> {
   await start();
+  await send("ai", { arg: "on" });
   let l: Look;
 
-  console.log("\nItem panel");
+  console.log("\nOpening");
   await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
   await press();
   l = await look();
-  check("hotkey over an item opens it, game keeps focus", l.open && l.active === "game" && /Morbid Saw/i.test(l.text), l);
+  check("hotkey over an item opens the question box, focused", l.open && l.active === "panel" && l.inputFocused && l.ready === "1", l);
+  check("the item is a chip in the box", /Morbid Saw/.test(l.text) && !/Wearing this/.test(l.text), l);
+  check("no header bar, no suggested questions", !/poe2c/.test(l.text) && !/Which affix/.test(l.text), l.text);
+  check("quick access shows its shortcuts", /History\s*Ctrl\+H/.test(l.text) && /Gear\s*Ctrl\+G/.test(l.text) && /Settings\s*Ctrl\+,/.test(l.text), l.text);
   check("panel fits on screen and fits its content", l.bounds.x >= l.workArea.x && l.bounds.y >= l.workArea.y && l.bounds.x + l.bounds.width <= l.workArea.x + l.workArea.width && l.bounds.y + l.bounds.height <= l.workArea.y + l.workArea.height && Math.abs(l.contentHeight - l.bounds.height) <= 4, l);
-  await shot("item");
-  await sleep(500);
-  check("it stays while the cursor rests", (await look()).open);
-  await press();
-  check("second press focuses the panel", (await look()).active === "panel");
+  check("the build prompt shows while no build is set", /Add your build once/.test(l.text));
+  await shot("ask-item");
+  check("a digit types as the first character", (await send("key", { arg: "1" })) === "1");
   await press();
   l = await look();
-  check("third press closes it and the game gets focus back", !l.open && l.active === "game", l);
-  await press();
-  await send("hover", { x: 300, y: 800 });
-  await sleep(300);
-  check("moving far away closes the unfocused panel", !(await look()).open);
+  check("pressing again closes it and the game gets focus back", !l.open && l.active === "game", l);
+  await sleep(250);
+  check("the window goes transparent after the fade", settled(await look(), false), await look());
 
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  check("over nothing it is just the box, focused", l.open && l.active === "panel" && l.inputFocused && !/Morbid/.test(l.text), l);
+  await shot("ask-empty");
+  await send("ask", { arg: "" });
+  await sleep(100);
+  check("Enter with an empty box and no item does nothing", (await look()).text === l.text);
+  await send("clickGame");
+  await sleep(300);
+  check("clicking the game closes it", settled(await look(), false), await look());
+
+  console.log("\nOpening and closing animation");
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await send("copyDelay", { arg: "400" });
+  await send("hotkey");
+  await sleep(60);
+  l = await look();
+  check("the box shows at once while the copy runs, game still has focus", l.open && l.active === "game" && l.winOpacity === 1 && l.rootOpen, l);
+  check("it is animating in: partly visible, scaled", l.rootOpacity > 0 && l.rootOpacity < 1 && l.rootTransform !== "none", { o: l.rootOpacity, t: l.rootTransform });
+  check("it leaves the mouse to the game while the item is copied", !l.clickable, l);
+  check("it doesn't claim to be ready yet, and has no item yet", l.ready === "0" && !l.inputFocused && !/Morbid/.test(l.text), l);
+  await shot("opening-mid-animation");
+  await sleep(600);
+  l = await look();
+  check("when the copy is done it takes focus and shows the item", l.active === "panel" && l.inputFocused && /Morbid Saw/.test(l.text) && settled(l, true), l);
+  await send("copyDelay", { arg: "0" });
+
+  await send("hotkey");
+  await sleep(40);
+  l = await look();
+  check("closing: focus is back with the game at once, the window fades out", !l.open && l.active === "game" && !l.rootOpen && l.winOpacity === 1, l);
+  await shot("closing-mid-animation");
+  await send("hotkey");
+  await sleep(500);
+  l = await look();
+  check("opening again during a close works cleanly", settled(l, true) && l.active === "panel", l);
+  await send("copyDelay", { arg: "70" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hotkey");
+  await sleep(115);
+  await send("hotkey");
+  await sleep(400);
+  l = await look();
+  check("closing during an opening works cleanly", settled(l, false) && l.active === "game", l);
+  await send("copyDelay", { arg: "0" });
+  await press();
+  await sleep(300);
+  check("and it opens fine afterwards", settled(await look(), true));
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nA slow game");
   await send("slowGame", { arg: "on" });
   await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
-  await press();
-  await sleep(100);
+  await send("hotkey");
+  await sleep(80);
   l = await look();
-  check("an item the game was slow to copy still shows", l.open && l.active === "game" && /Morbid Saw/.test(l.text), l);
-  await send("slowGame", { arg: "off" });
-  await press();
-  await press();
-
-  console.log("\nReaching the panel");
-  await send("hover", { x: 1700, y: 400, arg: RARE_SWORD_ADVANCED });
-  await press();
-  const { bounds } = await look();
-  const target = { x: bounds.x + bounds.width / 2, y: bounds.y + 40 };
-  for (let i = 1; i <= 8; i++) {
-    await send("hover", { x: 1700 + ((target.x - 1700) * i) / 8, y: 400 + ((target.y - 400) * i) / 8 });
-    await sleep(140);
-  }
-  check("it stays open while the cursor travels to it", (await look()).open);
-  check("its controls can be used once there", await click("#hist"));
-  await send("clickGame");
-  await sleep(100);
-
-  console.log("\nUnread answers");
-  await press();
-  await send("ask", { arg: "how does glory work" });
+  check("the box is up and focused before the item arrives", l.open && l.active === "panel" && !/Morbid/.test(l.text), l);
+  await sleep(300);
+  l = await look();
+  check("the late item attaches as a chip without taking focus away", /Morbid Saw/.test(l.text) && l.active === "panel" && l.inputFocused, l);
   await send("clickGame");
   await sleep(300);
+  await send("hotkey");
+  await sleep(80);
+  await send("key", { arg: "x" });
+  await sleep(350);
+  l = await look();
+  check("a late item doesn't attach once something is typed", !/Morbid/.test(l.text), l);
+  await send("slowGame", { arg: "off" });
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nQuestions and the chip");
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  l = await askScripted("is this any good", "**Yes.**\n\n- Fine roll.");
+  check("the model is told about the hovered item", /<facts>/.test(await send<string>("prompt")), await send("prompt"));
+  check("the answer shows", /Yes\./.test(l.text) && !l.text.includes("**"), l);
+  check("up recalls the last question", (await send("key", { arg: "ArrowUp" })) === "is this any good");
+  await sleep(5200);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await click("#chipX");
+  l = await look();
+  check("removing the chip drops the item", !/Morbid/.test(l.text), l);
+  await askScripted("does glory matter", "**No.**");
+  const prompt = await send<string>("prompt");
+  check("and the model is told there is no hovered item", !/<facts>/.test(prompt) && /isn't hovering/.test(prompt), prompt);
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nUnread answers");
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("reply", { arg: "**Glory is a requirement.**" });
+  await send("ask", { arg: "how does glory work" });
+  await send("clickGame");
+  await sleep(400);
   check("closing the panel while asking is fine", !(await look()).open);
   await press();
   l = await look();
-  check("the next press brings the answer back", l.open && /how does glory work/i.test(l.text) && /Glory/.test(l.text.replace(/how does glory work/gi, "")), l);
+  check("the next press brings the answer back", l.open && l.active === "panel" && /how does glory work/i.test(l.text) && /requirement/.test(l.text), l);
   await sleep(5200);
   await send("clickGame");
-  await sleep(100);
-
-  console.log("\nQuestion box");
+  await sleep(300);
   await press();
   l = await look();
-  check("press over nothing opens the focused panel", l.open && l.active === "panel", l);
-  check("with no item it is just the question box", !/no item/i.test(l.text) && !/hover an item/i.test(l.text), l);
-  check("an answer that was read doesn't come back", !/glory/i.test(l.text), l);
-  await shot("empty");
-  check("a digit types as the first character", (await send("key", { arg: "1" })) === "1");
+  check("an answer that was read doesn't come back", l.open && !/glory/i.test(l.text), l);
   await send("clickGame");
+  await sleep(300);
+
+  console.log("\nQuick access");
+  await press();
+  await send("chord", { arg: "ctrl+h" });
+  await sleep(200);
+  l = await look();
+  check("Ctrl+H opens history", /saved thread/.test(l.text) && /Filter/.test(l.text) || /saved threads/.test(l.text), l.text);
+  await send("escape");
   await sleep(100);
-  check("clicking the game closes it", !(await look()).open);
+  l = await look();
+  check("Esc steps back to the box", l.open && l.inputTop !== null, l);
+  await send("chord", { arg: "ctrl+g" });
+  await sleep(200);
+  check("Ctrl+G opens the gear", /Your gear/.test((await look()).text));
+  await send("chord", { arg: "ctrl+," });
+  await sleep(200);
+  check("Ctrl+, opens settings", /hotkey/i.test((await look()).text));
+  await click("#back");
+  check("and Back returns to where it came from", /Your gear/.test((await look()).text));
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  check("the quick row buttons work with the mouse", await click("#qHist"));
+  await send("escape");
+  await sleep(100);
+  await send("clickGame");
+  await sleep(300);
 
   console.log("\nGear recording");
   await press();
-  check("the gear list opens from the question box", await click("#openGear"));
+  check("the gear list opens from the box", await click("#qGear"));
   l = await look();
   check("and says nothing is saved yet", /Your gear/i.test(l.text) && /0 of 17/.test(l.text), l);
   await click("#recordGear");
@@ -196,12 +346,14 @@ async function main(): Promise<void> {
   await sleep(600);
   check("the summary doesn't vanish when the cursor moves", (await look()).open);
   await sleep(3800);
-  check("the summary closes by itself", !(await look()).open);
+  check("the summary closes by itself", settled(await look(), false), await look());
 
   await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
   await press();
+  await send("ask", { arg: "" });
+  await sleep(300);
   await click("#recordGear");
-  check("recording can start from an item", (await look()).recording, await look());
+  check("recording can start from an item's details", (await look()).recording, await look());
   await click("#doneRec");
   await sleep(100);
   l = await look();
@@ -209,17 +361,107 @@ async function main(): Promise<void> {
   await send("hover", { x: 300, y: 300, arg: UNIQUE_BOOTS });
   await press();
   l = await look();
-  check("a press right after Done shows the item normally", l.open && !l.recording && !/Gear recorded/i.test(l.text), l);
+  check("a press right after Done opens the box with the item", l.open && !l.recording && l.active === "panel" && /Bramblejack/.test(l.text) && !/Gear recorded/i.test(l.text), l);
   await sleep(4300);
   check("and it stays open", (await look()).open);
   await press();
 
-  console.log("\nAnswers");
-  await click("#hist");
+  console.log("\nEnter with an empty box");
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_SIMPLE });
+  await press();
+  await send("ask", { arg: "" });
+  await sleep(300);
+  l = await look();
+  check("shows the item card, best upgrade and a comparison with the saved weapon", /Morbid Saw/.test(l.text) && /best upgrade/i.test(l.text) && /vs Morbid Saw.*Weapon \(set 1\)/.test(l.text) && /DPS/.test(l.text) && /Wearing this\?/.test(l.text), l.text);
+  check("with no AI involved", !/Yes\./.test(l.text));
+  await shot("peek-upgrade");
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  await send("ask", { arg: "" });
+  await sleep(300);
+  l = await look();
+  check("the item that is already worn gets no comparison", /Wearing this \(Weapon \(set 1\)\)/.test(l.text) && !/\bWorn\b.*DPS/.test(l.text), l.text);
+  check("a card with more mods shows the top ones and offers the rest", /Show all \d+ mods/.test(l.text), l.text);
+  await shot("peek-top-mods");
+  await click(".showall");
+  l = await look();
+  check("Show all expands it", /Show fewer/.test(l.text) && /Unrevealed/.test(l.text), l.text);
+  await shot("peek-all-mods");
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nAnswers with components");
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_SIMPLE });
+  await press();
+  await send("reply", { arg: COMPARE_ANSWER });
+  await send("ask", { arg: "is this better than mine" });
+  await sleep(12);
+  l = await look();
+  check("while streaming no raw marker shows", !l.text.includes("[["), l.text);
+  await sleep(500);
+  l = await look();
+  check("the comparison and the card are drawn from engine data", /This\s+Worn/.test(l.text) && /Morbid Saw/.test(l.text) && /DPS/.test(l.text) && /Show all|Rippled|Physical/.test(l.text), l.text);
+  check("unknown components and refs are dropped quietly", !l.text.includes("[[") && !/ring9|chart/.test(l.text), l.text);
+  check("the verdict is plain text", /Yes: more DPS\./.test(l.text) && !l.text.includes("**"), l.text);
+  const told = await send<string>("prompt");
+  check("the model got the engine's comparison and the slot ids", /<comparison>/.test(told) && /weapon1/.test(told) && /DPS:/.test(told) && /Slot ids that hold recorded gear/.test(told), told.slice(0, 300));
+  await shot("answer-components");
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nLong answers");
+  await press();
+  l = await look();
+  const boxTop = l.bounds.y + l.inputTop!;
+  const edge = l.bounds.y + l.bounds.height;
+  l = await askScripted("how does glory work", `**Short.**\n\n${lines(8)}`);
+  check("the question box stays put beside the icon while the answer grows", Math.abs(l.bounds.y + l.inputTop! - boxTop) <= 30, { before: boxTop, after: l.bounds.y + l.inputTop! });
+  check("a medium answer fits fully: the window is as tall as its content and nothing scrolls", l.thread !== null && l.thread.scrollHeight <= l.thread.clientHeight + 2 && Math.abs(l.contentHeight - l.bounds.height) <= 4 && !l.moreHint, l);
+  await shot("answer-medium");
+  l = await askScripted("tell me everything about glory", `**Long.**\n\n${lines(140)}`, 1200);
+  const limit = Math.round(l.workArea.height * 0.8);
+  check("a very long answer stops at the limit", Math.abs(l.bounds.height - limit) <= 2, { h: l.bounds.height, limit });
+  check("the box and quick row stay visible, the conversation scrolls", l.inputTop !== null && l.inputTop >= 0 && l.inputBottom! < l.bounds.height && l.thread!.scrollHeight > l.thread!.clientHeight + 50, l);
+  check("it follows the text while the player is at the bottom", l.thread!.scrollTop + l.thread!.clientHeight >= l.thread!.scrollHeight - 30, l.thread);
+  await send("scroll", { arg: "top" });
+  await sleep(150);
+  l = await look();
+  check("scrolled up, a hint says there is more below", l.moreHint, l);
+  await shot("answer-very-long");
+  await askScripted("and now something short", "**OK.**");
+  l = await look();
+  check("the window shrinks again after a short answer", l.bounds.height < limit - 300 && l.bounds.height > 150, { h: l.bounds.height, limit });
+  await click("#newThread");
+  await sleep(300);
+  l = await look();
+  check("and is back exactly where it was, beside the icon", Math.abs(l.bounds.y + l.bounds.height - edge) <= 1, { before: edge, after: l.bounds.y + l.bounds.height });
+  const spot = l.bounds;
+  await click("#qHist");
   await click(".hrow");
+  await sleep(400);
+  const tall = (await look()).bounds.height;
+  await send("escape");
+  await send("escape");
+  await sleep(400);
+  l = await look();
+  check("opening and leaving history puts the panel back in the same place", tall > spot.height && l.bounds.x === spot.x && l.bounds.y === spot.y && l.bounds.height === spot.height, { tall, before: spot, after: l.bounds, text: l.text.slice(0, 80) });
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nAnswers from before");
+  await press();
+  await click("#qHist");
+  await click('.hrow[data-id="t1"]');
   l = await look();
   check("a past answer renders as structured text", /Efficiency II/.test(l.text) && !l.text.includes("**") && !l.text.includes("|---"), l);
   await shot("answer");
+  await send("escape");
+  await send("escape");
+  await sleep(200);
+  await send("clickGame");
+  await sleep(300);
 
   console.log("\nAfter a restart");
   await stop();
@@ -231,16 +473,35 @@ async function main(): Promise<void> {
   await start();
   await send("hover", { x: 300, y: 300 });
   await press();
-  await click("#openGear");
+  await click("#qGear");
   l = await look();
   check("recorded gear is still there", /Morbid Saw/.test(l.text) && /Grim Shell/.test(l.text), l);
   check("the character is the player, not the party member", /Nadoros, level 59 Master at Arms/.test(l.text), l);
   await shot("gear-after-restart");
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await click("#qHist");
+  await click('.hrow[data-id="t1"]');
+  l = await look();
+  check("history still has the old answers (a file without components loads)", /Efficiency II/.test(l.text), l.text.slice(0, 200));
+  await send("escape");
+  await sleep(100);
+  const saved = JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: Array<{ id: string; turns: Array<{ a: string; components?: Record<string, unknown> }> }> };
+  const thread = saved.threads.find((t) => t.turns.some((x) => x.a.includes("[[compare")));
+  const comps = thread?.turns.find((x) => x.a.includes("[[compare"))?.components;
+  check("the saved turn carries its component data, small", !!comps && Object.keys(comps).join() === "compare:hovered,weapon1,item:hovered" && JSON.stringify(comps).length < 5000, comps && Object.keys(comps));
+  await click(`.hrow[data-id="${thread?.id}"]`);
+  l = await look();
+  check("an old answer still draws its components after a restart", /This\s+Worn/.test(l.text) && !l.text.includes("[["), l.text.slice(0, 300));
+  await shot("answer-from-history");
   await stop();
   await start();
   await press();
-  await click("#openGear");
+  await click("#qGear");
   check("and after another restart", /Morbid Saw/.test((await look()).text));
+
+  await iconChecks({ send, sleep, check, look, press, click, out, restart: async () => { await stop(); await start(); } });
 
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));

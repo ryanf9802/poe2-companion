@@ -66,7 +66,7 @@ export interface ItemReport {
   gameVersion: string;
 }
 
-const DPS_STATS = new Set([
+export const DPS_STATS = new Set([
   "local_minimum_added_physical_damage",
   "local_maximum_added_physical_damage",
   "local_physical_damage_+%",
@@ -79,7 +79,7 @@ const DPS_STATS = new Set([
   "local_maximum_added_lightning_damage",
 ]);
 
-const DEFENCE_STATS = new Set([
+export const DEFENCE_STATS = new Set([
   "local_base_physical_damage_reduction_rating",
   "local_base_evasion_rating",
   "local_energy_shield",

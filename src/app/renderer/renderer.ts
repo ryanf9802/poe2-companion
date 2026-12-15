@@ -1,4 +1,5 @@
-import type { ItemReport, ModReport, UpgradeOption } from "../../engine/analyze";
+import type { ComponentData, CompareData, ItemCardData } from "../../engine/components";
+import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
 import {
   arrowTakenByRecall,
@@ -12,7 +13,7 @@ import {
 } from "../history";
 import type { ProfilePanelInfo, RecordingInfo } from "../profile";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
-import type { AnswerEvent, PanelApi, PanelSettings, PanelState } from "../preload";
+import type { AnswerEvent, Chip, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
   interface Window {
@@ -25,19 +26,22 @@ const root = $<HTMLElement>("root");
 const header = $<HTMLElement>("header");
 const compat = $<HTMLElement>("compat");
 const content = $<HTMLElement>("content");
-const footer = $<HTMLElement>("footer");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "`", showDetails: false };
+let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true };
 let build = "";
 let gear: PanelState["gear"] = { saved: 0, slots: 0 };
 let recordingActive = false;
 let aiReady = false;
 let wikiReady = false;
-let suggestions: string[] = [];
+let view: "ask" | "settings" | "recording" | "history" | undefined;
+/** The hovered item, shown as a chip in the question box. */
+let chip: Chip | undefined;
+let notice = "";
 let thread: HTMLElement | undefined;
 let streamingEl: HTMLElement | undefined;
 let streamingText = "";
+let streamingComponents: HistoryTurn["components"];
 let returnTo: PanelState | undefined;
 // Question history (see "history" section below).
 let convo: HistoryTurn[] = [];
@@ -52,20 +56,20 @@ let histOpenThread: Thread | undefined;
 
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const flat = (text: string): string => text.replace(/\n/g, ", ");
 
-// ---------- header ----------
+// ---------- header (every view except the question box) ----------
 
 function setHeader(name: string, sub: string, rarity = ""): void {
+  header.hidden = false;
   header.className = rarity ? `rarity-${rarity}` : "";
   header.innerHTML = `<div class="title"><div class="name">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
-    <button class="icon" id="hist" title="History"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><button class="icon" id="gear" title="Settings">⚙</button><button class="icon" id="close" title="Close (Esc)">×</button>`;
+    <button class="icon" id="hist" title="History (Ctrl+H)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><button class="icon" id="gear" title="Settings (Ctrl+,)">⚙</button><button class="icon" id="close" title="Close (Esc)">×</button>`;
   $("hist").onclick = () => void openHistoryView();
   $("gear").onclick = () => openSettingsView();
   $("close").onclick = () => window.panel.hide();
 }
 
-// ---------- item view (compact by default) ----------
+// ---------- components: item card and comparison, drawn from engine data ----------
 
 function tierClass(tier: number, count: number): string {
   if (tier <= Math.max(1, Math.ceil(count * 0.25))) return "t-good";
@@ -73,95 +77,61 @@ function tierClass(tier: number, count: number): string {
   return "t-low";
 }
 
-function renderMod(r: ModReport): string {
-  const text = [r.mod.text, ...(r.mod.extraLines ?? [])].map(esc).join("<br>");
-  const m = r.match;
-  if (r.mod.unrevealed) {
-    return `<div class="mod"><div class="tier t-none">hidden</div><div>Unrevealed desecrated mod</div><div></div>
-      <div class="detail">Reveal it at the Well of Souls to choose one of three.</div></div>`;
-  }
-  if (!m) {
-    const kind = r.mod.kind === "explicit" ? "" : r.mod.kind;
-    return `<div class="mod"><div class="tier t-none">${esc(kind)}</div><div>${text}</div><div></div></div>`;
-  }
-  const up = m.next?.available ? `<span class="up" title="Can tier up">↑</span>` : "";
-  const next = m.next
-    ? m.next.available
-      ? `<span class="ok">Next T${m.next.tier}: ${esc(flat(m.next.text))}</span>`
-      : `<span class="no">T${m.next.tier} needs item level ${m.next.requiredLevel}</span>`
-    : `<span class="ok">Top tier</span>`;
-  const roll = m.rollPercent !== undefined ? ` · roll ${m.rollPercent}%` : "";
-  return `<div class="mod"><div class="tier ${tierClass(m.tier, m.tierCount)}">T${m.tier}<small>/${m.tierCount}</small></div><div>${text}</div><div>${up}</div>
-    <div class="detail">“${esc(m.def.name)}” ${esc(flat(m.def.text))}${roll}<br>${next}</div></div>`;
+function cardHtml(d: ItemCardData): string {
+  const mods = d.mods
+    .map((m, i) => {
+      const tier =
+        m.tier !== undefined && m.tierCount !== undefined
+          ? `<div class="tier ${tierClass(m.tier, m.tierCount)}">T${m.tier}<small>/${m.tierCount}</small></div>`
+          : `<div class="tier t-none">${esc(m.kind ?? "")}</div>`;
+      return `<div class="mod${i >= d.top ? " extra" : ""}">${tier}<div>${esc(m.text)}</div><div class="roll">${m.roll !== undefined ? `${m.roll}%` : ""}</div></div>`;
+    })
+    .join("");
+  const hidden = d.mods.length - d.top;
+  const main = d.main.length ? `<div class="summary">${d.main.map((t) => `<span><b>${esc(t.split(" ")[0]!)}</b> ${esc(t.split(" ").slice(1).join(" "))}</span>`).join("")}</div>` : "";
+  const best = d.best ? `<div class="best"><span class="gain">+${d.best.gain}% ${esc(d.best.metric)}</span><div class="label">Best upgrade</div>${esc(d.best.label)}</div>` : "";
+  const all = hidden > 0 ? `<button class="linkbtn showall" data-n="${d.mods.length}">Show all ${d.mods.length} mods</button>` : "";
+  return `<div class="icard rarity-${esc(d.rarity)}${settings.showDetails ? " open" : ""}"><div class="ihead"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.sub)}</div></div>${main}${best}${mods}${all}</div>`;
 }
 
-function renderUpgrade(u: UpgradeOption): string {
-  const gain = u.changePercent > 0 ? `+${u.changePercent}%` : "–";
-  return `<div class="upgrade ${u.available ? "" : "unavailable"}"><div>${esc(u.label)}<small>${esc(u.detail)}${u.reason ? ` · ${esc(u.reason)}` : ""}</small></div><div class="gain">${gain}</div></div>`;
+const num = (n: number, unit: string): string => `${n}${unit}`;
+
+function compareHtml(d: CompareData): string {
+  if (!d.rows.length) return `<div class="cmp"><div class="cmp-cap">${esc(d.a.name)} vs ${esc(d.b.name)}</div><div class="hint">No difference in stats.</div></div>`;
+  const cap = d.b.slot ? `vs ${d.b.name} · ${d.b.slot}` : `${d.a.name} vs ${d.b.name}`;
+  const rows = d.rows
+    .map((r) => {
+      const cls = r.good === undefined ? "" : r.good ? "good" : "bad";
+      const pct = r.pct !== undefined && r.unit === "" && Math.abs(r.pct) >= 1 ? `<small>${r.pct > 0 ? "+" : ""}${Math.round(r.pct)}%</small>` : "";
+      return `<span>${esc(r.label)}</span><span class="n">${num(r.a, r.unit)}</span><span class="n">${num(r.b, r.unit)}</span><span class="d ${cls}">${r.diff > 0 ? "+" : ""}${num(r.diff, r.unit)}${pct}</span>`;
+    })
+    .join("");
+  return `<div class="cmp"><div class="cmp-cap">${esc(cap)}</div><div class="cmp-grid"><span></span><span class="h">${esc(d.a.col)}</span><span class="h">${esc(d.b.col)}</span><span class="h"></span>${rows}</div></div>`;
 }
 
-function renderItem(report: ItemReport): void {
-  const { item } = report;
-  const sub = [item.name ? item.baseType : item.itemClass, item.itemLevel !== undefined ? `ilvl ${item.itemLevel}` : "", item.quality ? `${item.quality}% quality` : "", item.corrupted ? "corrupted" : ""];
-  setHeader(item.name ?? item.baseType, sub.filter(Boolean).join(" · "), item.rarity);
+function componentHtml(d: ComponentData): string {
+  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : "";
+}
 
-  const summary: string[] = [];
-  if (report.weapon) summary.push(`<span><b>${report.weapon.modeled.totalDps.toFixed(1)}</b> DPS</span>`);
-  if (report.defence) {
-    const d = report.defence.modeled;
-    if (d.armour) summary.push(`<span><b>${d.armour}</b> armour</span>`);
-    if (d.evasion) summary.push(`<span><b>${d.evasion}</b> evasion</span>`);
-    if (d.energyShield) summary.push(`<span><b>${d.energyShield}</b> ES</span>`);
-  }
-  if (report.maxPrefixes !== undefined) {
-    const openP = report.maxPrefixes - report.prefixes;
-    const openS = (report.maxSuffixes ?? 0) - report.suffixes;
-    summary.push(`<span>prefixes <b class="${openP > 0 ? "ok" : ""}">${report.prefixes}/${report.maxPrefixes}</b></span>`);
-    summary.push(`<span>suffixes <b class="${openS > 0 ? "ok" : ""}">${report.suffixes}/${report.maxSuffixes}</b></span>`);
-  }
+// "Show all N mods" on any card.
+document.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".showall");
+  if (!btn) return;
+  const open = btn.closest(".icard")!.classList.toggle("open");
+  btn.textContent = open ? "Show fewer" : `Show all ${btn.dataset.n} mods`;
+});
 
-  const best = report.upgrades.find((u) => u.available && u.changePercent > 0);
-  const metric = report.weapon ? "DPS" : "defence";
-  const parts: string[] = [];
-  if (summary.length) parts.push(`<div class="summary">${summary.join("")}</div>`);
-  if (best) {
-    parts.push(`<div class="best"><span class="gain">+${best.changePercent}% ${metric}</span><div class="label">Best upgrade</div>${esc(best.label)}</div>`);
-  }
-  parts.push(`<div id="mods">${report.mods.map(renderMod).join("")}</div>`);
-  parts.push(`<div id="wear" class="wear"></div>`);
-
-  const others = report.upgrades.filter((u) => u !== best);
-  if (others.length || report.notes.length) {
-    parts.push(`<div class="more"><button class="linkbtn" id="moreBtn">${settings.showDetails ? "Less" : "More"}</button></div>`);
-    parts.push(
-      `<div id="moreBox" style="display:${settings.showDetails ? "block" : "none"}">${others.map(renderUpgrade).join("")}${report.notes
-        .map((n) => `<div class="note">${esc(n)}</div>`)
-        .join("")}<div class="hint" style="margin-top:6px">Game data ${esc(report.gameVersion)}</div></div>`,
-    );
-  }
-  content.className = settings.showDetails ? "details-on" : "";
-  content.innerHTML = parts.join("");
-
-  content.querySelectorAll<HTMLElement>(".mod").forEach((el) => (el.onclick = () => el.classList.toggle("open")));
-  const moreBtn = document.getElementById("moreBtn");
-  if (moreBtn) {
-    moreBtn.onclick = () => {
-      const box = $<HTMLElement>("moreBox");
-      const open = box.style.display === "none";
-      box.style.display = open ? "block" : "none";
-      content.classList.toggle("details-on", open);
-      moreBtn.textContent = open ? "Less" : "More";
-    };
-  }
-
-  renderWear(state?.kind === "item" ? state.profile : undefined);
-
-  suggestions = [];
-  if (report.weapon || report.defence) suggestions.push("Which affix should I upgrade, and is it worth it?");
-  if (report.maxPrefixes !== undefined && report.prefixes + report.suffixes < report.maxPrefixes * 2) suggestions.push("How should I fill the open slot?");
-  if (item.rarity === "Unique") suggestions.push("What builds use this?");
-  suggestions.push("Is this good for my level?");
-  suggestions = suggestions.slice(0, 3);
+/** Prose and components in order. While streaming, a component line is a quiet placeholder, never the raw marker. */
+function formatAnswer(text: string, components: HistoryTurn["components"], final: boolean): string {
+  return splitSegments(text, !final)
+    .map((seg) => {
+      if (seg.kind === "text") return renderMarkdown(seg.text);
+      if (seg.kind === "pending") return `<div class="ph"></div>`;
+      if (!final) return `<div class="ph"></div>`;
+      const data = components?.[seg.key];
+      return data ? componentHtml(data) : "";
+    })
+    .join("");
 }
 
 // ---------- equipped gear (profile) ----------
@@ -181,9 +151,7 @@ function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
   }
   const lines = info.equipped.map((e) => {
     const age = `synced ${esc(e.ageText)}${e.stale ? ` · <span class="no">may be outdated</span>` : ""}`;
-    return e.sameAsThis
-      ? `<div class="hint">Wearing this (${esc(e.label)}) · ${age}</div>`
-      : `<div class="hint">Compare to equipped, ${esc(e.label)}: <b>${esc(e.name)}</b> · ${age}</div>`;
+    return e.sameAsThis ? `<div class="hint">Wearing this (${esc(e.label)}) · ${age}</div>` : `<div class="hint">Worn, ${esc(e.label)}: ${age}</div>`;
   });
   const worn = info.equipped.some((e) => e.sameAsThis);
   const buttons = worn
@@ -197,40 +165,88 @@ function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
     (b) =>
       (b.onclick = async () => {
         const res = await window.panel.wear(b.dataset.slot!);
-        if (state?.kind === "item") state = { ...state, profile: res.profile };
         renderWear(res.profile, res.ok ? "" : (res.message ?? "Couldn't save."));
       }),
   );
 }
 
-// ---------- footer: ask box (AI) ----------
+// ---------- the question box ----------
 
-function renderFooter(focused: boolean): void {
-  if (!aiReady && !wikiReady) {
-    footer.innerHTML = focused || state?.kind === "empty"
-      ? `<div class="hint">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button> to ask questions.</div>`
-      : "";
-    document.getElementById("toSettings")?.addEventListener("click", openSettingsView);
-    return;
+const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+," };
+
+function renderChip(): void {
+  const slot = document.getElementById("chipSlot");
+  if (!slot) return;
+  const removable = !convo.length && resumedItem === undefined;
+  slot.innerHTML = chip
+    ? `<span class="chip rarity-${esc(chip.rarity)}" id="chip"><span class="cname" title="${esc(chip.name)}">${esc(chip.name)}</span>${removable ? `<button id="chipX" title="Remove item" aria-label="Remove item">×</button>` : `<span style="width:5px"></span>`}</span>`
+    : "";
+  const x = document.getElementById("chipX");
+  if (x) {
+    x.onclick = () => {
+      window.panel.removeItem();
+      chip = undefined;
+      document.getElementById("peek")?.remove();
+      renderChip();
+      updatePlaceholder();
+      document.getElementById("question")?.focus();
+    };
   }
-  if (!focused) {
-    footer.innerHTML = state?.kind === "item" ? `<div class="hint">Press ${esc(settings.hotkey)} again to ${aiReady ? "ask about this item" : "search the wiki"}.</div>` : "";
-    return;
-  }
-  // Without an AI key the box searches the wiki and shows the best excerpt.
-  const shown = aiReady ? suggestions : [];
-  footer.innerHTML = `${shown.length ? `<div class="suggestions">${shown.map((s, i) => `<button data-i="${i}">${esc(s)}</button>`).join("")}</div>` : ""}
-    <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" /><div class="hint gearline"><button class="linkbtn" id="openGear">Your gear: ${gear.saved ? `${gear.saved} of ${gear.slots} saved` : "nothing saved, record it"}</button></div>${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}<div class="answer" id="thread"></div>`;
-  $("openGear").onclick = () => window.panel.openGear();
+  updatePlaceholder();
+}
+
+function updatePlaceholder(): void {
+  const input = document.getElementById("question") as HTMLInputElement | null;
+  if (!input) return;
+  input.placeholder = chip ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
+}
+
+function renderAsk(): void {
+  view = "ask";
+  histView = undefined;
+  header.hidden = true;
+  content.className = "ask";
+  const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
+  content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button></div>
+    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
+    ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
+    ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
+    <div id="threadbar"></div></div>
+    <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
+  $("qHist").onclick = () => void openHistoryView();
+  $("qGear").onclick = () => window.panel.openGear();
+  $("qSettings").onclick = () => openSettingsView();
+  document.getElementById("toSettings")?.addEventListener("click", openSettingsView);
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
-  initThreadUI($<HTMLInputElement>("question"));
   const input = $<HTMLInputElement>("question");
+  renderChip();
+  initThreadUI(input);
+  input.addEventListener("input", () => window.panel.draft(!!input.value.trim()));
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && input.value.trim()) submit(input.value);
+    if (e.key !== "Enter") return;
+    if (input.value.trim()) submit(input.value);
+    else if (chip) void showPeek();
   });
-  footer.querySelectorAll<HTMLButtonElement>(".suggestions button").forEach((b) => (b.onclick = () => submit(suggestions[Number(b.dataset.i)]!)));
-  setTimeout(() => input.focus(), 20);
+  setupScrollHint();
+  // Not typeable until the main process has handed the panel focus (a few tenths of a second after the key press).
+  if (root.dataset.ready !== "1") root.dataset.ready = "0";
+  else input.focus();
+}
+
+/** Enter with an empty box: the item card, best upgrade and comparisons, straight from the engine. No AI involved. */
+async function showPeek(): Promise<void> {
+  const res: Peek | null = await window.panel.peek();
+  if (!res || !thread) return;
+  document.getElementById("peek")?.remove();
+  const box = document.createElement("div");
+  box.id = "peek";
+  box.className = "peek";
+  box.innerHTML = `${res.blocks.map(componentHtml).join("")}<div id="wear" class="wear"></div><div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
+  thread.appendChild(box);
+  renderWear(res.profile);
+  thread.scrollTop = 0;
 }
 
 /** Replace `hostId`'s content with a tiny build input. Enter or leaving the field saves; Esc cancels. */
@@ -274,22 +290,36 @@ function offerBuild(question: string): void {
 function submit(question: string): void {
   if (!thread) return;
   noteQuestion(question);
+  document.getElementById("peek")?.remove();
   const block = document.createElement("div");
   block.className = "qa";
   block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
   thread.appendChild(block);
   streamingEl = block.querySelector(".a") as HTMLElement;
   streamingText = "";
+  streamingComponents = undefined;
   const input = document.getElementById("question") as HTMLInputElement | null;
   if (input) input.value = "";
+  window.panel.draft(false);
+  renderChip();
   window.panel.ask(question);
-  block.scrollIntoView({ block: "end" });
+  thread.scrollTop = thread.scrollHeight;
 }
 
-function formatAnswer(text: string): string {
-  return renderMarkdown(text);
+// ---------- long answers: the window grows (main caps it); beyond that only the conversation scrolls ----------
+
+const nearBottom = (): boolean => !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24;
+
+function updateScrollHint(): void {
+  const hint = document.getElementById("moreHint");
+  if (hint && thread) hint.hidden = thread.scrollHeight - thread.clientHeight < 4 || nearBottom();
 }
 
+function setupScrollHint(): void {
+  if (!thread) return;
+  thread.addEventListener("scroll", updateScrollHint);
+  $("moreHint").onclick = () => thread!.scrollTo({ top: thread!.scrollHeight, behavior: "smooth" });
+}
 
 // ---------- settings ----------
 
@@ -311,19 +341,21 @@ function toAccelerator(e: KeyboardEvent): string | undefined {
 }
 
 function openSettingsView(): void {
-  if (state?.kind !== "settings") returnTo = state;
+  if (view === "settings") return;
+  returnTo = view === "history" ? histFrom : state;
   window.panel.focus();
   renderSettings();
 }
 
 function renderSettings(message = ""): void {
   histView = undefined;
+  view = "settings";
   setHeader("Settings", "poe2c");
   content.className = "";
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
-    <div class="hint">The app's only hotkey. Over an item it shows the item; press again to ask; press again to close.
+    <div class="hint">The app's only hotkey. It opens the question box, with the item you're hovering if there is one; press it again to close.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
     <h2>Your build</h2>
@@ -333,7 +365,8 @@ function renderSettings(message = ""): void {
     <div class="row"><button class="btn" id="openGear">Your gear</button><span class="hint">${gear.saved ? `${gear.saved} of ${gear.slots} slots saved` : "Nothing saved yet"}${gear.who ? ` · ${esc(gear.who)}` : ""}</span></div>
     <div class="hint">What you're wearing, so answers fit it.</div>
     <h2>Display</h2>
-    <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show ranges and all upgrades without clicking</label>
+    <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
+    <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
     <h2>AI answers (optional)</h2>
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
@@ -342,7 +375,6 @@ function renderSettings(message = ""): void {
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
     <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
   </div>`;
-  footer.innerHTML = "";
 
   const keyEl = $("key");
   $("record").onclick = () => {
@@ -384,6 +416,9 @@ function renderSettings(message = ""): void {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
   };
+  $<HTMLInputElement>("companionIcon").onchange = async (e) => {
+    settings = (await window.panel.saveSettings({ showCompanionIcon: (e.target as HTMLInputElement).checked })).settings;
+  };
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
     if (!value) return;
@@ -397,13 +432,13 @@ function renderSettings(message = ""): void {
     aiReady = false;
     renderSettings("Key removed.");
   });
-  $("back").onclick = () => (returnTo ? render(returnTo, true) : window.panel.hide());
+  $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
 }
-
 
 // ---------- gear recording ----------
 
 function renderRecording(info: RecordingInfo): void {
+  view = "recording";
   const key = `<kbd>${esc(settings.hotkey)}</kbd>`;
   const saved = info.rows.filter((r) => r.name).length;
   const fresh = info.rows.filter((r) => r.state === "new").length;
@@ -422,7 +457,6 @@ function renderRecording(info: RecordingInfo): void {
     : `<button class="btn" id="recordGear">${saved ? "Update gear" : "Record gear"}</button>${info.who ? `<button class="linkbtn" id="notMe" title="Use this if the app picked up someone else's character">Not your character?</button>` : ""}`;
   content.className = "";
   content.innerHTML = `${top}<div class="slots">${rows}</div>${note}<div class="gearactions">${actions}</div>`;
-  footer.innerHTML = "";
   const on = (id: string, run: () => void): void => document.getElementById(id)?.addEventListener("click", run);
   on("doneRec", () => window.panel.recordDone());
   on("recordGear", () => window.panel.recordStart());
@@ -433,7 +467,7 @@ function renderRecording(info: RecordingInfo): void {
 // ---------- history: arrow-key recall, thread display, history view ----------
 
 function turnHtml(t: HistoryTurn, collapsed: boolean): string {
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div><div class="a">${t.a ? formatAnswer(t.a) : "\u2026"}</div></div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div><div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div></div>`;
 }
 
 /** Wire up the question box: Up/Down recall, the current thread's earlier turns, and the "New" control. */
@@ -456,10 +490,8 @@ function initThreadUI(input: HTMLInputElement): void {
     }
   });
 
-  const bar = document.createElement("div");
-  bar.className = "threadbar";
-  bar.id = "threadbar";
-  input.after(bar);
+  const bar = document.getElementById("threadbar");
+  if (bar) bar.className = "threadbar";
   thread.innerHTML = convo.map((t, i) => turnHtml(t, i < convo.length - 1)).join("");
   const last = convo[convo.length - 1];
   if (last && !last.a) {
@@ -479,6 +511,7 @@ function refreshThreadBar(): void {
   bar.innerHTML = convo.length
     ? `<span>Thread \u00b7 ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (the item stays)">New</button>`
     : "";
+  renderChip();
   document.getElementById("newThread")?.addEventListener("click", () => {
     window.panel.historyNewThread();
     convo = [];
@@ -499,11 +532,14 @@ function noteQuestion(question: string): void {
 
 function finishTurn(): void {
   const last = convo[convo.length - 1];
-  if (last) last.a = streamingText;
+  if (last) {
+    last.a = streamingText;
+    if (streamingComponents && Object.keys(streamingComponents).length) last.components = streamingComponents;
+  }
 }
 
 async function openHistoryView(): Promise<void> {
-  if (!histView) histFrom = state?.kind === "settings" ? returnTo : state;
+  if (!histView) histFrom = view === "settings" ? returnTo : state;
   window.panel.focus();
   histThreads = await window.panel.historyThreads();
   histQuery = "";
@@ -514,7 +550,7 @@ function closeHistory(): void {
   const target = histFrom;
   histView = undefined;
   histFrom = undefined;
-  if (target) render(target, true);
+  if (target) render(target);
   else window.panel.hide();
 }
 
@@ -528,12 +564,12 @@ function historyEscape(): void {
 
 function renderHistoryList(): void {
   histView = "list";
+  view = "history";
   histOpenThread = undefined;
   setHeader("History", `${histThreads.length} saved thread${histThreads.length === 1 ? "" : "s"}`);
   content.className = "";
   content.innerHTML = `<div class="hist"><div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button></div>
     <input type="text" id="histFilter" placeholder="Filter questions and answers" autocomplete="off" value="${esc(histQuery)}" /><div id="histRows"></div></div>`;
-  footer.innerHTML = "";
   $("hback").onclick = () => closeHistory();
   const filter = $<HTMLInputElement>("histFilter");
   filter.oninput = () => {
@@ -566,12 +602,12 @@ function renderHistoryRows(): void {
 
 function renderHistoryDetail(t: Thread): void {
   histView = "detail";
+  view = "history";
   histOpenThread = t;
   setHeader(t.item ?? "Conversation", `${t.turns.length} question${t.turns.length === 1 ? "" : "s"} \u00b7 ${relativeTime(t.updated, Date.now())}`);
   content.className = "";
   content.innerHTML = `<div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button>${aiReady ? `<button class="btn" id="cont">Continue this thread</button>` : `<span class="hint">Add an API key in Settings to continue.</span>`}</div>
-    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a)}</div></div>`).join("")}`;
-  footer.innerHTML = "";
+    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a, turn.components, true)}</div></div>`).join("")}`;
   $("hback").onclick = () => renderHistoryList();
   document.getElementById("cont")?.addEventListener("click", async () => {
     const resumed = histOpenThread && (await window.panel.historyResume(histOpenThread.id));
@@ -579,12 +615,14 @@ function renderHistoryDetail(t: Thread): void {
     convo = resumed.turns.map((x) => ({ ...x }));
     resumedItem = resumed.item ?? "Conversation";
     histFrom = undefined;
-    render({ kind: "empty", aiReady, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
+    chip = { name: resumedItem, rarity: "" };
+    notice = "";
+    render({ kind: "ask", aiReady, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined });
   });
 }
 // ---------- wiring ----------
 
-function render(next: PanelState, focused = false): void {
+function render(next: PanelState): void {
   state = next;
   histView = undefined;
   settings = next.settings;
@@ -597,26 +635,24 @@ function render(next: PanelState, focused = false): void {
   thread = undefined;
   streamingEl = undefined;
   if (next.kind === "settings") {
+    recordingActive = false;
     renderSettings();
     return;
   }
   if (next.kind === "recording") {
     recordingActive = next.info.active;
+    view = "recording";
     renderRecording(next.info);
     return;
   }
   recordingActive = false;
-  if (next.kind === "item") {
-    renderItem(next.report as ItemReport);
-  } else {
-    const resuming = next.kind === "empty" && resumedItem !== undefined;
-    setHeader(resuming ? resumedItem! : "poe2c", next.kind === "error" ? "Something went wrong" : resuming ? "Resumed thread" : "");
-    content.className = "";
-    // No item is the usual case: the panel is just the question box.
-    content.innerHTML = next.kind === "error" ? `<div class="empty">${esc(next.message)}</div>` : "";
-    suggestions = [];
-  }
-  renderFooter(focused);
+  renderAsk();
+}
+
+function setNotice(text: string): void {
+  notice = text;
+  document.getElementById("notice")?.remove();
+  if (text) document.querySelector(".quick")?.insertAdjacentHTML("afterend", `<div class="note" id="notice">${esc(text)}</div>`);
 }
 
 window.panel.onState((s) => {
@@ -625,17 +661,34 @@ window.panel.onState((s) => {
     convo = [];
     resumedItem = undefined;
   }
-  render(s, false);
+  if (s.kind === "ask") {
+    chip = s.chip;
+    notice = s.notice ?? "";
+    root.dataset.ready = "0";
+  }
+  render(s);
+});
+window.panel.onChip((c, n) => {
+  chip = c;
+  if (view === "ask") {
+    renderChip();
+    setNotice(n ?? "");
+  } else notice = n ?? "";
 });
 window.panel.onFocusInput(() => {
-  // Reopened on a conversation: keep it as it is, links and all.
-  const input = document.getElementById("question");
-  if (input && convo.length) {
-    input.focus();
-    return;
-  }
-  if (state && state.kind !== "settings" && state.kind !== "recording") renderFooter(true);
+  root.dataset.ready = "1";
+  // Reopened on a conversation: keep it as it is, links and all. Only if the player had wandered off to another view, come back to it.
+  if (state?.kind === "ask" && view !== "ask") renderAsk();
+  document.getElementById("question")?.focus();
 });
+window.panel.onReveal((origin, anchor) => {
+  root.style.setProperty("--ox", `${origin.x}px`);
+  root.style.setProperty("--oy", anchor === "bottom" ? `calc(100% - ${origin.y}px)` : `${origin.y}px`);
+  document.body.dataset.anchor = anchor;
+  root.classList.add("open");
+});
+window.panel.onConceal(() => root.classList.remove("open"));
+
 function renderSources(e: AnswerEvent): void {
   if (!streamingEl?.parentElement || !e.sources?.length) return;
   const box = document.createElement("div");
@@ -649,11 +702,13 @@ function renderSources(e: AnswerEvent): void {
 
 window.panel.onAnswer((e) => {
   if (!streamingEl) return;
+  // Follow the streaming text only while the player is at the bottom of it.
+  const follow = nearBottom();
   if (e.type === "done") {
     finishTurn();
+    if (streamingText) streamingEl.innerHTML = formatAnswer(streamingText, streamingComponents, true);
     offerBuild(convo[convo.length - 1]?.q ?? "");
-  }
-  else if (e.type === "error") convo.pop();
+  } else if (e.type === "error") convo.pop();
   if (e.type === "sources") {
     renderSources(e);
   } else if (e.type === "lookup") {
@@ -661,16 +716,18 @@ window.panel.onAnswer((e) => {
     streamingEl.innerHTML = `<span class="hint">${esc(e.text ?? "")}\u2026</span>`;
   } else if (e.type === "final") {
     streamingText = e.text ?? "";
-    streamingEl.innerHTML = formatAnswer(streamingText);
+    streamingComponents = e.components;
+    streamingEl.innerHTML = formatAnswer(streamingText, streamingComponents, true);
   } else if (e.type === "delta" && e.text) {
     streamingText += e.text;
-    streamingEl.innerHTML = formatAnswer(streamingText);
-    streamingEl.scrollIntoView({ block: "end" });
+    streamingEl.innerHTML = formatAnswer(streamingText, undefined, false);
   } else if (e.type === "error") {
     streamingEl.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
   } else if (e.type === "done" && !streamingText) {
     streamingEl.textContent = "(no answer)";
   }
+  if (follow && thread) thread.scrollTop = thread.scrollHeight;
+  updateScrollHint();
 });
 
 // Debug log (userData/logs): clicks on controls, Esc, and any panel error.
@@ -686,6 +743,17 @@ window.addEventListener("error", (e) => window.panel.log("error", { message: e.m
 window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection", { reason: String(e.reason) }));
 
 document.addEventListener("keydown", (e) => {
+  const recordingKey = !!document.querySelector(".key.recording");
+  // Quick access from the keyboard, while the panel has focus (never a global hotkey).
+  if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey && !recordingActive) {
+    const k = e.key.toLowerCase();
+    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => openSettingsView() : undefined;
+    if (run) {
+      e.preventDefault();
+      run();
+      return;
+    }
+  }
   if (e.key === "Escape") window.panel.log("escape", { history: !!histView, recording: recordingActive });
   if (e.key === "Escape" && histView) {
     e.preventDefault();
@@ -696,19 +764,31 @@ document.addEventListener("keydown", (e) => {
     window.panel.recordDone();
     return;
   }
-  if (e.key === "Escape" && !document.querySelector(".key.recording")) window.panel.hide();
+  if (e.key === "Escape" && !recordingKey) window.panel.hide();
 });
 
-// Keep the window exactly as tall as its content, so empty space never blocks clicks on the game.
-let fitQueued = false;
+// Keep the window as tall as its content, so empty space never blocks clicks on the game. Main caps the height
+// (about 80% of the screen); past that only the conversation scrolls. Batched, so streaming words don't resize it each time.
+let fitTimer: ReturnType<typeof setTimeout> | undefined;
+let lastFit = 0;
+function measure(): void {
+  const bar = content.querySelector<HTMLElement>(".askbar");
+  const natural = bar ? bar.offsetHeight + (thread?.scrollHeight ?? 0) : content.scrollHeight;
+  const desired = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + natural + 4;
+  window.panel.resize(Math.ceil(desired));
+  updateScrollHint();
+}
 function fit(): void {
-  if (fitQueued) return;
-  fitQueued = true;
-  requestAnimationFrame(() => {
-    fitQueued = false;
-    const desired = header.offsetHeight + compat.offsetHeight + content.scrollHeight + footer.offsetHeight + 4;
-    window.panel.resize(Math.ceil(desired));
-  });
+  if (fitTimer) return;
+  fitTimer = setTimeout(
+    () => {
+      fitTimer = undefined;
+      lastFit = performance.now();
+      requestAnimationFrame(measure);
+    },
+    Math.max(0, 70 - (performance.now() - lastFit)),
+  );
 }
 new MutationObserver(fit).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+new ResizeObserver(updateScrollHint).observe(root);
 window.addEventListener("load", fit);
