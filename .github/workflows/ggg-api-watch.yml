@@ -1,0 +1,48 @@
+# Weekly check: has GGG reopened OAuth app registration? (#48)
+# Opens an issue when the "unable to process new applications" notice disappears from the developer docs.
+# A failed or blocked fetch is reported as unknown in the run log; it never opens an issue.
+name: GGG API registration watch
+
+on:
+  schedule:
+    - cron: "17 14 * * 1" # Mondays 14:17 UTC
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the developer docs
+        id: check
+        run: |
+          code=$(curl -s -o docs.html -w "%{http_code}" \
+            -A "poe2-companion-ggg-api-watch (+https://github.com/${{ github.repository }})" \
+            https://www.pathofexile.com/developer/docs || echo "000")
+          if [ "$code" != "200" ] || ! grep -q "Registering your Application" docs.html; then
+            echo "Could not read the docs (HTTP $code); status unknown this week."
+            echo "state=unknown" >> "$GITHUB_OUTPUT"
+          elif grep -q "currently unable to process new applications" docs.html; then
+            echo "Registration is still closed."
+            echo "state=closed" >> "$GITHUB_OUTPUT"
+          else
+            echo "The closed-registration notice is gone."
+            echo "state=open" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open an issue
+        if: steps.check.outputs.state == 'open'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="GGG OAuth app registration may be open again"
+          if gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "Issue already open."
+            exit 0
+          fi
+          gh issue create --title "$title" --label "status:needs-human,area:data,priority:p1" --body "The notice \"We are currently unable to process new applications\" is no longer on https://www.pathofexile.com/developer/docs.
+
+          Next step for the maintainer: check the page, and if registration is open, register a **public** OAuth client (scope \`account:characters\`, redirect \`http://127.0.0.1:<port>/callback\`) under your account. Then the character API work in #48 can start."
