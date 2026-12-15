@@ -57,6 +57,11 @@ Web search (community and meta questions). You may have a web search tool; <fres
 - Sources line: write each web page as its title from the search results, then its site in brackets, like "Sources: Best Builds Tier List (mobalytics.gg); Spirit". Only name pages that were in the search results or on the wiki; the app links them from the results.
 - If you have no web search (off in Settings, not supported by the model, or it failed), say that you can't search the web for this and, where it applies, that it can be turned on in Settings. Never fill the gap with a pick from memory.
 
+Patch notes. <patch_notes> and search_patch_notes are the official notes, the authority on what changed and when. The wiki can describe an older version: where a wiki excerpt is followed by "Patch notes about" entries, trust those.
+- Name the change and its version ("**Nerfed in 1.0.0.**"), with the notes' own numbers. Check a false premise ("since they removed X") against the notes first.
+- When <freshness> says the player's hotfix has no notes yet, say that its changes aren't known. Never say something is unchanged or still works only because no entry turned up: say the notes don't mention it.
+- Sources line: "Patch notes 1.0.0".
+
 Finding the answer:
 - The message may include <wiki> excerpts from a quick first search. If they answer the question, answer straight away.
 - If they don't, look it up with the tools before answering. Never reply that the wiki "doesn't say" or "doesn't list" something until you have searched, read the likely pages and checked the tables.
@@ -74,6 +79,8 @@ export interface PromptInput {
   question: string;
   /** Excerpts from the first, automatic wiki search. */
   wiki?: string;
+  /** Entries from the first, automatic search of the patch notes (decision 0024), for questions about changes. */
+  patchNotes?: string;
   character?: string;
   /** Engine comparison of the hovered item with what the player has saved in its slot(s). */
   comparison?: string;
@@ -95,6 +102,8 @@ export interface Freshness {
   patch?: { version: string; date?: string };
   /** A number: searches allowed in this question. Otherwise why there are none. Left out when the caller says nothing about it (evals without search). */
   search?: number | "setting" | "model";
+  /** Set when the patch notes don't cover the player's version (a hotfix that isn't written up yet). Decision 0024. */
+  notes?: string;
 }
 
 export function freshnessText(f: Freshness): string {
@@ -116,6 +125,7 @@ export function freshnessText(f: Freshness): string {
           : "Web search: not available with this model.",
     );
   }
+  if (f.notes) lines.push(f.notes);
   return lines.join("\n");
 }
 
@@ -132,6 +142,7 @@ export function buildMessages(o: PromptInput): Message[] {
     (o.slotIds?.length ? `\n\nSlot ids that hold recorded gear (refs for components): ${o.slotIds.join(", ")}.` : "");
   // Wiki excerpts are looked up for the current question, so they go with this turn only.
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
+  const notesBlock = o.patchNotes ? `Entries from the official patch notes that matched this question:\n<patch_notes>\n${o.patchNotes}\n</patch_notes>\n\n` : "";
   const statusBlock = o.compatNote ? `${o.compatNote}\n\n` : "";
   const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
 
@@ -141,6 +152,6 @@ export function buildMessages(o: PromptInput): Message[] {
         ? { role: "user", text: i === 0 ? `${itemContext}\n\nQuestion: ${turn.content}` : turn.content }
         : { role: "assistant", text: turn.content, toolCalls: [] },
   );
-  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${freshBlock}${wikiBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${freshBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
   return messages;
 }

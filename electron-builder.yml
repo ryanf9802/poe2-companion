@@ -23,7 +23,7 @@ asarUnpack:
 # Both are prebuilt N-API binaries (stable across Electron versions), so nothing is rebuilt.
 npmRebuild: false
 
-# Game data and wiki index built at release time (`npm run data`, `npm run wiki`) become seeds
+# Game data, wiki index and patch notes built at release time (`npm run data`, `npm run wiki`) become seeds
 # in resources/seed. The app copies them to userData on first run (src/app/seed.ts).
 extraResources:
   - from: data
@@ -31,6 +31,7 @@ extraResources:
     filter:
       - game-data.json
       - wiki-index.json
+      - patch-notes.json
 
 electronLanguages: [en-US]
 

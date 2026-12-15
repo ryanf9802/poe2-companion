@@ -160,6 +160,9 @@ export function splitSources(answer: string): { text: string; sources: { title: 
     .filter((t) => !/^Data:/i.test(t) || /^Data:\s*currency exchange$/i.test(t) || Object.hasOwn(WIKI_TABLES, t.replace(/^Data:\s*/i, "").trim()))
     .map((title) => {
       if (/^(Data:\s*)?(GGG )?Currency Exchange$/i.test(title)) return { title: "Currency Exchange (GGG)", url: EXCHANGE_DOCS };
+      // "Patch notes 1.0.0" is the wiki's "Version 1.0.0" page (decision 0024).
+      const notes = /^Patch notes (\d+\.\d+\.\d+[a-z]?)$/i.exec(title)?.[1];
+      if (notes) return { title, url: pageUrl(`Version ${notes}`) };
       const table = /^Data:\s*(\w+)$/i.exec(title)?.[1];
       return { title, url: table ? pageUrl(`Special:CargoTables/${table}`) : pageUrl(title) };
     });

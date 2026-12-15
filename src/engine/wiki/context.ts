@@ -20,7 +20,7 @@ export const WIKI_ATTRIBUTION = "Wiki text: poe2wiki.net, CC BY-NC-SA 3.0";
 const DEFAULT_BUDGET = 5000;
 
 /** Sourced excerpts for the model: the top sections up to a character budget, each labelled with its page. */
-export function buildWikiContext(hits: WikiHit[], budget = DEFAULT_BUDGET): WikiContext {
+export function buildWikiContext(hits: WikiHit[], budget = DEFAULT_BUDGET, annotate?: (hit: WikiHit) => string | undefined): WikiContext {
   const parts: string[] = [];
   const sources = new Map<string, WikiSource>();
   let used = 0;
@@ -31,6 +31,12 @@ export function buildWikiContext(hits: WikiHit[], budget = DEFAULT_BUDGET): Wiki
     const body = hit.text.length > room ? `${hit.text.slice(0, room).replace(/\s+\S*$/, "")}…` : hit.text;
     parts.push(`[${label}] (${hit.url}, edited ${hit.revisionTimestamp.slice(0, 10)})\n${body}`);
     used += label.length + body.length + 20;
+    // Something that belongs next to the excerpt, such as patch notes newer than the page (decision 0024).
+    const note = annotate?.(hit);
+    if (note && used + note.length < budget + 800) {
+      parts[parts.length - 1] += `\n${note}`;
+      used += note.length;
+    }
     if (!sources.has(hit.title)) sources.set(hit.title, { title: hit.title, url: hit.url, lastEdited: hit.revisionTimestamp.slice(0, 10) });
   }
   const top = hits[0];

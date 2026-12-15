@@ -90,7 +90,7 @@ describe("answer", () => {
     expect(r.lookups).toHaveLength(1);
     expect(seen).toEqual(['Searching the wiki for "sword"']);
     expect(provider.requests[0]!.system).toBe(SYSTEM_PROMPT);
-    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate"]);
+    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate", "search_patch_notes"]);
   });
 
   it("keeps what was spent when it fails", async () => {

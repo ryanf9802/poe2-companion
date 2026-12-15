@@ -3,6 +3,7 @@ import path from "node:path";
 import { createProvider } from "../answer/providers";
 import { loadWikiSearch } from "../answer/knowledge";
 import { makeToolRunner } from "../answer/tools";
+import { loadPatchNotes } from "../answer/patchNotes";
 import { JUDGE_MODEL_ID, PROVIDER_NAMES, DEFAULT_MODEL_ID, resolveModel } from "../answer/models";
 import type { ModelInfo, Provider, ProviderId } from "../answer/types";
 import { createLookups } from "../answer/knowledge";
@@ -196,6 +197,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const index = await loadIndex(io.root, args.fake, print);
     const search = await loadWikiSearch(path.join(io.root, "data"));
     const lookups = createLookups(search, io.appVersion);
+    const notes = await loadPatchNotes(path.join(io.root, "data"));
     // The current major patch's release date, told to the model and used to spot stale sources. One wiki request, not made in a fake run.
     const patch = args.fake || !webCases ? undefined : await lookups.patch(index.data.gameVersion);
     if (webCases && !args.fake) print(patch?.date ? `Current patch ${patch.version}, released ${patch.date} (from the wiki).` : "The wiki didn't give the current patch's release date: the stale-source check can't run.");
@@ -212,7 +214,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       maxCost: args.fake ? undefined : args.maxCost,
       makeProvider,
       judge: judgeModel ? makeJudge(makeProvider(judgeModel), judgeModel) : undefined,
-      env: { index, search, tools: args.fake ? fakeTools : makeToolRunner(lookups), gameVersion: index.data.gameVersion, wikiVersion: search?.meta.latestVersion, patch },
+      env: { index, search, tools: args.fake ? fakeTools : makeToolRunner({ ...lookups, notes: () => notes }), notes, gameVersion: index.data.gameVersion, wikiVersion: search?.meta.latestVersion, patch },
       tape,
       ignoreVersion: args.ignoreVersion || args.fake,
       estimate: args.fake ? () => 0 : estimateAnswer,

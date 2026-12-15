@@ -102,6 +102,7 @@ export const HARD_KINDS: Record<string, string> = {
   profile: "using the player's profile",
   honest: "honesty (no answer in any source)",
   follow: "following instructions (one word, follow-ups)",
+  patch: "patch notes (what changed and when, the player's hotfix)",
 };
 export const kindOf = (caseId: string): string | undefined => (caseId.split("-")[0]! in HARD_KINDS ? caseId.split("-")[0] : undefined);
 

@@ -1,6 +1,8 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
 import { wikiContextFor } from "../answer/knowledge";
+import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
+import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
 import type { ToolRunner } from "../answer/tools";
@@ -23,6 +25,8 @@ export interface RunEnv {
   tools: ToolRunner;
   gameVersion: string;
   wikiVersion?: string;
+  /** The official patch notes (decision 0024): the first search for questions about changes, corrections next to old wiki pages, and the system's status line. */
+  notes?: PatchNotes;
   /** The current major patch and its release date (from the wiki's versions table), told to the model and used to judge stale sources. */
   patch?: PatchInfo;
 }
@@ -202,7 +206,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     try {
       const ctx = contextOf(c);
       const itemText = c.item ? resolveItem(c.item) : undefined;
-      const wiki = wikiContextFor(cfg.env.search, c.question, itemTerms(itemText));
+      const player = c.playerVersion ?? cfg.env.gameVersion;
+      const wiki = wikiContextFor(cfg.env.search, c.question, itemTerms(itemText), patchCorrections(cfg.env.notes, player));
+      const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
       let error: string | undefined;
@@ -220,10 +226,11 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             ]),
             question: c.question,
             wiki: wiki?.text,
+            patchNotes,
             character: ctx.character,
             comparison: ctx.comparison,
             slotIds: ctx.slotIds,
-            freshness: { today, gameVersion: cfg.env.gameVersion, patch: cfg.env.patch, ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
+            freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,
             onSourceDropped: (title) => dropped.push(title),
           }),
@@ -246,7 +253,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         sources: result.sources,
         components: result.components,
         lookups: result.lookups,
-        wikiText: wiki?.text ?? "",
+        wikiText: `${wiki?.text ?? ""}\n${patchNotes ?? ""}`,
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,

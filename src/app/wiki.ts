@@ -1,7 +1,7 @@
 import { app } from "electron";
 import { createLookups, loadWikiSearch, wikiContextFor as contextFor, type Lookups } from "../answer/knowledge";
 import type { WikiContext } from "../engine/wiki/context";
-import type { WikiSearch } from "../engine/wiki/search";
+import type { WikiHit, WikiSearch } from "../engine/wiki/search";
 import { mergeSupportNames, supportNamesFromIndex } from "../engine/gem/supports";
 import { paths } from "./paths";
 
@@ -40,8 +40,8 @@ export function wikiVersion(): string | undefined {
 }
 
 /** Top wiki sections for a question, plus the item's name and base type as weaker hints. */
-export function wikiContextFor(question: string, itemTerms: (string | undefined)[] = []): WikiContext | undefined {
-  return contextFor(search, question, itemTerms);
+export function wikiContextFor(question: string, itemTerms: (string | undefined)[] = [], annotate?: (hit: WikiHit) => string | undefined): WikiContext | undefined {
+  return contextFor(search, question, itemTerms, annotate);
 }
 
 /** Lookups the model makes while answering, and live currency rates. */

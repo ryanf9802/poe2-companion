@@ -15,12 +15,14 @@ describe("seedData", () => {
     await mkdir(seeds);
     await writeFile(path.join(seeds, "game-data.json"), "seed-game");
     await writeFile(path.join(seeds, "wiki-index.json"), "seed-wiki");
+    await writeFile(path.join(seeds, "patch-notes.json"), "seed-notes");
   });
   afterEach(() => rm(root, { recursive: true, force: true }));
 
   it("copies missing files on first run", async () => {
-    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json", "wiki-index.json"]);
+    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json", "wiki-index.json", "patch-notes.json"]);
     expect(await readFile(path.join(data, "wiki-index.json"), "utf8")).toBe("seed-wiki");
+    expect(await readFile(path.join(data, "patch-notes.json"), "utf8")).toBe("seed-notes");
   });
 
   it("keeps refreshed files on later starts of the same version", async () => {
@@ -40,6 +42,6 @@ describe("seedData", () => {
 
   it("tolerates a missing seed", async () => {
     await rm(path.join(seeds, "wiki-index.json"));
-    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json"]);
+    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json", "patch-notes.json"]);
   });
 });

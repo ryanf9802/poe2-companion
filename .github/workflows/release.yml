@@ -53,7 +53,8 @@ jobs:
       - name: Build game data seed
         run: npm run data
 
-      - name: Build wiki index seed
+      # Also builds data/patch-notes.json (decision 0024): the official notes, a few requests.
+      - name: Build wiki index and patch notes seeds
         run: npm run wiki
 
       - name: Build installer

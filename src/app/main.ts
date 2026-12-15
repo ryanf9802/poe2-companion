@@ -63,6 +63,8 @@ import { getSettings, loadSettings, saveSettings, type Settings } from "./settin
 import { startAutoUpdate } from "./updater";
 import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, setDataSupports, supportNames, wikiContextFor, wikiReady } from "./wiki";
+import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
+import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { installCrashLogging, log, logDir } from "./log";
 
 installCrashLogging();
@@ -732,8 +734,11 @@ ipcMain.on("ask", async (event, question: string) => {
     // The item's name and base type are weaker search hints beside the question itself.
     let terms = itemTerms(currentItemText);
     if (!terms.length && currentItemName) terms = [currentItemName];
-    const wiki = wikiContextFor(question, terms);
-    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
+    const gameVersion = detectedGameVersion() ?? index?.data.gameVersion;
+    // Wiki pages older than the current patch get the notes' newer entries beside them; questions about changes also search the notes (decision 0024).
+    const wiki = wikiContextFor(question, terms, patchCorrections(getPatchNotes(), gameVersion));
+    const patchNotes = patchNotesContext(getPatchNotes(), question);
+    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
       if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
       // No AI key: show the best wiki excerpt itself.
@@ -746,11 +751,12 @@ ipcMain.on("ask", async (event, question: string) => {
       history: contextTurns(getThread(threadId)),
       question,
       wiki: wiki?.text,
+      patchNotes,
       character: characterSummary(),
       comparison: comparisonFacts(),
       slotIds: gearSlotIds(getProfile()),
       compatNote: compatPromptNote(),
-      gameVersion: detectedGameVersion() ?? index?.data.gameVersion,
+      gameVersion,
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
       refLookup,
@@ -825,7 +831,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex()]);
+  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadNotes()]);
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
@@ -857,7 +863,10 @@ app.whenReady().then(async () => {
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
   if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity() }));
-  else startAutoUpdate();
+  else {
+    startAutoUpdate();
+    startNotesUpdates(detectedGameVersion);
+  }
   log("started");
   if (process.argv.includes("--demo")) {
     if (win.webContents.isLoading()) win.webContents.once("did-finish-load", () => void runDemo(win!));

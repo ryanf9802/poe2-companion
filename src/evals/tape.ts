@@ -72,6 +72,8 @@ export class Tape {
   wrap(run: ToolRunner): ToolRunner {
     if (this.mode === "live") return run;
     return async (call) => {
+      // The patch notes are a local file, the same for every model: nothing to record.
+      if (call.name === "search_patch_notes") return run(call);
       const key = tapeKey(call);
       const known = this.entries[key];
       if (known) {

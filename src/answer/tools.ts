@@ -1,5 +1,7 @@
 import { describeRate, type ExchangeRates } from "../engine/exchange";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
+import type { PatchNotes } from "../engine/patchnotes/notes";
+import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
 import type { ToolCall, ToolDef } from "./types";
 
 const str = (description: string) => ({ type: "string" as const, description });
@@ -54,13 +56,14 @@ export const RATE_TOOL: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [...WIKI_TOOLS, RATE_TOOL];
+export const TOOLS: ToolDef[] = [...WIKI_TOOLS, RATE_TOOL, PATCH_NOTES_TOOL];
 
 /** What the panel shows while a lookup runs. */
 export function describeLookup(name: string, input: Record<string, unknown>): string {
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
+  if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
 
@@ -70,9 +73,11 @@ export type ToolRunner = (call: ToolCall) => Promise<string>;
 export interface ToolBackends {
   wiki: WikiLookup;
   rates: ExchangeRates;
+  /** The patch notes, when loaded. A function, because the app can add a version in the background. */
+  notes?: () => PatchNotes | undefined;
 }
 
-export function makeToolRunner({ wiki, rates }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, notes }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -89,6 +94,8 @@ export function makeToolRunner({ wiki, rates }: ToolBackends): ToolRunner {
         const amount = typeof input.amount === "number" && input.amount > 0 ? input.amount : 1;
         return describeRate(await rates.rate(need("have"), need("want"), typeof input.league === "string" && input.league ? input.league : undefined), amount);
       }
+      case "search_patch_notes":
+        return runPatchNotesTool(notes?.(), input);
       case "list_table_fields":
         return wiki.tableFields(need("table"));
       case "query_wiki_table": {

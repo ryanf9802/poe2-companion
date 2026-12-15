@@ -4,7 +4,7 @@ import { ExchangeRates } from "../engine/exchange";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
 import { WikiLookup } from "../engine/wiki/lookup";
-import { WikiSearch } from "../engine/wiki/search";
+import { WikiSearch, type WikiHit } from "../engine/wiki/search";
 import { currentPatch, patchOf, type PatchInfo } from "./patch";
 import type { WikiIndexFile } from "../engine/wiki/types";
 
@@ -24,10 +24,10 @@ export async function loadWikiSearch(dataDir: string): Promise<WikiSearch | unde
 }
 
 /** Top wiki sections for a question, plus the item's name and base type as weaker hints. */
-export function wikiContextFor(search: WikiSearch | undefined, question: string, terms: (string | undefined)[] = []): WikiContext | undefined {
+export function wikiContextFor(search: WikiSearch | undefined, question: string, terms: (string | undefined)[] = [], annotate?: (hit: WikiHit) => string | undefined): WikiContext | undefined {
   if (!search) return undefined;
   const hits = search.search(question, { extra: terms.filter((t): t is string => !!t), limit: 6 });
-  return hits.length ? buildWikiContext(hits) : undefined;
+  return hits.length ? buildWikiContext(hits, undefined, annotate) : undefined;
 }
 
 export interface Lookups {

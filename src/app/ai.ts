@@ -12,6 +12,7 @@ import { makeToolRunner } from "../answer/tools";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
 import { getSettings } from "./settings";
+import { getPatchNotes } from "./patchNotes";
 import { lookupBackends } from "./wiki";
 
 // The app's side of answering: which model and key, the player's lookups, and the log. The pipeline itself is src/answer/.
@@ -29,7 +30,7 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "wiki" | "character" | "comparison" | "slotIds" | "compatNote" | "refLookup" | "onText"> {
+export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "wiki" | "patchNotes" | "character" | "comparison" | "slotIds" | "compatNote" | "refLookup" | "onText"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
@@ -48,6 +49,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     today: todayOf(),
     gameVersion: o.gameVersion,
     patch: await patch(o.gameVersion),
+    notes: getPatchNotes()?.statusFor(o.gameVersion),
     search: webSearch ? webSearch.maxUses : model.capabilities.webSearch ? "setting" : "model",
   };
   const record = (r: { usage: AnswerResult["usage"]; rounds: number; lookups: unknown[]; ms: number }, failed?: boolean): void => {
@@ -67,7 +69,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates }),
+      run: makeToolRunner({ wiki, rates, notes: getPatchNotes }),
       onTool: (info) => log("lookup", info),
       onComponentDropped: (marker, why) => log("componentDropped", { marker, why }),
     });
