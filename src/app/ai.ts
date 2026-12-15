@@ -37,7 +37,7 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "itemChanged" | "wiki" | "gameData" | "patchNotes" | "character" | "comparison" | "slotIds" | "compatNote" | "place" | "refLookup" | "onText"> {
+export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "itemChanged" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "onText"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
@@ -84,7 +84,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards, hovered, hoveredGem, estimate: tradeEstimate } }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, hovered, hoveredGem, estimate: tradeEstimate } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,

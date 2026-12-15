@@ -63,18 +63,6 @@ export interface QueryInput {
   group_by?: string;
 }
 
-/** What the caller knows about the player's saved version of a skill, for the lookup of a skill gem. */
-export interface SavedSkill {
-  name: string;
-  sockets: number;
-  supports: string[];
-}
-
-export interface QueryContext {
-  /** The player's saved skill of this name, if they have one. */
-  savedSkill?: (name: string) => SavedSkill | undefined;
-}
-
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
 export const MAX_CHARS = 6000;
@@ -218,9 +206,9 @@ export class GameTables {
   }
 
   /** Run a query and say the result in text. Throws a message the model can act on when the input is wrong. */
-  query(input: QueryInput, ctx: QueryContext = {}): string {
+  query(input: QueryInput): string {
     const table = this.checkTable(input.table);
-    if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name), ctx);
+    if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name));
     const def = TABLE_DEFS[table];
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
     const matched = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
@@ -278,11 +266,11 @@ export class GameTables {
     ].join("\n");
   }
 
-  private lookup(table: TableName, name: string, ctx: QueryContext): string {
+  private lookup(table: TableName, name: string): string {
     const exact = this.find(name, table);
     if (exact.length) {
       const entry = exact[0]!;
-      const note = table === "skills" ? `${this.savedNote(entry.row, ctx)}${this.buffSupports(entry.row)}` : "";
+      const note = table === "skills" ? this.buffSupports(entry.row) : "";
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
       return `${this.header()}\n${fullEntry(table, entry.row)}${note}${more}`;
     }
@@ -310,28 +298,6 @@ export class GameTables {
     if (!fits.length) return "";
     const what = (s: Row): string => String(s.description ?? "").replace(/^Supports Persistent Buff Skills, /i, "").replace(/\s+while the (Supported )?Skill is active\.?/i, "").split(/(?<=\.)\s/)[0]!.slice(0, 120);
     return `\nThe game recommends no supports for it, but these are made for Persistent Buff Skills like this one, and each reserves extra Spirit. Suggest from these what fits the player's build and spare Spirit:\n${fits.map((s) => `- ${s.name} (${s.spirit} Spirit): ${what(s)}`).join("\n")}`;
-  }
-
-  /** What the player's saved skill adds to a lookup: the sockets, what is in them, and the game's recommendations not yet used. */
-  private savedNote(row: Row, ctx: QueryContext): string {
-    const saved = ctx.savedSkill?.(String(row.name));
-    const recommended = Array.isArray(row.recommendedSupports) ? row.recommendedSupports : [];
-    if (!saved) return "";
-    const inUse = new Set(saved.supports.map(nameKey));
-    const notYet = recommended.filter((r) => !inUse.has(nameKey(r)));
-    const used = recommended.filter((r) => inUse.has(nameKey(r)));
-    const other = saved.supports.filter((s) => !recommended.some((r) => nameKey(r) === nameKey(s)));
-    const free = Math.max(0, saved.sockets - saved.supports.length);
-    return [
-      "",
-      !saved.sockets ? `The player's saved ${saved.name} has these supports: ${saved.supports.join(", ") || "none"}. It takes supports like any skill, but how many sockets it has isn't known: never say it has none.` : `The player's saved ${saved.name}: ${saved.sockets} support socket${saved.sockets === 1 ? "" : "s"}, ${saved.supports.length} used (${saved.supports.join(", ") || "none"}), ${free} free.`,
-      `Of the game's recommended supports, already in it: ${used.join(", ") || "none"}.`,
-      `Recommended and not in it yet: ${notYet.join(", ") || "none"}.`,
-      other.length ? `In it but not in the game's list: ${other.join(", ")}.` : "",
-      "(The recommendation is the game's own suggestion for this skill, in its order, not a measured best.)",
-    ]
-      .filter((l, i) => l || i === 0)
-      .join("\n");
   }
 
   // ------------------------------------------------------------ checks

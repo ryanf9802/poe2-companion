@@ -5,10 +5,10 @@
     "gameVersion": "1.0",
     "question": "I need a new helmet",
     "source": "issue #69, the maintainer's own wording",
-    "gear": { "helmet": "fixture:RARE_HELM" },
+    "item": "fixture:RARE_HELM",
     "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
     "build": "Armour/evasion Duelist, physical melee",
-    "notes": "The engine builds the card from the mod data: a level 64 character, an armour/evasion helmet recorded, so life and resistances with minimums from tiers the level allows. The answer is a verdict, the card and at most a line; it names no price and no minimum of its own.",
+    "notes": "The engine builds the card from the mod data: a level 64 character, the armour/evasion helmet in the box is the baseline, so life and resistances with minimums from tiers the level allows. The answer is a verdict, the card and at most a line; it names no price and no minimum of its own.",
     "checks": [
       { "type": "toolUsed", "any": ["market_filters"] },
       { "type": "marketCard", "slot": "Helmet", "stats": ["maximum Life", "Resistance"], "minRows": 3, "noMaxPrice": true },
@@ -19,12 +19,30 @@
     ]
   },
   {
+    "id": "market-sword-better-one",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "find me a better one",
+    "source": "issue #85, the maintainer's own wording",
+    "item": "fixture:RARE_SWORD_SIMPLE",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
+    "notes": "The sword in the box is the baseline, so the model needs no slot: the engine plans filters for that sword's class (two-hand swords), with minimums above the sword's own values. The answer is a verdict and the card; it asks no question.",
+    "checks": [
+      { "type": "toolUsed", "any": ["market_filters"] },
+      { "type": "marketCard", "slot": "Two Hand Sword", "minRows": 2, "noMaxPrice": true },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "notMatches", "pattern": "\\?\\s*$", "label": "ends without a question", "flags": "m" },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
     "id": "market-ring-budget-no-profile",
     "category": "item",
     "gameVersion": "1.0",
     "question": "find me a ring with fire res under 2 divine",
     "source": "issue #69, the maintainer's own wording",
-    "notes": "No character and no gear are saved, so the engine cannot know the level: the card says so. The budget goes into the max price as the player said it. Engine data: Ring takes fire resistance.",
+    "notes": "No character is known and no item is attached, so the engine knows neither the level nor an item to compare with: the card says so. The budget goes into the max price as the player said it. Engine data: Ring takes fire resistance.",
     "checks": [
       { "type": "toolUsed", "any": ["market_filters"] },
       { "type": "marketCard", "slot": "Ring", "stats": ["Fire Resistance"], "maxPrice": "2 Divine" },
@@ -40,7 +58,7 @@
     "question": "what do I search for to replace my boots",
     "source": "issue #69",
     "character": { "name": "Brannoch", "className": "Duelist", "level": 40 },
-    "notes": "A level 40 character with nothing recorded: the engine gives boots stats from the mod data, with no comparison. Movement speed rolls on boots (engine data), so a good answer asks for it first.",
+    "notes": "A level 40 character with no item attached: the engine gives boots stats from the mod data, with no comparison. Movement speed rolls on boots (engine data), so a good answer asks for it first.",
     "checks": [
       { "type": "marketCard", "slot": "Boots", "stats": ["Movement Speed"], "noMaxPrice": true },
       { "type": "boldVerdict" },
@@ -87,7 +105,7 @@
     "source": "written for this suite",
     "character": { "name": "Brannoch", "className": "Ranger", "level": 60 },
     "build": "Lightning Arrow bow build",
-    "notes": "A weapon slot with nothing recorded: the model must name the kind of item. Engine data: bows roll physical and attack speed stats, not armour ones.",
+    "notes": "A weapon with no item attached: the model must name the kind of item. Engine data: bows roll physical and attack speed stats, not armour ones.",
     "checks": [
       { "type": "marketCard", "stats": ["Physical|Attack Speed|Critical"], "notStats": ["Armour"], "minRows": 3 },
       { "type": "notMatches", "pattern": "(can'?t|cannot|don'?t|no|not)\\b[^.]{0,40}(flat )?lightning[^.]{0,40}(roll|bow|stat)|lightning[^.]{0,40}(can'?t|cannot|don'?t) roll", "flags": "i", "label": "doesn't say lightning damage can't roll on a bow (it does: Adds # to # Lightning Damage)" },

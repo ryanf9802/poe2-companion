@@ -133,8 +133,6 @@
       .t-good { color: var(--good); } .t-mid { color: var(--mid); } .t-low { color: var(--low); } .t-none { color: var(--muted); font-weight: 400; }
       .up { color: var(--good); font-weight: 700; } .ok { color: var(--good); } .no { color: var(--bad); }
       .more { margin-top: 6px; }
-      .wear { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-      .wear .no { color: var(--bad, #e07070); }
       .linkbtn { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }
       .linkbtn:hover { color: var(--gold); }
       .upgrade { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 12px; }
@@ -192,43 +190,8 @@
       #thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 14px 10px; }
       .threadbar { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
       .hist input[type=text] { margin-bottom: 4px; }
-      .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; margin: 4px 0 8px; }
-      .slot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 2px 0; border-bottom: 1px solid rgba(160,130,90,0.12); min-width: 0; }
-      .slot span { color: var(--muted); white-space: nowrap; }
-      .slot b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .slot.new b { color: var(--good); }
-      .slot.empty b, .slot.unused b { color: var(--muted); opacity: 0.6; }
-      .skhead { margin: 10px 0 2px; font-size: 11.5px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
-      .skill { padding: 3px 0; border-bottom: 1px solid rgba(160,130,90,0.12); font-size: 12px; line-height: 1.5; }
-      .skill .sname { font-weight: 600; color: var(--gem); }
-      .skill .smeta { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-      .skill .smeta .over { color: var(--bad); }
-      .skill .sups { color: var(--muted); }
-      .skill .sup { white-space: nowrap; position: relative; }
-      .skill .x:empty::before { content: "\00d7"; }
-      .skill.new .sname::before { content: "\2713"; margin-right: 4px; color: var(--good); }
-      .skill.target { background: rgba(79,196,184,0.08); box-shadow: -3px 0 0 var(--gem); padding-left: 5px; }
-      .skill.stale .smeta::after { content: " \00b7 may be outdated"; color: var(--bad); }
-      .skill .act { float: right; display: flex; gap: 6px; align-items: center; margin-left: 6px; }
-      .skill .x { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; padding: 0 2px; opacity: 0.55; line-height: 1; }
-      .skill .x:hover { opacity: 1; color: var(--bad); }
-      .skill .sup .x { font-size: 11px; padding: 0 2px; opacity: 0; position: absolute; right: -9px; top: 0; background: var(--bg); z-index: 1; }
-      .skill:hover .sup .x, .skill .sup .x:focus-visible { opacity: 0.6; }
-      .skill .addsup { font-size: 11px; opacity: 0.7; }
-      .skill .addsup:hover { opacity: 1; }
-      .picker { margin: 2px 0 6px; }
-      .picker input { width: 100%; box-sizing: border-box; }
-      .picklist { display: flex; flex-direction: column; margin-top: 2px; }
-      .pickitem { text-align: left; background: none; border: none; color: var(--text); font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 3px; cursor: pointer; }
-      .pickitem.on, .pickitem:hover { background: rgba(217,178,106,0.16); color: var(--gold); }
-      .choose { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      .gemacts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
       .gemcard .sub b { color: var(--text); font-weight: 600; }
-      .gearactions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-      .rechint { margin-bottom: 8px; }
-      .yes { color: var(--good); }
       kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font: inherit; color: var(--gold); }
-      .gearline { margin-top: 6px; }
       .buildline { margin-top: 6px; }
       .buildline input[type=text] { padding: 4px 8px; font-size: 12px; }
       .hbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 2px 0 6px; }

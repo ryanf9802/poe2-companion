@@ -22,7 +22,7 @@ export interface IconHost {
   platform: Platform;
   panel(): BrowserWindow | undefined;
   /** What the app is doing right now. */
-  inputs(): { recording: boolean; answer: IconInputs["answer"]; panelOpen: boolean };
+  inputs(): { answer: IconInputs["answer"]; panelOpen: boolean };
   /** Is the game or the panel the active window? */
   inUse(): boolean;
   /** Click on the icon: open the panel on the question box (or the unread answer), or close it. */
@@ -91,7 +91,7 @@ export function noteAnswer(type: string): void {
 
 function currentState(): { state: IconState; open: boolean } {
   const inp = host.inputs();
-  const state = iconState({ recording: inp.recording, answer: inp.answer, problem, ...override });
+  const state = iconState({ answer: inp.answer, problem, ...override });
   return { state, open: inp.panelOpen };
 }
 

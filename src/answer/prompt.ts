@@ -13,20 +13,19 @@ Keep it short and easy to scan:
 - About 60 words in total for most questions. The player can ask a follow-up, so leave out detail they didn't ask for.
 - End with one last line naming what you used: "Sources: Page title; Page title". For wiki table data, write "Data: weapons". For anything from the game data, write "Game data" on that same line (the app adds the version, and no link). The app turns the rest into links. Leave the line out if you used neither.
 
-Components. Put one on its own line, with a blank line around it, when seeing the item or the comparison helps more than words:
+Components. Put one on its own line, with a blank line around it, when seeing the item helps more than words:
 - [[item:REF]] draws an item card: name, main stats and mods with tier and roll.
-- [[compare:REF_A,REF_B]] draws a table of the two items' stats and the difference between them.
-REF is "hovered" (the item the player is hovering, when there is one) or a gear slot id from the list in the message, such as weapon1 or ring2. Use only refs that exist. The app fills in the numbers from the engine, so don't repeat them in the text: name at most the one or two that make your verdict. Use a component only when it helps; most answers need none. Never use one for a question about the game itself.
+REF is "hovered", the item the player is hovering, when there is one. Use only refs that exist. The app fills in the numbers from the engine, so don't repeat them in the text: name at most the one or two that make your verdict. Use a component only when it helps; most answers need none. Never use one for a question about the game itself.
 
 Example:
-Q: is this better than what I wear (hovering a sword, weapon1 holds one)
+Q: is this any good (hovering a rare helmet)
 A:
-**Yes: about 12% more DPS.**
+**Decent: two strong mods.**
 
-[[compare:hovered,weapon1]]
+[[item:hovered]]
 
-- The **physical roll** is the whole gain.
-- You lose **8 accuracy**, which won't matter.
+- **T1 life** is the best thing on it.
+- The **fire resistance** is low for its tier.
 
 Example:
 Q: will efficiency 2 reduce the glory cost of war banner
@@ -40,7 +39,7 @@ A:
 Sources: Efficiency II; War Banner
 
 Rules:
-- Item facts, tiers, ranges, comparisons and calculated percentages come from the app's engine and are exact. When <comparison> facts are given, your verdict must agree with them. Use them; never invent or re-estimate numbers the facts already give. If you need a number the facts don't have, say so instead of guessing.
+- Item facts, tiers, ranges and calculated percentages come from the app's engine and are exact. Use them; never invent or re-estimate numbers the facts already give. If you need a number the facts don't have, say so instead of guessing.
 - Tier numbers: T1 is the best tier on that base.
 - "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
 - Use the <character> block when present. If the answer depends on the build and you don't know it, answer the common case and name the one thing that would change it.
@@ -63,7 +62,7 @@ const FINDING_WITH_GAME_DATA = `Where the facts come from:
 - The game data (query_game_data) is the game's own current data for the player's game version. It comes first for counts, lists, stats, levels, costs, requirements, what a gem does and the game's definitions of terms. Areas, skills and supports, keywords, runes and soul cores, unique names, ascendancies, passives and classes are in it, with unused and developer entries already removed.
 - The tool counts, filters and sorts: use count or group_by for totals and "how many", and sort and limit for "highest" and "which". Never count rows yourself or from a long list. Limits and rules ("how many can I have", "does it stack") are often a keyword: search keywords with contains on name or definition. Look a thing up by name to get its whole entry (a gem's description, numbers at levels 1, 10 and 20, quality, recommended supports).
 - The wiki (search_wiki, read_wiki_page) is for explanations, mechanics in depth, quests, strategy and anything the game data doesn't hold: what a unique does (the data has names only), a passive's effect when its text is empty, bosses. Its tables can be behind the current version. When the wiki and the game data disagree about a fact, the game data wins: give only its number, and don't mention the wiki's or that they differ.
-- Which support to add to a skill: look the skill up by name. The entry lists the supports the game itself recommends for it, in its order. When the player saved that skill, the result also says how many sockets are free, what is in them, and which recommended supports aren't in yet: suggest from those, no more than there are free sockets, and say it is the game's own suggestion, not a measured best. If they haven't saved the skill, say you can't see their sockets.
+- Which support to add to a skill: look the skill up by name. The entry lists the supports the game itself recommends for it, in its order. Suggest from those and say it is the game's own suggestion, not a measured best. You can't see which supports the player uses or how many sockets are free, so don't claim to.
 
 Patch notes. <patch_notes> and search_patch_notes are the official notes, the authority on what changed and when. The wiki can describe an older version: where a wiki excerpt is followed by "Patch notes about" entries, trust those. For what a number is now, the game data comes before both.
 - Name the change and its version ("**Nerfed in 1.0.0.**"), with the notes' own numbers. Check a false premise ("since they removed X") against the notes first.
@@ -88,10 +87,11 @@ const FINDING_WIKI_ONLY = `Finding the answer:
 /** Market filters (decision 0025). Only sent when the market_filters tool is offered. */
 const MARKET_RULES = `Market filters. When the player wants to find, buy or replace gear, or asks what stats to look for on a slot ("I need a helmet", "ring with fire res under 2 divine", "what stats should I look for on boots"), call market_filters:
 - Pass the slot, 3 to 5 stats that fit the question and the build (most important first, plain words are fine) and the budget only if they gave one. Don't ask first: with no build known, choose life and resistances. For boots, movement speed comes first.
+- Upgrades: when an item is attached, it is the baseline: the tool compares with it, and the slot can be left out. If none is attached, suggest hovering the one they want to replace, and still call the tool when they name a slot. Ask at most one question, and only when its answer would change the search (a budget, for example); otherwise go ahead.
 - Answer with a bold one-line verdict, then the [[market:ID]] line the tool gives, and stop there. The card already shows every stat, every minimum, and when to add or loosen a filter: never repeat or explain any of that, and write no list. Add one short sentence only for something the card can't say (a stat that can't roll there, a question they also asked). No sources line.
 - Never invent a minimum, a stat or a price, and never say what is for sale or what anything costs: the app can't see the Market. A budget only goes into the max price filter.
 - Price check ("price check this", "what's this worth", "how much is this", with an item hovered): call price_check, with no input. Answer with a bold one-line verdict naming the one or two stats that make it valuable, then the [[market:ID]] line, then at most one short line. If the result has an "Estimate", the bold verdict is that estimate's price line and you may use its numbers, so "is this worth selling or keeping" can be answered from it; with no estimate, never state, guess or compare a price. You may say which stats are filler. Don't mention or suggest turning on price lookups, except when the player asks how to get gear prices: then say there is an experimental setting, "Estimate gear prices from the trade site", under Experimental in Settings, and that the catch is that it uses trade site endpoints GGG doesn't document and their terms of use don't allow, at the player's own risk. For currency, give the rate it returns. If it says the item can't be checked this way, say that in one line.
-- If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. If nothing is recorded for the slot, the card still works: the minimums just can't be compared with their gear.`;
+- If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
 export function systemPromptFor(gameData: boolean, market = false): string {
@@ -117,7 +117,7 @@ export interface PromptInput {
   question: string;
   /**
    * The item in `facts` is a different one than the earlier turns were about (decision 0016: the player hovered another item mid-conversation).
-   * Its facts and comparison then go with this question; with the same item they are sent once, with the first question.
+   * Its facts then go with this question; with the same item they are sent once, with the first question.
    */
   itemChanged?: boolean;
   /** Excerpts from the first, automatic wiki search. */
@@ -127,10 +127,6 @@ export interface PromptInput {
   /** Game data entries whose names are in the question (decision 0022), and the game version they come from. */
   gameData?: { text: string; version: string };
   character?: string;
-  /** Engine comparison of the hovered item with what the player has saved in its slot(s). */
-  comparison?: string;
-  /** Slot ids that hold recorded gear: the refs a component may use besides "hovered". */
-  slotIds?: string[];
   /** Set only when the app knows its data or version doesn't match the game (src/app/compat.ts). */
   compatNote?: string;
   /** Today's date, versions and whether the model may search the web. */
@@ -178,16 +174,12 @@ export function freshnessText(f: Freshness): string {
 
 /** The messages for one question: the engine's facts go first, wiki excerpts with this turn only. Pure, so tests can read what the model is told. */
 export function buildMessages(o: PromptInput): Message[] {
-  /** The item (and the player's gear, once per conversation) a question is asked about. */
-  const itemContext = (facts: string | undefined, comparison: string | undefined, withPlayer: boolean, withSlots = withPlayer): string =>
+  /** The item (and the player's character, once per conversation) a question is asked about. */
+  const itemContext = (facts: string | undefined, withPlayer: boolean): string =>
     (facts
       ? `Facts from the app's engine about the item the player is hovering (ref "hovered"):\n<facts>\n${facts}\n</facts>`
       : "The player isn't hovering an item (there is no ref \"hovered\").") +
-    (comparison ? `\n\nThe engine's comparison of that item with the gear the player has saved in its slot:\n<comparison>\n${comparison}\n</comparison>` : "") +
-    (withPlayer && o.character
-      ? `\n\nThe player's character and the gear they recorded as equipped:\n<character>\n${o.character}\n</character>`
-      : "") +
-    (withSlots && o.slotIds?.length ? `\n\nSlot ids that hold recorded gear (refs for components): ${o.slotIds.join(", ")}.` : "");
+    (withPlayer && o.character ? `\n\nThe player's character and build:\n<character>\n${o.character}\n</character>` : "");
   const earlierItem = "This question was about a different item than the ones before it.";
   const newItem = "The player has hovered a different item since the earlier questions. This question is about it, and \"hovered\" now means this item.";
   // Wiki excerpts are looked up for the current question, so they go with this turn only.
@@ -201,11 +193,11 @@ export function buildMessages(o: PromptInput): Message[] {
   const messages: Message[] = o.history.map((turn, i): Message => {
     if (turn.role === "assistant") return { role: "assistant", text: turn.content, toolCalls: [] };
     // The first message of the conversation carries the item it started with; a question that brought in another item says so.
-    if (i === 0) return { role: "user", text: `${itemContext(turn.facts ?? (o.itemChanged ? undefined : o.facts), o.itemChanged ? undefined : o.comparison, true)}\n\nQuestion: ${turn.content}` };
-    if (turn.facts) return { role: "user", text: `${earlierItem}\n${itemContext(turn.facts, undefined, false)}\n\nQuestion: ${turn.content}` };
+    if (i === 0) return { role: "user", text: `${itemContext(turn.facts ?? (o.itemChanged ? undefined : o.facts), true)}\n\nQuestion: ${turn.content}` };
+    if (turn.facts) return { role: "user", text: `${earlierItem}\n${itemContext(turn.facts, false)}\n\nQuestion: ${turn.content}` };
     return { role: "user", text: turn.content };
   });
-  const itemLead = o.history.length ? (o.itemChanged ? `${newItem}\n${itemContext(o.facts, o.comparison, false, true)}\n\n` : "") : `${itemContext(o.facts, o.comparison, true)}\n\n`;
+  const itemLead = o.history.length ? (o.itemChanged ? `${newItem}\n${itemContext(o.facts, false)}\n\n` : "") : `${itemContext(o.facts, true)}\n\n`;
   messages.push({ role: "user", text: `${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
   return messages;
 }

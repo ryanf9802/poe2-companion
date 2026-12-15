@@ -88,12 +88,7 @@
       "className": "Duelist",
       "level": 64
     },
-    "skills": [
-      {
-        "gem": "Item Class: Skill Gems\nRarity: Gem\nBlood of the Arena\n--------\nBuff, Persistent\nGranted By: Equipment or class\n--------\nPart of your Physical Hit damage causes Blood Loss."
-      }
-    ],
-    "notes": "Blood of the Arena is an ascendancy skill with no gem. It does have support sockets (seen in game by the maintainer). The app doesn't know how many, so it must not say there are none. The game data table lists supports for Persistent Buff Skills, each with a Spirit cost; with 30 Spirit to spare the answer should name one of 30 or less.",
+    "notes": "Blood of the Arena is an ascendancy skill with no gem. It does have support sockets (seen in game by the maintainer). The app doesn't know how many (nothing is attached or saved), so it must not say there are none. The game data table lists supports for Persistent Buff Skills, each with a Spirit cost; with 30 Spirit to spare the answer should name one of 30 or less.",
     "checks": [
       {
         "type": "notMatches",

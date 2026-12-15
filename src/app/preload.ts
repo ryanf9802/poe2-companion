@@ -1,6 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { GemPeek } from "../engine/profile";
-import type { ProfilePanelInfo, RecordingInfo } from "./profile";
+import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
@@ -42,10 +41,9 @@ export interface Chip {
   rarity: string;
 }
 
-/** What Enter on an empty box shows for the item: its card and comparisons, from the engine alone. */
+/** What Enter on an empty box shows for the item: its card, from the engine alone. */
 export interface Peek {
   blocks: ComponentData[];
-  profile: ProfilePanelInfo;
   gameVersion: string;
   /** A gem in the box shows this small card instead of the item blocks. */
   gem?: GemPeek;
@@ -60,15 +58,11 @@ interface Common {
   compatNotice?: string;
   /** The player's one-line build description; empty when not set. */
   build: string;
-  /** How many gear slots are recorded. */
-  /** Saved gear, e.g. "11 of 17", and the detected character. */
-  gear: { saved: number; slots: number; skills: number; who?: string };
 }
 
 export type PanelState =
   | (Common & { kind: "ask" })
-  | (Common & { kind: "settings" })
-  | (Common & { kind: "recording"; info: RecordingInfo });
+  | (Common & { kind: "settings" });
 
 type Result = { ok: boolean; message?: string };
 
@@ -116,28 +110,7 @@ const api = {
   /** Ends the conversation. Resolves with the chip that stays: the item copied during this opening, if any. */
   newThread: (): Promise<Chip | undefined> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
-  wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
-  /** Shows the gear screen. Showing it is a recording session (decision 0009). */
-  openGear: () => ipcRenderer.send("openGear"),
-  /** Another view is about to replace the gear screen: ends the session (presses still being read are saved first). */
-  leaveGear: (): Promise<boolean> => ipcRenderer.invoke("leaveGear"),
-  /** The cursor is in (or left) a text box on the gear screen: the hotkey and Esc are the page's then. */
-  fieldFocus: (on: boolean) => ipcRenderer.send("fieldFocus", on),
-  /** A text box on the gear screen was closed: the game gets focus back. */
-  fieldDone: () => ipcRenderer.send("fieldDone"),
-  notMe: () => ipcRenderer.send("notMe"),
-  removeSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSkill", name),
-  removeSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSupport", skill, support),
-  addSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("addSupport", skill, support),
-  supportNames: (): Promise<string[]> => ipcRenderer.invoke("supportNames"),
-  /** On the gear screen: the tier or name the player picked after a support was read unclearly. */
-  recordPick: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPick", name),
-  recordGranted: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordGranted", name),
-  recordPickSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPickSkill", name),
-  /** The gem card's "Add to my skills" (a skill), or a support added to the named skill. */
-  addGem: (skill?: string): Promise<{ ok: boolean; message?: string; peek?: GemPeek }> => ipcRenderer.invoke("addGem", skill),
-  recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };

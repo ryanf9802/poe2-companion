@@ -5,7 +5,6 @@ import { GAME_TABLES_FILE, gameDataContextFor, loadGameTables as readGameTables 
 import { areaLookupFrom, setAreaLookup } from "../engine/place";
 import type { GameContext, GameTables } from "../engine/data/tablesQuery";
 import type { TablesWorkerResult } from "../engine/data/tablesWorker";
-import { grantedSkillsFrom, type GrantedSkill } from "../engine/gem/granted";
 import { log } from "./log";
 import { paths } from "./paths";
 
@@ -15,7 +14,6 @@ import { paths } from "./paths";
 
 let tables: GameTables | undefined;
 let building = false;
-let granted: GrantedSkill[] = [];
 
 const targetFile = (): string => path.join(paths.dataDir, GAME_TABLES_FILE);
 /** The bundled worker (scripts/build-app.mjs). In the installed app it sits unpacked beside the asar archive: a worker can't start from inside it. */
@@ -25,16 +23,12 @@ export async function loadGameTables(): Promise<void> {
   const started = performance.now();
   tables = await readGameTables(paths.dataDir);
   setAreaLookup(tables && areaLookupFrom(tables));
-  granted = grantedSkillsFrom(tables?.rows("skills") ?? []);
   if (tables) {
     const ms = Math.round(performance.now() - started);
     console.log(`Game tables ${tables.gameVersion}: ${Object.entries(tables.sizes()).map(([k, v]) => `${v} ${k}`).join(", ")} (${ms} ms)`);
     log("gameTables", { version: tables.gameVersion, ms, ...tables.sizes() });
   } else console.log("No game tables yet. Answers use the wiki's tables until they are built.");
 }
-
-/** Skills that don't come from a gem, like the attack a sword gives. Empty without the tables. */
-export const grantedSkills = (): GrantedSkill[] => granted;
 
 export const gameTables = (): GameTables | undefined => tables;
 

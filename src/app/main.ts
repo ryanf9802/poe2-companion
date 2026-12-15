@@ -2,13 +2,13 @@ import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shel
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
-import { comparisonFacts as comparisonFactsFor, gearSlotIds, itemTerms, makeRefLookup, wornComparisons as wornComparisonsFor } from "../answer/context";
+import { characterText, itemTerms, makeRefLookup } from "../answer/context";
 import { finishAnswer } from "../answer/pipeline";
 import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
-import { compareItems, itemCard, type ComponentData } from "../engine/components";
+import { itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
@@ -24,47 +24,15 @@ import { attachedUrls, linkAllowed } from "./links";
 import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
-import { AutoHide, distanceTo } from "./autoHide";
+import { AutoHide } from "./autoHide";
 import { contextTurns, itemDiffers, latestItem } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
-import {
-  addGemFromCard,
-  addSupportByName,
-  currentRecording,
-  factsForGem,
-  finishRecording,
-  gearCount,
-  getBuild,
-  getProfile,
-  isRecording,
-  loadProfile,
-  notMe,
-  panelInfo,
-  peekGem,
-  noteReading,
-  pickRecordedSkill,
-  recordGrantedSkill,
-  pickRecordedSupport,
-  recordCapture,
-  recordFromScreen,
-  refreshFromLog,
-  removeSkillByName,
-  removeSupportByName,
-  saveBuild,
-  skillCount,
-  startRecording,
-  SLOT_COUNT,
-  undoLastRecord,
-  wearItem,
-  whoLabel,
-  type RecordingInfo,
-} from "./profile";
-import { profileSummary, type GearEntry, SLOT_LABELS, type SlotId } from "../engine/profile";
+import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -76,7 +44,7 @@ import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
 import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, lookupBackends, setDataSupports, supportNames, wikiContextFor, wikiReady } from "./wiki";
+import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { installCrashLogging, log, logDir } from "./log";
@@ -133,22 +101,6 @@ const MAX_HEIGHT_SHARE = 0.8;
 let busy = false;
 let panelVisible = false;
 let panelClickable = false;
-/** The gear screen closes (ending its session) after this long without a hotkey press or a change. The timer only closes it; it never reads anything. */
-let recordIdleMs = 2 * 60_000;
-let recordTimer: NodeJS.Timeout | undefined;
-/** A text box in the gear screen (the "+ support" picker) has the cursor: the hotkey and Esc are the page's, and the panel keeps focus. */
-let fieldFocused = false;
-/** The gear session is ending: waiting for the press in flight and the screen reads, then saving. */
-let leaving: Promise<RecordingInfo | undefined> | undefined;
-/** The hotkey press being handled on the gear screen (the copy, and the grab of the screen), so ending waits for it. */
-let inFlight: Promise<void> | undefined;
-/** After the panel gives focus back, the game needs a moment before it receives the copy keypress. */
-const FOCUS_SETTLE_MS = 40;
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-/** The gear list shown after recording closes by itself after this long, unless the player is using it. */
-const SUMMARY_MS = 4000;
-let summaryTimer: NodeJS.Timeout | undefined;
-
 const appDir = paths.appDir;
 const dataFile = path.join(paths.dataDir, "game-data.json");
 const capturesDir = paths.capturesDir;
@@ -178,7 +130,6 @@ async function loadGameData(): Promise<GameDataIndex> {
   console.log(`Game data ${data.gameVersion}: ${data.mods.length} mods, ${data.bases.length} bases`);
   log("gameData", { version: data.gameVersion, mods: data.mods.length, bases: data.bases.length });
   setDataVersion(data.gameVersion);
-  setDataSupports(data.supports);
   return new GameDataIndex(data);
 }
 
@@ -190,14 +141,12 @@ async function refreshGameData(): Promise<void> {
   setDataRefreshing(true);
   try {
     const latest = await latestUpstreamVersion();
-    // A file from an older app version may lack parts added since.
-    if ((latest && latest !== index.data.gameVersion) || !index.data.supports) {
+    if ((latest && latest !== index.data.gameVersion)) {
       log("gameDataUpdate", { from: index.data.gameVersion, to: latest });
       const fresh = await downloadGameData();
       await writeFile(dataFile, JSON.stringify(fresh));
       index = new GameDataIndex(fresh);
       setDataVersion(fresh.gameVersion);
-      setDataSupports(fresh.supports);
     }
   } catch (err) {
     log("gameDataUpdateFailed", err instanceof Error ? err : { error: String(err) });
@@ -242,11 +191,11 @@ function createWindow(): BrowserWindow {
   w.setAlwaysOnTop(true, "screen-saver");
   void w.loadFile(path.join(appDir, "out", "index.html"));
   // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
-  // Not while recording gear or showing its summary: focus goes back to the game but the panel stays up.
+  // Not while a Market card is up: focus goes back to the game but the panel stays up.
   w.on("blur", () => {
     const ours = handingBack;
     handingBack = false;
-    if (!ours && !isRecording() && !summaryTimer && !marketPin) hidePanel(false);
+    if (!ours && !marketPin) hidePanel(false);
   });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
@@ -319,8 +268,6 @@ function showPanel(focus: boolean, clickable = true): void {
  */
 function hidePanel(returnFocus = true): void {
   if (!win) return;
-  // Closing the panel ends the gear session, whatever closed it. Nothing is lost: presses in flight are saved first.
-  if (isRecording()) void leaveGear();
   if (!panelVisible) return;
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
@@ -340,8 +287,7 @@ function hidePanel(returnFocus = true): void {
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    // While recording gear the player moves between slots, so the checklist stays put.
-    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || isRecording() || summaryTimer || marketPin) return;
+    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || marketPin) return;
     const cursor = platform.cursor();
     const panel = win.getBounds();
     if (autoHide.moved(cursor, panel)) {
@@ -362,10 +308,8 @@ function aiOn(): boolean {
 }
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
-  if (summaryTimer) clearTimeout(summaryTimer);
-  summaryTimer = undefined;
-  log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, skills: skillCount(), who: whoLabel() }, compatNotice: compatReport().notice });
+  log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -469,7 +413,7 @@ let pressId = 0;
 let handingBack = false;
 /** The game answered the copy after we'd stopped waiting (a slow frame): attach the item unless the player has started typing since. */
 function onLateItem(text: string, press: number): void {
-  const use = press === pressId && !typedSincePress && !isRecording() && panelOpen();
+  const use = press === pressId && !typedSincePress && panelOpen();
   log("lateCapture", { item: itemLabel(text) ?? null, used: use });
   if (use) attachItem(text);
 }
@@ -478,22 +422,17 @@ function onLateItem(text: string, press: number): void {
  * The app's one hotkey:
  * - closed: the question box opens at once, where the player left it (without focus, the game still has to receive the
  *   copy), then takes focus when the copy is done. Over an item the box gets it as its chip; the conversation stays.
- * - on the gear screen: save what is under the cursor, whoever has focus (the panel hands it back to the game first)
  * - while the panel has focus: close it
  * - over a Market card: the panel is up already; over nothing the press closes it, over an item it attaches the item
  */
 async function onHotkey(): Promise<void> {
-  const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), recording: isRecording(), busy, leaving: !!leaving };
-  if (!win || busy || leaving) {
+  const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), busy };
+  if (!win || busy) {
     log("hotkeyIgnored", ctx);
     return;
   }
   log("hotkey", ctx);
   platform.rememberGameWindow();
-  if (isRecording()) {
-    await onGearHotkey();
-    return;
-  }
   if (panelOpen() && platform.panelFocused(win)) {
     hidePanel();
     return;
@@ -540,162 +479,8 @@ function toggleFromIcon(): void {
   openAsk(true);
 }
 
-// ---------- the gear screen records ----------
-// Showing the gear screen is a recording session (decision 0009): it starts when the screen opens and ends when it closes.
-
-function summarizeRecording(info: RecordingInfo | undefined): Record<string, unknown> | undefined {
-  if (!info) return undefined;
-  return { active: info.active, filled: info.rows.filter((r) => r.state === "new").length, message: info.message, summary: info.summary };
-}
-
-function armRecordTimer(): void {
-  if (recordTimer) clearTimeout(recordTimer);
-  recordTimer = setTimeout(() => {
-    log("recordIdleTimeout");
-    hidePanel();
-  }, recordIdleMs);
-}
-
-/** Show the gear screen or the summary without taking focus from the game. */
-function showRecording(info: RecordingInfo): void {
-  sendState({ kind: "recording", info });
-  showPanel(false);
-  if (!info.active) {
-    summaryTimer = setTimeout(() => {
-      summaryTimer = undefined;
-      // Reading or using it: leave it to the usual rules from here.
-      if (win && (platform.panelFocused(win) || distanceTo(win.getBounds(), platform.cursor()) === 0)) return;
-      hidePanel();
-    }, SUMMARY_MS);
-  }
-  // Clicking a control in the panel gave it focus; the game needs it back for the next item. Not while a text box has the cursor.
-  giveFocusBack();
-}
-
-/** A change made on the gear screen counts as activity; a click on its controls gives focus back to the game. */
-function edited(info: RecordingInfo, handBack: boolean): RecordingInfo {
-  if (isRecording()) armRecordTimer();
-  if (handBack) giveFocusBack();
-  return info;
-}
-
-/** The game gets focus back after a click in the gear screen, unless the player is typing in one of its boxes. */
-function giveFocusBack(): void {
-  if (isRecording() && !fieldFocused && platform.panelFocused(win)) platform.focusGame();
-}
-
-/** The gear screen opens (Ctrl+G, its button, a "Record gear" link): a session starts by itself and the screen shows. */
-async function openGear(): Promise<void> {
-  await leaving;
-  if (!isRecording()) {
-    log("recordStart");
-    startRecording();
-    void platform.screenReader.start();
-    armRecordTimer();
-  }
-  showRecording(currentRecording());
-}
-
-/**
- * End the gear session: wait for the press being handled and for presses still being read, save them, stop the screen reader.
- * Safe at any moment, and for several callers at once (they share the result). Resolves with the final info, or nothing when
- * no session was running.
- */
-function leaveGear(): Promise<RecordingInfo | undefined> {
-  if (leaving) return leaving;
-  if (!isRecording()) return Promise.resolve(undefined);
-  log("recordEnd");
-  if (recordTimer) clearTimeout(recordTimer);
-  recordTimer = undefined;
-  const ending = (async () => {
-    try {
-      await inFlight;
-      await recordQueue;
-      const info = finishRecording();
-      platform.screenReader.stop();
-      fieldFocused = false;
-      return info;
-    } finally {
-      leaving = undefined;
-    }
-  })();
-  leaving = ending;
-  return ending;
-}
-
-/** Esc and the close button: end the session. A short summary shows only if something was saved; otherwise the panel just closes. */
-async function closeGear(): Promise<void> {
-  const info = await leaveGear();
-  if (!info || !panelOpen()) return;
-  if (info.summary) showRecording(info);
-  else hidePanel();
-}
-
-/**
- * The hotkey on the gear screen: one copy keypress, saved to its slot, whether the game or the panel has focus. With the panel
- * focused the game gets it back first, so the keypress reaches the game and the press isn't lost. A text box with the cursor
- * is the exception: the key is the page's there, and it saves nothing.
- */
-async function onGearHotkey(): Promise<void> {
-  const focused = platform.panelFocused(win);
-  if (focused && fieldFocused) {
-    log("hotkeyIgnored", { reason: "typing" });
-    return;
-  }
-  busy = true;
-  const press = (async () => {
-    try {
-      if (focused) {
-        platform.focusGame();
-        await sleep(FOCUS_SETTLE_MS);
-      }
-      await onRecordingHotkey();
-    } catch (err) {
-      log("hotkeyFailed", err instanceof Error ? err : { error: String(err) });
-    } finally {
-      busy = false;
-    }
-  })();
-  inFlight = press;
-  await press;
-  if (inFlight === press) inFlight = undefined;
-}
-
-/** One press on the gear screen: one copy keypress, then straight to the slot. The panel never takes focus. */
-async function onRecordingHotkey(): Promise<void> {
-  const text = await platform.copyItem();
-  log("recordCapture", { item: itemLabel(text) ?? null });
-  armRecordTimer();
-  await refreshFromLog();
-  // Nothing copied: a support sitting in a skill can't be copied, so its name is read off the screen (once, only here).
-  if (text) {
-    queueRecording(() => recordCapture(text));
-    return;
-  }
-  const shot = await platform.screenReader.grab(platform.cursor());
-  // The picture is taken, so the player can move on and press again while it is read.
-  showRecording(noteReading(1));
-  queueRecording(async () => {
-    try {
-      return await recordFromScreen(platform, shot);
-    } finally {
-      noteReading(-1);
-    }
-  });
-}
-
-/** Presses are saved one at a time, in the order they were made: a support belongs to the skill pressed before it. */
-let recordQueue: Promise<void> = Promise.resolve();
-function queueRecording(save: () => Promise<RecordingInfo>): void {
-  recordQueue = recordQueue.then(async () => {
-    await save();
-    if (isRecording()) showRecording(currentRecording());
-  }).catch((err: unknown) => log("recordFailed", err instanceof Error ? err : { error: String(err) }));
-}
-
 async function openSettings(): Promise<void> {
   if (!win) return;
-  await leaveGear();
   sendState({ kind: "settings" });
   showPanel(true);
 }
@@ -726,21 +511,7 @@ function createTray(): void {
   updateTray();
 }
 
-// The close button and Esc. On the gear screen they end the session, with a summary if something was saved.
-ipcMain.on("hide", () => (isRecording() ? void closeGear() : hidePanel()));
-// The page is leaving the gear screen for another view: the session ends first, with no summary.
-ipcMain.handle("leaveGear", async () => {
-  await leaveGear();
-  return true;
-});
-ipcMain.on("fieldFocus", (_e, on: boolean) => {
-  fieldFocused = !!on;
-});
-// The "+ support" box closed: the game gets focus back, ready for the next press.
-ipcMain.on("fieldDone", () => {
-  fieldFocused = false;
-  giveFocusBack();
-});
+ipcMain.on("hide", () => hidePanel());
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
@@ -757,11 +528,6 @@ ipcMain.on("removeItem", () => {
 ipcMain.on("typing", () => {
   typedSincePress = true;
 });
-/** Comparisons of the item in the box with what the player saved in its slot(s); the same item is skipped. */
-function wornComparisons(): Array<{ slot: SlotId; entry: GearEntry }> {
-  return wornComparisonsFor(getProfile(), currentReport, currentItemText);
-}
-
 /**
  * The item a question is about: what is attached when it is asked. Taken once, so an item hovered while the answer is on its way
  * changes neither the answer nor what is saved with it. `changed`: it differs from the item the thread's earlier questions were about.
@@ -776,75 +542,19 @@ const turnItem = (a: ReturnType<typeof itemAsked>) => (a.changed && a.about.fact
 ipcMain.handle("peek", () => {
   if (currentGem && currentItemText) {
     log("peek", { gem: currentItemName ?? null });
-    return { blocks: [], profile: panelInfo(undefined), gameVersion: index?.data.gameVersion ?? "", gem: peekGem(currentItemText) };
+    return { blocks: [], gameVersion: index?.data.gameVersion ?? "", gem: peekGem(currentItemText) };
   }
   if (!currentReport || !currentItemText || !index) return null;
-  const blocks: ComponentData[] = [itemCard(currentReport, { withBest: true })];
-  for (const { slot, entry } of wornComparisons().slice(0, 2)) {
-    blocks.push(compareItems(currentReport, analyzeItem(entry.item, index), { a: "This", b: "Worn", slot: SLOT_LABELS[slot] }));
-  }
-  log("peek", { blocks: blocks.length });
-  return { blocks, profile: panelInfo(currentItemText), gameVersion: currentReport.gameVersion };
+  log("peek", { blocks: 1 });
+  return { blocks: [itemCard(currentReport, { withBest: true })], gameVersion: currentReport.gameVersion };
 });
-
 
 ipcMain.on("focus", () => {
   stopCursorWatch();
   platform.rememberGameWindow();
   if (win) platform.focusPanel(win);
 });
-ipcMain.handle("wear", async (_e, slot: SlotId) => {
-  if (!currentItemText) return { ok: false, message: "No item to save." };
-  const result = await wearItem(slot, currentItemText);
-  return { ...result, profile: panelInfo(currentItemText) };
-});
 ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
-ipcMain.on("openGear", () => void openGear());
-ipcMain.on("notMe", async () => {
-  log("notMe", { who: whoLabel() ?? null });
-  await notMe();
-  armRecordTimer();
-  if (isRecording()) showRecording(currentRecording());
-});
-ipcMain.handle("recordUndo", async () => {
-  log("recordUndo");
-  const info = await undoLastRecord();
-  armRecordTimer();
-  giveFocusBack();
-  return info;
-});
-// Skills and supports: remove, pick, and the gem card's "Add to my skills". On the gear screen a click gives focus back to the game.
-ipcMain.handle("removeSkill", async (_e, name: string) => edited(await removeSkillByName(String(name)), true));
-ipcMain.handle("removeSupport", async (_e, skill: string, support: string) => edited(await removeSupportByName(String(skill), String(support)), true));
-// Adding a support keeps the panel's focus: the player is typing in its box.
-ipcMain.handle("addSupport", async (_e, skill: string, support: string) => edited(await addSupportByName(String(skill), String(support)), false));
-ipcMain.handle("supportNames", () => supportNames());
-ipcMain.handle("recordPick", async (_e, name: string) => {
-  log("recordPick", { name: String(name) });
-  const info = await pickRecordedSupport(String(name));
-  armRecordTimer();
-  giveFocusBack();
-  return info;
-});
-ipcMain.handle("recordGranted", async (_e, name: string) => {
-  log("recordGranted", { name: String(name) });
-  const info = await recordGrantedSkill(String(name));
-  armRecordTimer();
-  giveFocusBack();
-  return info;
-});
-ipcMain.handle("recordPickSkill", async (_e, name: string) => {
-  log("recordPickSkill", { name: String(name) });
-  const info = await pickRecordedSkill(String(name));
-  armRecordTimer();
-  giveFocusBack();
-  return info;
-});
-ipcMain.handle("addGem", async (_e, skill?: string) => {
-  if (!currentGem || !currentItemText) return { ok: false, message: "No gem to save." };
-  log("addGem", { gem: currentItemName ?? null, skill: skill ?? null });
-  return addGemFromCard(currentItemText, skill ? String(skill) : undefined);
-});
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 /** What the app test's simulated player copied: the test never touches the real clipboard. */
@@ -892,12 +602,6 @@ ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
 ipcMain.handle("costSummary", async () => formatCostLine(summarizeRecent(await readCosts(costFile()))));
 // While recording a new hotkey in settings, the current one must not fire.
 ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
-/** The player's character and recorded gear, so answers fit their build. */
-function characterSummary(): string | undefined {
-  const profile = getProfile();
-  return profile ? profileSummary(profile) || undefined : undefined;
-}
-
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
 function answerSender(event: Electron.IpcMainEvent, id: number) {
   return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
@@ -1018,15 +722,13 @@ ipcMain.on("ask", async (event, question: string) => {
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
-      character: characterSummary(),
-      comparison: comparisonFactsFor(getProfile(), about.report, about.text, index),
-      slotIds: gearSlotIds(getProfile()),
+      character: characterText(getProfile()),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
-      refLookup: makeRefLookup({ report: about.report, profile: getProfile(), index }),
+      refLookup: makeRefLookup({ report: about.report }),
       index,
       hovered: () => about.report,
       hoveredGem,
@@ -1037,12 +739,13 @@ ipcMain.on("ask", async (event, question: string) => {
     if (platform.simulated && testAiOn()) {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
+      const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
       let priced = false;
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => about.report, hoveredGem, estimate: tradeEstimate }) : runMarketTool({ index, profile: getProfile, cards }, input);
+        const facts = __price ? await runPriceCheck({ index, level, cards, hovered: () => about.report, hoveredGem, estimate: tradeEstimate }) : runMarketTool({ index, level, cards, hovered: () => about.report }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;
@@ -1132,7 +835,7 @@ app.whenReady().then(async () => {
   platform.startInput(
     inUse,
     () => void onHotkey(),
-    // Esc ends the gear screen's session. The game still receives the key.
+    // The game still receives the key.
     () => {
       // Esc in the game usually closes the Market: the card has done its job.
       if (marketPin && panelOpen() && inUse()) {
@@ -1140,14 +843,9 @@ app.whenReady().then(async () => {
         hidePanel();
         return;
       }
-      if (!isRecording()) return;
-      // A text box in the gear screen handles its own Esc (it closes the box).
-      if (fieldFocused && platform.panelFocused(win)) return;
-      log("escape", { recording: true, game: platform.gameIsForeground(), focused: platform.panelFocused(win) });
-      if (inUse()) void closeGear();
     },
   );
-  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ recording: isRecording(), answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
+  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
     setPanelOrigin(origin, height);
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
@@ -1163,11 +861,7 @@ app.whenReady().then(async () => {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
-  if (platform.simulated) {
-    // The app test cannot wait two minutes.
-    registerTestCommand("recordIdle", (c) => ((recordIdleMs = Number(c.arg ?? 120_000)), true));
-  }
-  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
+  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
   else {
     startAutoUpdate();
     startNotesUpdates(detectedGameVersion);
@@ -1181,7 +875,6 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   log("quit");
-  platform.screenReader.stop();
   platform.stopInput();
 });
 app.on("window-all-closed", () => {

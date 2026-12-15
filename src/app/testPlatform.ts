@@ -1,8 +1,6 @@
 import { screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
-import type { ScreenLine } from "../engine/gem/screenName";
 import type { Platform } from "./platform";
-import type { ScreenRead, Shot } from "./screenReader";
 
 /**
  * The simulated desktop for the app test (scripts/app-test), used only with POE2C_APP_TEST set.
@@ -22,9 +20,6 @@ let copyDelay = 0;
 /** How many copy keypresses were sent, and how many reached a window that is not the game (and so copied nothing). */
 let copyKeys = 0;
 let copyMisses = 0;
-/** How many times the screen reader was started and stopped: it runs only while the gear screen shows. */
-let readerStarts = 0;
-let readerStops = 0;
 // A scripted stand-in for the model, so the app test covers the whole ask path without a key or a network call.
 // It can only be switched on by a test command, and test commands only exist when POE2C_APP_TEST is set.
 let scriptedAi = false;
@@ -32,15 +27,6 @@ const replies: string[] = [];
 let lastPrompt = "";
 let panel: BrowserWindow | undefined;
 let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
-
-/** What the simulated recogniser reads: one set for a whole-screen read, and one for a second, enlarged look. */
-let screenLines: ScreenLine[] = [];
-let zoomLines: ScreenLine[] | undefined;
-let readerOn = true;
-const reads: Array<{ zoomed: boolean }> = [];
-/** How long one read takes: a slow one shows that presses made meanwhile aren't lost. */
-let readDelay = 0;
-const DISPLAY = { x: 0, y: 0, w: 1920, h: 1080 };
 
 export const testAiOn = (): boolean => scriptedAi;
 
@@ -106,24 +92,6 @@ export const testPlatform: Platform = {
     }
     return hovered;
   },
-  screenReader: {
-    start: async () => {
-      readerStarts++;
-      return readerOn;
-    },
-    stop: () => {
-      readerStops++;
-    },
-    grab: async (at) => ({ cursor: at, display: DISPLAY, lines: screenLines, zoom: zoomLines }) as unknown as Shot,
-    read: async (shot, region, zoom = 1): Promise<ScreenRead | undefined> => {
-      reads.push({ zoomed: zoom > 1 });
-      await new Promise((r) => setTimeout(r, readDelay));
-      if (!readerOn) return undefined;
-      const s = shot as unknown as { lines: ScreenLine[]; zoom?: ScreenLine[] };
-      const lines = zoom > 1 ? (s.zoom ?? s.lines) : s.lines;
-      return { lines: region ? lines.filter((l) => l.x < region.x + region.w && l.x + l.w > region.x && l.y < region.y + region.h && l.y + l.h > region.y) : lines, display: DISPLAY };
-    },
-  },
   startInput: (shouldFire, onHotkey, onEscape) => {
     input = { shouldFire, onHotkey, onEscape };
   },
@@ -143,24 +111,8 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         cursor = { x: c.x ?? cursor.x, y: c.y ?? cursor.y };
         hovered = c.arg;
         return true;
-      case "screen": // what the recogniser will read: JSON {lines: [{text,x,y,w,h}], zoom?: [...]} (an array alone is the lines)
-        {
-          const v = JSON.parse(c.arg ?? "[]") as ScreenLine[] | { lines: ScreenLine[]; zoom?: ScreenLine[]; off?: boolean };
-          screenLines = Array.isArray(v) ? v : v.lines;
-          zoomLines = Array.isArray(v) ? undefined : v.zoom;
-          readerOn = Array.isArray(v) ? true : !v.off;
-          reads.length = 0;
-        }
-        return true;
-      case "readDelay":
-        readDelay = Number(c.arg ?? 0);
-        return true;
       case "copies": // copy keypresses sent so far, and those that went to a window other than the game
         return { keys: copyKeys, misses: copyMisses };
-      case "reader": // how often the screen reader was started and stopped
-        return { starts: readerStarts, stops: readerStops };
-      case "reads": // how many times the screen was read, and how many of those were the enlarged second look
-        return { count: reads.length, zoomed: reads.filter((r) => r.zoomed).length };
       case "copyDelay":
         copyDelay = Number(c.arg ?? 0);
         return true;

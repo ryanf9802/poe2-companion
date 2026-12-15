@@ -188,11 +188,11 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   };
   const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
     call.name === "query_game_data" && cfg.env.tables
-      ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, () => ctx.profile))
+      ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}))
       : call.name === "market_filters"
-        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, profile: () => ctx.profile, cards }, call.input ?? {}))
+        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, hovered: () => ctx.report }, call.input ?? {}))
         : call.name === "price_check"
-          ? runPriceCheck({ index: cfg.env.index, profile: () => ctx.profile, cards, hovered: () => ctx.report, estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount))
+          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, hovered: () => ctx.report, estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount))
           : wikiTools(call);
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
@@ -292,9 +292,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             wiki: wiki?.text,
             patchNotes,
             character: ctx.character,
-            comparison: ctx.comparison,
             place: ctx.place,
-            slotIds: ctx.slotIds,
             freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,
             onSourceDropped: (title) => dropped.push(title),

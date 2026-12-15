@@ -7,11 +7,9 @@ export interface MarketRow {
   min: number;
   /** Must-have rows are the first half of the order the model chose; the rest can go first when nothing is found. */
   need: "must" | "nice";
-  /** The recorded item's value for this stat (0 when it has none). Absent when nothing is recorded in the slot. */
+  /** The baseline item's value for this stat (0 when it has none). Absent when there is no baseline. */
   current?: number;
-  /** Which slot `current` is from, when it isn't the only candidate ("Ring 2"). */
-  currentSlot?: string;
-  /** Where `min` came from: the tier rule, the player's own item (min is one step above it), or "capped": the player's item is already at the top of what their level can have. */
+  /** Where `min` came from: the tier rule, the baseline item (min is one step above it), or "capped": the baseline item is already at the top of what their level can have. */
   basis: "tier" | "yours" | "capped" | "item";
   /** The best a character of this level can roll, for the card's "up to". */
   top: number;
@@ -48,8 +46,10 @@ export interface MarketCardData {
   level?: number;
   /** The highest level requirement to filter on. Absent when the level is unknown or the category has no requirement. */
   maxLevel?: number;
-  /** Armour, evasion, energy shield or a mix, from the saved gear. Absent when the slot has no base type or gear isn't recorded. */
+  /** Armour, evasion, energy shield or a mix, from the baseline item. Absent when there is none or the category has no base type. */
   base?: { label: string; from: string };
+  /** What `current` and "one above yours" refer to ("this item"). Absent when there was nothing to compare with. */
+  baseline?: string;
   /** The player's own words, passed through. The app never checks a price. */
   maxPrice?: string;
   /** Set for a price check (decision 0026): the item's name or base type, for the card's title. */

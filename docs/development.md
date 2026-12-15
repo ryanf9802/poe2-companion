@@ -20,8 +20,8 @@ npm run demo       # show a sample item without the game
 
 1. Run Path of Exile 2 in **windowed fullscreen**.
 2. Press `` ` `` (the key under Esc). The question box opens with the cursor in it, where you left it: the same conversation, item chip, unsent text and scroll position. If you were hovering an item, it sits in the box as a chip (click its x to leave it out of the question); over another item in the middle of a conversation, it becomes the chip of the next question. Only a new thread (**Ctrl+N**) or a restart of the app gives an empty box.
-3. Type a question and press Enter. With no AI key, Enter on an empty box shows the item card, the best upgrade and the comparison instead.
-4. History, Gear and gems, Settings and New thread sit under the box (**Ctrl+H**, **Ctrl+G**, **Ctrl+,**, **Ctrl+N**). Press `` ` `` again, **Esc**, or click back into the game to close (on the Gear and gems screen the key saves what is under the cursor instead; Esc or the close button leaves). Quit from the tray icon.
+3. Type a question and press Enter. With no AI key, Enter on an empty box shows the item card and the best upgrade instead.
+4. History, Settings and New thread sit under the box (**Ctrl+H**, **Ctrl+,**, **Ctrl+N**). Press `` ` `` again, **Esc**, or click back into the game to close. Quit from the tray icon.
 
 Notes:
 

@@ -10,12 +10,8 @@
       "className": "Duelist",
       "level": 47
     },
-    "gear": {
-      "weapon1": "fixture:RARE_SWORD_SIMPLE",
-      "bodyArmour": "fixture:RARE_VEST"
-    },
     "gameVersion": "1.0",
-    "notes": "The answer is in the saved profile the case supplies (build text, character, gear).",
+    "notes": "The answer is in the saved profile the case supplies (build text, character).",
     "checks": [
       {
         "type": "contains",

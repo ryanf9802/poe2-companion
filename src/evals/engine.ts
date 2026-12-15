@@ -1,14 +1,13 @@
-import { analyzeItem, type ItemReport } from "../engine/analyze";
-import { compareItems, itemCard } from "../engine/components";
+import type { ItemReport } from "../engine/analyze";
+import { itemCard } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
-import { parseItem } from "../engine/item/parse";
-import { addSupport, createProfile, emptyProfile, saveSkill, setBuild, setSlot, type Profile, type SlotId } from "../engine/profile";
+import { createProfile, emptyProfile, setBuild, type Profile } from "../engine/profile";
 import type { Condition, GameTables } from "../engine/data/tablesQuery";
 import type { TableName } from "../engine/data/tables";
 import { placeLine, placeView, type PlaceView, type Visit } from "../engine/place";
-import { analyzeText, characterText, comparisonFacts, factsOf, gearSlotIds, makeRefLookup, wornComparisons } from "../answer/context";
+import { analyzeText, characterText, factsOf, makeRefLookup } from "../answer/context";
 import type { RefLookup } from "../engine/components";
-import { resolveGem, resolveItem } from "./cases";
+import { resolveItem } from "./cases";
 import type { EvalCase } from "./types";
 
 /** What the app would tell the model for a case, built with the same engine code the app uses. */
@@ -16,12 +15,8 @@ export interface CaseContext {
   profile?: Profile;
   report?: ItemReport;
   facts?: string;
-  comparison?: string;
   character?: string;
-  slotIds: SlotId[];
   refLookup: RefLookup;
-  /** The saved gear the item would be compared with. */
-  worn: ItemReport[];
   /** The facts of the item each earlier turn was about, where the case names one. */
   historyFacts: (string | undefined)[];
   /** Where the player is, as the app tells the model, and the area behind it (for the search hint). */
@@ -40,23 +35,13 @@ function caseArea(c: EvalCase, now: number): PlaceView | undefined {
 
 export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.now()): CaseContext {
   let profile: Profile | undefined;
-  if (c.character || c.build || c.gear || c.skills) {
+  if (c.character || c.build) {
     profile = c.character ? createProfile(c.character.name, c.character.className, c.character.level, now) : emptyProfile();
     if (profile.character && c.character?.ascendancy) profile = { ...profile, character: { ...profile.character, ascendancy: c.character.ascendancy } };
     if (c.build) profile = setBuild(profile, c.build);
-    for (const [slot, text] of Object.entries(c.gear ?? {})) {
-      const raw = resolveItem(text);
-      profile = setSlot(profile, slot as SlotId, raw, now, parseItem(raw));
-    }
-  }
-  for (const s of c.skills ?? []) {
-    const saved = saveSkill(profile!, resolveGem(s.gem), now);
-    profile = saved.profile;
-    for (const support of s.supports ?? []) profile = addSupport(profile, saved.gem.name, support, now);
   }
   const itemText = c.item ? resolveItem(c.item) : undefined;
   const report = itemText ? analyzeText(itemText, index) : undefined;
-  const worn = wornComparisons(profile, report, itemText).slice(0, 2).map(({ entry }) => analyzeItem(entry.item, index));
   const area = caseArea(c, now);
   return {
     place: area && placeLine(area, now),
@@ -65,11 +50,8 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
     report,
     facts: report ? factsOf(report) : undefined,
     historyFacts: (c.history ?? []).map((t) => (t.item ? factsOf(analyzeText(resolveItem(t.item), index)) : undefined)),
-    comparison: comparisonFacts(profile, report, itemText, index),
     character: characterText(profile),
-    slotIds: gearSlotIds(profile),
-    refLookup: makeRefLookup({ report, profile, index }),
-    worn,
+    refLookup: makeRefLookup({ report }),
   };
 }
 
@@ -119,7 +101,6 @@ export interface EngineEnv {
 /**
  * A number or text from the engine, computed when the case runs. Specs:
  * dps, armour, evasion, energyShield, bestUpgrade (percent), tier:<text of a mod>,
- * compare:<row label>:<pct|diff|a|b> (hovered item against the first saved item it would replace),
  * rate:<have>:<want>[:<amount>], wikiVersion, gameVersion.
  */
 export async function engineValue(spec: string, env: EngineEnv): Promise<number | string> {
@@ -130,7 +111,7 @@ export async function engineValue(spec: string, env: EngineEnv): Promise<number 
     if (typeof inner !== "number") throw new Error(`"${plus[1]}" isn't a number, so nothing can be added to it`);
     return inner + Number(plus[2]);
   }
-  const { report, worn } = env.context;
+  const { report } = env.context;
   const need = <T>(value: T | undefined, what: string): T => {
     if (value === undefined) throw new Error(`The case has no ${what} for "${spec}"`);
     return value;
@@ -155,14 +136,6 @@ export async function engineValue(spec: string, env: EngineEnv): Promise<number 
       const text = rest.join(":").toLowerCase();
       const mod = need(report, "item").mods.find((m) => m.mod.text.toLowerCase().includes(text) && m.match);
       return need(mod?.match, `mod containing "${text}"`).tier;
-    }
-    case "compare": {
-      const [label, field] = rest;
-      const other = need(worn[0], "saved item to compare with");
-      const data = compareItems(need(report, "item"), other, { a: "This", b: "Worn" });
-      const row = need(data.rows.find((r) => r.label.toLowerCase() === (label ?? "").toLowerCase()), `comparison row "${label}"`);
-      const value = row[(field ?? "pct") as "pct" | "diff" | "a" | "b"];
-      return need(value, `${field} in row "${label}"`);
     }
     case "gamedata": {
       const tables = need(env.tables, "game tables (run `npm run data`)");

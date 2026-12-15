@@ -17,7 +17,7 @@
       body[data-state="thinking"] #think { opacity: 1; animation: spin 1.3s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
       .badge { opacity: 0; transform: scale(0.4); transform-origin: 45px 11px; transition: opacity 140ms ease-out, transform 140ms cubic-bezier(0.3, 1.4, 0.5, 1); }
-      body[data-state="ready"] #ready, body[data-state="recording"] #recording, body[data-state="problem"] #problem { opacity: 1; transform: none; }
+      body[data-state="ready"] #ready, body[data-state="problem"] #problem { opacity: 1; transform: none; }
       @media (prefers-reduced-motion: reduce) {
         #coin, #openRing, #think, .badge { transition: none; }
         body[data-state="thinking"] #think { animation: none; }
@@ -41,10 +41,6 @@
       <g id="ready" class="badge">
         <circle cx="45" cy="11" r="9" fill="#6fcf7f" stroke="#0e0b08" stroke-width="2" />
         <path d="M40.6 11.2l3.2 3.2 5.6-6.4" fill="none" stroke="#0e0b08" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-      </g>
-      <g id="recording" class="badge">
-        <circle cx="45" cy="11" r="9" fill="#0e0b08" stroke="#ff6b5a" stroke-width="2" />
-        <circle cx="45" cy="11" r="4.2" fill="#ff6b5a" />
       </g>
       <g id="problem" class="badge">
         <path d="M45 1.4L54.6 18.4H35.4Z" fill="#ffb347" stroke="#0e0b08" stroke-width="2" stroke-linejoin="round" />

@@ -5,16 +5,15 @@ const texts = (o: Partial<PromptInput>): string[] => buildMessages({ history: []
 const count = (haystack: string, needle: string): number => haystack.split(needle).length - 1;
 
 describe("what the model is told about the item", () => {
-  it("gives the item's facts and comparison with a thread's first question", () => {
-    const [first] = texts({ facts: "SWORD FACTS", comparison: "SWORD VS WORN", question: "is it good" });
+  it("gives the item's facts with a thread's first question", () => {
+    const [first] = texts({ facts: "SWORD FACTS", question: "is it good" });
     expect(first).toContain("<facts>\nSWORD FACTS\n</facts>");
-    expect(first).toContain("<comparison>\nSWORD VS WORN\n</comparison>");
+    expect(first).not.toMatch(/comparison|recorded|saved/i);
   });
 
   it("does not repeat them when the item hasn't changed", () => {
     const sent = texts({
       facts: "SWORD FACTS",
-      comparison: "SWORD VS WORN",
       history: [
         { role: "user", content: "is it good" },
         { role: "assistant", content: "Yes." },
@@ -25,17 +24,14 @@ describe("what the model is told about the item", () => {
     });
     expect(sent.join("\n")).toContain("<facts>\nSWORD FACTS");
     expect(count(sent.join("\n"), "SWORD FACTS")).toBe(1);
-    expect(count(sent.join("\n"), "SWORD VS WORN")).toBe(1);
     expect(sent[0]).toContain("SWORD FACTS");
     expect(sent.at(-1)).toBe("Question: and the crit");
   });
 
-  it("gives a different item's facts and comparison with the next question, and the earlier one keeps its own", () => {
+  it("gives a different item's facts with the next question, and the earlier one keeps its own", () => {
     const sent = texts({
       facts: "HELM FACTS",
-      comparison: "HELM VS WORN",
       character: "A Duelist",
-      slotIds: ["helmet"],
       itemChanged: true,
       history: [
         { role: "user", content: "is it good", facts: "SWORD FACTS" },
@@ -48,10 +44,8 @@ describe("what the model is told about the item", () => {
     expect(sent[0]).toContain("A Duelist");
     const last = sent.at(-1)!;
     expect(last).toContain("<facts>\nHELM FACTS\n</facts>");
-    expect(last).toContain("<comparison>\nHELM VS WORN\n</comparison>");
     expect(last).toMatch(/different item/);
     expect(last).toMatch(/Question: and this one\?$/);
-    expect(last).toContain("helmet");
     expect(last).not.toContain("A Duelist");
     expect(last).not.toContain("SWORD");
   });

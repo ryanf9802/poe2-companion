@@ -117,8 +117,3 @@ Uncut Skill Gem
 Item Level: 5
 --------
 Right click this item then left click a gem to combine them.`;
-
-/** A made-up skill with the real layout, for tests that need many different skills. */
-export function fakeSkill(name: string, level = 10): string {
-  return GEM_BLOODIED_BLADE.replace(/Bloodied Blade/g, name).replace(/^Level: 14.*$/m, `Level: ${level}`).replace(/^\d+ Levels from Gem\n\+1 Level.*\n/m, "");
-}

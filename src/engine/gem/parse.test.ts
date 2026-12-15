@@ -88,12 +88,11 @@ describe("gems are not broken items", () => {
 });
 
 describe("what the AI is told about a hovered gem", () => {
-  it("has the parsed details and the description, and the saved supports", () => {
-    const text = gemFacts(parseGem(GEM_BLOODIED_BLADE), { supports: ["Bleed I"] });
+  it("has the parsed details and the description", () => {
+    const text = gemFacts(parseGem(GEM_BLOODIED_BLADE));
     expect(text).toContain("Bloodied Blade (skill gem)");
     expect(text).toContain("level 14 (13 gem +1 bonus), quality 5%, cost 38 Mana, 4 support sockets");
     expect(text).toContain("Requires: level 52, 51 Str, 51 Dex; weapon: One Hand Sword or Two Hand Sword");
     expect(text).toContain("Description: Whirl forward");
-    expect(text).toContain("with supports: Bleed I");
   });
 });

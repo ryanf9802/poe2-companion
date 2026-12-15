@@ -15,10 +15,7 @@ import {
   type HistoryTurn,
   type Thread,
 } from "../history";
-import { filterSupports } from "../../engine/gem/supports";
-import { sameHotkey } from "../hotkeyMatch";
-import type { GemPeek } from "../../engine/profile/skills";
-import type { ProfilePanelInfo, RecordingInfo } from "../profile";
+import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import type { AnswerEvent, Chip, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
@@ -38,10 +35,9 @@ let state: PanelState | undefined;
 let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];
 let build = "";
-let gear: PanelState["gear"] = { saved: 0, slots: 0, skills: 0 };
 let aiReady = false;
 let wikiReady = false;
-let view: "ask" | "settings" | "recording" | "history" | undefined;
+let view: "ask" | "settings" | "history" | undefined;
 /** The hovered item, shown as a chip in the question box. */
 let chip: Chip | undefined;
 /** Where the conversation was scrolled to when the box was last on screen: coming back from another view restores it. */
@@ -53,7 +49,7 @@ let thread: HTMLElement | undefined;
 /** A turn of the conversation on screen. The wiki's licence line belongs to the answer while it is shown, and isn't saved. */
 type LiveTurn = HistoryTurn & { attribution?: string };
 /**
- * The answer on its way, kept whether or not the question box is on screen (the player may be in Settings, History or Gear while it
+ * The answer on its way, kept whether or not the question box is on screen (the player may be in Settings or History while it
  * arrives): the box draws it into `streamingEl` when there is one.
  */
 let answering = false;
@@ -130,15 +126,15 @@ function compareHtml(d: CompareData): string {
   return `<div class="cmp"><div class="cmp-cap">${esc(cap)}</div><div class="cmp-grid"><span></span><span class="h">${esc(d.a.col)}</span><span class="h">${esc(d.b.col)}</span><span class="h"></span>${rows}</div></div>`;
 }
 
-/** What the row says about the player's own item, and where the minimum came from. */
-function marketNote(r: MarketRow): string {
-  const own = r.current === undefined ? "" : r.current === 0 ? `${r.currentSlot ?? "yours"}: none` : `${r.currentSlot ?? "yours"}: ${r.current}`;
+/** What the row says about the baseline item, and where the minimum came from. */
+function marketNote(r: MarketRow, baseline = "yours"): string {
+  const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
   if (r.basis === "item") {
     // A price check: the item's own roll, and the range or tier it came from.
     const where = r.range ? `rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : `rolled ${r.current}`;
     return [where, r.tierCount ? `T${r.tier} of ${r.tierCount}` : ""].filter(Boolean).join(" \u00b7 ");
   }
-  const why = r.basis === "capped" ? "yours is at the top for your level" : r.basis === "yours" ? "one above yours" : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;
+  const why = r.basis === "capped" ? `${baseline} is at the top for your level` : r.basis === "yours" ? `one above ${baseline}` : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;
   return [why, own].filter(Boolean).join(" \u00b7 ");
 }
 
@@ -159,7 +155,7 @@ function marketHtml(d: MarketCardData): string {
   const rows = d.rows
     .map(
       (r, i) =>
-        `${r.need === "nice" && d.rows[i - 1]?.need === "must" ? `<div class="mkt-more">Too many results? Add:</div>` : ""}<div class="mkt-row ${r.need}"><button class="mcopy" data-copy="${esc(r.text)}" title="Copy, then paste into the Market's stat search">Copy</button><span class="stat">${esc(r.text)}</span><span class="min">${r.negative ? "\u2264" : "\u2265"} ${r.min}<small>${esc(marketNote(r))}</small></span></div>`,
+        `${r.need === "nice" && d.rows[i - 1]?.need === "must" ? `<div class="mkt-more">Too many results? Add:</div>` : ""}<div class="mkt-row ${r.need}"><button class="mcopy" data-copy="${esc(r.text)}" title="Copy, then paste into the Market's stat search">Copy</button><span class="stat">${esc(r.text)}</span><span class="min">${r.negative ? "\u2264" : "\u2265"} ${r.min}<small>${esc(marketNote(r, d.baseline))}</small></span></div>`,
     )
     .join("");
   const pseudo = d.pseudo
@@ -213,45 +209,9 @@ function formatAnswer(text: string, components: HistoryTurn["components"], final
     .join("");
 }
 
-// ---------- equipped gear (profile) ----------
-
-/** One compact line: what you wear in the matching slot(s), and a "Wearing this" action. */
-function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
-  const box = document.getElementById("wear");
-  if (!box) return;
-  const recordLink = `<button class="linkbtn" id="recordGear" title="Hover each piece and press ${esc(settings.hotkey)}">Record gear</button>`;
-  const wireRecord = (): void => {
-    document.getElementById("recordGear")?.addEventListener("click", () => window.panel.openGear());
-  };
-  if (!info || !info.choices.length) {
-    box.innerHTML = info ? `<div>${recordLink}</div>` : "";
-    wireRecord();
-    return;
-  }
-  const lines = info.equipped.map((e) => {
-    const age = `synced ${esc(e.ageText)}${e.stale ? ` · <span class="no">may be outdated</span>` : ""}`;
-    return e.sameAsThis ? `<div class="hint">Wearing this (${esc(e.label)}) · ${age}</div>` : `<div class="hint">Worn, ${esc(e.label)}: ${age}</div>`;
-  });
-  const worn = info.equipped.some((e) => e.sameAsThis);
-  const buttons = worn
-    ? ""
-    : `<span class="hint">Wearing this?</span> ${info.choices
-        .map((c) => `<button class="linkbtn wearbtn" data-slot="${c.slot}">${info.choices.length > 1 ? esc(c.label) : "Yes, save"}</button>`)
-        .join(" · ")}`;
-  box.innerHTML = `${lines.join("")}<div>${buttons}${buttons ? " · " : ""}${recordLink}${message ? ` <span class="no">${esc(message)}</span>` : ""}</div>`;
-  wireRecord();
-  box.querySelectorAll<HTMLButtonElement>(".wearbtn").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const res = await window.panel.wear(b.dataset.slot!);
-        renderWear(res.profile, res.ok ? "" : (res.message ?? "Couldn't save."));
-      }),
-  );
-}
-
 // ---------- the question box ----------
 
-const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
+const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
 
 function renderChip(): void {
   const slot = document.getElementById("chipSlot");
@@ -293,14 +253,13 @@ function renderAsk(): void {
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
   content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear and gems${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
     ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
   $("qHist").onclick = () => void openHistoryView();
-  $("qGear").onclick = () => window.panel.openGear();
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
   $("qPrice").onclick = () => priceCheck();
@@ -326,7 +285,7 @@ function renderAsk(): void {
   else input.focus();
 }
 
-/** Enter with an empty box: the item card, best upgrade and comparisons, straight from the engine. No AI involved. */
+/** Enter with an empty box: the item card and best upgrade, straight from the engine. No AI involved. */
 async function showPeek(): Promise<void> {
   const res: Peek | null = await window.panel.peek();
   if (!res || !thread) return;
@@ -337,19 +296,17 @@ async function showPeek(): Promise<void> {
   if (res.gem) {
     box.innerHTML = gemCardHtml(res.gem);
     thread.appendChild(box);
-    wireGemCard(box, res.gem);
     thread.scrollTop = 0;
     return;
   }
-  box.innerHTML = `${res.blocks.map(componentHtml).join("")}<div id="wear" class="wear"></div><div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
+  box.innerHTML = `${res.blocks.map(componentHtml).join("")}<div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
   thread.appendChild(box);
-  renderWear(res.profile);
   thread.scrollTop = 0;
 }
 
 // ---------- the gem card (Enter on an empty box with a gem as the chip) ----------
 
-function gemCardHtml(g: GemPeek, message = ""): string {
+function gemCardHtml(g: GemPeek): string {
   const stats = [
     g.level ? `<span><b>${esc(g.level)}</b> level</span>` : "",
     g.quality !== undefined ? `<span><b>${g.quality > 0 ? "+" : ""}${g.quality}%</b> quality</span>` : "",
@@ -359,30 +316,8 @@ function gemCardHtml(g: GemPeek, message = ""): string {
   ].join("");
   const needs = [g.requires, g.weapons.join(", ")].filter(Boolean).join(" \u00b7 ");
   const kind = g.kind === "support" ? "Support gem" : g.kind === "skill" ? "Skill gem" : "Gem";
-  const owned = g.owned
-    ? `<div class="hint">One of your skills \u00b7 saved ${esc(g.owned.age)}${g.owned.stale ? ` \u00b7 <span class="no">may be outdated</span>` : ""}<br>Supports: ${g.owned.supports.length ? esc(g.owned.supports.join(", ")) : "none recorded"}${g.sockets ? ` \u00b7 ${g.owned.free} free socket${g.owned.free === 1 ? "" : "s"}` : ""}</div>`
-    : "";
-  let actions = "";
-  if (g.kind === "skill") actions = `<button class="btn" id="addGem">${g.owned ? "Update saved skill" : "Add to my skills"}</button>`;
-  else if (g.kind === "support")
-    actions = g.targets.length
-      ? `<span class="hint">Add to:</span>${g.targets.map((t) => `<button class="btn addTo" data-skill="${esc(t.name)}"${t.has ? " disabled" : ""}>${esc(t.name)}${t.has ? " (has it)" : ""}</button>`).join("")}`
-      : `<span class="hint">Save a skill first (Gear and gems, then Record).</span>`;
   return `<div class="icard gemcard rarity-Gem open"><div class="ihead"><div class="name">${esc(g.name)}</div><div class="sub">${kind}${g.tags.length ? ` \u00b7 ${esc(g.tags.join(", "))}` : ""}</div></div>
-    ${stats ? `<div class="summary">${stats}</div>` : ""}${needs ? `<div class="hint">Requires ${esc(needs)}</div>` : ""}${owned}
-    <div class="gemacts">${actions}</div><div class="hint" id="gemMsg">${message ? `<span class="no">${esc(message)}</span>` : ""}</div></div>`;
-}
-
-function wireGemCard(box: HTMLElement, g: GemPeek): void {
-  const run = async (skill?: string): Promise<void> => {
-    const res = await window.panel.addGem(skill);
-    const next = res.peek ?? g;
-    box.innerHTML = gemCardHtml(next, res.ok ? "" : (res.message ?? "Couldn't save."));
-    if (res.ok) document.getElementById("gemMsg")!.innerHTML = `<span class="ok">Saved.</span>`;
-    wireGemCard(box, next);
-  };
-  document.getElementById("addGem")?.addEventListener("click", () => void run());
-  box.querySelectorAll<HTMLButtonElement>(".addTo").forEach((b) => (b.onclick = () => void run(b.dataset.skill)));
+    ${stats ? `<div class="summary">${stats}</div>` : ""}${needs ? `<div class="hint">Requires ${esc(needs)}</div>` : ""}</div>`;
 }
 
 /** Replace `hostId`'s content with a tiny build input. Enter or leaving the field saves; Esc cancels. */
@@ -511,21 +446,14 @@ function toAccelerator(e: KeyboardEvent): string | undefined {
   return [...mods, key].join("+");
 }
 
-/** The question box state, for coming back from a view that was reached from the gear screen (its session ends on the way). */
+/** The state that shows the question box, for coming back to it from another view. */
 function askState(): PanelState | undefined {
   return state ? ({ ...state, kind: "ask" } as PanelState) : undefined;
 }
 
-/** Leaving the gear screen for another view ends its recording session first: presses still being read are saved, nothing is shown. */
-async function leaveGearScreen(): Promise<void> {
-  if (view === "recording") await window.panel.leaveGear();
-}
-
 async function openSettingsView(): Promise<void> {
   if (view === "settings") return;
-  const from = view === "history" ? histFrom : view === "recording" ? askState() : state;
-  await leaveGearScreen();
-  returnTo = from;
+  returnTo = view === "history" ? histFrom : state;
   window.panel.focus();
   renderSettings();
 }
@@ -549,9 +477,6 @@ function renderSettings(message = ""): void {
     <h2>Your build</h2>
     <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
     <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
-    <h2>Gear and gems</h2>
-    <div class="row"><button class="btn" id="openGear">Gear and gems</button><span class="hint">${gear.saved || gear.skills ? `${gear.saved} of ${gear.slots} slots, ${gear.skills} skill${gear.skills === 1 ? "" : "s"} saved` : "Nothing saved yet"}${gear.who ? ` · ${esc(gear.who)}` : ""}</span></div>
-    <div class="hint">What you're wearing and the skills with their supports, so answers fit them.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
@@ -619,7 +544,6 @@ function renderSettings(message = ""): void {
       buildField.blur();
     }
   });
-  $("openGear").onclick = () => window.panel.openGear();
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -647,176 +571,6 @@ function renderSettings(message = ""): void {
     renderSettings("Key removed.");
   });
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
-}
-
-// ---------- gear and gems (and recording them) ----------
-
-let knownSupports: string[] | undefined;
-
-function skillHtml(s: RecordingInfo["skills"][number], editable: boolean): string {
-  const sups = s.supports
-    .map((x, i) => `<span class="sup">${i ? "\u00b7 " : ""}${esc(x)}${editable ? `<button class="x rmsup" data-skill="${esc(s.name)}" data-sup="${esc(x)}" title="Remove ${esc(x)}" aria-label="Remove ${esc(x)}"></button>` : ""}</span>`)
-    .join(" ");
-  const over = s.sockets > 0 && s.supports.length > s.sockets;
-  const meta = `${s.level === undefined && !s.sockets ? "no gem" : `Lv ${s.level ?? "?"}`}${s.sockets ? ` \u00b7 <span${over ? ` class="over"` : ""}>${s.supports.length}/${s.sockets}</span>` : ""}`;
-  const act = editable
-    ? `<span class="act"><button class="linkbtn addsup" data-skill="${esc(s.name)}" title="Add a support to ${esc(s.name)}">+ support</button><button class="x rmskill" data-skill="${esc(s.name)}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}"></button></span>`
-    : "";
-  return `<div class="skill ${s.state}${s.target ? " target" : ""}${s.stale ? " stale" : ""}" data-skill="${esc(s.name)}" title="Saved ${esc(s.age)}">${act}<span class="sname">${esc(s.name)}</span> <span class="smeta">${meta}</span>${sups ? ` <span class="sups">${sups}</span>` : ""}</div>`;
-}
-
-/**
- * The gear screen. While it shows, the app is recording (decision 0009): the hotkey over a piece saves it. A session that saved
- * something ends with this same screen as a short summary (`info.active` false), with no controls.
- */
-function renderRecording(info: RecordingInfo): void {
-  view = "recording";
-  // A "+ support" box that is open, with what was typed in it, survives the screen being redrawn (a press finished being read).
-  const open = document.getElementById("pickInput") as HTMLInputElement | null;
-  const keep = open && pickerSkill ? { skill: pickerSkill, value: open.value, focus: document.activeElement === open } : undefined;
-  const key = `<kbd>${esc(settings.hotkey)}</kbd>`;
-  const saved = info.rows.filter((r) => r.name).length;
-  const fresh = info.rows.filter((r) => r.state === "new").length + info.skills.filter((s) => s.state === "new").length;
-  const skillsLabel = `${info.skills.length} skill${info.skills.length === 1 ? "" : "s"}`;
-  setHeader(
-    info.active ? "Gear and gems" : (info.summary ?? "Gear and gems"),
-    info.active && fresh ? `${fresh} saved this time` : (info.who ?? `${saved} of ${info.rows.length} slots saved${info.skills.length ? ` \u00b7 ${skillsLabel}` : ""}`),
-  );
-  const rows = info.rows
-    .map((r) => `<div class="slot ${r.state}"><span>${esc(r.label)}</span><b>${r.state === "new" ? "\u2713 " : ""}${r.name ? esc(r.name) : r.state === "unused" ? "two-hander" : "\u2013"}</b></div>`)
-    .join("");
-  const top = info.active
-    ? `<div class="rechint">Hover each piece and press ${key}. A skill first, then its supports.${info.target ? ` Supports go to <b>${esc(info.target)}</b>.` : ""}</div>`
-    : "";
-  const skills =
-    info.skills.length || info.active
-      ? `<div class="skhead">Skills</div>${info.skills.length ? info.skills.map((s) => skillHtml(s, info.active)).join("") : `<div class="hint">None yet. Press on a skill gem first.</div>`}`
-      : "";
-  const note = info.reading
-    ? `<div class="hint">Reading the support\u2026 you can go on to the next one.</div>`
-    : info.message
-    ? `<div class="no">${esc(info.message)}</div>`
-    : info.active && info.lastSaved
-      ? `<div class="yes">Saved ${esc(info.lastSaved.name)} as ${esc(info.lastSaved.label)}</div>`
-      : "";
-  const warn = info.note ? `<div class="hint">${esc(info.note)}</div>` : "";
-  const choose = info.choose?.length ? `<div class="choose">${info.choose.map((n) => `<button class="btn pick" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : "";
-  const whose = info.whose
-    ? `<div class="yes">Read ${esc(info.whose.supports.join(", "))}</div><div class="hint">Which skill ${info.whose.supports.length > 1 ? "are they" : "is it"} in?</div><div class="choose">${info.whose.skills.map((n) => `<button class="btn pickskill" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`
-    : "";
-  const granted = info.granted?.length && info.active ? `<div class="choose"><span class="hint">Skills without a gem:</span>${info.granted.map((n) => `<button class="btn grant" data-name="${esc(n)}">+ ${esc(n)}</button>`).join("")}</div>` : "";
-  const actions = info.active
-    ? `${info.canUndo ? `<button class="btn" id="undoRec">Undo last</button>` : ""}${info.who ? `<button class="linkbtn" id="notMe" title="Use this if the app picked up someone else's character">Not your character?</button>` : ""}`
-    : "";
-  content.className = "";
-  content.innerHTML = `${top}<div class="slots">${rows}</div>${skills}${note}${warn}${choose}${whose}${granted}${actions ? `<div class="gearactions">${actions}</div>` : ""}`;
-  const on = (id: string, run: () => void): void => document.getElementById(id)?.addEventListener("click", run);
-  on("notMe", () => window.panel.notMe());
-  on("undoRec", () => void window.panel.recordUndo().then(renderRecording));
-  content.querySelectorAll<HTMLButtonElement>(".pick").forEach((b) => (b.onclick = () => void window.panel.recordPick(b.dataset.name!).then(renderRecording)));
-  content.querySelectorAll<HTMLButtonElement>(".grant").forEach((b) => (b.onclick = () => void window.panel.recordGranted(b.dataset.name!).then(renderRecording)));
-  content.querySelectorAll<HTMLButtonElement>(".pickskill").forEach((b) => (b.onclick = () => void window.panel.recordPickSkill(b.dataset.name!).then(renderRecording)));
-  content.querySelectorAll<HTMLButtonElement>(".rmsup").forEach((b) => (b.onclick = () => void window.panel.removeSupport(b.dataset.skill!, b.dataset.sup!).then(renderRecording)));
-  content.querySelectorAll<HTMLButtonElement>(".addsup").forEach((b) => (b.onclick = () => void openSupportPicker(b.dataset.skill!)));
-  content.querySelectorAll<HTMLButtonElement>(".rmskill").forEach((b) => {
-    // Two clicks: the first asks, so a slip doesn't lose a skill and its supports.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    b.onclick = () => {
-      if (b.dataset.sure) {
-        void window.panel.removeSkill(b.dataset.skill!).then(renderRecording);
-        return;
-      }
-      b.dataset.sure = "1";
-      b.textContent = "Remove?";
-      b.style.opacity = "1";
-      b.style.color = "var(--bad)";
-      timer = setTimeout(() => {
-        delete b.dataset.sure;
-        b.textContent = "";
-        b.style.opacity = "";
-        b.style.color = "";
-      }, 3000);
-      void timer;
-    };
-  });
-  if (keep && info.active) mountPicker(keep.skill, keep.value, keep.focus);
-}
-
-/** The skill the open "+ support" box is for. */
-let pickerSkill: string | undefined;
-
-/** "+ support" on a skill: a small list of every known support, filtered as you type. Arrows and Enter work. */
-async function openSupportPicker(skill: string): Promise<void> {
-  window.panel.focus();
-  knownSupports ??= await window.panel.supportNames();
-  mountPicker(skill, "", true);
-}
-
-function mountPicker(skill: string, value: string, focus: boolean): void {
-  document.getElementById("picker")?.remove();
-  const row = [...content.querySelectorAll<HTMLElement>(".skill")].find((el) => el.dataset.skill === skill);
-  if (!row || !knownSupports) {
-    pickerSkill = undefined;
-    return;
-  }
-  pickerSkill = skill;
-  const box = document.createElement("div");
-  box.id = "picker";
-  box.className = "picker";
-  box.innerHTML = `<input type="text" id="pickInput" placeholder="Support for ${esc(skill)}: type a name, Enter to add" autocomplete="off" /><div class="picklist" id="pickList"></div>`;
-  row.after(box);
-  const input = $<HTMLInputElement>("pickInput");
-  input.value = value;
-  const list = $("pickList");
-  let shown: string[] = [];
-  let at = 0;
-  const paint = (): void => {
-    shown = filterSupports(knownSupports!, input.value, 6);
-    at = Math.min(at, Math.max(0, shown.length - 1));
-    list.innerHTML = !shown.length && input.value.trim() ? `<div class="hint" style="padding:2px 6px">No known support matches. Enter saves \u201c${esc(input.value.trim())}\u201d as typed.</div>` : shown.map((n, i) => `<button class="pickitem${i === at ? " on" : ""}" data-name="${esc(n)}">${esc(n)}</button>`).join("");
-    list.querySelectorAll<HTMLButtonElement>(".pickitem").forEach((b) => (b.onclick = () => void add(b.dataset.name!)));
-  };
-  const add = async (name: string): Promise<void> => {
-    // The box starts empty again after an add, and keeps the cursor.
-    input.value = "";
-    renderRecording(await window.panel.addSupport(skill, name));
-  };
-  // The main process needs to know the cursor is in a text box: the hotkey saves nothing then, and the panel keeps focus.
-  input.addEventListener("focus", () => window.panel.fieldFocus(true));
-  input.addEventListener("blur", () => setTimeout(() => window.panel.fieldFocus(document.activeElement === input), 200));
-  input.addEventListener("input", () => {
-    at = 0;
-    paint();
-  });
-  input.addEventListener("keydown", (e) => {
-    // The hotkey is a global key that also reaches this box: it must not be typed here.
-    const combo = toAccelerator(e);
-    if (combo && sameHotkey(combo, settings.hotkey)) {
-      e.preventDefault();
-      return;
-    }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      at = (at + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length);
-      paint();
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      // A name the list doesn't know (or no list at all) is saved as typed.
-      const name = shown[at] ?? (input.value.trim() || undefined);
-      if (name) void add(name);
-    } else if (e.key === "Escape") {
-      // Closes only the box. Esc is also seen by the main process, which leaves it alone for a moment because the box had the cursor.
-      e.stopPropagation();
-      box.remove();
-      pickerSkill = undefined;
-      setTimeout(() => window.panel.fieldDone(), 200);
-    }
-  });
-  paint();
-  if (focus) {
-    input.focus();
-    window.panel.fieldFocus(true);
-  }
 }
 
 // ---------- history: arrow-key recall, thread display, history view ----------
@@ -895,7 +649,6 @@ function refreshThreadBar(): void {
  * to its own thread's history). The item copied while the panel was opened stays attached; an older one doesn't. The cursor goes to the box.
  */
 async function newThread(): Promise<void> {
-  await leaveGearScreen();
   convo = [];
   resumedItem = undefined;
   answering = false;
@@ -936,8 +689,7 @@ function finishTurn(): void {
 }
 
 async function openHistoryView(): Promise<void> {
-  if (!histView) histFrom = view === "settings" ? returnTo : view === "recording" ? askState() : state;
-  await leaveGearScreen();
+  if (!histView) histFrom = view === "settings" ? returnTo : state;
   window.panel.focus();
   histThreads = await window.panel.historyThreads();
   histQuery = "";
@@ -1040,7 +792,6 @@ function render(next: PanelState): void {
   state = next;
   settings = next.settings;
   build = next.build;
-  gear = next.gear;
   aiReady = next.aiReady;
   models = next.models;
   wikiReady = next.wikiReady;
@@ -1056,11 +807,6 @@ function render(next: PanelState): void {
   streamingEl = undefined;
   if (next.kind === "settings") {
     renderSettings();
-    return;
-  }
-  if (next.kind === "recording") {
-    view = "recording";
-    renderRecording(next.info);
     return;
   }
   renderAsk();
@@ -1129,7 +875,7 @@ function renderSources(e: AnswerEvent): void {
   streamingEl.parentElement.appendChild(box);
 }
 
-// The answer's events are kept even when the box isn't on screen (Settings, History or Gear is up): the box draws them when it returns.
+// The answer's events are kept even when the box isn't on screen (Settings or History is up): the box draws them when it returns.
 window.panel.onAnswer((e) => {
   if (!answering) return;
   // Follow the streaming text only while the player is at the bottom of it.
@@ -1189,14 +935,14 @@ document.addEventListener("keydown", (e) => {
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && chip ? () => priceCheck() : undefined;
+    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && chip ? () => priceCheck() : undefined;
     if (run) {
       e.preventDefault();
       run();
       return;
     }
   }
-  if (e.key === "Escape") window.panel.log("escape", { history: !!histView, gear: view === "recording" });
+  if (e.key === "Escape") window.panel.log("escape", { history: !!histView });
   if (e.key === "Escape" && histView) {
     e.preventDefault();
     historyEscape();

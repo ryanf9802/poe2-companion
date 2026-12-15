@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-14
+- **Note (#85):** the app no longer captures the screen. The only use was reading support names while recording gear ([0009](0009-character-profile.md)), and that was removed.
 
 ## Context
 
@@ -15,6 +16,8 @@ The app may only:
 - read the game's log file (`Client.txt`),
 - capture the screen,
 - draw an overlay window.
+
+Capturing the screen is within the limits but unused today: the app uses the clipboard, the log file and its own windows.
 
 It never reads or writes game memory, never injects into the game process, never sends more than one key action per user hotkey press, and never automates gameplay or trading.
 

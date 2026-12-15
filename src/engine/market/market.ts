@@ -1,16 +1,16 @@
 import { templateOf, textSlots, type GameDataIndex } from "../data/gamedata";
 import type { BaseItem } from "../data/types";
-import { SLOT_LABELS, SLOTS, type GearEntry, type Profile, type SlotId } from "../profile";
+import type { ParsedItem } from "../item/types";
 import { buildCatalog, namesLine, resolveStat, type Catalog, type StatEntry } from "./catalog";
 import { defaultStatsFor } from "./defaults";
 import type { MarketCardData, MarketPseudo, MarketRow } from "./types";
 
-// Decision 0025. Everything here is computed from the mod and base data and the saved profile: no model, no network.
+// Decision 0025. Everything here is computed from the mod and base data and the item the player attached: no model, no network.
 
 export interface MarketRequest {
-  /** A slot id ("helmet", "ring2") or a loose name ("body armour", "ring"). */
-  slot: string;
-  /** The weapon or off-hand class ("Bow", "Two Hand Sword"), when the slot holds nothing recorded. */
+  /** A slot ("helmet", "ring") or a loose name ("body armour", "sword"). Left out, the class of the baseline item is used. */
+  slot?: string;
+  /** The weapon or off-hand class ("Bow", "Two Hand Sword"), when the slot doesn't say and no item is attached. */
   itemClass?: string;
   /** Stats in order of importance, as the model names them. Empty or absent: the default order for the category. */
   stats?: string[];
@@ -32,30 +32,57 @@ export interface MarketPlan {
   usedDefault: boolean;
 }
 
+/** An item to beat: the minimums start above its values, and its base type and class set the search. `label` is how the card and the model name it ("this item"). */
+export interface Baseline {
+  item: ParsedItem;
+  label: string;
+}
+
+/** The attached item as a baseline, when there is one. */
+export function baselineOf(attached: { item: ParsedItem } | undefined, label = "this item"): Baseline | undefined {
+  return attached && { item: attached.item, label };
+}
+
 export const MAX_ROWS = 5;
 
 // ---------- the slot ----------
 
-const ALIASES: Array<[RegExp, SlotId | "ring"]> = [
+type SlotId = "helmet" | "bodyArmour" | "gloves" | "boots" | "amulet" | "ring" | "belt" | "weapon" | "offhand";
+
+const SLOT_LABELS: Record<SlotId, string> = {
+  helmet: "Helmet",
+  bodyArmour: "Body armour",
+  gloves: "Gloves",
+  boots: "Boots",
+  amulet: "Amulet",
+  ring: "Ring",
+  belt: "Belt",
+  weapon: "Weapon",
+  offhand: "Off-hand",
+};
+
+const ALIASES: Array<[RegExp, SlotId]> = [
   [/^(helmet|helm|head|hat)s?$/, "helmet"],
   [/^(bodyarmou?rs?|body|chest|chestpiece|armou?rs?)$/, "bodyArmour"],
   [/^(gloves?|gauntlets?|hands?)$/, "gloves"],
   [/^(boots?|shoes?|feet)$/, "boots"],
   [/^(amulets?|necklaces?|neck)$/, "amulet"],
-  [/^rings?$/, "ring"],
+  [/^rings?\d?$/, "ring"],
   [/^belts?$/, "belt"],
+  [/^weapons?\d?$/, "weapon"],
+  [/^off-?hands?\d?$/, "offhand"],
 ];
 
-/** The slot a name means: a slot id, a label or a loose word. "ring" means either ring slot. */
-export function resolveSlot(name: string): SlotId | "ring" | undefined {
+/** The slot a name means: a slot id, a label or a loose word. "ring" means any ring, "weapon" any weapon (its class comes from the attached item or `item_class`). */
+export function resolveSlot(name: string): SlotId | undefined {
   const flat = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const exact = SLOTS.find((s) => s.toLowerCase() === flat || SLOT_LABELS[s].toLowerCase().replace(/[^a-z0-9]/g, "") === flat);
-  if (exact) return exact;
   return ALIASES.find(([re]) => re.test(flat))?.[1];
 }
 
 /** Category name in the data for a fixed slot. */
-const SLOT_CLASS: Partial<Record<SlotId | "ring", string>> = { helmet: "Helmet", bodyArmour: "Body Armour", gloves: "Gloves", boots: "Boots", amulet: "Amulet", ring: "Ring", ring1: "Ring", ring2: "Ring", belt: "Belt" };
+const SLOT_CLASS: Partial<Record<SlotId, string>> = { helmet: "Helmet", bodyArmour: "Body Armour", gloves: "Gloves", boots: "Boots", amulet: "Amulet", ring: "Ring", belt: "Belt" };
+const WEAPON = /^(One Hand|Two Hand|Bows?|Crossbows?|Quarterstaves|Staves|Staffs?|Spears?|Wands?|Sceptres?|Flails?|Claws?|Daggers?|Talismans?|Warstaves)/;
+const OFFHAND = /^(Shields|Bucklers|Quivers|Foci|Focuses)$/;
 
 const flat = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -92,46 +119,30 @@ interface Defence {
   from: string;
 }
 
-/** Armour, evasion, energy shield or a mix, from what the character wears: the item in the slot first, then the most common among the other armour pieces. */
-function defenceFor(index: GameDataIndex, profile: Profile | undefined, slot: SlotId | "ring"): Defence | undefined {
-  if (!profile) return undefined;
-  const tagOfEntry = (e: GearEntry | undefined): string | undefined => {
-    if (!e) return undefined;
-    const base = index.findBase(e.item.baseType);
-    const tag = defenceTagOf(base);
-    if (tag) return tag;
-    const keys = Object.keys(e.item.properties);
-    const parts = PROP_TAG.filter(([re]) => keys.some((k) => re.test(k))).map(([, t]) => t.replace(/_armour$/, ""));
-    return parts.length ? [...parts].sort((a, b) => ["str", "dex", "int"].indexOf(a) - ["str", "dex", "int"].indexOf(b)).join("_") + "_armour" : undefined;
-  };
-  if (slot !== "ring") {
-    const own = tagOfEntry(profile.gear[slot]);
-    if (own && DEFENCE_LABEL[own]) return { tag: own, from: `your ${SLOT_LABELS[slot].toLowerCase()}` };
-  }
-  const counts = new Map<string, number>();
-  for (const s of ["bodyArmour", "helmet", "gloves", "boots"] as const) {
-    if (s === slot) continue;
-    const tag = tagOfEntry(profile.gear[s]);
-    if (tag && DEFENCE_LABEL[tag]) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-  }
-  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-  if (best) return { tag: best[0], from: "your other armour" };
-  return undefined;
+/** The data's category for an item: its base type's, else the one its item class names. */
+function classOfItem(index: GameDataIndex, item: ParsedItem): string | undefined {
+  return index.findBase(item.baseType)?.itemClass ?? dataClassOf(index, item.itemClass);
+}
+
+/** Armour, evasion, energy shield or a mix, from the baseline item's base type (or its defence properties when the base is unknown). */
+function defenceFor(index: GameDataIndex, baseline: Baseline): Defence | undefined {
+  const tag = defenceTagOf(index.findBase(baseline.item.baseType));
+  if (tag) return { tag, from: baseline.label };
+  const keys = Object.keys(baseline.item.properties);
+  const parts = PROP_TAG.filter(([re]) => keys.some((k) => re.test(k))).map(([, t]) => t.replace(/_armour$/, ""));
+  if (!parts.length) return undefined;
+  const found = [...parts].sort((a, b) => ["str", "dex", "int"].indexOf(a) - ["str", "dex", "int"].indexOf(b)).join("_") + "_armour";
+  return DEFENCE_LABEL[found] ? { tag: found, from: baseline.label } : undefined;
 }
 
 const ARMOUR_CLASSES = new Set(["Helmet", "Body Armour", "Gloves", "Boots"]);
 
-// ---------- the player's own item ----------
+// ---------- the baseline item ----------
 
-interface Own {
-  value: number;
-  slot?: string;
-}
-
-/** The value of one stat on a recorded item: explicit modifiers only, added together. Undefined when the line has no number. */
-function ownValue(entry: GearEntry, key: string): number {
+/** The value of one stat on the baseline item: explicit modifiers only, added together. 0 when it has none. */
+function ownValue(item: ParsedItem, key: string): number {
   let total = 0;
-  for (const m of entry.item.mods) {
+  for (const m of item.mods) {
     if (m.unrevealed || m.kind === "implicit" || m.kind === "rune" || m.kind === "enchant") continue;
     for (const line of [m.text, ...(m.extraLines ?? [])]) {
       if (templateOf(line) !== key) continue;
@@ -140,16 +151,6 @@ function ownValue(entry: GearEntry, key: string): number {
     }
   }
   return total;
-}
-
-/** The weakest recorded item among the slots this category goes in, for one stat: the one the new item would replace. */
-function ownFor(profile: Profile | undefined, slots: SlotId[], key: string): Own | undefined {
-  if (!profile) return undefined;
-  const recorded = slots.map((s) => ({ s, e: profile.gear[s] }));
-  if (!recorded.some((r) => r.e)) return undefined;
-  const values = recorded.map((r) => ({ slot: r.s, value: r.e ? ownValue(r.e, key) : 0 }));
-  const weakest = values.sort((a, b) => a.value - b.value)[0]!;
-  return { value: weakest.value, ...(slots.length > 1 ? { slot: SLOT_LABELS[weakest.slot] } : {}) };
 }
 
 // ---------- the plan ----------
@@ -209,26 +210,29 @@ function pseudoFor(rows: MarketRow[]): MarketPseudo | undefined {
   return { text: "total Elemental Resistance", min: round(parts.reduce((s, r) => s + r.min, 0)) };
 }
 
-export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; profile?: Profile }): MarketPlan | { error: string } {
-  const { index, profile } = ctx;
-  const slot = resolveSlot(req.slot);
-  const level = profile?.character?.level;
+export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; level?: number; baseline?: Baseline }): MarketPlan | { error: string } {
+  const { index, level, baseline } = ctx;
+  const named = req.slot?.trim() ?? "";
+  const slot = named ? resolveSlot(named) : undefined;
+  const baseClass = baseline && classOfItem(index, baseline.item);
   let dataClass = slot ? SLOT_CLASS[slot] : undefined;
-  const slots: SlotId[] = slot === "ring" ? ["ring1", "ring2"] : slot ? [slot] : [];
-  if (!slot) {
-    const byClass = dataClassOf(index, req.slot);
-    if (!byClass) return { error: `Unknown slot "${req.slot}". Use helmet, body armour, gloves, boots, amulet, ring, belt, weapon1, weapon2, offhand1 or offhand2.` };
+  if (named && !slot) {
+    const byClass = dataClassOf(index, named);
+    if (!byClass) return { error: `Unknown slot "${named}". Use helmet, body armour, gloves, boots, amulet, ring, belt, weapon or offhand, or leave it out when an item is attached.` };
     dataClass = byClass;
   }
   if (!dataClass) {
-    // A weapon or off-hand: its class is the recorded item's, or the one the model names.
-    const recorded = slots.map((s) => profile?.gear[s]).find(Boolean);
-    const fromItem = recorded && index.findBase(recorded.item.baseType)?.itemClass;
-    dataClass = fromItem || (req.itemClass ? dataClassOf(index, req.itemClass) : undefined);
+    // A weapon or off-hand, or no slot at all: the class the model names, else the attached item's when it is that kind of item.
+    const kind = slot === "weapon" ? WEAPON : slot === "offhand" ? OFFHAND : undefined;
+    const fromBaseline = baseClass && baseline && (!kind || kind.test(baseline.item.itemClass)) ? baseClass : undefined;
+    dataClass = (req.itemClass ? dataClassOf(index, req.itemClass) : undefined) ?? fromBaseline;
     if (!dataClass) {
-      return { error: `Nothing is recorded in ${slot ? SLOT_LABELS[slot as SlotId] : req.slot}, so say which kind of item it is with item_class. One of: ${marketClasses(index).join(", ")}.` };
+      const what = slot ? SLOT_LABELS[slot].toLowerCase() : "item";
+      return { error: `${baseline ? `The attached item doesn't say what kind of ${what} to look for.` : "No item is attached."} Say which kind of ${what} with item_class, or ask the player to hover the one to replace. One of: ${marketClasses(index).join(", ")}.` };
     }
   }
+  // The attached item is only a baseline when it is the kind of item being looked for.
+  const fits = baseline && baseClass === dataClass ? baseline : undefined;
 
   // Runeforged bases are special drops, not what the Market sells by the dozen.
   const classBases = index.data.bases.filter((b) => b.itemClass === dataClass && !b.tags.includes("runeforged"));
@@ -239,9 +243,9 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; prof
   let defence: Defence | undefined;
   let bases = classBases;
   if (ARMOUR_CLASSES.has(dataClass)) {
-    defence = defenceFor(index, profile, slot ?? "ring");
+    defence = fits && defenceFor(index, fits);
     if (defence) bases = classBases.filter((b) => b.tags.includes(defence!.tag));
-    else notes.push("No armour recorded, so the base type isn't chosen: these minimums hold for any base.");
+    else notes.push("No item to take the base type from, so it isn't chosen: these minimums hold for any base.");
   }
   if (level !== undefined && hasLevelReq) {
     const wearable = bases.filter((b) => b.requirements.level <= level);
@@ -273,15 +277,16 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; prof
   // Every filter has to match at once, so the search starts with two: four strong rolls on one item are rare and expensive.
   const mustCount = Math.min(2, entries.length);
   const rows: MarketRow[] = entries.map((e, i) => {
-    const own = ownFor(profile, slots, e.key);
-    const m = minimumFor(e, own?.value);
-    return { text: e.text, ...pick(m), need: i < mustCount ? "must" : "nice", ...(own ? { current: round(own.value), ...(own.slot ? { currentSlot: own.slot } : {}) } : {}) };
+    const own = fits ? ownValue(fits.item, e.key) : undefined;
+    const m = minimumFor(e, own);
+    return { text: e.text, ...pick(m), need: i < mustCount ? "must" : "nice", ...(own !== undefined ? { current: round(own) } : {}) };
   });
-  if (slots.length && !slots.some((s) => profile?.gear[s])) notes.push(`Nothing recorded in ${slots.length > 1 ? "these slots" : SLOT_LABELS[slots[0]!].toLowerCase()}, so there is nothing to compare with.`);
-  if (rows.some((r) => r.basis === "capped")) notes.push("Where yours is already at the top for your level, the minimum is its own value.");
+  if (!baseline) notes.push("No item is attached, so there is nothing to compare with: these minimums are a starting point.");
+  else if (!fits) notes.push(`The attached item is a ${baseClass ?? baseline.item.itemClass}, not a ${dataClass}, so there is nothing to compare with.`);
+  if (rows.some((r) => r.basis === "capped")) notes.push(`Where ${fits!.label} is already at the top for your level, the minimum is its own value.`);
 
   const maxPrice = req.budget && req.budget.amount > 0 && req.budget.currency.trim() ? `${req.budget.amount} ${req.budget.currency.trim()}` : undefined;
-  const label = slot && slot !== "ring" ? SLOT_LABELS[slot] : slot === "ring" ? "Ring" : dataClass;
+  const label = slot && SLOT_CLASS[slot] ? SLOT_LABELS[slot] : dataClass;
   const card: MarketCardData = {
     type: "market",
     slot: label,
@@ -290,6 +295,7 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; prof
     ...(level !== undefined && hasLevelReq ? { maxLevel: level } : {}),
     ...(defence ? { base: { label: DEFENCE_LABEL[defence.tag]!, from: defence.from } } : {}),
     ...(maxPrice ? { maxPrice } : {}),
+    ...(fits ? { baseline: fits.label } : {}),
     rows,
     ...(pseudoFor(rows) ? { pseudo: pseudoFor(rows) } : {}),
     loosen: loosenSteps(rows, entries, maxPrice),
@@ -312,8 +318,9 @@ export function marketFacts(plan: MarketPlan, id: string): string {
   out.push(`Market filters for ${c.slot} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. Don't repeat its numbers.`);
   out.push(`Category: ${c.category}.${c.maxLevel !== undefined ? ` Max required level: ${c.maxLevel}.` : c.level === undefined ? " Character level unknown." : ""}${c.base ? ` Base: ${c.base.label} (from ${c.base.from}).` : ""}${c.maxPrice ? ` Max price: ${c.maxPrice} (the player's own figure; the app doesn't know any price).` : ""}`);
   for (const r of c.rows) {
-    const cur = r.current !== undefined ? `; ${r.currentSlot ? `${r.currentSlot} has` : "yours has"} ${r.current === 0 ? "none" : r.current}` : "";
-    const why = r.basis === "capped" ? " (yours is already at the top for their level)" : r.basis === "yours" ? " (one above yours)" : ` (T${r.tier} of ${r.tierCount}, up to ${r.top})`;
+    const own = c.baseline ?? "yours";
+    const cur = r.current !== undefined ? `; ${own} has ${r.current === 0 ? "none" : r.current}` : "";
+    const why = r.basis === "capped" ? ` (${own} is already at the top for their level)` : r.basis === "yours" ? ` (one above ${own})` : ` (T${r.tier} of ${r.tierCount}, up to ${r.top})`;
     out.push(`- ${r.text}: min ${r.min}${why}, ${r.need === "must" ? "start with this" : "add only if there are too many results"}${cur}`);
   }
   if (c.pseudo) out.push(`Pseudo total: "${c.pseudo.text}" min ${c.pseudo.min} (the Market's wording isn't verified; the card says so).`);

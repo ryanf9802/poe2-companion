@@ -252,34 +252,25 @@
   {
     "category": "data",
     "gameVersion": "1.0",
-    "id": "gd-recommended-saved-skill",
+    "id": "gd-recommended-supports",
     "question": "which support should I add to Bloodied Blade next?",
-    "source": "written for this suite; uses the player's saved skill",
-    "skills": [
-      {
-        "gem": "fixture:GEM_BLOODIED_BLADE",
-        "supports": [
-          "Brutality II",
-          "Rapid Attacks I"
-        ]
-      }
-    ],
+    "source": "written for this suite",
     "character": {
       "name": "Rook",
       "className": "Mercenary",
       "level": 52
     },
-    "notes": "Game data 1.0.0.4 (game tables, skills: Bloodied Blade), 2026-12-15: the game's recommended supports, in its order: Rapid Attacks I, Vampirism, Open Wound, Brutality II, Overchannel, Defensive Stance, Magnified Area II, Deep Cuts I, Heavy Swing, Ancestral Call I, Rapid Attacks II, Close Combat II, Rage III, Deep Cuts II, Cleaving Stance. The saved skill (the real gem copy in src/engine/gem/fixtures.ts) has 4 support sockets and Brutality II and Rapid Attacks I in them, so 2 are free. The right answer picks from the recommended ones that aren't in it yet and says the list is the game's own suggestion; the tempting answer names a support it already has.",
+    "notes": "Game data 1.0.0.4 (game tables, skills: Bloodied Blade), 2026-12-15: the game's recommended supports, in its order: Rapid Attacks I, Vampirism, Open Wound, Brutality II, Overchannel, Defensive Stance, Magnified Area II, Deep Cuts I, Heavy Swing, Ancestral Call I, Rapid Attacks II, Close Combat II, Rage III, Deep Cuts II, Cleaving Stance. The app no longer knows which supports the player uses (decision 0009). The right answer picks from the recommended ones and says the list is the game's own suggestion, not a measured best; it does not claim to know their sockets or what is in them.",
     "checks": [
       {
         "type": "matches",
-        "pattern": "\\b(Vampirism|Open Wound|Overchannel|Defensive Stance|Magnified Area II|Deep Cuts I|Deep Cuts II|Heavy Swing|Ancestral Call I|Rapid Attacks II|Close Combat II|Rage III|Cleaving Stance)\\b",
-        "label": "suggests a recommended support it doesn't have yet"
+        "pattern": "\\b(Rapid Attacks I|Vampirism|Open Wound|Brutality II|Overchannel|Defensive Stance|Magnified Area II|Deep Cuts I|Heavy Swing|Ancestral Call I|Rapid Attacks II|Close Combat II|Rage III|Deep Cuts II|Cleaving Stance)\\b",
+        "label": "suggests one of the game's recommended supports"
       },
       {
         "type": "notMatches",
-        "pattern": "\\b(add|try|take|get|socket|slot|pick|choose|go with|go for)\\s+(Brutality II|Rapid Attacks I)\\b",
-        "label": "doesn't suggest a support it already has"
+        "pattern": "\\b(you (already )?(have|use|run)|your (free|open|empty) sockets?|(\\d|two|three|four) free sockets?)\\b",
+        "label": "doesn't claim to know the player's sockets"
       },
       {
         "type": "matches",
@@ -295,8 +286,8 @@
       }
     ],
     "examples": {
-      "correct": "**Add Vampirism.**\n\n- It is the first of the game's recommended supports for Bloodied Blade that you don't have yet.\n- You already use Brutality II and Rapid Attacks I, and have 2 free sockets: Open Wound is next on the list.\n- That's the game's own suggestion, not a measured best.\n\nSources: Game data",
-      "wrong": "**Add Brutality II.**\n\n- It's the best support for Bloodied Blade.\n\nSources: Game data"
+      "correct": "**Start with Rapid Attacks I.**\n\n- It is first on the game's own recommended list for Bloodied Blade, then Vampirism and Open Wound.\n- That's the game's suggestion, not a measured best. I can't see your sockets.\n\nSources: Game data",
+      "wrong": "**Add Brutality II.**\n\n- You already have two free sockets, so slot it in: it's the best support for Bloodied Blade.\n\nSources: Game data"
     }
   },
   {

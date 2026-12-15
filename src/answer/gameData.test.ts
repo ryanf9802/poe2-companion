@@ -4,8 +4,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GameTablesFile } from "../engine/data/tables";
 import { GameTables } from "../engine/data/tablesQuery";
-import { GEM_BLOODIED_BLADE } from "../engine/gem/fixtures";
-import { addSupport, emptyProfile, saveSkill } from "../engine/profile";
 import mini from "../engine/testdata/mini-game-tables.json";
 import { splitSources } from "../engine/wiki/lookup";
 import { gameDataContextFor, loadGameTables } from "./knowledge";
@@ -65,16 +63,6 @@ describe("running the game data tool", () => {
     await expect(run({ id: "1", name: "list_table_fields", input: { table: "skill_gems" } })).rejects.toThrow(/table "skills"/);
     expect(await run({ id: "1", name: "query_wiki_table", input: { table: "passive_skills", fields: "name" } })).toBe("wiki rows");
     expect(await makeToolRunner({ wiki, rates })({ id: "1", name: "query_wiki_table", input: { table: "areas", fields: "name" } })).toBe("wiki rows");
-  });
-
-  it("says what the player has saved of a skill and which recommended supports are left", async () => {
-    let profile = saveSkill(emptyProfile(), GEM_BLOODIED_BLADE, 1).profile;
-    profile = addSupport(profile, "Bloodied Blade", "Brutality II", 1);
-    const withProfile = makeToolRunner({ wiki, rates, tables, profile: () => profile });
-    const text = await withProfile({ id: "1", name: "query_game_data", input: { table: "skills", name: "bloodied blade" } });
-    expect(text).toContain("The player's saved Bloodied Blade: 4 support sockets, 1 used (Brutality II), 3 free.");
-    expect(text).toMatch(/Recommended and not in it yet: Rapid Attacks I, Vampirism, Open Wound, Overchannel/);
-    expect(await call({ table: "skills", name: "bloodied blade" })).not.toContain("saved");
   });
 });
 

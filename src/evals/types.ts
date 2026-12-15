@@ -1,5 +1,4 @@
 import type { RecordedTrade } from "../engine/trade/recorded";
-import type { SlotId } from "../engine/profile";
 
 export const CATEGORIES = ["item", "mechanics", "build", "currency", "data", "meta"] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -71,12 +70,8 @@ export interface EvalCase {
   source: string;
   /** Item text in the game's copy format, or "fixture:NAME" for a sample from src/engine/item/fixtures.ts. */
   item?: string;
-  /** Saved gear by slot, same formats. */
-  gear?: Partial<Record<SlotId, string>>;
   /** The player's one-line build. */
   build?: string;
-  /** Skills the player saved: the gem as copied in game (or "fixture:GEM_NAME" from src/engine/gem/fixtures.ts) and the supports in its sockets, by name. */
-  skills?: { gem: string; supports?: string[] }[];
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */

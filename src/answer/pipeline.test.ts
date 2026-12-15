@@ -7,9 +7,8 @@ import { GameDataIndex } from "../engine/data/gamedata";
 import type { GameData } from "../engine/data/types";
 import { RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
 import { parseItem } from "../engine/item/parse";
-import { createProfile, setSlot } from "../engine/profile";
 import mini from "../engine/testdata/mini-game-data.json";
-import { analyzeText, comparisonFacts, gearSlotIds, itemTerms, makeRefLookup } from "./context";
+import { itemTerms, makeRefLookup } from "./context";
 import { appendCost, readCosts } from "./costLog";
 import { makeRecord } from "./cost";
 import { AnswerError, answer, finishAnswer } from "./pipeline";
@@ -22,11 +21,10 @@ const index = new GameDataIndex(mini as GameData);
 
 describe("buildMessages", () => {
   it("puts the engine's facts and the question in one message, with this turn's wiki excerpts", () => {
-    const [m] = buildMessages({ facts: "Item: X", history: [], question: "is it good", wiki: "excerpt", slotIds: ["weapon1"], compatNote: "App status: ok" });
+    const [m] = buildMessages({ facts: "Item: X", history: [], question: "is it good", wiki: "excerpt", compatNote: "App status: ok" });
     expect(m).toMatchObject({ role: "user" });
     const text = (m as { text: string }).text;
     expect(text).toContain("<facts>\nItem: X\n</facts>");
-    expect(text).toContain("Slot ids that hold recorded gear (refs for components): weapon1.");
     expect(text).toMatch(/App status: ok\n\nExcerpts from poe2wiki.net[\s\S]*<wiki>\nexcerpt\n<\/wiki>\n\nQuestion: is it good$/);
   });
 
@@ -46,15 +44,14 @@ describe("buildMessages", () => {
 
 describe("finishAnswer", () => {
   const sword = analyzeItem(parseItem(RARE_SWORD_ADVANCED), index);
-  const worn = setSlot(createProfile("Me", "Duelist", 40), "weapon1", RARE_SWORD_SIMPLE, Date.now());
-  const refLookup = makeRefLookup({ report: sword, profile: worn, index });
+  const refLookup = makeRefLookup({ report: sword });
 
   it("splits the sources line and resolves components", () => {
-    const f = finishAnswer("**Yes.**\n\n[[compare:hovered,weapon1]]\n\n- gain\n\nSources: Waypoint; Data: areas", refLookup);
+    const f = finishAnswer("**Yes.**\n\n[[item:hovered]]\n\n- gain\n\nSources: Waypoint; Data: areas", refLookup);
     expect(f.text).not.toContain("Sources");
     expect(f.sources.map((s) => s.title)).toEqual(["Waypoint", "Data: areas"]);
-    expect(Object.keys(f.components)).toEqual(["compare:hovered,weapon1"]);
-    expect(f.components["compare:hovered,weapon1"]).toMatchObject({ type: "compare" });
+    expect(Object.keys(f.components)).toEqual(["item:hovered"]);
+    expect(f.components["item:hovered"]).toMatchObject({ type: "item" });
   });
 
   it("drops components it can't resolve and says why", () => {
@@ -76,7 +73,7 @@ describe("answer", () => {
     const r = await answer({
       provider,
       run: async () => "wiki text",
-      refLookup: makeRefLookup({ report: sword, profile: undefined, index }),
+      refLookup: makeRefLookup({ report: sword }),
       facts: "F",
       history: [],
       question: "q",
@@ -110,12 +107,12 @@ describe("item context", () => {
     expect(itemTerms(undefined)).toEqual([]);
   });
 
-  it("compares the hovered item with what is worn, but not with itself", () => {
-    const profile = setSlot(createProfile("Me", "Duelist", 40), "weapon1", RARE_SWORD_SIMPLE, Date.now());
-    const report = analyzeText(RARE_SWORD_ADVANCED, index);
-    expect(comparisonFacts(profile, report, RARE_SWORD_ADVANCED, index)).toMatch(/Morbid Saw .* against Morbid Saw/);
-    expect(comparisonFacts(profile, analyzeText(RARE_SWORD_SIMPLE, index), RARE_SWORD_SIMPLE, index)).toBeUndefined();
-    expect(gearSlotIds(profile)).toEqual(["weapon1"]);
+  it("knows only the hovered item as a ref", () => {
+    const report = analyzeItem(parseItem(RARE_SWORD_ADVANCED), index);
+    const lookup = makeRefLookup({ report });
+    expect(lookup("hovered")).toMatchObject({ label: "This" });
+    expect(lookup("weapon1")).toBeUndefined();
+    expect(makeRefLookup({ report: undefined })("hovered")).toBeUndefined();
   });
 });
 

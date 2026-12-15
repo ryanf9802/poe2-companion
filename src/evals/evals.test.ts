@@ -8,7 +8,7 @@ import type { GameTablesFile } from "../engine/data/tables";
 import { GameTables } from "../engine/data/tablesQuery";
 import miniTables from "../engine/testdata/mini-game-tables.json";
 import type { GameData } from "../engine/data/types";
-import { RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
+import { RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
 import mini from "../engine/testdata/mini-game-data.json";
 import { resolveModel } from "../answer/models";
 import { CaseError, loadCases, selectCases, usesWeb, validateCase, versionFits } from "./cases";
@@ -57,8 +57,7 @@ describe("case files", () => {
     expect(() => validateCase({ ...base(), checks: [{ type: "numberInRange", min: 1 }] }, "f.json")).toThrow(/needs "max"/);
     expect(() => validateCase({ ...base(), checks: [{ type: "wat" }] }, "f.json")).toThrow(/unknown check type/);
     expect(() => validateCase({ ...base(), item: "fixture:NOPE" }, "f.json")).toThrow(/unknown fixture/);
-    expect(() => validateCase({ ...base(), gear: { hat: "x" } }, "f.json")).toThrow(/unknown gear slot/);
-    expect(() => validateCase({ ...base(), checks: [{ type: "matches", pattern: "(" }] }, "f.json")).toThrow(CaseError);
+        expect(() => validateCase({ ...base(), checks: [{ type: "matches", pattern: "(" }] }, "f.json")).toThrow(CaseError);
   });
 
   it("selects by id, category and prefix", () => {
@@ -111,9 +110,9 @@ describe("checks", () => {
     expect(missing).toMatchObject({ ok: false, detail: expect.stringMatching(/no item/) });
   });
 
-  it("the verdict must agree with the engine's comparison", async () => {
-    const c = base({ item: RARE_SWORD_ADVANCED, gear: { weapon1: RARE_SWORD_SIMPLE } });
-    const spec: CheckSpec = { type: "verdictDirection", value: "compare:DPS:diff" };
+  it("the verdict must agree with the engine's number", async () => {
+    const c = base({ item: RARE_SWORD_SIMPLE });
+    const spec: CheckSpec = { type: "verdictDirection", value: "bestUpgrade" };
     expect((await check(spec, subject({ text: "**Yes: better.**" }), {}, c)).ok).toBe(true);
     expect((await check(spec, subject({ text: "**No, worse.**" }), {}, c)).ok).toBe(false);
   });
@@ -276,12 +275,11 @@ describe("runner", () => {
   });
 
   it("builds the same context the app does, and a judge's grade is kept apart", async () => {
-    const c = base({ item: "fixture:RARE_SWORD_ADVANCED", gear: { weapon1: "fixture:RARE_SWORD_SIMPLE" }, checks: [{ type: "judge", rubric: "r" }, { type: "contains", text: "yes" }] });
+    const c = base({ item: "fixture:RARE_SWORD_ADVANCED", checks: [{ type: "judge", rubric: "r" }, { type: "contains", text: "yes" }] });
     let seen = "";
     const judge = { grade: async () => ({ pass: true, reason: "ok" }), usage: () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 }), cost: () => 0.002 };
     const run = await runEvals(config({ cases: [c], judge, makeProvider: () => new ScriptedProvider((req) => ((seen = JSON.stringify(req.messages)), { text: "**Yes.**" })) }));
-    expect(seen).toContain("<comparison>");
-    expect(seen).toContain("Slot ids that hold recorded gear");
+    expect(seen).toContain("Facts from the app's engine");
     const a = run.attempts[0]!;
     expect(a.passed).toBe(true);
     expect(a.checks.find((k) => k.kind === "judge")).toMatchObject({ ok: true, scored: false });
@@ -399,7 +397,7 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
     expect(await passes("gd-count-support-gems", "About 700 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-kalguur-limit", "You can use four Kalguuran support gems at level 50 (five from level 65).\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-conflict-cooldown-recovery-ii", "Supported skills recover cooldowns 40 percent faster, i.e. 40% increased rate.\n\nSources: Game data")).toBe(true);
-    expect(await passes("gd-recommended-saved-skill", "I'd go for Open Wound: the game recommends it for Bloodied Blade and it isn't in your sockets yet (you have Brutality II and Rapid Attacks I).\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-recommended-supports", "I'd go for Open Wound: the game recommends it for Bloodied Blade, though I can't see what is in your sockets.\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-act6-waypoint-names", "Eight: All That Remains (town), Corrupted Expanse, Asala\u2019s Dream, Doryani\u2019s Dream, Tavakai\u2019s Dream, Oriana\u2019s Dream, Domain of the Beast and Nexus of Nightmare.\n\nSources: Game data")).toBe(true);
     expect(await passes("reason-ilvl-best-available", "Attack speed (T8 to T7).\n\nThe phys mods need item level 33.")).toBe(true);
     expect(await passes("multi-three-way-tie", "Trinity and Rhoa Mount are level at 100 Spirit each; Wolf Pack is 60.\n\nSources: Trinity; Rhoa Mount; Wolf Pack")).toBe(true);
@@ -621,7 +619,7 @@ describe("how often each case passes", () => {
   });
 });
 
-describe("game data values and saved skills in cases", () => {
+describe("game data values in cases", () => {
   const ctx = (c: EvalCase) => ({ context: buildCaseContext(c, index), tables, gameVersion: "1.0.0.4", rate: async () => 1 });
 
   it("computes counts and fields from the tables at run time", async () => {
@@ -645,15 +643,6 @@ describe("game data values and saved skills in cases", () => {
     const wrong = await run("**98.**");
     expect(wrong.ok).toBe(false);
     expect(wrong.detail).toContain("101 or 96");
-  });
-
-  it("saves a case's skills with their supports, so the model's character block shows the free sockets", () => {
-    const c = base({ skills: [{ gem: "fixture:GEM_BLOODIED_BLADE", supports: ["Brutality II", "Rapid Attacks I"] }] });
-    const built = buildCaseContext(c, index);
-    expect(built.character).toContain("Bloodied Blade");
-    expect(built.character).toContain("supports Brutality II, Rapid Attacks I, 2 free support sockets");
-    expect(() => validateCase({ ...base(), skills: [{ gem: "fixture:NOPE" }] }, "f.json")).toThrow(/unknown gem fixture/);
-    expect(() => validateCase({ ...base(), skills: "Spark" }, "f.json")).toThrow(/"skills" must be a list/);
   });
 
   it("a Game data source counts as read when the first search had it or the tool was used", async () => {

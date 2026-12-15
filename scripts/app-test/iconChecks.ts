@@ -1,10 +1,10 @@
 // App test checks for the companion icon and for where the panel opens from it. Called once from run.ts with its helpers.
 // The icon is driven through its own page with synthetic pointer events (never real mouse input), over the simulated desktop.
 import path from "node:path";
-import { MAGIC_RING, RARE_SWORD_ADVANCED } from "../../src/engine/item/fixtures";
+import { RARE_SWORD_ADVANCED } from "../../src/engine/item/fixtures";
 
 interface Rect { x: number; y: number; width: number; height: number }
-interface PanelLook { open: boolean; recording: boolean; active: string; text: string; bounds: Rect; workArea: Rect }
+interface PanelLook { open: boolean; active: string; text: string; bounds: Rect; workArea: Rect }
 interface IconLook { state: string; open: boolean; visible: boolean; opacity: number; bounds: Rect; workArea: Rect; problem: boolean }
 
 export interface IconTestContext {
@@ -147,16 +147,6 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
   await sleep(500);
   check("opening the panel clears it", (await icon()).state !== "problem", await icon());
 
-  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
-  await press();
-  await click("#qGear");
-  await sleep(500);
-  i = await icon();
-  check("the gear screen (recording) shows on the icon", i.state === "recording" && (await look()).recording, i);
-  await shot("recording");
-  await send("escape");
-  await sleep(500);
-  check("and clears when it ends", (await icon()).state !== "recording", await icon());
   await send("clickGame");
   await sleep(4500);
 

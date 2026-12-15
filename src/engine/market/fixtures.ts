@@ -17,10 +17,15 @@ export const DATA: GameData = {
     base("Steel Hat", "Helmet", ["str_armour", "helmet", "armour", "default"], 50),
     base("Hide Cap", "Helmet", ["dex_armour", "helmet", "armour", "default"], 1),
     base("Ring", "Ring", ["ring", "default"], 0),
+    base("Rusted Blade", "Two Hand Sword", ["weapon", "two_hand_sword", "default"], 1),
+    base("Short Bow", "Bow", ["weapon", "bow", "default"], 1),
   ],
   mods: [
     // life: rolls on armour helmets and rings; ten per tier so the numbers are easy to read
     ...ladder("Life", "prefix", (lo) => `+(${lo}-${lo + 9}) to maximum Life`, [[1, 10], [20, 30], [40, 50], [60, 70], [80, 90]], [["armour", 1], ["ring", 1]]),
+    // weapons: swords and bows both roll physical damage, only bows roll the bow stat
+    ...ladder("PhysDamage", "prefix", (lo) => `(${lo}-${lo + 9})% increased Physical Damage`, [[1, 10], [30, 40], [60, 70]], [["weapon", 1]]),
+    mod("BowSpeed1", "BowSpeed", "suffix", 1, "(5-8)% increased Attack Speed with Bows", [["bow", 1], ["default", 0]]),
     // fire resistance
     ...ladder("FireRes", "suffix", (lo) => `+(${lo}-${lo + 4})% to Fire Resistance`, [[1, 5], [20, 15], [40, 25], [60, 35]], [["armour", 1], ["ring", 1]]),
     // a hybrid with the same life line must not set the ladder

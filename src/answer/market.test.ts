@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { index, HELMET_TEXT } from "../engine/market/fixtures";
 import type { MarketCardData } from "../engine/market";
-import { createProfile, setSlot } from "../engine/profile";
 import { answer, finishAnswer, withoutFilterAdvice } from "./pipeline";
 import { systemPromptFor } from "./prompt";
 import { ScriptedProvider } from "./providers/scripted";
@@ -10,14 +9,15 @@ import { analyzeItem } from "../engine/analyze";
 import { parseItem } from "../engine/item/parse";
 import { PRICE_CURRENCY, PRICE_HELM, PRICE_MAGIC, PRICE_QUEST, PRICE_UNIQUE, priceIndex } from "../engine/market/pricefixtures";
 
-const profile = setSlot(createProfile("Me", "Duelist", 64), "helmet", HELMET_TEXT(66, 10), 0);
-const backend = () => ({ index, profile: () => profile, cards: new Map<string, MarketCardData>() });
+const attached = analyzeItem(parseItem(HELMET_TEXT(66, 10)), index);
+/** A Duelist at level 64 with a helmet hovered. */
+const backend = (hovered: typeof attached | null = attached) => ({ index, level: () => 64, hovered: () => hovered ?? undefined, cards: new Map<string, MarketCardData>() });
 
 describe("the market_filters tool", () => {
   it("is offered only when the modifier data is loaded", () => {
     expect(toolsFor(true).map((t) => t.name)).not.toContain("market_filters");
     expect(toolsFor(true, true).map((t) => t.name)).toContain("market_filters");
-    expect(MARKET_TOOL.parameters.required).toEqual(["slot"]);
+    expect(MARKET_TOOL.parameters.required).toEqual([]);
   });
 
   it("keeps a card for the marker and returns the facts with the stats that can roll", () => {
@@ -31,9 +31,21 @@ describe("the market_filters tool", () => {
   });
 
   it("tells the model what was wrong, so it can correct itself", () => {
-    expect(() => runMarketTool(backend(), {})).toThrow(/slot/);
+    expect(() => runMarketTool(backend(null), {})).toThrow(/No item is attached/);
     expect(() => runMarketTool(backend(), { slot: "weapon1" })).toThrow(/item_class/);
     expect(runMarketTool(backend(), { slot: "helmet", stats: ["movement speed"] })).toMatch(/Not used: "movement speed" matches no stat/);
+  });
+
+  it("needs no slot when an item is attached: its kind is searched, and the card compares with it", () => {
+    const b = backend();
+    const text = runMarketTool(b, { stats: ["life"] });
+    expect(text).toContain("Market filters for Helmet");
+    expect(text).toContain("one above this item");
+    expect(b.cards.get("m1")).toMatchObject({ category: "Helmet", baseline: "this item" });
+    const sword = analyzeItem(parseItem("Item Class: Two Hand Swords\nRarity: Rare\nDoom Edge\nRusted Blade\n--------\nItem Level: 50\n--------\n42% increased Physical Damage"), index);
+    const c = backend(sword);
+    expect(runMarketTool(c, {})).toContain("Market filters for Two Hand Sword");
+    expect(c.cards.get("m1")).toMatchObject({ category: "Two Hand Sword", baseline: "this item" });
   });
 
   it("runs through the tool runner, and refuses without the data", async () => {
@@ -80,7 +92,7 @@ describe("what the answer says beside the card", () => {
 
 describe("the price_check tool", () => {
   const report = (text: string) => analyzeItem(parseItem(text), priceIndex);
-  const pb = (text?: string) => ({ index: priceIndex, profile: () => undefined, cards: new Map<string, MarketCardData>(), hovered: () => (text ? report(text) : undefined) });
+  const pb = (text?: string) => ({ index: priceIndex, cards: new Map<string, MarketCardData>(), hovered: () => (text ? report(text) : undefined) });
 
   it("is offered with the market tool, and takes no input", () => {
     expect(toolsFor(true).map((t) => t.name)).not.toContain("price_check");

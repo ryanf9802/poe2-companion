@@ -336,19 +336,6 @@ describe("GameTables", () => {
     expect(text).toContain("Don't count the rows shown");
     expect(text.length).toBeLessThan(7500);
   });
-
-  it("adds the player's saved supports to a skill lookup, from the game's own recommendations", () => {
-    const text = tables.query(
-      { table: "skills", name: "Bloodied Blade" },
-      { savedSkill: (n) => (n === "Bloodied Blade" ? { name: n, sockets: 4, supports: ["Brutality II", "Rapid Attacks I", "Homemade Support"] } : undefined) },
-    );
-    expect(text).toContain("4 support sockets, 3 used (Brutality II, Rapid Attacks I, Homemade Support), 1 free");
-    expect(text).toContain("already in it: Rapid Attacks I, Brutality II");
-    expect(text).toMatch(/Recommended and not in it yet: Vampirism, Open Wound, Overchannel/);
-    expect(text).toContain("In it but not in the game's list: Homemade Support");
-    expect(text).toContain("not a measured best");
-    expect(tables.query({ table: "skills", name: "Bloodied Blade" })).not.toContain("saved");
-  });
 });
 
 describe("the first search", () => {
