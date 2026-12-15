@@ -24,11 +24,15 @@ export const GLUT_MIN_TOTAL = 100;
 export const GLUT_FLOOR = 1.1;
 /** ...at least this share of the fetched listings at the floor... */
 export const GLUT_AT_FLOOR = 0.8;
-/** ...and at least this share of those, whose age is known, listed longer ago than this many hours... */
+/** ...and, below GLUT_CROWD listings, at least this share of those, whose age is known, listed longer ago than this many hours... */
 export const GLUT_OLD_HOURS = 24;
 export const GLUT_OLD_SHARE = 0.5;
 /** ...with at least this many such listings on a known age, or a few lucky ones could decide it. */
 export const GLUT_MIN_AGED = 4;
+/** From this many similar listings, bunching at the floor is enough: with that many equal or better items there, age isn't needed. */
+export const GLUT_CROWD = 1000;
+/** The site stops counting here: a total at or above it reads "over 10,000". */
+export const SITE_CAP = 10000;
 
 /** Items dumped at the lowest price and left unsold: what the floor listings look like. */
 export interface Glut {
@@ -37,6 +41,8 @@ export interface Glut {
   cheapest: number;
   /** The site's count of similar listings. */
   total: number;
+  /** Most of the floor listings have been up for over a day. */
+  old: boolean;
 }
 
 export interface Estimate {
@@ -90,15 +96,16 @@ export function roundPrice(x: number): number {
 
 /** A glut at the floor, from what a price check already fetched. Pure. See the GLUT_ constants. */
 export function findGlut(prices: Array<number | undefined>, ages: Array<number | undefined> | undefined, total: number | undefined): Glut | undefined {
-  if (!ages || total === undefined || total < GLUT_MIN_TOTAL) return undefined;
-  const rows = prices.map((p, i) => ({ p, age: ages[i] })).filter((r): r is { p: number; age: number | undefined } => r.p !== undefined && Number.isFinite(r.p) && r.p > 0);
+  if (total === undefined || total < GLUT_MIN_TOTAL) return undefined;
+  const rows = prices.map((p, i) => ({ p, age: ages?.[i] })).filter((r): r is { p: number; age: number | undefined } => r.p !== undefined && Number.isFinite(r.p) && r.p > 0);
   if (!rows.length) return undefined;
   const floor = rows.filter((r) => r.p <= GLUT_FLOOR);
   if (floor.length / rows.length < GLUT_AT_FLOOR) return undefined;
   const aged = floor.filter((r) => r.age !== undefined);
-  if (aged.length < GLUT_MIN_AGED || aged.filter((r) => r.age! > GLUT_OLD_HOURS).length / aged.length < GLUT_OLD_SHARE) return undefined;
+  const old = aged.length >= GLUT_MIN_AGED && aged.filter((r) => r.age! > GLUT_OLD_HOURS).length / aged.length >= GLUT_OLD_SHARE;
+  if (!old && total < GLUT_CROWD) return undefined;
   const ps = floor.map((r) => r.p);
-  return { top: Math.max(...ps), cheapest: Math.min(...ps), total };
+  return { top: Math.max(...ps), cheapest: Math.min(...ps), total, old };
 }
 
 /** `prices`: one entry per fetched listing, in Exalted, or undefined when it had no price or no rate. */
@@ -218,8 +225,9 @@ function showGlut(g: Glut, u: Units): Shown {
     cheapest = `${trim(c)} ${name(unit, c)}`;
     numbers.push(trim(n), trim(c));
   }
-  numbers.push(String(g.total));
-  return { headline, detail: `${g.total} similar ones are listed, the cheapest at ${cheapest}, many for over a day.`, numbers };
+  const count = g.total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : String(g.total);
+  numbers.push(String(g.total >= SITE_CAP ? SITE_CAP : g.total), "10000");
+  return { headline, detail: `${count} similar ones are listed, the cheapest at ${cheapest}${g.old ? ", many for over a day" : ""}.`, numbers };
 }
 
 export function showEstimate(e: Estimate, u: Units): Shown {

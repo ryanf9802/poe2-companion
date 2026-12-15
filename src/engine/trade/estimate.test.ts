@@ -167,51 +167,64 @@ describe("showEstimate", () => {
 
 describe("a glut at the floor", () => {
   const ten = (p: number) => Array.from({ length: 10 }, () => p);
-  // The magic flask of the live check: the cheapest ten all at 1 Exalted, listed this many hours ago.
-  const flaskAges = [57, 29, 1, 37, 41, 27, 54, 38, 10, 81];
-  const shown = (prices: number[], ages: Array<number | undefined>, total: number) => {
-    const r = estimatePrice(prices, { ages, total });
+  const shown = (prices: number[], ages: Array<number | undefined> | undefined, total: number) => {
+    const r = estimatePrice(prices, { ...(ages ? { ages } : {}), total });
     if (!r.ok) throw new Error(r.reason);
     return showEstimate(r.estimate, {});
   };
+  const WORTH = "Worth 1 Exalted at most, and it may not sell.";
+  // Real live checks: the cheapest ten, hours since each was listed.
+  const flask = [57, 29, 1, 37, 41, 27, 54, 38, 10, 81];
+  const ring = [2, 0, 31, 0, 3, 6, 21, 36, 7, 8];
+  const body = [0, 1, 51, 13, 3, 5, 3, 16, 55, 18];
+  const helmet = [4, 4, 10, 24, 2, 11, 6, 13, 50, 1];
+  const ruby = [6, 1, 54, 58, 34, 9, 62, 8, 61, 38];
 
-  it("is recognised for the flask: 1,162 listings, the cheapest ten at 1 Exalted, most of them old", () => {
-    const s = shown(ten(1), flaskAges, 1162);
-    expect(s.headline).toBe("Worth 1 Exalted at most, and it may not sell.");
+  it("flask: 1,162 listings, mostly old, says so", () => {
+    const s = shown(ten(1), flask, 1162);
+    expect(s.headline).toBe(WORTH);
     expect(s.detail).toBe("1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day.");
     expect(s.numbers).toEqual(expect.arrayContaining(["1", "1162"]));
   });
 
-  it("is recognised for the ring: 2,428 listings, all at 1 Exalted", () => {
-    expect(shown(ten(1), [30, 50, 26, 90, 5, 40, 33, 72, 100, 28], 2428).headline).toBe("Worth 1 Exalted at most, and it may not sell.");
+  it("ruby charm: 109 listings, a crowd only by age, and 6 in 10 are old", () => {
+    expect(shown(ten(1), ruby, 109).detail).toBe("109 similar ones are listed, the cheapest at 1 Exalted, many for over a day.");
   });
 
-  it("is not set off by the charm: 146 listings from 4 Exalted up", () => {
-    const s = shown([4, 4, 4.5, 5, 5, 5, 6, 6, 7, 8], flaskAges, 146);
-    expect(s.headline).toMatch(/^List it for about/);
+  it("with thousands listed the floor alone is enough, and it doesn't claim they are old", () => {
+    expect(shown(ten(1), ring, 2428)).toMatchObject({ headline: WORTH, detail: "2428 similar ones are listed, the cheapest at 1 Exalted." });
+    expect(shown(ten(1), helmet, 2825)).toMatchObject({ headline: WORTH, detail: "2825 similar ones are listed, the cheapest at 1 Exalted." });
+    expect(shown(ten(1), undefined, 2428).headline).toBe(WORTH);
   });
 
-  it("is not set off by waystones listed within the hour at 3 to 4 Exalted, even with thousands listed", () => {
-    expect(shown([3, 3, 3, 3.5, 3.5, 4, 4, 4, 4, 4], [0.1, 0.2, 0.3, 0.5, 0.2, 0.9, 0.4, 0.1, 0.6, 0.8], 5000).headline).toMatch(/^List it for about/);
+  it("body armour: one cheaper than the floor, a total at the site's cap reads 'over 10,000'", () => {
+    const s = shown([0.25, 1, 1, 1, 1, 1, 1, 1, 1, 1], body, 10000);
+    expect(s.headline).toBe(WORTH);
+    expect(s.detail).toBe("over 10,000 similar ones are listed, the cheapest at 0.25 Exalted.");
   });
 
-  it("needs a crowd, a bunch at the floor, and old listings", () => {
-    expect(shown(ten(1), flaskAges, 99).headline).toMatch(/^List it for/); // too few similar listings
-    expect(shown([1, 1, 1, 1, 1, 1, 1, 3, 3, 3], flaskAges, 1000).headline).toMatch(/^List it for/); // only 7 in 10 at the floor
-    expect(shown([1, 1, 1, 1, 1, 1, 1, 1, 3, 3], flaskAges, 1000).headline).toMatch(/^Worth/); // 8 in 10 is enough
-    expect(shown(ten(1), [1, 2, 3, 4, 5, 6, 7, 30, 8, 9], 1000).headline).toMatch(/^List it for/); // fresh listings: it is moving
-    expect(shown(ten(2), flaskAges, 1000).headline).toMatch(/^List it for/); // 2 Exalted is no floor
+  it("is not set off by the Stone Charm (146 from 4 Exalted up) or waystones (10,000 at 3 to 4 Exalted)", () => {
+    expect(shown([4, 4, 4.5, 5, 5, 5, 6, 6, 7, 8], flask, 146).headline).toMatch(/^List it for about/);
+    expect(shown([3, 3, 3, 3.5, 3.5, 4, 4, 4, 4, 4], [0.1, 0.2, 0.3, 0.5, 0.2, 0.9, 0.4, 0.1, 0.6, 0.8], 10000).headline).toMatch(/^List it for about/);
   });
 
-  it("does nothing without ages, or with too few known", () => {
-    expect(findGlut(ten(1), undefined, 1000)).toBeUndefined();
-    expect(findGlut(ten(1), ten(NaN).map(() => undefined), 1000)).toBeUndefined();
-    expect(findGlut(ten(1), [60, 60, 60, undefined, undefined, undefined, undefined, undefined, undefined, undefined], 1000)).toBeUndefined();
-    expect(findGlut(ten(1), flaskAges, undefined)).toBeUndefined();
+  it("needs a crowd, a bunch at the floor, and below 1,000 listings old ones too", () => {
+    expect(shown(ten(1), flask, 99).headline).toMatch(/^List it for/); // too few similar listings
+    expect(shown([1, 1, 1, 1, 1, 1, 1, 3, 3, 3], flask, 5000).headline).toMatch(/^List it for/); // only 7 in 10 at the floor
+    expect(shown([1, 1, 1, 1, 1, 1, 1, 1, 3, 3], flask, 5000).headline).toBe(WORTH); // 8 in 10 is enough
+    expect(shown(ten(1), ring, 999).headline).toMatch(/^List it for/); // under 1,000 and not old
+    expect(shown(ten(1), ring, 1000).headline).toBe(WORTH);
+    expect(shown(ten(2), flask, 5000).headline).toMatch(/^List it for/); // 2 Exalted is no floor
+  });
+
+  it("below 1,000 listings it needs ages, and enough of them", () => {
+    expect(findGlut(ten(1), undefined, 500)).toBeUndefined();
+    expect(findGlut(ten(1), [60, 60, 60, undefined, undefined, undefined, undefined, undefined, undefined, undefined], 500)).toBeUndefined();
+    expect(findGlut(ten(1), flask, undefined)).toBeUndefined();
   });
 
   it("reads the floor in the unit of the price", () => {
-    const r = estimatePrice(ten(0.5), { ages: flaskAges, total: 1000 });
+    const r = estimatePrice(ten(0.5), { ages: flask, total: 1000 });
     if (!r.ok) throw new Error(r.reason);
     expect(showEstimate(r.estimate, { regalInExalted: 0.25 }).headline).toBe("Worth 2 Regal Orbs at most, and it may not sell.");
     expect(showEstimate(r.estimate, {}).headline).toBe("Worth 0.5 Exalted at most, and it may not sell.");

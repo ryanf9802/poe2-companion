@@ -202,8 +202,8 @@ describe("PriceService for items searched by type or name", () => {
     const facts = estimateFacts(o).join("\n");
     expect(estimateInResult(facts)).toMatchObject({ headline: "Worth 1 Exalted at most, and it may not sell." });
     expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162"]));
-    // The same listings with no age are priced as before.
-    const plain = await service(new FakeApi([1162], ex(Array(10).fill(1))), { now: () => now }).check(HELM_CARD());
+    // Under 1,000 listings and no age: priced as before.
+    const plain = await service(new FakeApi([500], ex(Array(10).fill(1))), { now: () => now }).check(HELM_CARD());
     expect(plain.kind === "estimate" && plain.headline).toBe("List it for about 1 Exalted.");
   });
 });

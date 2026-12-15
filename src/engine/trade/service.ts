@@ -139,7 +139,7 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
     return [
       `Estimate from ${e.used} similar listings on the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}${outcome.estimate.ignoredCorruption ? ", ignoring corruption" : ""}): ${outcome.headline}`,
       `${outcome.detail}${e.bait ? ` ${e.bait} suspiciously cheap listing${e.bait === 1 ? " was" : "s were"} ignored.` : ""}`,
-      `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.glut ? " Many of the cheapest listings are old and unsold: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
+      `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];
   }
   if (outcome.kind === "none") return [`No price: ${outcome.reason}. Say that there is no price and why, in one short line; never state or guess one.`];
