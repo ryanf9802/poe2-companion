@@ -10,7 +10,7 @@ The panel only exists while open, so nothing tells the player whether the compan
 
 ## Decision
 
-- A small round **companion icon** window sits over the game. Click toggles the panel (on the unread or running answer if there is one, else the question box); it never copies an item. Dragging with the left button (more than 4 px) moves it and never counts as a click. The position is saved relative to a display's work area and clamped on start and when displays change.
+- A small round **companion icon** window sits over the game. Click toggles the panel, which opens where the player left off ([0016](0016-ask-first-panel.md)); it never copies an item. Dragging with the left button (more than 4 px) moves it and never counts as a click. The position is saved relative to a display's work area and clamped on start and when displays change.
 - Like the panel it is never hidden: when not wanted it has opacity 0 and ignores the mouse (a shown/hidden window makes Windows flip a borderless game's presentation mode). It is `focusable: false`, so clicking it never takes focus from the game. It sends no input to anything (decision 0005).
 - It shows only while the game or the panel is the active window, checked every 300 ms with nothing done when nothing changed; it hides only after about 1 s of being unwanted, so focus moving between the game and the panel doesn't flicker it. A setting, "Show companion icon" (on by default), turns it off.
 - States, in priority order: recording, problem (last question failed, until the panel is opened), thinking (moving ring, the only animation), answer ready (badge until read), idle (dimmed). Each has its own shape, not only a colour. Transitions are 100 to 140 ms and respect `prefers-reduced-motion`.

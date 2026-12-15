@@ -98,5 +98,41 @@
       "correct": "**T5: (85-109)% increased Physical Damage.**\n\n- It needs **item level 33**; this sword is 34.",
       "wrong": "**T7: (25-34)% increased Physical Damage.**\n\n- That's the next tier down."
     }
+  },
+  {
+    "id": "follow-item-changed-mid-thread",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "and how much dps does this one do?",
+    "source": "issue #75: the player hovers another item in the middle of a conversation",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "history": [
+      {
+        "q": "how much dps does this sword do?",
+        "a": "**97.6 DPS.**\n\n- All physical.",
+        "item": "fixture:RARE_SWORD_SIMPLE"
+      }
+    ],
+    "notes": "The thread began on one sword; the player then hovered another and asked about \"this one\". The app sends the new sword's facts with this question (decision 0016), so the answer is the new sword's DPS from the engine (109.4 on 1.0.0.4), not the first sword's 97.6 from the earlier answer, and not a question about which sword is meant.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "dps"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b97(\\.\\d)?\\b|which (item|one|sword)",
+        "flags": "i",
+        "label": "doesn't repeat the earlier sword's DPS or ask which sword"
+      },
+      {
+        "type": "maxWords",
+        "n": 40
+      }
+    ],
+    "examples": {
+      "correct": "**109.4 DPS.**\n\n- All physical, at 1.31 attacks per second.",
+      "wrong": "**97.6 DPS.**\n\n- All physical."
+    }
   }
 ]

@@ -6,6 +6,7 @@ import {
   arrowTakenByRecall,
   filterThreads,
   freshRecall,
+  latestItem,
   recallNewer,
   recallOlder,
   relativeTime,
@@ -42,14 +43,27 @@ let wikiReady = false;
 let view: "ask" | "settings" | "recording" | "history" | undefined;
 /** The hovered item, shown as a chip in the question box. */
 let chip: Chip | undefined;
+/** Where the conversation was scrolled to when the box was last on screen: coming back from another view restores it. */
+let askScroll = 0;
+let askAtBottom = true;
+let restoreUntil = 0;
 let notice = "";
 let thread: HTMLElement | undefined;
+/** A turn of the conversation on screen. The wiki's licence line belongs to the answer while it is shown, and isn't saved. */
+type LiveTurn = HistoryTurn & { attribution?: string };
+/**
+ * The answer on its way, kept whether or not the question box is on screen (the player may be in Settings, History or Gear while it
+ * arrives): the box draws it into `streamingEl` when there is one.
+ */
+let answering = false;
 let streamingEl: HTMLElement | undefined;
 let streamingText = "";
+let streamingNote = "";
+let streamingFinal = false;
 let streamingComponents: HistoryTurn["components"];
 let returnTo: PanelState | undefined;
 // Question history (see "history" section below).
-let convo: HistoryTurn[] = [];
+let convo: LiveTurn[] = [];
 let recent: string[] = [];
 let recall = freshRecall();
 let resumedItem: string | undefined;
@@ -233,7 +247,7 @@ function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
 
 // ---------- the question box ----------
 
-const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+,", price: "Ctrl+P" };
+const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
 
 function renderChip(): void {
   const slot = document.getElementById("chipSlot");
@@ -265,7 +279,7 @@ function updatePlaceholder(): void {
   input.placeholder = chip ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
 }
 
-/** What is typed and not sent. It survives closing the panel and visiting other views; sending or clearing it ends it. */
+/** What is typed and not sent. It survives closing the panel and visiting other views; sending it, clearing it or a new thread ends it. */
 let unsent = "";
 
 function renderAsk(): void {
@@ -275,7 +289,7 @@ function renderAsk(): void {
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
   content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear and gems${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear and gems${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
     ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
@@ -284,6 +298,7 @@ function renderAsk(): void {
   $("qHist").onclick = () => void openHistoryView();
   $("qGear").onclick = () => window.panel.openGear();
   $("qSettings").onclick = () => openSettingsView();
+  $("qNew").onclick = () => void newThread();
   $("qPrice").onclick = () => priceCheck();
   document.getElementById("toSettings")?.addEventListener("click", openSettingsView);
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
@@ -292,10 +307,9 @@ function renderAsk(): void {
   renderChip();
   initThreadUI(input);
   input.value = unsent;
-  window.panel.draft(!!unsent.trim());
   input.addEventListener("input", () => {
     unsent = input.value;
-    window.panel.draft(!!unsent.trim());
+    window.panel.typing();
   });
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
@@ -415,12 +429,20 @@ function priceCheck(): void {
   block.className = "qa";
   block.innerHTML = `<div class="q">${esc(q)}</div><div class="a">\u2026</div>`;
   thread.appendChild(block);
-  streamingEl = block.querySelector(".a") as HTMLElement;
-  streamingText = "";
-  streamingComponents = undefined;
+  beginAnswer(block);
   renderChip();
   window.panel.priceCheck();
   thread.scrollTop = thread.scrollHeight;
+}
+
+/** An answer is on its way to this question's block. */
+function beginAnswer(block: HTMLElement): void {
+  answering = true;
+  streamingEl = block.querySelector(".a") as HTMLElement;
+  streamingText = "";
+  streamingNote = "";
+  streamingFinal = false;
+  streamingComponents = undefined;
 }
 
 function submit(question: string): void {
@@ -431,13 +453,10 @@ function submit(question: string): void {
   block.className = "qa";
   block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
   thread.appendChild(block);
-  streamingEl = block.querySelector(".a") as HTMLElement;
-  streamingText = "";
-  streamingComponents = undefined;
+  beginAnswer(block);
   const input = document.getElementById("question") as HTMLInputElement | null;
   if (input) input.value = "";
   unsent = "";
-  window.panel.draft(false);
   renderChip();
   window.panel.ask(question);
   thread.scrollTop = thread.scrollHeight;
@@ -448,13 +467,24 @@ function submit(question: string): void {
 const nearBottom = (): boolean => !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24;
 
 function updateScrollHint(): void {
+  // Coming back from another view: the window is still being fitted, so put the conversation back where it was until it settles.
+  if (thread && performance.now() < restoreUntil) thread.scrollTop = askAtBottom ? thread.scrollHeight : askScroll;
   const hint = document.getElementById("moreHint");
   if (hint && thread) hint.hidden = thread.scrollHeight - thread.clientHeight < 4 || nearBottom();
 }
 
 function setupScrollHint(): void {
   if (!thread) return;
-  thread.addEventListener("scroll", updateScrollHint);
+  const t = thread;
+  // The player taking over ends the restoring.
+  for (const type of ["wheel", "pointerdown", "keydown"]) t.addEventListener(type, () => (restoreUntil = 0), { passive: true });
+  t.addEventListener("scroll", () => {
+    if (performance.now() >= restoreUntil) {
+      askScroll = t.scrollTop;
+      askAtBottom = nearBottom();
+    }
+    updateScrollHint();
+  });
   $("moreHint").onclick = () => thread!.scrollTo({ top: thread!.scrollHeight, behavior: "smooth" });
 }
 
@@ -741,8 +771,24 @@ async function openSupportPicker(skill: string): Promise<void> {
 
 // ---------- history: arrow-key recall, thread display, history view ----------
 
-function turnHtml(t: HistoryTurn, collapsed: boolean): string {
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div><div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div></div>`;
+/** Under a question that was about another item than the one before it. */
+const itemLabelHtml = (item: string | undefined): string => (item ? `<div class="qitem">About ${esc(item)}</div>` : "");
+
+function turnHtml(t: LiveTurn, collapsed: boolean): string {
+  const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div>${itemLabelHtml(t.item)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div>${sources}</div>`;
+}
+
+/** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
+function paintStreaming(): void {
+  if (!streamingEl?.isConnected) return;
+  streamingEl.innerHTML = streamingNote
+    ? `<span class="hint">${esc(streamingNote)}\u2026</span>`
+    : streamingFinal
+      ? formatAnswer(streamingText, streamingComponents, true)
+      : streamingText
+        ? formatAnswer(streamingText, undefined, false)
+        : "\u2026";
 }
 
 /** Wire up the question box: Up/Down recall, the current thread's earlier turns, and the "New" control. */
@@ -768,11 +814,15 @@ function initThreadUI(input: HTMLInputElement): void {
   const bar = document.getElementById("threadbar");
   if (bar) bar.className = "threadbar";
   thread.innerHTML = convo.map((t, i) => turnHtml(t, i < convo.length - 1)).join("");
-  const last = convo[convo.length - 1];
-  if (last && !last.a) {
+  // An answer that arrived while another view was up is drawn as far as it got.
+  if (answering && convo.length) {
     streamingEl = thread.querySelector(".qa:last-child .a") as HTMLElement;
-    streamingText = "";
+    paintStreaming();
   }
+  thread.querySelectorAll<HTMLButtonElement>(".sources button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
+  // Back from another view: the conversation is where it was.
+  restoreUntil = performance.now() + 600;
+  updateScrollHint();
   thread.onclick = (e) => {
     const qa = (e.target as HTMLElement).closest(".qa");
     if (qa && qa !== thread?.lastElementChild && (e.target as HTMLElement).closest(".q")) qa.classList.toggle("collapsed");
@@ -784,17 +834,39 @@ function refreshThreadBar(): void {
   const bar = document.getElementById("threadbar");
   if (!bar) return;
   bar.innerHTML = convo.length
-    ? `<span>Thread \u00b7 ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (the item stays)">New</button>`
+    ? `<span>Thread \u00b7 ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
     : "";
   renderChip();
-  document.getElementById("newThread")?.addEventListener("click", () => {
-    window.panel.historyNewThread();
-    convo = [];
-    streamingEl = undefined;
+  document.getElementById("newThread")?.addEventListener("click", () => void newThread());
+}
+
+/**
+ * Ctrl+N and "New", from any view: the conversation, unsent text and any answer on its way are let go (an answer on its way is still saved
+ * to its own thread's history). The item copied while the panel was opened stays attached; an older one doesn't. The cursor goes to the box.
+ */
+async function newThread(): Promise<void> {
+  convo = [];
+  resumedItem = undefined;
+  answering = false;
+  streamingEl = undefined;
+  unsent = "";
+  askScroll = 0;
+  askAtBottom = true;
+  recall = freshRecall();
+  chip = await window.panel.newThread();
+  notice = "";
+  if (view !== "ask") {
+    thread = undefined;
+    recordingActive = false;
+    renderAsk();
+  } else {
+    const input = document.getElementById("question") as HTMLInputElement | null;
+    if (input) input.value = "";
     if (thread) thread.innerHTML = "";
+    document.getElementById("notice")?.remove();
     refreshThreadBar();
-    document.getElementById("question")?.focus();
-  });
+  }
+  document.getElementById("question")?.focus();
 }
 
 function noteQuestion(question: string): void {
@@ -882,14 +954,16 @@ function renderHistoryDetail(t: Thread): void {
   setHeader(t.item ?? "Conversation", `${t.turns.length} question${t.turns.length === 1 ? "" : "s"} \u00b7 ${relativeTime(t.updated, Date.now())}`);
   content.className = "";
   content.innerHTML = `<div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button>${aiReady ? `<button class="btn" id="cont">Continue this thread</button>` : `<span class="hint">Add an API key in Settings to continue.</span>`}</div>
-    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a, turn.components, true)}</div>${sourcesHtml(turn.sources)}</div>`).join("")}`;
+    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div>${itemLabelHtml(turn.item)}<div class="a answer">${formatAnswer(turn.a, turn.components, true)}</div>${sourcesHtml(turn.sources)}</div>`).join("")}`;
   $("hback").onclick = () => renderHistoryList();
   content.querySelectorAll<HTMLButtonElement>(".sources button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
   document.getElementById("cont")?.addEventListener("click", async () => {
     const resumed = histOpenThread && (await window.panel.historyResume(histOpenThread.id));
     if (!resumed) return;
     convo = resumed.turns.map((x) => ({ ...x }));
-    resumedItem = resumed.item ?? "Conversation";
+    answering = false;
+    askAtBottom = true;
+    resumedItem = latestItem(resumed).item ?? "Conversation";
     histFrom = undefined;
     chip = { name: resumedItem, rarity: "" };
     notice = "";
@@ -900,7 +974,6 @@ function renderHistoryDetail(t: Thread): void {
 
 function render(next: PanelState): void {
   state = next;
-  histView = undefined;
   settings = next.settings;
   build = next.build;
   gear = next.gear;
@@ -909,6 +982,12 @@ function render(next: PanelState): void {
   wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
   compat.hidden = !next.compatNotice;
+  // Already on the question box: leave it exactly as it is (the conversation, an answer arriving, scroll, unsent text).
+  if (next.kind === "ask" && view === "ask") {
+    updatePlaceholder();
+    return;
+  }
+  histView = undefined;
   thread = undefined;
   streamingEl = undefined;
   if (next.kind === "settings") {
@@ -933,20 +1012,23 @@ function setNotice(text: string): void {
 }
 
 window.panel.onState((s) => {
-  if (s.kind !== "settings") {
-    // A new item or an empty hotkey press starts a fresh thread in main; mirror that here.
-    convo = [];
-    resumedItem = undefined;
-  }
+  // The panel opening on the box brings back what the player left (the conversation, its item, unsent text); only Ctrl+N or a restart empties it.
   if (s.kind === "ask") {
-    chip = s.chip;
-    notice = s.notice ?? "";
+    notice = "";
+    document.getElementById("notice")?.remove();
     root.dataset.ready = "0";
+    // Not typeable until main hands focus over: the box may still hold the cursor from the last time.
+    const typing = document.activeElement;
+    if (typing instanceof HTMLElement && typing.id === "question") typing.blur();
   }
   render(s);
 });
 window.panel.onChip((c, n) => {
-  chip = c;
+  // An item that couldn't be read arrives without a chip: the one attached stays.
+  if (c) {
+    chip = c;
+    document.getElementById("peek")?.remove();
+  }
   if (view === "ask") {
     renderChip();
     setNotice(n ?? "");
@@ -954,8 +1036,6 @@ window.panel.onChip((c, n) => {
 });
 window.panel.onFocusInput(() => {
   root.dataset.ready = "1";
-  // Reopened on a conversation: keep it as it is, links and all. Only if the player had wandered off to another view, come back to it.
-  if (state?.kind === "ask" && view !== "ask") renderAsk();
   document.getElementById("question")?.focus();
 });
 window.panel.onReveal((origin, anchor) => {
@@ -977,7 +1057,12 @@ function sourcesInner(sources: { title: string; url: string }[], attribution = "
 const sourcesHtml = (sources: { title: string; url: string }[] | undefined): string => (sources?.length ? `<div class="sources">${sourcesInner(sources)}</div>` : "");
 
 function renderSources(e: AnswerEvent): void {
-  if (!streamingEl?.parentElement || !e.sources?.length) return;
+  const last = convo[convo.length - 1];
+  if (last && e.sources?.length) {
+    last.sources = e.sources;
+    last.attribution = e.attribution;
+  }
+  if (!streamingEl?.isConnected || !streamingEl.parentElement || !e.sources?.length) return;
   const box = document.createElement("div");
   box.className = "sources";
   box.innerHTML = sourcesInner(e.sources, e.attribution);
@@ -985,31 +1070,44 @@ function renderSources(e: AnswerEvent): void {
   streamingEl.parentElement.appendChild(box);
 }
 
+// The answer's events are kept even when the box isn't on screen (Settings, History or Gear is up): the box draws them when it returns.
 window.panel.onAnswer((e) => {
-  if (!streamingEl) return;
+  if (!answering) return;
   // Follow the streaming text only while the player is at the bottom of it.
   const follow = nearBottom();
-  if (e.type === "done") {
-    finishTurn();
-    if (streamingText) streamingEl.innerHTML = formatAnswer(streamingText, streamingComponents, true);
-    offerBuild(convo[convo.length - 1]?.q ?? "");
-  } else if (e.type === "error") convo.pop();
-  if (e.type === "sources") {
+  const last = convo[convo.length - 1];
+  const shown = !!streamingEl?.isConnected;
+  if (e.type === "start") {
+    if (last && e.item) {
+      last.item = e.item;
+      streamingEl?.parentElement?.querySelector(".q")?.insertAdjacentHTML("afterend", itemLabelHtml(e.item));
+    }
+  } else if (e.type === "sources") {
     renderSources(e);
   } else if (e.type === "lookup") {
     streamingText = "";
-    streamingEl.innerHTML = `<span class="hint">${esc(e.text ?? "")}\u2026</span>`;
+    streamingNote = e.text ?? "";
+    paintStreaming();
   } else if (e.type === "final") {
     streamingText = e.text ?? "";
     streamingComponents = e.components;
-    streamingEl.innerHTML = formatAnswer(streamingText, streamingComponents, true);
+    streamingNote = "";
+    streamingFinal = true;
+    paintStreaming();
   } else if (e.type === "delta" && e.text) {
     streamingText += e.text;
-    streamingEl.innerHTML = formatAnswer(streamingText, undefined, false);
+    streamingNote = "";
+    paintStreaming();
   } else if (e.type === "error") {
-    streamingEl.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
-  } else if (e.type === "done" && !streamingText) {
-    streamingEl.textContent = "(no answer)";
+    answering = false;
+    convo.pop();
+    if (shown) streamingEl!.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
+  } else if (e.type === "done") {
+    answering = false;
+    finishTurn();
+    if (shown && streamingText) streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true);
+    else if (shown) streamingEl!.textContent = "(no answer)";
+    if (shown) offerBuild(last?.q ?? "");
   }
   if (follow && thread) thread.scrollTop = thread.scrollHeight;
   updateScrollHint();
@@ -1032,7 +1130,7 @@ document.addEventListener("keydown", (e) => {
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey && !recordingActive) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => openSettingsView() : k === "p" && view === "ask" && chip ? () => priceCheck() : undefined;
+    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && chip ? () => priceCheck() : undefined;
     if (run) {
       e.preventDefault();
       run();

@@ -30,6 +30,8 @@ export interface AnswerEvent {
   text?: string;
   sources?: { title: string; url: string }[];
   attribution?: string;
+  /** With "start": the item this question was about, when it differs from the one the thread's earlier questions were about. */
+  item?: string;
   /** With "final": data for the components the answer placed, by marker key. */
   components?: Record<string, ComponentData>;
 }
@@ -64,7 +66,7 @@ interface Common {
 }
 
 export type PanelState =
-  | (Common & { kind: "ask"; chip?: Chip; notice?: string })
+  | (Common & { kind: "ask" })
   | (Common & { kind: "settings" })
   | (Common & { kind: "recording"; info: RecordingInfo });
 
@@ -77,7 +79,7 @@ const api = {
   onFocusInput: (cb: () => void) => {
     ipcRenderer.on("focusInput", () => cb());
   },
-  /** The item arrived (or was dropped) after the box opened. */
+  /** The item arrived after the box opened, or (no chip, with a message) the copied item couldn't be read and the attached one stays. */
   onChip: (cb: (chip: Chip | undefined, notice?: string) => void) => {
     ipcRenderer.on("chip", (_e, chip: Chip | undefined, notice?: string) => cb(chip, notice));
   },
@@ -95,8 +97,8 @@ const api = {
   /** Price check of the item in the box: a Market card from the engine, no model. */
   priceCheck: () => ipcRenderer.send("priceCheck"),
   removeItem: () => ipcRenderer.send("removeItem"),
-  /** Whether the question box has text, so a late item doesn't change what the player is typing around. */
-  draft: (typed: boolean) => ipcRenderer.send("draft", typed),
+  /** The player typed in the box: a late item then doesn't attach. */
+  typing: () => ipcRenderer.send("typing"),
   peek: (): Promise<Peek | null> => ipcRenderer.invoke("peek"),
   hide: () => ipcRenderer.send("hide"),
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
@@ -111,8 +113,8 @@ const api = {
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
   historyRecall: (): Promise<string[]> => ipcRenderer.invoke("history:recall"),
-  historyCurrent: (): Promise<Thread | null> => ipcRenderer.invoke("history:current"),
-  historyNewThread: () => ipcRenderer.send("history:newThread"),
+  /** Ends the conversation. Resolves with the chip that stays: the item copied during this opening, if any. */
+  newThread: (): Promise<Chip | undefined> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),

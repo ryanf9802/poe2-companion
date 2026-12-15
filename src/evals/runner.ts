@@ -19,7 +19,7 @@ import type { GameDataIndex } from "../engine/data/gamedata";
 import type { WikiSearch } from "../engine/wiki/search";
 import { resolveItem, usesWeb, versionFits } from "./cases";
 import { runChecks, type Subject } from "./checks";
-import { buildCaseContext, type CaseContext } from "./engine";
+import { buildCaseContext, caseHistory, type CaseContext } from "./engine";
 import type { Judge } from "./judge";
 import type { Tape } from "./tape";
 import type { CheckOutcome, EvalCase } from "./types";
@@ -286,10 +286,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
             facts: ctx.facts,
-            history: (c.history ?? []).flatMap((t) => [
-              { role: "user" as const, content: t.q },
-              { role: "assistant" as const, content: t.a },
-            ]),
+            history: caseHistory(c, ctx).turns,
+            itemChanged: caseHistory(c, ctx).itemChanged,
             question: c.question,
             wiki: wiki?.text,
             patchNotes,

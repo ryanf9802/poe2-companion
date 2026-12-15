@@ -1,63 +1,124 @@
-# poe2c
+<p align="center">
+  <img src="build/icon.png" alt="poe2c icon" width="112" height="112">
+</p>
 
-A Path of Exile 2 companion.
+<h1 align="center">poe2c</h1>
 
-Get fast, sourced answers to Path of Exile 2 questions without leaving the game. Hover an item, press one hotkey, and read the answer in an overlay.
+<p align="center">
+  <strong>Ask Path of Exile 2 a question without leaving the game.</strong><br>
+  Hover an item, press one key, read a sourced answer in an overlay.
+</p>
 
-> Early development: nothing works yet. Work is tracked in [issues](https://github.com/ryanf9802/poe2-companion/issues) and [milestones](https://github.com/ryanf9802/poe2-companion/milestones), and accepted design is in [docs/decisions](docs/decisions/).
+<p align="center">
+  <a href="https://github.com/ryanf9802/poe2-companion/actions/workflows/ci.yml"><img src="https://github.com/ryanf9802/poe2-companion/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-blue" alt="Windows">
+</p>
 
-## Planned features
+> **Status: early.** The app works, but there is no installer yet. Until the first [release](https://github.com/ryanf9802/poe2-companion/releases) is published, you run it from source (see [Set up](#set-up), it takes a few minutes). Windows only.
 
-- **Item advisor:** which affix to tier up, whether to desecrate, which option to pick, with exact tier ranges for your item level.
-- **Compare:** item A vs. item B for your build.
-- **Mechanics answers:** sourced from poe2wiki.net and poe2db first, then Reddit and the official forums.
-- **Knows your character:** class, ascendancy, skill and defences, so you never repeat yourself.
+<p align="center">
+  <img src="docs/images/answer-compare.png" alt="An answer comparing a hovered sword with the one you wear" width="330">
+  &nbsp;
+  <img src="docs/images/market-filters.png" alt="A market card with the filters to search for a new helmet" width="330">
+</p>
+<p align="center"><sub>Screenshots use simulated test data.</sub></p>
 
-Windows only for now.
+## Why
 
-## Install
+The usual way to get an answer is: take a screenshot, open a chatbot, explain your character, wait. poe2c cuts that to one key press and a few seconds. It already knows the item under your cursor, your gear, your level and the area you are in, and it looks the rest up before it answers.
 
-Download `poe2c-Setup-<version>.exe` from the [latest release](https://github.com/ryanf9802/poe2-companion/releases/latest) and run it. It installs for your user only (no admin prompt), adds a Start-menu entry and starts the app in the tray. The app updates itself: new versions download in the background and install when you quit.
+Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by the app from the game's own data. The AI explains them. It does not guess them. Answers name the sources they used, and the game data carries the game version it was built for.
 
-The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+## What it does
 
-Maintainers: see [docs/releasing.md](docs/releasing.md).
-## Try it (development build)
+- **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. If you were hovering an item, it is already attached. Type, press Enter, read.
+- **Item cards and compare.** See each mod's tier, its roll and the best single upgrade. Compare a drop with the gear you saved (DPS, attack speed, armour, evasion, energy shield and every mod stat), with green and red only where more is clearly better. Works without an AI key: press Enter on an empty box.
+- **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level and gear, and says what to loosen if nothing turns up. It does not show prices for gear.
+- **Price check.** Hover an item, click **Price check** (Ctrl+P) and get the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search. It shows no price for gear; for currency it shows the live exchange rate. Works without an AI key.
+- **Live currency rates.** "How many Exalted is a Divine?" is answered from the Currency Exchange totals GGG publishes, with the age of the figure.
+- **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
+- **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
+- **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
+- **Gear and gem recording.** Switch on Record, then press the hotkey over each piece of gear and skill gem. Supports are read from the screen or picked from a list. Answers then fit your build and your free sockets.
+- **Always back where you left off.** Closing the panel loses nothing: the hotkey or the icon brings back the same conversation, its item, anything you typed and where you had scrolled, even an answer that was still on its way. Press **Ctrl+N** for a new thread. Hover another item mid-conversation and it becomes the item of your next question.
+- **History and threads.** Every question is saved, with the item it was about. Open old answers with their numbers intact, or continue a thread.
+- **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, when an answer is ready and when it is recording. Click it to open the panel. Drag it where you like.
 
-Needs Node.js 22 or newer.
+<p align="center">
+  <img src="docs/images/item-card.png" alt="An item card with mod tiers and the best upgrade" width="330">
+  &nbsp;
+  <img src="docs/images/gear-and-gems.png" alt="Saved gear slots and skills with their supports" width="330">
+</p>
 
-```
-npm ci
-npm start
-```
+### Questions to try
 
-1. Run Path of Exile 2 in **windowed fullscreen**.
-2. Press **`** (the key under Esc). The question box opens with the cursor in it. If you were hovering an item, it sits in the box as a chip (click its x to leave it out of the question).
-3. Type a question and press Enter. Answers start with a short verdict and can include an item card or a comparison with the gear you saved, drawn from the app's exact numbers. With no AI key, Enter on an empty box shows the item card, the best upgrade and the comparison instead.
-4. History, Gear and gems, and Settings sit under the box (**Ctrl+H**, **Ctrl+G**, **Ctrl+,**). Press **`** again, **Esc**, or click back into the game to close.
+- *Does Efficiency II work on War Banner?*
+- *Is this better than mine?* (with an item under the cursor)
+- *I need a new helmet, what should I search for?*
+- *How many Exalted Orbs is a Divine Orb?*
+- *Was Snipe nerfed?*
+- *Who is the boss here and where is the next waypoint?*
+- *What's the best class at the moment?*
 
-- ` is the app's only hotkey. It only works while the game or the panel is active, and the key keeps working normally in every other app. Change it in **Settings** (the gear in the panel, or the tray icon). The game still sees the key, so pick one your game doesn't use.
-- The first start downloads the game data (a few seconds), and builds the game's own lists of areas, gems, keywords and passives in the background (a few seconds of work on a separate thread; until then answers use the wiki's tables). After that it checks for newer data in the background. `npm run data` builds both files by hand.
-- Every item you check is saved to `captures/`, which helps test the parser against real items.
-- AI answers are optional: pick a model in Settings and add that provider's API key (Anthropic or OpenAI). It's checked, then stored encrypted on your PC. Settings also shows what answers have cost today and over 30 days; the log is `costs.jsonl` in the app's data folder (no question text), and `npm run costs` prints averages by model.
-- `npm run demo` shows a sample item without the game. Quit from the tray icon.
-## Evals
+## Set up
 
-`evals/cases/` holds real questions with checks. The runner asks the same pipeline the app uses and writes a report (accuracy by category, cost and time per answer, every failed case with its answer) to `evals/reports/`. **It spends API money**, so it never runs in CI.
+You need Windows, [Node.js](https://nodejs.org) 22 or newer and [Git](https://git-scm.com). An installer is coming, and this section will then shrink to "download and run".
 
-```
-npm run eval -- --dry-run                       # estimate only
-npm run eval -- --models claude-haiku-5-5 --cases data-waypoint-count,mech-efficiency-war-banner,currency-divine-exalted,build-what-is-my-build,build-character-level --max-cost 1.00
-npm run eval:app -- <same options>              # use the key saved in the app instead of an environment variable
-npm run eval -- --fake                          # scripted model: free, tests the runner
-```
+1. Get the code and start the app:
+   ```
+   git clone https://github.com/ryanf9802/poe2-companion.git
+   cd poe2-companion
+   npm ci
+   npm start
+   ```
+   The first start downloads the game data (a few seconds, so be online). The app lives in the tray; quit it from there.
+2. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
+3. Hover an item and press `` ` ``. The panel opens with the item attached. Press **Enter** on the empty box to see the item card, the best upgrade and a comparison. That part works with no AI key. Press the hotkey over nothing and the panel opens where you left it.
+4. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
+5. Press **Ctrl+H** for history, **Ctrl+G** for gear and gems, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey again, or clicking back into the game closes the panel. Opening it again brings back what you had.
 
-The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at well under a cent each on Claude Haiku 5.5; a run of 69 cases was roughly $1.10 on Sonnet and $0.15 on Haiku, estimated from the first run's averages (three cases search the web, which costs far more each; see [`evals/README.md`](evals/README.md)), and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
+### Optional: an AI key for written answers
+
+Without a key you get item cards, comparisons, the best upgrade and your saved gear. To ask free-form questions, add a key in **Settings**:
+
+- **Anthropic** (default model: Claude Haiku 5.5; Claude Sonnet 5.5 is a choice for harder questions). You supply your own key from the [Anthropic console](https://console.anthropic.com). OpenAI keys also work.
+- The key is checked once, then stored encrypted by Windows on your PC. It never goes into a log or a file you could share.
+- **Cost.** Measured over the project's test questions, an answer costs about **$0.001 on Haiku** and **$0.013 on Sonnet**. Answers that search the web use more tokens, and Anthropic bills the searches themselves separately, which the app does not count yet. Settings shows what you spent today and over 30 days (tokens only).
+- Turn off "Search the web for meta questions" in Settings if you never want searches.
+
+### Recording your gear
+
+Answers get better when the app knows what you wear. Press **Record gear** under an item card (or **Update gear and gems** in the Gear and gems view), then hover each item or skill gem and press the hotkey once. Rings, weapons and flasks go to the next free slot. Gem supports can't be copied in game, so the app reads their name from the screen near the cursor, or you pick them from a list (**+ support**); the hotkey is free again as soon as the screen is read. Attacks and ascendancy skills that have no gem (such as Sword Slash) can be recorded too. Recording ends on Esc, on **Done**, or after 2 minutes without a press. To save just one item, click **Wearing this?** on its card.
+
+## Safety and privacy
+
+poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). It only:
+
+- reads the **clipboard** after sending **one** copy keypress (Ctrl+C) for each press of the hotkey,
+- reads the game's **log file** (`Client.txt`) for your character, level, area and game version,
+- takes a **screenshot of your screen in memory** only while you are recording gems, to read a support's name. It is never saved or sent anywhere,
+- draws its own windows.
+
+It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
+
+What leaves your PC: when you ask an AI question, your question, the hovered item's text, your character's name, class, level, saved gear, skills and build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
+
+What stays on your PC, in the app's data folder (under `%APPDATA%`): your settings, saved gear and gems, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
+
+## FAQ
+
+**Nothing happens when I press the key.** The game or the panel must be the active window, and the game must run in windowed fullscreen. Check the tray icon's tooltip, and try another key in Settings.
+
+**It doesn't know my character.** The name, class and level come from level-up lines in `Client.txt`. Level up once, or use "Not your character?" in Gear and gems. If your log is in an unusual place, set the `POE2_CLIENT_LOG` environment variable to its path.
+
+**The numbers look out of date after a patch.** Game data carries the version it was built for. The app checks for newer data when it starts.
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) first. It covers the workflow for humans and AI agents alike.
+Building, testing and evals are in [docs/development.md](docs/development.md). Read [AGENTS.md](AGENTS.md) before sending a change.
 
-## License and credits
+## Credits and licences
 
-Not affiliated with or endorsed by Grinding Gear Games. Game data comes from community sources, including the [repoe-fork/poe2](https://github.com/repoe-fork/poe2) export of the game's data files, [poe2wiki.net](https://www.poe2wiki.net) (CC BY-NC-SA) and Path of Building.
+poe2c is not affiliated with or endorsed by Grinding Gear Games. Path of Exile is a trademark of Grinding Gear Games.
+
+Game data comes from community sources: the [repoe-fork/poe2](https://github.com/repoe-fork/poe2) export of the game's data files, [poe2wiki.net](https://www.poe2wiki.net) (text under CC BY-NC-SA 3.0), and Path of Building. Currency rates are from GGG's public exchange data.

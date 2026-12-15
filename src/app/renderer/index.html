@@ -75,7 +75,7 @@
       .chip.rarity-Rare .cname { color: var(--rare); } .chip.rarity-Magic .cname { color: var(--magic); } .chip.rarity-Unique .cname { color: var(--unique); } .chip.rarity-Gem .cname { color: var(--gem); }
       .chip button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
       .chip button:hover { color: var(--text); }
-      .quick { display: flex; gap: 14px; margin: 5px 0 0; }
+      .quick { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 5px 0 0; }
       .qbtn { background: none; border: none; padding: 1px 0; font: inherit; font-size: 11.5px; color: var(--muted); cursor: pointer; border-radius: 3px; }
       .qbtn:hover, .qbtn:focus-visible { color: var(--gold); outline: none; }
       .qbtn kbd { border: none; padding: 0 0 0 4px; color: inherit; opacity: 0.6; font-size: 11px; }
@@ -171,6 +171,7 @@
       .sources .linkbtn { font-size: 11px; text-decoration: underline; }
       .sources div { opacity: 0.8; }
       .qa .q { color: var(--gold); font-weight: 600; }
+      .qa .qitem { color: var(--muted); font-size: 11px; margin-top: 1px; }
       .settings h2 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); margin: 12px 0 6px; font-weight: 600; }
       .settings .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
       .settings .key {
@@ -184,7 +185,7 @@
       }
       .btn:hover { border-color: var(--gold); }
       label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 6px 0; }
-      .qa.collapsed .a, .qa.collapsed .sources { display: none; }
+      .qa.collapsed .a, .qa.collapsed .sources, .qa.collapsed .qitem { display: none; }
       #thread > .qa:first-child { border-top: none; }
       .qa.collapsed .q { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-weight: 400; color: var(--muted); }
       .qa.collapsed .q::before { content: "\25B8 "; }

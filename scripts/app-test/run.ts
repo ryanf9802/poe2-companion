@@ -131,6 +131,20 @@ async function askScripted(question: string, reply: string, wait = 400): Promise
   return look();
 }
 
+/** Ctrl+N in the panel: a new thread. */
+const newThread = async () => {
+  await send("chord", { arg: "ctrl+n" });
+  await sleep(250);
+};
+/** Nothing left to come back to: open the box, start a new thread, close it. Steps that need an empty box begin with this. */
+const startFresh = async () => {
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread();
+  await send("clickGame");
+  await sleep(300);
+};
+
 let failed = 0;
 let total = 0;
 function check(name: string, ok: boolean, seen?: unknown): void {
@@ -214,10 +228,15 @@ async function marketChecks(): Promise<void> {
   await send("hover", { x: 400, y: 400, arg: RARE_SWORD_ADVANCED });
   await press();
   l = await look();
-  check("the hotkey over an item still captures it, and opens a fresh box", l.open && l.active === "panel" && /Morbid Saw/.test(l.text) && !/Level \u2264/.test(l.text), l.text.slice(0, 300));
+  check("the hotkey over an item still captures it, and the card stays on screen with it as the chip", l.open && l.active === "panel" && /Morbid Saw/.test(l.text) && /Level \u2264 64/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
   await send("clickGame");
   await sleep(300);
-  check("and with no card up, clicking the game closes it again", settled(await look(), false), await look());
+  check("the card is still the answer on screen, so clicking the game doesn't close it", settled(await look(), true), await look());
+  await click("#qNew");
+  await sleep(150);
+  await send("clickGame");
+  await sleep(300);
+  check("and with no card up (a new thread), clicking the game closes it again", settled(await look(), false), await look());
 
   await send("hover", { x: 300, y: 800 });
   await press();
@@ -228,6 +247,11 @@ async function marketChecks(): Promise<void> {
   l = await look();
   check("the hotkey over nothing closes the card", settled(l, false) && l.active === "game", l);
   await press();
+  l = await look();
+  check("and the next press brings the card back", l.open && l.active === "panel" && /Level \u2264 64/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 300));
+  await send("clickGame");
+  await sleep(300);
+  check("with the panel staying up for the Market again", settled(await look(), true), await look());
   await askScripted("I need a new helmet", marketReply(`{"slot":"helmet"}`), 500);
   await send("clickGame");
   await sleep(300);
@@ -337,6 +361,7 @@ async function priceCheckChecks(): Promise<void> {
 
   await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
   await press();
+  await newThread(); // the cards above would be counted
   await click("#qPrice");
   await sleep(400);
   l = await look();
@@ -380,6 +405,7 @@ async function tradeChecks(): Promise<void> {
     await sleep(300);
     await send("hover", { x: 300, y: 300, arg: RARE_HELM });
     await press();
+    await newThread();
     await click("#qPrice");
     await sleep(500);
     return look();
@@ -455,6 +481,7 @@ async function tradeChecks(): Promise<void> {
   await sleep(300);
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
+  await newThread();
   await send("ask", { arg: "what's this worth?" });
   await sleep(600);
   l = await look();
@@ -463,6 +490,7 @@ async function tradeChecks(): Promise<void> {
   await sleep(300);
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
+  await newThread();
   l = await askScripted("is this worth selling or keeping", "@price {}\n**Sell it: it is cheap to craft but List it for about 3 Exalted.** These sell for 40 Divine. Life is the key stat.\n\n[[market:p1]]", 800);
   check("the model's tool returns the estimate: its statement of the real price stays, an invented price goes", /about 3 Exalted/.test(l.text) && !/40 Divine/.test(l.text) && /Life is the key stat/.test(l.text), l.text.slice(0, 500));
   await send("escape");
@@ -488,9 +516,304 @@ async function tradeChecks(): Promise<void> {
   await sleep(300);
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
+  await newThread();
   await askScripted("what's this worth for my build", "@price {}\n**Looks fine.**\n\n[[market:p1]]", 600);
   check("the model's price_check with the setting off sends nothing either", await none(), await calls());
   await send("escape");
+  await sleep(300);
+}
+
+/** Wait until the page shows something, or give up after a while (the check that follows then fails). */
+async function until(test: (l: Look) => boolean, ms = 12_000): Promise<Look> {
+  let l = await look();
+  for (let waited = 0; !test(l) && waited < ms; waited += 250) {
+    await sleep(250);
+    l = await look();
+  }
+  return l;
+}
+
+/** Opening and closing (decision 0016): the panel comes back where the player left it, and Ctrl+N starts a new thread. */
+async function leftOffChecks(): Promise<void> {
+  console.log("\nComing back where you left off");
+  const savedHistory = () => JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: Array<{ id: string; item?: string; turns: Array<{ q: string; a: string; item?: string; facts?: string }> }> };
+  /** A click on the icon; first the game becomes the active window (the icon only shows then), unless the panel is up and should be closed. */
+  const clickIcon = async (fromGame = true) => {
+    if (fromGame) {
+      await send("clickGame");
+      await sleep(500);
+    }
+    const b = (await send<{ bounds: Electron.Rectangle }>("iconLook")).bounds;
+    const c = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    await send("iconDown", c);
+    await sleep(100);
+    await send("iconUp", c);
+    await sleep(300);
+  };
+  const hasConversation = (l: Look): boolean => /Thread ·/.test(l.text);
+
+  await stop();
+  await start();
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  let l = await look();
+  check("after a restart there is nothing to come back to: an empty box", l.open && l.inputFocused && !hasConversation(l) && !/Morbid|Glinting/.test(l.text), l.text);
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nThe conversation, its item, unsent text and scroll");
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
+  await press();
+  await askScripted("is this any good", `**Decent.**\n\n${lines(60)}`, 1200);
+  await send("fill", { arg: "half a thought" });
+  l = await look();
+  const scrolled = l.thread!.scrollTop;
+  check("a long answer is on screen, scrolled to its end", l.thread!.scrollHeight > l.thread!.clientHeight + 50 && scrolled > 50, l.thread);
+  await press();
+  l = await look();
+  check("the hotkey closes the panel", !l.open && l.active === "game", l);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  check("the hotkey over nothing brings back the conversation, with its item chip", l.open && l.active === "panel" && /is this any good/.test(l.text) && /Point number 60/.test(l.text) && /Glinting Iron Ring/.test(l.text), l.text.slice(0, 300));
+  check("at the same scroll position", Math.abs(l.thread!.scrollTop - scrolled) <= 2, { before: scrolled, after: l.thread!.scrollTop });
+  check("with the unsent text still in the box, and the cursor in it", l.inputFocused && (await send("key", { arg: "!" })) === "half a thought!");
+  await shot("left-off");
+  await send("clickGame");
+  await sleep(300);
+  await clickIcon();
+  l = await look();
+  check("the companion icon brings back the same", l.open && l.active === "panel" && /is this any good/.test(l.text) && /Glinting Iron Ring/.test(l.text) && /Point number 60/.test(l.text) && (await send("key", { arg: "?" })) === "half a thought!?", l.text.slice(0, 300));
+  await click("#qSettings");
+  await clickIcon(false);
+  check("a second click on the icon closes it", settled(await look(), false), await look());
+  await clickIcon();
+  l = await look();
+  check("from Settings: opens on the question box, conversation intact", l.open && l.inputFocused && !/Hotkey/i.test(l.text) && /is this any good/.test(l.text) && /Point number 60/.test(l.text), l.text.slice(0, 300));
+  await sleep(700);
+  await send("scroll", { arg: "top" });
+  await sleep(150);
+  await click("#qSettings");
+  await click("#back");
+  await sleep(700);
+  l = await look();
+  check("and scrolled to the top, as left, after a visit to Settings", l.thread!.scrollTop === 0 && l.thread!.scrollHeight > l.thread!.clientHeight, l.thread);
+  await send("scroll", { arg: "bottom" });
+  await sleep(150);
+  await click("#qHist");
+  await send("escape");
+  await sleep(700);
+  l = await look();
+  check("or at the bottom after a visit to History", l.thread!.scrollTop > 50 && /Point number 60/.test(l.text), l.thread);
+
+  console.log("\nAn answer on its way, and a visit to another view");
+  await send("fill", { arg: "" });
+  await send("reply", { arg: `**Long.**\n\n${lines(500)}` });
+  await send("ask", { arg: "tell me more" });
+  await sleep(150);
+  await press();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  const grown = l.thread!.scrollHeight;
+  check("closing while an answer arrives and reopening shows it on its way", l.open && /tell me more/.test(l.text) && /Point number 1\b/.test(l.text) && !/Point number 500/.test(l.text), l.text.slice(-200));
+  await sleep(400);
+  check("and it keeps arriving", (await look()).thread!.scrollHeight > grown, { grown, now: (await look()).thread!.scrollHeight });
+  l = await until((x) => /Point number 500/.test(x.text));
+  check("until it is finished", /Point number 500/.test(l.text), l.text.slice(-200));
+  await send("reply", { arg: `**Longer.**\n\n${lines(500)}` });
+  await send("ask", { arg: "and again" });
+  await click("#qSettings");
+  await sleep(300);
+  await click("#back");
+  l = await until((x) => /and again/.test(x.text) && /Point number 500/.test(x.text.slice(x.text.indexOf("and again"))));
+  check("an answer that arrives while Settings is up is there when the box returns", /and again/.test(l.text) && /Point number 500/.test(l.text.slice(l.text.indexOf("and again"))), l.text.slice(-200));
+  check("and the conversation has all its questions", /Thread · 3 questions/.test(l.text), l.text.slice(0, 200));
+
+  console.log("\nIt opens at once, from wherever it was left");
+  await send("clickGame");
+  await sleep(300);
+  await send("copyDelay", { arg: "500" });
+  await send("hotkey");
+  await sleep(80);
+  l = await look();
+  check("with the copy still running the box is up, with the conversation, not yet typeable", l.open && l.active === "game" && l.rootOpen && /and again/.test(l.text) && /Glinting Iron Ring/.test(l.text) && l.ready === "0", l);
+  await sleep(700);
+  l = await look();
+  check("then it takes focus", l.active === "panel" && l.inputFocused && l.ready === "1", l);
+  await send("copyDelay", { arg: "0" });
+  for (const [what, selector] of [["Settings", "#qSettings"], ["History", "#qHist"], ["Gear and gems", "#qGear"]] as const) {
+    await click(selector);
+    await send("clickGame");
+    await sleep(300);
+    check(`closed while on ${what}: it is closed`, settled(await look(), false), await look());
+    await press();
+    l = await look();
+    check(`reopened after ${what}: the question box, conversation intact, ready to type`, l.open && l.inputFocused && /and again/.test(l.text) && /Thread · 3 questions/.test(l.text) && /Glinting Iron Ring/.test(l.text), l.text.slice(0, 250));
+  }
+
+  console.log("\nRecording gear doesn't lose the conversation");
+  await click("#qGear");
+  await click("#recordGear");
+  await send("hover", { x: 700, y: 300, arg: MAGIC_RING });
+  await sleep(200);
+  await press();
+  l = await look();
+  check("recording from the conversation", l.recording && /1 saved this time/.test(l.text), l.text);
+  await send("escape");
+  await sleep(150);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  check("a press while the summary is up goes straight back to the conversation", l.open && !l.recording && l.inputFocused && /and again/.test(l.text) && /Thread · 3 questions/.test(l.text) && !/Saved 1 item/i.test(l.text), l.text.slice(0, 250));
+  await click("#qGear");
+  await click("#recordGear");
+  await send("escape");
+  await sleep(4600);
+  check("the summary closes by itself", settled(await look(), false), await look());
+  await press();
+  l = await look();
+  check("and the next opening has the conversation, not the summary", l.open && l.inputFocused && /and again/.test(l.text) && /Thread · 3 questions/.test(l.text), l.text.slice(0, 250));
+
+  console.log("\nA Market card, from the hotkey and from the icon");
+  await newThread();
+  await askScripted("ring please", marketReply(`{"slot":"ring"}`), 600);
+  await send("escape");
+  await sleep(300);
+  await clickIcon();
+  l = await look();
+  check("the icon brings the card back", l.open && (await send<number>("count", { arg: ".mkt" })) === 1 && /Ring/.test(l.text), l.text.slice(0, 300));
+  await send("clickGame");
+  await sleep(400);
+  check("and with its pinning: it stays up for the Market", settled(await look(), true), await look());
+  await send("escape");
+  await sleep(300);
+
+  console.log("\nCtrl+N: a new thread");
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("fill", { arg: "unsent" });
+  l = await look();
+  check("the shortcut is shown next to the others", /History\s*Ctrl\+H/.test(l.text) && /New thread\s*Ctrl\+N/.test(l.text) && /Settings\s*Ctrl\+,/.test(l.text), l.text);
+  await newThread();
+  l = await look();
+  check("from the box: the conversation and the unsent text are gone, the cursor is in the box", !hasConversation(l) && !/ring please|and again/.test(l.text) && l.inputFocused && (await send("key", { arg: "x" })) === "x", l.text.slice(0, 250));
+  check("and the item from before isn't carried over", !/Glinting/.test(l.text), l.text.slice(0, 200));
+  await send("fill", { arg: "" });
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_SIMPLE });
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await askScripted("one", "**One.**");
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await newThread();
+  l = await look();
+  check("an item copied on this opening stays as the chip of the new thread", !hasConversation(l) && /Morbid Saw/.test(l.text) && !/\bone\b.*One\./.test(l.text), l.text.slice(0, 250));
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  check("it is still the chip on the next opening (where it was left)", /Morbid Saw/.test(l.text), l.text.slice(0, 200));
+  await newThread();
+  check("but an older item doesn't survive Ctrl+N", !/Morbid Saw/.test((await look()).text), (await look()).text.slice(0, 200));
+  await askScripted("two", "**Two.**");
+  for (const [what, selector] of [["Settings", "#qSettings"], ["History", "#qHist"], ["Gear and gems", "#qGear"]] as const) {
+    await click(selector);
+    await newThread();
+    l = await look();
+    check(`from ${what}: back on an empty box with the cursor in it`, l.open && !hasConversation(l) && l.inputFocused && !/Hotkey/i.test(l.text) && !/saved thread/i.test(l.text), l.text.slice(0, 200));
+    await askScripted(`three ${what}`, "**Three.**");
+  }
+  check("the \"New\" control does the same", (await click("#newThread")) && !hasConversation(await look()) && (await look()).inputFocused, await look());
+
+  console.log("\nCtrl+N while an answer is on its way");
+  await send("reply", { arg: `**Slow.**\n\n${lines(500)}` });
+  await send("ask", { arg: "slow question" });
+  await sleep(200);
+  await newThread();
+  await sleep(500);
+  l = await look();
+  const before = l.text;
+  await sleep(3000);
+  l = await look();
+  check("the new thread stays empty: the old answer never shows there", l.text === before && !/slow question|Point number/.test(l.text) && !hasConversation(l), l.text.slice(0, 200));
+  await askScripted("a fresh question", "**Fresh.**");
+  const prompt = await send<string>("prompt");
+  check("and the next question starts a conversation of its own", /isn't hovering an item/.test(prompt) && !/slow question/.test(prompt), prompt.slice(0, 200));
+  // The old answer finishes (and is saved) on its own time.
+  let saved = savedHistory().threads;
+  for (let waited = 0; waited < 15_000 && !saved.some((t) => t.turns.some((x) => x.q === "slow question")); waited += 500) {
+    await sleep(500);
+    saved = savedHistory().threads;
+  }
+  const slow = saved.find((t) => t.turns.some((x) => x.q === "slow question"));
+  const fresh = saved.find((t) => t.turns.some((x) => x.q === "a fresh question"));
+  check("the answer that was on its way is saved in its own thread's history", !!slow && /Point number 500/.test(slow.turns[0]!.a) && slow.turns.length === 1, slow?.turns.map((x) => x.q));
+  l = await look();
+  check("and the new thread still doesn't show it once it has finished", !/Point number|slow question/.test(l.text) && /Fresh\./.test(l.text), l.text.slice(0, 200));
+  check("and the new thread's history has only its own question", !!fresh && fresh.id !== slow?.id && fresh.turns.length === 1, fresh?.turns.map((x) => x.q));
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nAnother item while there is a conversation");
+  await startFresh();
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
+  await press();
+  await askScripted("is this any good", "**Meh.**\n\n- A ring.");
+  check("the first question carries the ring", /Glinting Iron Ring/.test(await send<string>("prompt")), await send("prompt"));
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_SIMPLE });
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  l = await look();
+  check("the hotkey over another item keeps the conversation on screen", l.open && /is this any good/.test(l.text) && /Meh\./.test(l.text) && /Thread · 1 question/.test(l.text), l.text.slice(0, 250));
+  check("and the new item is the chip", /Morbid Saw/.test(l.text.slice(0, 80)) && !/Glinting/.test(l.text.slice(0, 80)), l.text.slice(0, 120));
+  await shot("another-item");
+  await press();
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  check("the same item again changes nothing", /Morbid Saw/.test((await look()).text.slice(0, 80)) && /Thread · 1 question/.test((await look()).text), (await look()).text.slice(0, 200));
+  await send("ask", { arg: "" });
+  await sleep(300);
+  l = await look();
+  check("Enter on an empty box shows the attached item's card", /Morbid Saw/.test(l.text) && /best upgrade/i.test(l.text) && /Wearing this\?/.test(l.text), l.text.slice(0, 300));
+  l = await askScripted("how about this one", "**Better.**\n\n- More DPS.");
+  const told = await send<string>("prompt");
+  check("the next question carries the new item's facts", /<facts>[\s\S]*Morbid Saw/.test(told) && !/Glinting/.test(told), told.slice(0, 300));
+  check("and its comparison with what is saved", /<comparison>/.test(told) && /different item/.test(told), told.slice(0, 600));
+  check("the turn says which item it was about", /About Morbid Saw/.test(l.text) && (await send<number>("count", { arg: ".qitem" })) === 1, l.text.slice(0, 300));
+  await askScripted("and the crit?", "**Low.**");
+  const follow = await send<string>("prompt");
+  check("a follow-up about it doesn't repeat the facts or the comparison", !/<facts>|<comparison>|different item/.test(follow) && /Question: and the crit/.test(follow), follow.slice(0, 300));
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await click("#qPrice");
+  await sleep(500);
+  l = await look();
+  check("Price check acts on the newest item", /Price check: Doom Crown/.test(l.text) && /rolled 78 of 60–79/.test(l.text), l.text.slice(-300));
+  await askScripted("is it worth equipping", "**Maybe.**");
+  check("and a question after that goes on with it, repeating nothing", !/<facts>|different item/.test(await send<string>("prompt")), await send("prompt"));
+  const savedNow = savedHistory().threads.find((t) => t.turns.some((x) => x.q === "how about this one"));
+  const turns = savedNow?.turns ?? [];
+  check("history saves the other item with the question that was about it, and only there", turns.map((t) => t.item ?? "").join("|") === "|Morbid Saw||Doom Crown|" && !!turns[1]?.facts && savedNow?.item === "Glinting Iron Ring of the Lynx", turns.map((t) => [t.q, t.item]));
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await click("#qHist");
+  await click(`.hrow[data-id="${savedNow?.id}"]`);
+  l = await look();
+  check("and the history view shows it under that question", /About Morbid Saw/.test(l.text) && /About Doom Crown/.test(l.text) && (await send<number>("count", { arg: ".qitem" })) === 2, l.text.slice(0, 400));
+  await shot("history-other-item");
+  await send("escape");
+  await send("escape");
+  await send("clickGame");
   await sleep(300);
 }
 
@@ -511,7 +834,7 @@ async function main(): Promise<void> {
   check("the build prompt shows while no build is set", /Add your build once/.test(l.text));
   await shot("ask-item");
   check("a digit types as the first character", (await send("key", { arg: "1" })) === "1");
-  await send("fill", { arg: "" }); // unsent text would come back, with its item
+  await send("fill", { arg: "" }); // clear what was typed
   await press();
   l = await look();
   check("pressing again closes it and the game gets focus back", !l.open && l.active === "game", l);
@@ -520,6 +843,9 @@ async function main(): Promise<void> {
 
   await send("hover", { x: 300, y: 800 });
   await press();
+  l = await look();
+  check("over nothing it opens where it was left: the item is still the chip, focused", l.open && l.active === "panel" && l.inputFocused && /Morbid/.test(l.text), l);
+  await newThread();
   l = await look();
   check("over nothing it is just the box, focused", l.open && l.active === "panel" && l.inputFocused && !/Morbid/.test(l.text), l);
   await shot("ask-empty");
@@ -572,6 +898,7 @@ async function main(): Promise<void> {
   await sleep(300);
 
   console.log("\nA slow game");
+  await startFresh();
   await send("slowGame", { arg: "on" });
   await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
   await send("hotkey");
@@ -583,6 +910,8 @@ async function main(): Promise<void> {
   check("the late item attaches as a chip without taking focus away", /Morbid Saw/.test(l.text) && l.active === "panel" && l.inputFocused, l);
   await send("clickGame");
   await sleep(300);
+  await startFresh();
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
   await send("hotkey");
   await sleep(80);
   await send("key", { arg: "x" });
@@ -601,10 +930,10 @@ async function main(): Promise<void> {
   check("the model is told about the hovered item", /<facts>/.test(await send<string>("prompt")), await send("prompt"));
   check("the answer shows", /Yes\./.test(l.text) && !l.text.includes("**"), l);
   check("up recalls the last question", (await send("key", { arg: "ArrowUp" })) === "is this any good");
-  await sleep(5200);
   await send("clickGame");
   await sleep(300);
   await press();
+  await newThread(); // the item was copied on this opening, so it stays as the chip of the empty box
   await click("#chipX");
   l = await look();
   check("removing the chip drops the item", !/Morbid/.test(l.text), l);
@@ -614,7 +943,7 @@ async function main(): Promise<void> {
   await send("clickGame");
   await sleep(300);
 
-  console.log("\nUnread answers");
+  console.log("\nAn answer that arrives while it is closed");
   await send("hover", { x: 300, y: 800 });
   await press();
   await send("reply", { arg: "**Glory is a requirement.**" });
@@ -630,7 +959,7 @@ async function main(): Promise<void> {
   await sleep(300);
   await press();
   l = await look();
-  check("an answer that was read doesn't come back", l.open && !/glory/i.test(l.text), l);
+  check("an answer that was read comes back too: it no longer matters", l.open && /how does glory work/i.test(l.text) && /requirement/.test(l.text), l);
   await send("clickGame");
   await sleep(300);
 
@@ -868,6 +1197,7 @@ async function main(): Promise<void> {
   console.log("\nThe gem card");
   await send("hover", { x: 300, y: 300, arg: GEM_HERALD_OF_BLOOD });
   await press();
+  await newThread(); // the gem was copied on this opening, so it stays; the questions before it go
   l = await look();
   check("a gem is a chip, and not a broken item", /Herald of Blood/.test(l.text) && !/not found/i.test(l.text), l.text);
   await send("ask", { arg: "" });
@@ -948,6 +1278,7 @@ async function main(): Promise<void> {
 
   console.log("\nLong answers");
   await press();
+  await newThread();
   l = await look();
   const boxTop = l.bounds.y + l.inputTop!;
   const edge = l.bounds.y + l.bounds.height;
@@ -1151,6 +1482,7 @@ async function main(): Promise<void> {
   await marketChecks();
   await priceCheckChecks();
   await tradeChecks();
+  await leftOffChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();
