@@ -1,4 +1,14 @@
 import type { ItemReport, ModReport, UpgradeOption } from "../../engine/analyze";
+import {
+  arrowTakenByRecall,
+  filterThreads,
+  freshRecall,
+  recallNewer,
+  recallOlder,
+  relativeTime,
+  type HistoryTurn,
+  type Thread,
+} from "../history";
 import type { PanelApi, PanelSettings, PanelState } from "../preload";
 
 declare global {
@@ -21,6 +31,16 @@ let thread: HTMLElement | undefined;
 let streamingEl: HTMLElement | undefined;
 let streamingText = "";
 let returnTo: PanelState | undefined;
+// Question history (see "history" section below).
+let convo: HistoryTurn[] = [];
+let recent: string[] = [];
+let recall = freshRecall();
+let resumedItem: string | undefined;
+let histView: "list" | "detail" | undefined;
+let histFrom: PanelState | undefined;
+let histThreads: Thread[] = [];
+let histQuery = "";
+let histOpenThread: Thread | undefined;
 
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -31,7 +51,8 @@ const flat = (text: string): string => text.replace(/\n/g, ", ");
 function setHeader(name: string, sub: string, rarity = ""): void {
   header.className = rarity ? `rarity-${rarity}` : "";
   header.innerHTML = `<div class="title"><div class="name">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
-    <button class="icon" id="gear" title="Settings">⚙</button><button class="icon" id="close" title="Close (Esc)">×</button>`;
+    <button class="icon" id="hist" title="History"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><button class="icon" id="gear" title="Settings">⚙</button><button class="icon" id="close" title="Close (Esc)">×</button>`;
+  $("hist").onclick = () => void openHistoryView();
   $("gear").onclick = () => openSettingsView();
   $("close").onclick = () => window.panel.hide();
 }
@@ -149,6 +170,7 @@ function renderFooter(focused: boolean): void {
   footer.innerHTML = `${suggestions.length ? `<div class="suggestions">${suggestions.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("")}</div>` : ""}
     <input type="text" id="question" placeholder="Ask a question… (Esc to close)" autocomplete="off" /><div class="answer" id="thread"></div>`;
   thread = $("thread");
+  initThreadUI($<HTMLInputElement>("question"));
   const input = $<HTMLInputElement>("question");
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && input.value.trim()) submit(input.value);
@@ -159,6 +181,7 @@ function renderFooter(focused: boolean): void {
 
 function submit(question: string): void {
   if (!thread) return;
+  noteQuestion(question);
   const block = document.createElement("div");
   block.className = "qa";
   block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
@@ -217,6 +240,7 @@ function openSettingsView(): void {
 }
 
 function renderSettings(message = ""): void {
+  histView = undefined;
   setHeader("Settings", "PoE2 Companion");
   content.className = "";
   content.innerHTML = `<div class="settings">
@@ -279,10 +303,164 @@ function renderSettings(message = ""): void {
   $("back").onclick = () => (returnTo ? render(returnTo, true) : window.panel.hide());
 }
 
+
+// ---------- history: arrow-key recall, thread display, history view ----------
+
+function turnHtml(t: HistoryTurn, collapsed: boolean): string {
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div><div class="a">${t.a ? formatAnswer(t.a) : "\u2026"}</div></div>`;
+}
+
+/** Wire up the question box: Up/Down recall, the current thread's earlier turns, and the "New" control. */
+function initThreadUI(input: HTMLInputElement): void {
+  if (!thread) return;
+  recall = freshRecall();
+  void window.panel.historyRecall().then((list) => {
+    recent = list;
+  });
+  input.addEventListener("input", () => (recall = freshRecall()));
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if (!arrowTakenByRecall(e.key, input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0)) return;
+    e.preventDefault();
+    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, input.value) : recallNewer(recall, recent);
+    recall = res.recall;
+    if (res.value !== undefined) {
+      input.value = res.value;
+      input.setSelectionRange(res.value.length, res.value.length);
+    }
+  });
+
+  const bar = document.createElement("div");
+  bar.className = "threadbar";
+  bar.id = "threadbar";
+  input.after(bar);
+  thread.innerHTML = convo.map((t, i) => turnHtml(t, i < convo.length - 1)).join("");
+  const last = convo[convo.length - 1];
+  if (last && !last.a) {
+    streamingEl = thread.querySelector(".qa:last-child .a") as HTMLElement;
+    streamingText = "";
+  }
+  thread.onclick = (e) => {
+    const qa = (e.target as HTMLElement).closest(".qa");
+    if (qa && qa !== thread?.lastElementChild && (e.target as HTMLElement).closest(".q")) qa.classList.toggle("collapsed");
+  };
+  refreshThreadBar();
+}
+
+function refreshThreadBar(): void {
+  const bar = document.getElementById("threadbar");
+  if (!bar) return;
+  bar.innerHTML = convo.length
+    ? `<span>Thread \u00b7 ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (the item stays)">New</button>`
+    : "";
+  document.getElementById("newThread")?.addEventListener("click", () => {
+    window.panel.historyNewThread();
+    convo = [];
+    streamingEl = undefined;
+    if (thread) thread.innerHTML = "";
+    refreshThreadBar();
+    document.getElementById("question")?.focus();
+  });
+}
+
+function noteQuestion(question: string): void {
+  thread?.querySelectorAll(".qa").forEach((el) => el.classList.add("collapsed"));
+  convo.push({ q: question, a: "", at: Date.now() });
+  recent = [question, ...recent.filter((q) => q !== question)];
+  recall = freshRecall();
+  refreshThreadBar();
+}
+
+function finishTurn(): void {
+  const last = convo[convo.length - 1];
+  if (last) last.a = streamingText;
+}
+
+async function openHistoryView(): Promise<void> {
+  if (!histView) histFrom = state?.kind === "settings" ? returnTo : state;
+  window.panel.focus();
+  histThreads = await window.panel.historyThreads();
+  histQuery = "";
+  renderHistoryList();
+}
+
+function closeHistory(): void {
+  const target = histFrom;
+  histView = undefined;
+  histFrom = undefined;
+  if (target) render(target, true);
+  else window.panel.hide();
+}
+
+function historyEscape(): void {
+  if (histView === "detail") renderHistoryList();
+  else if (histQuery) {
+    histQuery = "";
+    renderHistoryList();
+  } else closeHistory();
+}
+
+function renderHistoryList(): void {
+  histView = "list";
+  histOpenThread = undefined;
+  setHeader("History", `${histThreads.length} saved thread${histThreads.length === 1 ? "" : "s"}`);
+  content.className = "";
+  content.innerHTML = `<div class="hist"><div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button></div>
+    <input type="text" id="histFilter" placeholder="Filter questions and answers" autocomplete="off" value="${esc(histQuery)}" /><div id="histRows"></div></div>`;
+  footer.innerHTML = "";
+  $("hback").onclick = () => closeHistory();
+  const filter = $<HTMLInputElement>("histFilter");
+  filter.oninput = () => {
+    histQuery = filter.value;
+    renderHistoryRows();
+  };
+  renderHistoryRows();
+  setTimeout(() => filter.focus(), 20);
+}
+
+function renderHistoryRows(): void {
+  const rows = $("histRows");
+  const list = filterThreads(histThreads, histQuery);
+  const now = Date.now();
+  rows.innerHTML = list.length
+    ? list
+        .map((t) => {
+          const meta = [t.item, `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
+          return `<div class="hrow" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div></div>`;
+        })
+        .join("")
+    : `<div class="empty">${histQuery ? "No matches." : "No questions asked yet."}</div>`;
+  rows.querySelectorAll<HTMLElement>(".hrow").forEach((el) => {
+    el.onclick = () => {
+      const t = histThreads.find((x) => x.id === el.dataset.id);
+      if (t) renderHistoryDetail(t);
+    };
+  });
+}
+
+function renderHistoryDetail(t: Thread): void {
+  histView = "detail";
+  histOpenThread = t;
+  setHeader(t.item ?? "Conversation", `${t.turns.length} question${t.turns.length === 1 ? "" : "s"} \u00b7 ${relativeTime(t.updated, Date.now())}`);
+  content.className = "";
+  content.innerHTML = `<div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button>${aiReady ? `<button class="btn" id="cont">Continue this thread</button>` : `<span class="hint">Add an API key in Settings to continue.</span>`}</div>
+    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a)}</div></div>`).join("")}`;
+  footer.innerHTML = "";
+  $("hback").onclick = () => renderHistoryList();
+  document.getElementById("cont")?.addEventListener("click", async () => {
+    const resumed = histOpenThread && (await window.panel.historyResume(histOpenThread.id));
+    if (!resumed) return;
+    convo = resumed.turns.map((x) => ({ ...x }));
+    resumedItem = resumed.item ?? "Conversation";
+    histFrom = undefined;
+    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, settings }, true);
+  });
+}
 // ---------- wiring ----------
 
 function render(next: PanelState, focused = false): void {
   state = next;
+  histView = undefined;
   settings = next.settings;
   aiReady = next.aiReady;
   thread = undefined;
@@ -294,20 +472,30 @@ function render(next: PanelState, focused = false): void {
   if (next.kind === "item") {
     renderItem(next.report as ItemReport);
   } else {
-    setHeader("PoE2 Companion", next.kind === "error" ? "Something went wrong" : "");
+    const resuming = next.kind === "empty" && resumedItem !== undefined;
+    setHeader(resuming ? resumedItem! : "PoE2 Companion", next.kind === "error" ? "Something went wrong" : resuming ? "Resumed thread" : "");
     content.className = "";
-    content.innerHTML = `<div class="empty">${esc(next.message)} ${next.kind === "empty" ? `Hover an item and press ${esc(settings.hotkey)}.` : ""}</div>`;
-    suggestions = ["How does armour work against big hits?", "What should I prioritise on gear at my level?"];
+    content.innerHTML = `<div class="empty">${esc(next.message)} ${next.kind === "empty" && !resuming ? `Hover an item and press ${esc(settings.hotkey)}.` : ""}</div>`;
+    suggestions = resuming ? [] : ["How does armour work against big hits?", "What should I prioritise on gear at my level?"];
   }
   renderFooter(focused);
 }
 
-window.panel.onState((s) => render(s, false));
+window.panel.onState((s) => {
+  if (s.kind !== "settings") {
+    // A new item or an empty hotkey press starts a fresh thread in main; mirror that here.
+    convo = [];
+    resumedItem = undefined;
+  }
+  render(s, false);
+});
 window.panel.onFocusInput(() => {
   if (state && state.kind !== "settings") renderFooter(true);
 });
 window.panel.onAnswer((e) => {
   if (!streamingEl) return;
+  if (e.type === "done") finishTurn();
+  else if (e.type === "error") convo.pop();
   if (e.type === "delta" && e.text) {
     streamingText += e.text;
     streamingEl.innerHTML = formatAnswer(streamingText);
@@ -320,6 +508,11 @@ window.panel.onAnswer((e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && histView) {
+    e.preventDefault();
+    historyEscape();
+    return;
+  }
   if (e.key === "Escape" && !document.querySelector(".key.recording")) window.panel.hide();
   const input = document.getElementById("question") as HTMLInputElement | null;
   if (input && !input.value && /^[1-3]$/.test(e.key) && suggestions[Number(e.key) - 1]) {

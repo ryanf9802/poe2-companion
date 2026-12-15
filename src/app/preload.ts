@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
+import type { Thread } from "./history";
+
 export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
@@ -37,6 +39,11 @@ const api = {
   resize: (height: number) => ipcRenderer.send("resize", height),
   setKey: (key: string): Promise<Result> => ipcRenderer.invoke("setKey", key),
   clearKey: (): Promise<Result> => ipcRenderer.invoke("clearKey"),
+  historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
+  historyRecall: (): Promise<string[]> => ipcRenderer.invoke("history:recall"),
+  historyCurrent: (): Promise<Thread | null> => ipcRenderer.invoke("history:current"),
+  historyNewThread: () => ipcRenderer.send("history:newThread"),
+  historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };

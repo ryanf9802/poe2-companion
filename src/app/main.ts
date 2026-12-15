@@ -7,9 +7,11 @@ import { downloadGameData, latestUpstreamVersion } from "../engine/data/download
 import type { GameData } from "../engine/data/types";
 import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
-import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey, type Turn } from "./ai";
+import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey } from "./ai";
 import { copyHoveredItem } from "./capture";
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
+import { contextTurns } from "./history";
+import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 
@@ -23,7 +25,9 @@ let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
 let currentFacts: string | undefined;
 let currentItemText: string | undefined;
-let history: Turn[] = [];
+/** The conversation new questions continue; undefined until the first question of a thread. */
+let currentThreadId: string | undefined;
+let currentItemName: string | undefined;
 let askId = 0;
 let anchor: { x: number; y: number } | undefined;
 let watchTimer: NodeJS.Timeout | undefined;
@@ -175,13 +179,15 @@ async function saveCapture(text: string): Promise<void> {
 
 function showItem(text: string): void {
   askId++;
-  history = [];
+  currentThreadId = undefined;
+  currentItemName = undefined;
   currentItemText = text;
   void saveCapture(text);
   try {
     if (!index) throw new Error("Game data is still loading. Try again in a moment.");
     const report = analyzeItem(parseItem(text), index);
     currentFacts = summarizeReport(report);
+    currentItemName = report.item.name ?? report.item.baseType;
     sendState({ kind: "item", report, facts: currentFacts });
   } catch (err) {
     currentFacts = undefined;
@@ -212,7 +218,8 @@ async function onHotkey(): Promise<void> {
       showPanel(true);
     } else {
       askId++;
-      history = [];
+      currentThreadId = undefined;
+      currentItemName = undefined;
       currentFacts = undefined;
       currentItemText = undefined;
       sendState({ kind: "empty", message: "No item under the cursor." });
@@ -288,19 +295,40 @@ ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
 ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 ipcMain.on("ask", async (event, question: string) => {
   const id = askId;
+  currentThreadId ??= newThreadId();
+  const threadId = currentThreadId;
   const send = (payload: { type: string; text?: string }) => {
     if (id === askId) event.sender.send("answer", payload);
   };
   send({ type: "start" });
   try {
-    const answer = await ask(currentFacts, history, question, (delta) => send({ type: "delta", text: delta }));
-    if (id === askId) history.push({ role: "user", content: question }, { role: "assistant", content: answer });
+    const answer = await ask(currentFacts, contextTurns(getThread(threadId)), question, (delta) => send({ type: "delta", text: delta }));
+    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now() });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const hint = /api key|authentication|credential|401/i.test(message) ? " Check your API key in Settings." : "";
     send({ type: "error", text: message + hint });
   }
+});
+
+// Question history: threads are saved in history.json; the renderer lists and resumes them over IPC.
+ipcMain.handle("history:threads", () => listThreads());
+ipcMain.handle("history:recall", () => questionRecall());
+ipcMain.handle("history:current", () => getThread(currentThreadId) ?? null);
+ipcMain.on("history:newThread", () => {
+  askId++;
+  currentThreadId = undefined;
+});
+ipcMain.handle("history:resume", (_e, id: string) => {
+  const thread = getThread(id);
+  if (!thread) return null;
+  askId++;
+  currentThreadId = thread.id;
+  currentFacts = thread.facts;
+  currentItemName = thread.item;
+  currentItemText = undefined;
+  return thread;
 });
 
 /** `npm run demo`: show a sample item and save a screenshot of the panel to captures/demo.png. */
@@ -327,7 +355,7 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
-  await Promise.all([loadStoredKey(), loadSettings()]);
+  await Promise.all([loadStoredKey(), loadSettings(), loadHistory()]);
   win = createWindow();
   const hotkey = applyHotkey(getSettings().hotkey);
   createTray();
