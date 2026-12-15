@@ -4,8 +4,13 @@ const STAMP = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2}):(\d{2})/;
 // "2026/12/14 19:23:45 123456 abc [INFO Client 1234] : Name (Class) is now level 12"
 const LEVEL = /\] : (.+?) \(([^()]+)\) is now level (\d+)\s*$/;
 
+// "... [INFO Client 1234] : Name has joined the area."
+const PRESENCE = /\] : (\S+) has (?:joined|left) the area\.?\s*$/;
+
 /** Parse one `Client.txt` line. Returns undefined for lines we don't use. */
 export function parseLogLine(line: string): LogEvent | undefined {
+  const other = PRESENCE.exec(line);
+  if (other) return { type: "presence", name: other[1]! };
   const m = LEVEL.exec(line);
   if (!m) return undefined;
   const level = Number(m[3]);

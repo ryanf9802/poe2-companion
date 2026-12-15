@@ -57,6 +57,7 @@ describe("splitSources", () => {
 
   it("copes with italics and with no sources", () => {
     expect(splitSources("No.\n\n*Sources: Glory*").sources.map((s) => s.title)).toEqual(["Glory"]);
+    expect(splitSources("**98.**\n\nData: areas")).toMatchObject({ text: "**98.**", sources: [{ title: "Data: areas" }] });
     expect(splitSources("No.")).toEqual({ text: "No.", sources: [] });
   });
 });

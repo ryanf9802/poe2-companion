@@ -1,9 +1,9 @@
 import type { ParsedItem } from "../item/types";
 
 /** Bump when the stored shape changes, and add a step to `migrate` in profile.ts. */
-export const PROFILE_SCHEMA_VERSION = 2;
+export const PROFILE_SCHEMA_VERSION = 3;
 
-/** Equipment slots we track. Weapon sets 1 and 2 are separate; rings are two slots. */
+/** Equipment slots we track. Weapon sets 1 and 2 are separate. */
 export const SLOTS = [
   "weapon1",
   "offhand1",
@@ -17,6 +17,11 @@ export const SLOTS = [
   "ring1",
   "ring2",
   "belt",
+  "lifeFlask",
+  "manaFlask",
+  "charm1",
+  "charm2",
+  "charm3",
 ] as const;
 export type SlotId = (typeof SLOTS)[number];
 
@@ -28,6 +33,13 @@ export interface GearEntry {
   syncedAt: number;
   /** Character level at that moment, when known. Used for the staleness check. */
   syncedLevel?: number;
+}
+
+/** What belongs to one character, kept while the player is on another one. */
+export interface ParkedCharacter {
+  character: NonNullable<Profile["character"]>;
+  build?: string;
+  gear: Profile["gear"];
 }
 
 export interface Profile {
@@ -52,11 +64,21 @@ export interface Profile {
   /** Main skill and supports, as plain names. */
   skills: string[];
   gear: Partial<Record<SlotId, GearEntry>>;
+  /** The player's other characters, by name, so switching back brings their gear and build back. */
+  parked: Record<string, ParkedCharacter>;
+  /** Names that aren't the player: seen joining or leaving the area, or marked "not me". */
+  others: string[];
+  /** A name levelling up that might be the player's new character, and how many times so far. */
+  candidate?: { name: string; count: number };
+  /** Time of the newest level-up line used, so re-reading the log at startup doesn't replay old ones. */
+  logAt?: number;
 }
 
 /** What is stored on disk: gear without the parsed item. */
-export interface StoredProfile extends Omit<Profile, "gear"> {
-  gear: Partial<Record<SlotId, Omit<GearEntry, "item">>>;
+export type StoredGear = Partial<Record<SlotId, Omit<GearEntry, "item">>>;
+export interface StoredProfile extends Omit<Profile, "gear" | "parked"> {
+  gear: StoredGear;
+  parked: Record<string, Omit<ParkedCharacter, "gear"> & { gear: StoredGear }>;
 }
 
 export interface LevelEvent {
@@ -67,4 +89,9 @@ export interface LevelEvent {
   /** Epoch ms from the line's timestamp (local time). */
   at?: number;
 }
-export type LogEvent = LevelEvent;
+/** Someone joined or left the player's area. The log never says this about the player. */
+export interface PresenceEvent {
+  type: "presence";
+  name: string;
+}
+export type LogEvent = LevelEvent | PresenceEvent;

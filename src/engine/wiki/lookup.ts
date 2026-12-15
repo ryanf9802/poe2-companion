@@ -133,7 +133,7 @@ export class WikiLookup {
 
 /** Split a trailing "Sources: A; B" line off an answer. Titles starting "Data:" name a table. */
 export function splitSources(answer: string): { text: string; sources: { title: string; url: string }[] } {
-  const m = /\n*^[*_]*Sources?:[*_]*[ \t]*(.+?)[*_]*\s*$/im.exec(answer);
+  const m = /\n*^[*_]*(?:Sources?:[*_]*[ \t]*(?=\S)|(?=Data:))(.+?)[*_]*\s*$/im.exec(answer);
   if (!m || m.index + m[0].length < answer.trimEnd().length) return { text: answer.trim(), sources: [] };
   const sources = m[1]!
     .split(";")

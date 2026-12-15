@@ -11,6 +11,7 @@ import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { splitSources } from "../engine/wiki/lookup";
 import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey } from "./ai";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
+import { AutoHide, distanceTo } from "./autoHide";
 import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
@@ -22,14 +23,17 @@ import {
   getProfile,
   isRecording,
   loadProfile,
+  notMe,
   noteRecording,
   panelInfo,
   recordCapture,
   refreshFromLog,
   saveBuild,
   startRecording,
+  SLOT_COUNT,
   undoLastRecord,
   wearItem,
+  whoLabel,
   type RecordingInfo,
 } from "./profile";
 import { profileSummary, type SlotId } from "../engine/profile";
@@ -48,8 +52,6 @@ const platform = process.env.POE2C_APP_TEST ? testPlatform : realPlatform;
 
 const WIDTH = 440;
 const HEIGHT = 560;
-/** Hide the unfocused panel when the cursor moves this far from where it opened (and isn't over the panel). */
-const HIDE_DISTANCE = 260;
 
 let win: BrowserWindow | undefined;
 let tray: Tray | undefined;
@@ -60,7 +62,11 @@ let currentItemText: string | undefined;
 let currentThreadId: string | undefined;
 let currentItemName: string | undefined;
 let askId = 0;
-let anchor: { x: number; y: number } | undefined;
+let autoHide: AutoHide | undefined;
+/** The last question's answer: still coming, or finished but not on screen long enough to read. Reopening then shows it. */
+let answerState: "none" | "waiting" | "unread" = "none";
+const READ_MS = 5000;
+let readTimer: NodeJS.Timeout | undefined;
 let watchTimer: NodeJS.Timeout | undefined;
 let registeredHotkey = "";
 let busy = false;
@@ -68,8 +74,8 @@ let panelVisible = false;
 /** Recording mode ends after this long without a hotkey press. The timer only ends the mode; it never reads anything. */
 const RECORD_IDLE_MS = 2 * 60_000;
 let recordTimer: NodeJS.Timeout | undefined;
-/** The "Saved N slots" summary closes by itself after this long. */
-const SUMMARY_MS = 2500;
+/** The gear list shown after recording closes by itself after this long, unless the player is using it. */
+const SUMMARY_MS = 4000;
 let summaryTimer: NodeJS.Timeout | undefined;
 
 const appDir = paths.appDir;
@@ -196,8 +202,9 @@ function showPanel(focus: boolean): void {
     const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
     win.setPosition(Math.round(x), Math.round(y));
   }
-  anchor = platform.cursor();
+  autoHide = new AutoHide(platform.cursor());
   panelVisible = true;
+  startReading();
   win.setIgnoreMouseEvents(false);
   win.setOpacity(1);
   if (!win.isVisible()) platform.present(win);
@@ -216,6 +223,7 @@ function hidePanel(returnFocus = true): void {
   if (!win || !panelVisible) return;
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
+  if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win);
   win.setOpacity(0);
@@ -227,12 +235,11 @@ function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
     // While recording gear the player moves between slots, so the checklist stays put.
-    if (!win || !panelVisible || platform.panelFocused(win) || !anchor || isRecording()) return;
-    const c = platform.cursor();
-    const b = win.getBounds();
-    const overPanel = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
-    if (!overPanel && Math.hypot(c.x - anchor.x, c.y - anchor.y) > HIDE_DISTANCE) {
-      log("autoHide", { distance: Math.round(Math.hypot(c.x - anchor.x, c.y - anchor.y)) });
+    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || isRecording() || summaryTimer) return;
+    const cursor = platform.cursor();
+    const panel = win.getBounds();
+    if (autoHide.moved(cursor, panel)) {
+      log("autoHide", { cursor, panel });
       hidePanel();
     }
   }, 120);
@@ -247,7 +254,7 @@ function sendState(state: { kind: string } & Record<string, unknown>): void {
   if (summaryTimer) clearTimeout(summaryTimer);
   summaryTimer = undefined;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gearCount: gearCount(), compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -260,8 +267,23 @@ async function saveCapture(text: string): Promise<void> {
   }
 }
 
-function showItem(text: string): void {
+/** An answer counts as read once it has been on screen for a few seconds. */
+function startReading(): void {
+  if (readTimer) clearTimeout(readTimer);
+  if (answerState !== "unread" || !panelOpen()) return;
+  readTimer = setTimeout(() => {
+    if (answerState === "unread") answerState = "none";
+  }, READ_MS);
+}
+
+/** Leave the current question behind: a late answer to it is ignored. */
+function dropAnswer(): void {
   askId++;
+  answerState = "none";
+}
+
+function showItem(text: string): void {
+  dropAnswer();
   currentThreadId = undefined;
   currentItemName = undefined;
   currentItemText = text;
@@ -310,13 +332,17 @@ async function onHotkey(): Promise<void> {
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started });
     if (text) await Promise.all([refreshFromLog(), checkGameVersion()]);
     const visible = panelOpen();
-    if (text && (!visible || text !== currentItemText)) {
+    if (!visible && answerState !== "none" && (!text || text === currentItemText)) {
+      // The panel was closed before the player saw the answer: bring the conversation back.
+      log("reopenAnswer", { answer: answerState });
+      showPanel(true);
+    } else if (text && (!visible || text !== currentItemText)) {
       showItem(text);
       showPanel(false);
     } else if (visible) {
       showPanel(true);
     } else {
-      askId++;
+      dropAnswer();
       currentThreadId = undefined;
       currentItemName = undefined;
       currentFacts = undefined;
@@ -335,7 +361,7 @@ async function onHotkey(): Promise<void> {
 
 function summarizeRecording(info: RecordingInfo | undefined): Record<string, unknown> | undefined {
   if (!info) return undefined;
-  return { active: info.active, filled: info.slots.filter((s) => s.state === "filled").length, message: info.message, summary: info.summary };
+  return { active: info.active, filled: info.rows.filter((r) => r.state === "new").length, message: info.message, summary: info.summary };
 }
 
 function armRecordTimer(): void {
@@ -353,6 +379,8 @@ function showRecording(info: RecordingInfo): void {
   if (!info.active) {
     summaryTimer = setTimeout(() => {
       summaryTimer = undefined;
+      // Reading or using it: leave it to the usual rules from here.
+      if (win && (platform.panelFocused(win) || distanceTo(win.getBounds(), platform.cursor()) === 0)) return;
       hidePanel();
     }, SUMMARY_MS);
   }
@@ -366,7 +394,7 @@ async function endRecording(onlyIfOpen = false): Promise<void> {
   if (!isRecording()) return;
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = undefined;
-  const info = await finishRecording();
+  const info = finishRecording();
   updateTray();
   if (!onlyIfOpen || panelOpen()) showRecording(info);
   else sendState({ kind: "recording", info });
@@ -453,6 +481,13 @@ ipcMain.on("recordStart", () => {
   // Hand focus back to the game and keep the checklist on screen, without focus, while the player records.
   showRecording(currentRecording());
 });
+// The saved gear, opened from settings or the question box. It keeps the focus the panel already has.
+ipcMain.on("openGear", () => sendState({ kind: "recording", info: currentRecording() }));
+ipcMain.on("notMe", async () => {
+  log("notMe", { who: whoLabel() ?? null });
+  await notMe();
+  sendState({ kind: "recording", info: currentRecording() });
+});
 ipcMain.handle("recordUndo", async () => {
   log("recordUndo");
   const info = await undoLastRecord();
@@ -502,7 +537,13 @@ ipcMain.on("ask", async (event, question: string) => {
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string }) => {
-    if (id === askId) event.sender.send("answer", payload);
+    if (id !== askId) return;
+    if (payload.type === "start") answerState = "waiting";
+    else if (payload.type === "done" || payload.type === "error") {
+      answerState = "unread";
+      startReading();
+    }
+    event.sender.send("answer", payload);
   };
   send({ type: "start" });
   const started = Date.now();
@@ -556,13 +597,13 @@ ipcMain.handle("history:threads", () => listThreads());
 ipcMain.handle("history:recall", () => questionRecall());
 ipcMain.handle("history:current", () => getThread(currentThreadId) ?? null);
 ipcMain.on("history:newThread", () => {
-  askId++;
+  dropAnswer();
   currentThreadId = undefined;
 });
 ipcMain.handle("history:resume", (_e, id: string) => {
   const thread = getThread(id);
   if (!thread) return null;
-  askId++;
+  dropAnswer();
   currentThreadId = thread.id;
   currentFacts = thread.facts;
   currentItemName = thread.item;

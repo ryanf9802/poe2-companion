@@ -71,6 +71,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           if (el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })) && "value" in el) {
             el.value += key; el.dispatchEvent(new Event("input", { bubbles: true })); }
           return el.value ?? null; })()`);
+      case "ask": // type a question and press Enter
+        return js(`(() => { const el = document.getElementById("question"); if (!el) return false; el.value = ${JSON.stringify(c.arg)};
+          el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return true; })()`);
       case "click": // clicking the panel gives it focus, as on the desktop
         if (!(await js(`!!document.querySelector(${JSON.stringify(c.arg)})`))) return false;
         activate("panel");

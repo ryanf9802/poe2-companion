@@ -3,8 +3,8 @@
 // run while playing. Run: npm run test:app. Screenshots and the app's output land in app-test-out/.
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
-import { spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
@@ -35,13 +35,27 @@ writeFileSync(
 
 const env: NodeJS.ProcessEnv = { ...process.env, POE2C_APP_TEST: "1", POE2C_USER_DATA: userData, POE2_CLIENT_LOG: path.join(out, "Client.txt") };
 for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]) delete env[key];
-const app = spawn(electron, [root], { env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
 
+let app: ChildProcess;
 let output = "";
 const replies = new Map<number, (m: { result?: unknown; error?: string }) => void>();
-app.stdout!.on("data", (d: Buffer) => (output += d.toString()));
-app.stderr!.on("data", (d: Buffer) => (output += d.toString()));
-app.on("message", (m: { id: number; result?: unknown; error?: string }) => replies.get(m.id)?.(m));
+
+/** Start the app and wait until it's ready. Later starts keep the profile, like a player reopening it. */
+async function start(): Promise<void> {
+  const from = output.length;
+  app = spawn(electron, [root], { env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  app.stdout!.on("data", (d: Buffer) => (output += d.toString()));
+  app.stderr!.on("data", (d: Buffer) => (output += d.toString()));
+  app.on("message", (m: { id: number; result?: unknown; error?: string }) => replies.get(m.id)?.(m));
+  for (let i = 0; i < 200 && !output.slice(from).includes('"event":"started"'); i++) await sleep(100);
+  if (!output.slice(from).includes('"event":"started"')) throw new Error("The app didn't start");
+  await sleep(300);
+}
+async function stop(): Promise<void> {
+  const gone = new Promise((r) => app.once("exit", r));
+  app.kill();
+  await gone;
+}
 
 let nextId = 1;
 function send<T = unknown>(cmd: string, extra: { arg?: string; x?: number; y?: number } = {}): Promise<T> {
@@ -81,9 +95,7 @@ function check(name: string, ok: boolean, seen?: unknown): void {
 }
 
 async function main(): Promise<void> {
-  for (let i = 0; i < 200 && !output.includes('"event":"started"'); i++) await sleep(100);
-  if (!output.includes('"event":"started"')) throw new Error("The app didn't start");
-  await sleep(300);
+  await start();
   let l: Look;
 
   console.log("\nItem panel");
@@ -101,14 +113,42 @@ async function main(): Promise<void> {
   l = await look();
   check("third press closes it and the game gets focus back", !l.open && l.active === "game", l);
   await press();
-  await send("hover", { x: 900, y: 600 });
+  await send("hover", { x: 300, y: 800 });
   await sleep(300);
   check("moving far away closes the unfocused panel", !(await look()).open);
+
+  console.log("\nReaching the panel");
+  await send("hover", { x: 1700, y: 400, arg: RARE_SWORD_ADVANCED });
+  await press();
+  const { bounds } = await look();
+  const target = { x: bounds.x + bounds.width / 2, y: bounds.y + 40 };
+  for (let i = 1; i <= 8; i++) {
+    await send("hover", { x: 1700 + ((target.x - 1700) * i) / 8, y: 400 + ((target.y - 400) * i) / 8 });
+    await sleep(140);
+  }
+  check("it stays open while the cursor travels to it", (await look()).open);
+  check("its controls can be used once there", await click("#hist"));
+  await send("clickGame");
+  await sleep(100);
+
+  console.log("\nUnread answers");
+  await press();
+  await send("ask", { arg: "how does glory work" });
+  await send("clickGame");
+  await sleep(300);
+  check("closing the panel while asking is fine", !(await look()).open);
+  await press();
+  l = await look();
+  check("the next press brings the answer back", l.open && /how does glory work/i.test(l.text) && /Glory/.test(l.text.replace(/how does glory work/gi, "")), l);
+  await sleep(5200);
+  await send("clickGame");
+  await sleep(100);
 
   console.log("\nQuestion box");
   await press();
   l = await look();
   check("press over nothing opens the focused panel", l.open && l.active === "panel", l);
+  check("an answer that was read doesn't come back", !/glory/i.test(l.text), l);
   await shot("empty");
   check("a digit types as the first character", (await send("key", { arg: "1" })) === "1");
   await send("clickGame");
@@ -117,8 +157,10 @@ async function main(): Promise<void> {
 
   console.log("\nGear recording");
   await press();
-  await click("#gear");
-  check("Record gear is in settings", await click("#recordGear"));
+  check("the gear list opens from the question box", await click("#openGear"));
+  l = await look();
+  check("and says nothing is saved yet", /Your gear/i.test(l.text) && /0 of 17/.test(l.text), l);
+  await click("#recordGear");
   l = await look();
   check("checklist shows at once, game has focus", l.open && l.recording && l.active === "game" && /Recording gear/i.test(l.text), l);
   await shot("recording-start");
@@ -128,20 +170,24 @@ async function main(): Promise<void> {
     await sleep(200);
     await press();
     l = await look();
-    check(`${name} saved, checklist still open`, l.open && l.recording && l.text.includes(`${i + 1} of 12`), l);
+    check(`${name} saved, checklist still open`, l.open && l.recording && l.text.includes(`${i + 1} saved this time`), l);
   }
   await shot("recording-3");
   await click("#undoRec");
   l = await look();
-  check("Undo removes the last one and recording goes on", l.open && l.recording && l.active === "game" && l.text.includes("2 of 12"), l);
+  check("Undo removes the last one and recording goes on", l.open && l.recording && l.active === "game" && l.text.includes("2 saved this time"), l);
   await send("escape");
   await sleep(100);
   l = await look();
-  check("Esc in the game ends recording with a summary", !l.recording && l.open && /Saved 2 slots/i.test(l.text), l);
+  check("Esc in the game ends recording with a summary", !l.recording && l.open && /Saved 2 items/i.test(l.text), l);
   await shot("recording-done");
-  await sleep(2800);
+  await send("hover", { x: 300, y: 900 });
+  await sleep(600);
+  check("the summary doesn't vanish when the cursor moves", (await look()).open);
+  await sleep(3800);
   check("the summary closes by itself", !(await look()).open);
 
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
   await press();
   await click("#recordGear");
   check("recording can start from an item", (await look()).recording, await look());
@@ -153,7 +199,7 @@ async function main(): Promise<void> {
   await press();
   l = await look();
   check("a press right after Done shows the item normally", l.open && !l.recording && !/Gear recorded/i.test(l.text), l);
-  await sleep(2800);
+  await sleep(4300);
   check("and it stays open", (await look()).open);
   await press();
 
@@ -164,6 +210,27 @@ async function main(): Promise<void> {
   check("a past answer renders as structured text", /Efficiency II/.test(l.text) && !l.text.includes("**") && !l.text.includes("|---"), l);
   await shot("answer");
 
+  console.log("\nAfter a restart");
+  await stop();
+  const line = (text: string, i: number) => `2026/12/14 20:0${i}:00 1 abc [INFO Client 1] : ${text}\n`;
+  appendFileSync(
+    env.POE2_CLIENT_LOG!,
+    ["Friend has joined the area.", "Nadoros (Master at Arms) is now level 58", "Friend (Shaman) is now level 59", "Nadoros (Master at Arms) is now level 59", "Friend (Shaman) is now level 60"].map(line).join(""),
+  );
+  await start();
+  await send("hover", { x: 300, y: 300 });
+  await press();
+  await click("#openGear");
+  l = await look();
+  check("recorded gear is still there", /Morbid Saw/.test(l.text) && /Grim Shell/.test(l.text), l);
+  check("the character is the player, not the party member", /Nadoros, level 59 Master at Arms/.test(l.text), l);
+  await shot("gear-after-restart");
+  await stop();
+  await start();
+  await press();
+  await click("#openGear");
+  check("and after another restart", /Morbid Saw/.test((await look()).text));
+
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
   check("no errors in the app log", errors.length === 0, errors);
@@ -172,7 +239,7 @@ async function main(): Promise<void> {
 let crash: unknown;
 await main().catch((err: unknown) => (crash = err));
 writeFileSync(path.join(out, "output.log"), output);
-app.kill();
+app!.kill();
 if (crash) console.error(crash);
 console.log(`\n${total - failed}/${total} passed. Screenshots and log: ${out}`);
 process.exit(crash || failed ? 1 : 0);

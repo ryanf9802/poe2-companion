@@ -25,7 +25,8 @@ interface Common {
   /** The player's one-line build description; empty when not set. */
   build: string;
   /** How many gear slots are recorded. */
-  gearCount: number;
+  /** Saved gear, e.g. "11 of 17", and the detected character. */
+  gear: { saved: number; slots: number; who?: string };
 }
 
 export type PanelState =
@@ -66,6 +67,8 @@ const api = {
   wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
   recordStart: () => ipcRenderer.send("recordStart"),
+  openGear: () => ipcRenderer.send("openGear"),
+  notMe: () => ipcRenderer.send("notMe"),
   recordDone: () => ipcRenderer.send("recordDone"),
   recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>

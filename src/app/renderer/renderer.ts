@@ -30,7 +30,7 @@ const footer = $<HTMLElement>("footer");
 let state: PanelState | undefined;
 let settings: PanelSettings = { hotkey: "`", showDetails: false };
 let build = "";
-let gearCount = 0;
+let gear: PanelState["gear"] = { saved: 0, slots: 0 };
 let recordingActive = false;
 let aiReady = false;
 let wikiReady = false;
@@ -220,7 +220,8 @@ function renderFooter(focused: boolean): void {
   // Without an AI key the box searches the wiki and shows the best excerpt.
   const shown = aiReady ? suggestions : [];
   footer.innerHTML = `${shown.length ? `<div class="suggestions">${shown.map((s, i) => `<button data-i="${i}">${esc(s)}</button>`).join("")}</div>` : ""}
-    <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" />${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}<div class="answer" id="thread"></div>`;
+    <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" /><div class="hint gearline"><button class="linkbtn" id="openGear">Your gear: ${gear.saved ? `${gear.saved} of ${gear.slots} saved` : "nothing saved, record it"}</button></div>${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}<div class="answer" id="thread"></div>`;
+  $("openGear").onclick = () => window.panel.openGear();
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
   initThreadUI($<HTMLInputElement>("question"));
@@ -329,8 +330,8 @@ function renderSettings(message = ""): void {
     <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
     <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
     <h2>Gear</h2>
-    <div class="row"><button class="btn" id="recordGear">Record gear</button><span class="hint">${gearCount ? `${gearCount} of 12 slots saved` : "None saved yet"}</span></div>
-    <div class="hint">Hover each piece and press ${esc(settings.hotkey)}. It goes straight to its slot.</div>
+    <div class="row"><button class="btn" id="openGear">Your gear</button><span class="hint">${gear.saved ? `${gear.saved} of ${gear.slots} slots saved` : "Nothing saved yet"}${gear.who ? ` · ${esc(gear.who)}` : ""}</span></div>
+    <div class="hint">What you're wearing, so answers fit it.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show ranges and all upgrades without clicking</label>
     <h2>AI answers (optional)</h2>
@@ -378,7 +379,7 @@ function renderSettings(message = ""): void {
       buildField.blur();
     }
   });
-  $("recordGear").onclick = () => window.panel.recordStart();
+  $("openGear").onclick = () => window.panel.openGear();
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -403,25 +404,30 @@ function renderSettings(message = ""): void {
 // ---------- gear recording ----------
 
 function renderRecording(info: RecordingInfo): void {
-  const filled = info.slots.filter((s) => s.state === "filled").length;
-  setHeader(info.active ? "Recording gear" : "Gear recorded", info.summary ?? `${filled} of ${info.slots.length} slots`);
-  const chips = info.slots
-    .map((s) => `<span class="chip ${s.state}">${s.state === "filled" ? "\u2713 " : ""}${esc(s.label)}</span>`)
+  const key = `<kbd>${esc(settings.hotkey)}</kbd>`;
+  const saved = info.rows.filter((r) => r.name).length;
+  const fresh = info.rows.filter((r) => r.state === "new").length;
+  setHeader(info.active ? "Recording gear" : (info.summary ?? "Your gear"), info.active ? `${fresh} saved this time` : (info.who ?? `${saved} of ${info.rows.length} slots saved`));
+  const rows = info.rows
+    .map((r) => `<div class="slot ${r.state}"><span>${esc(r.label)}</span><b>${r.state === "new" ? "\u2713 " : ""}${r.name ? esc(r.name) : r.state === "unused" ? "two-hander" : "\u2013"}</b></div>`)
     .join("");
-  const saved = info.active && info.lastSaved
-    ? `<div>Saved <b>${esc(info.lastSaved.name)}</b> to ${esc(info.lastSaved.label)}${info.canUndo ? ` · <button class="linkbtn" id="undoRec">Undo</button>` : ""}</div>`
-    : "";
-  const note = info.message ? `<div class="no">${esc(info.message)}</div>` : "";
-  const hint = info.active
-    ? `<div class="hint" style="margin-top:4px">Hover an item and press ${esc(settings.hotkey)}. <button class="linkbtn" id="doneRec">Done</button> (or Esc)</div>`
-    : "";
+  const top = info.active ? `<div class="rechint">Hover each piece you're wearing and press ${key}. Any order.</div>` : "";
+  const note = info.message
+    ? `<div class="no">${esc(info.message)}</div>`
+    : info.active && info.lastSaved
+      ? `<div class="yes">Saved ${esc(info.lastSaved.name)} as ${esc(info.lastSaved.label)}</div>`
+      : "";
+  const actions = info.active
+    ? `<button class="btn" id="doneRec">Done</button>${info.canUndo ? `<button class="btn" id="undoRec">Undo last</button>` : ""}<span class="hint">Esc also finishes</span>`
+    : `<button class="btn" id="recordGear">${saved ? "Update gear" : "Record gear"}</button>${info.who ? `<button class="linkbtn" id="notMe" title="Use this if the app picked up someone else's character">Not your character?</button>` : ""}`;
   content.className = "";
-  content.innerHTML = `<div class="chips">${chips}</div>${saved}${note}${hint}`;
+  content.innerHTML = `${top}<div class="slots">${rows}</div>${note}<div class="gearactions">${actions}</div>`;
   footer.innerHTML = "";
-  document.getElementById("doneRec")?.addEventListener("click", () => window.panel.recordDone());
-  document.getElementById("undoRec")?.addEventListener("click", async () => {
-    renderRecording(await window.panel.recordUndo());
-  });
+  const on = (id: string, run: () => void): void => document.getElementById(id)?.addEventListener("click", run);
+  on("doneRec", () => window.panel.recordDone());
+  on("recordGear", () => window.panel.recordStart());
+  on("notMe", () => window.panel.notMe());
+  on("undoRec", () => void window.panel.recordUndo().then(renderRecording));
 }
 
 // ---------- history: arrow-key recall, thread display, history view ----------
@@ -573,7 +579,7 @@ function renderHistoryDetail(t: Thread): void {
     convo = resumed.turns.map((x) => ({ ...x }));
     resumedItem = resumed.item ?? "Conversation";
     histFrom = undefined;
-    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings, build, gearCount, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
+    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
   });
 }
 // ---------- wiring ----------
@@ -583,7 +589,7 @@ function render(next: PanelState, focused = false): void {
   histView = undefined;
   settings = next.settings;
   build = next.build;
-  gearCount = next.gearCount;
+  gear = next.gear;
   aiReady = next.aiReady;
   wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
@@ -621,6 +627,12 @@ window.panel.onState((s) => {
   render(s, false);
 });
 window.panel.onFocusInput(() => {
+  // Reopened on a conversation: keep it as it is, links and all.
+  const input = document.getElementById("question");
+  if (input && convo.length) {
+    input.focus();
+    return;
+  }
   if (state && state.kind !== "settings" && state.kind !== "recording") renderFooter(true);
 });
 function renderSources(e: AnswerEvent): void {
