@@ -374,6 +374,7 @@ async function main(): Promise<void> {
   check("the build prompt shows while no build is set", /Add your build once/.test(l.text));
   await shot("ask-item");
   check("a digit types as the first character", (await send("key", { arg: "1" })) === "1");
+  await send("fill", { arg: "" }); // unsent text would come back, with its item
   await press();
   l = await look();
   check("pressing again closes it and the game gets focus back", !l.open && l.active === "game", l);
@@ -451,6 +452,7 @@ async function main(): Promise<void> {
   await sleep(350);
   l = await look();
   check("a late item doesn't attach once something is typed", !/Morbid/.test(l.text), l);
+  await send("fill", { arg: "" });
   await send("slowGame", { arg: "off" });
   await send("clickGame");
   await sleep(300);
@@ -492,6 +494,39 @@ async function main(): Promise<void> {
   await press();
   l = await look();
   check("an answer that was read doesn't come back", l.open && !/glory/i.test(l.text), l);
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("\nUnsent text");
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  for (const key of ["o", "n"]) await send("key", { arg: key });
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  check("text typed but not sent is still there after closing", (await send("key", { arg: "e" })) === "one");
+  await click("#qSettings");
+  await send("escape");
+  await sleep(300);
+  await press();
+  check("and after a look at Settings", (await send("key", { arg: "!" })) === "one!");
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  l = await look();
+  check("it stays when the next press is over an item, which is attached", /Morbid/.test(l.text) && (await send("key", { arg: "?" })) === "one!?", l.text);
+  await send("hover", { x: 300, y: 800 });
+  l = await askScripted("is it good", "**It is good.**");
+  check("sending empties the box", (await send("key", { arg: "w" })) === "w");
+  await sleep(5200);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  l = await look();
+  check("a follow-up that wasn't sent comes back with its thread and item", /It is good/.test(l.text) && /Morbid/.test(l.text) && (await send("key", { arg: "y" })) === "wy", l.text);
+  await askScripted("and now", "**Done.**");
+  await sleep(5200);
   await send("clickGame");
   await sleep(300);
 

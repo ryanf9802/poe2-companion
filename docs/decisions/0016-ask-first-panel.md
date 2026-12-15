@@ -17,6 +17,7 @@ The hotkey over an item opened an engine panel (mod tiers, upgrades) with the qu
 - **Enter on an empty box with a chip** shows the item card, the best upgrade, a comparison with each saved slot it could go in (not the same item), and "Wearing this?". No AI is involved, so it is also the path without an API key. Without a chip it does nothing.
 - **What the model is told.** The engine's comparison of the hovered item against the saved gear in its slot(s), so the verdict matches the component, and the slot ids that hold gear. Answers are a bold verdict, then a component or 2-4 bullets, then sources, and don't repeat a component's numbers.
 - **Panel motion and size.** The page fades and scales in and out (about 140 ms and 100 ms, transform and opacity only) from an origin point main provides; the window stays shown, and goes transparent only after the fade. Closing hands focus and clicks back to the game at once. The window grows with the content up to 80% of the work area height, away from the edge nearest the origin; beyond that only the conversation scrolls, with a "More" hint when text is below.
+- **Unsent text is kept.** Closing the panel or visiting another view keeps what was typed until it is sent or cleared. The next opening brings back the thread and item it was typed for; over another item, the text stays and that item is attached. It isn't kept across a restart of the app.
 
 ## Consequences
 

@@ -51,7 +51,7 @@ function skillLine(profile: Profile, skill: SkillEntry, now: number): string {
   const facts = [levelText(g), g.quality ? `quality ${g.quality}%` : "", g.cost ? `cost ${g.cost}` : "", g.reservation ? `reserves ${g.reservation}` : ""].filter(Boolean).join(", ");
   const free = g.supportSockets - skill.supports.length;
   const supports = skill.supports.length ? skill.supports.map((s) => s.name).join(", ") : "none";
-  const sockets = g.supportSockets ? `, ${free > 0 ? `${free} free support socket${free === 1 ? "" : "s"}` : "no free support sockets"}` : "";
+  const sockets = g.supportSockets ? `, ${free > 0 ? `${free} free support socket${free === 1 ? "" : "s"}` : "no free support sockets"}` : ", takes supports like any skill but comes without a gem, so how many sockets it has isn't known: never say it has none";
   const stale = skillStale(profile, skill, now) ? `; POSSIBLY STALE, saved ${skillAge(skill, now)}` : "";
   return `${g.name}${facts ? ` (${facts})` : ""}: supports ${supports}${sockets}${stale}`;
 }
