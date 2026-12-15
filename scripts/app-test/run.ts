@@ -415,6 +415,7 @@ async function main(): Promise<void> {
   await press();
   l = await look();
   const boxTop = l.bounds.y + l.inputTop!;
+  const edge = l.bounds.y + l.bounds.height;
   l = await askScripted("how does glory work", `**Short.**\n\n${lines(8)}`);
   check("the question box stays put beside the icon while the answer grows", Math.abs(l.bounds.y + l.inputTop! - boxTop) <= 30, { before: boxTop, after: l.bounds.y + l.inputTop! });
   check("a medium answer fits fully: the window is as tall as its content and nothing scrolls", l.thread !== null && l.thread.scrollHeight <= l.thread.clientHeight + 2 && Math.abs(l.contentHeight - l.bounds.height) <= 4 && !l.moreHint, l);
@@ -432,6 +433,20 @@ async function main(): Promise<void> {
   await askScripted("and now something short", "**OK.**");
   l = await look();
   check("the window shrinks again after a short answer", l.bounds.height < limit - 300 && l.bounds.height > 150, { h: l.bounds.height, limit });
+  await click("#newThread");
+  await sleep(300);
+  l = await look();
+  check("and is back exactly where it was, beside the icon", l.bounds.y + l.bounds.height === edge, { before: edge, after: l.bounds.y + l.bounds.height });
+  const spot = l.bounds;
+  await click("#qHist");
+  await click(".hrow");
+  await sleep(400);
+  const tall = (await look()).bounds.height;
+  await send("escape");
+  await send("escape");
+  await sleep(400);
+  l = await look();
+  check("opening and leaving history puts the panel back in the same place", tall > spot.height && l.bounds.x === spot.x && l.bounds.y === spot.y && l.bounds.height === spot.height, { tall, before: spot, after: l.bounds, text: l.text.slice(0, 80) });
   await send("clickGame");
   await sleep(300);
 

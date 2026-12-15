@@ -548,7 +548,7 @@ ipcMain.on("resize", (_e, height: number) => {
   const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * MAX_HEIGHT_SHARE)));
   const b = win.getBounds();
   if (Math.abs(b.height - h) < 2) return;
-  const y = panelTop(b, h);
+  const y = panelTop(h);
   win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
 });
 ipcMain.on("removeItem", () => {

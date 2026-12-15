@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, screen, type Rectangle } from "electron";
 import path from "node:path";
 import { clampToArea, displayFor, iconState, isSavedPosition, resolvePosition, STATE_LABELS, toSaved, DragTracker, VisibilityGate, type DisplayInfo, type IconInputs, type IconState } from "./companionIconLogic";
-import { growsUp, panelPlacement, resizedTop } from "./panelPlacement";
+import { growsUp, panelPlacement, panelTopFor } from "./panelPlacement";
 import type { Platform } from "./platform";
 import { paths } from "./paths";
 import { getSettings, saveSettings } from "./settings";
@@ -74,8 +74,8 @@ export function panelSpot(width: number, height: number): { x: number; y: number
  * The panel's new top edge when its height changed. It grows downward from an icon in the upper half of the screen and
  * upward from one in the lower half, so the edge nearest the icon stays put.
  */
-export function panelTop(panel: Rectangle, height: number): number {
-  return resizedTop(panel, height, bounds, workAreaOfIcon());
+export function panelTop(height: number): number {
+  return panelTopFor(height, bounds, workAreaOfIcon());
 }
 
 /** Does the panel open upward from where the icon is now? */

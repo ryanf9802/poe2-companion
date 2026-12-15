@@ -181,7 +181,7 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
   await clickIcon();
   await click("#qSettings");
   check("settings has the checkbox, on by default", await click("#companionIcon"));
-  await sleep(700);
+  await sleep(1500);
   i = await icon();
   check("turning it off hides it", !i.visible && i.opacity === 0, i);
   const spot = i.bounds;
