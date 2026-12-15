@@ -33,3 +33,8 @@ Real questions from earlier Claude chats (December 2026, patch 1.0). Most came w
 - Buckler or targe for Parry?
 - Str/Dex Duelist: keep building armour + evasion?
 - Druid: should I build armour + energy shield long term, since the class uses Str and Int?
+
+## Meta
+- What's the best class at the moment? (answered with the web search, decision 0021; no fixed right answer, so graded by criteria)
+- What's a good league starter build right now?
+- What's the strongest thing I could switch to right now? (with a saved build)
