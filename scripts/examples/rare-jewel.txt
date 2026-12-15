@@ -1,0 +1,11 @@
+Item Class: Jewels
+Rarity: Rare
+Havoc Gem
+Ruby
+--------
+Item Level: 76
+--------
+8% increased Attack Speed
+14% increased Physical Damage
++7% to Critical Damage Bonus
+10% increased Armour

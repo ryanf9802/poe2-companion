@@ -1,0 +1,17 @@
+Item Class: Skill Gems
+Rarity: Gem
+Herald of Blood
+--------
+Buff, Attack, Persistent, AoE, Physical, Herald, Payoff
+Level: 13
+Quality: +5% (augmented)
+Reservation: 30 Spirit
+--------
+Requires: Level 52, 51 Str, 51 Dex
+Requires: Any Martial Weapon
+--------
+Sockets: G G G
+--------
+While active, Bleeding deals increased damage and killing an enemy with Blood Loss will cause a bloody explosion that deals Physical Attack damage to surrounding enemies. This damage is not based on your Weapon, but is partially based on their accumulated Blood Loss.
+--------
+Skills can be managed in the Skills Panel.

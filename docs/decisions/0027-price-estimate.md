@@ -49,9 +49,27 @@ What is compared:
 - **Armour pieces:** the card's starting filters, plus each defence that is at least half of the item's best one (`ar`, `ev`, `es`) at 80% of the item's own.
 - **Jewellery, belts:** the card's starting filters.
 - **Uniques:** by name plus the important rolls, then by name alone.
-- Normal and magic items say plainly there is nothing to compare ([0026](0026-price-check.md)). The player's own listing can't be excluded without logging in, so it isn't. A modifier whose text isn't in the site's stat list is left out; if no starting filter can be matched and there is no DPS or defence, there is no price.
+- Every other kind of item (normal, magic, gems, waystones, stackables...) is searched as in "Every item a player can list" below. The player's own listing can't be excluded without logging in, so it isn't. A modifier whose text isn't in the site's stat list is left out; if no starting filter can be matched and there is no DPS or defence, there is no price.
 
 How the site normalises quality in its `dps`, `pdps` and `ar` figures is unverified; the second check suggests it uses the displayed values, which is what is compared now.
+
+### Every item a player can list
+
+A price that is only offered for gear is useless for a magic flask, a gem or a rune that is worth listing. Each kind has a plain way of being asked, still at most 3 searches and 1 fetch, still "at least as good as this one". The card (`MarketCardData.trade`) holds what a search needs beyond its rows: the base type or name (`type`), the site's own category id, the rarity and the plain properties that matter. The ids and options below come from the site's own filter list (`/data/filters`, read once by the maintainer, not from a response to our queries).
+
+| Item | Searched by | If there are too few results |
+|---|---|---|
+| **Magic item** (flask, charm, jewel, gear) | `query.type` = its base type, with the prefix and suffix names taken out (`splitMagicName`: the advanced copy's affix names, the game data's base, or the game's naming for flasks, charms and jewels); rarity `magic`; its own modifiers, each with a minimum a little under its roll (90%, rounded down) | the buyout-or-in-person search lowers the less important modifier to 70%; the third drops it. With one modifier: the same search twice, then lowered |
+| **Rare of a kind the game data has no bases for** (jewel, tablet, waystone) | the same, with rarity `nonunique`; waystones by their tier or higher (`map_tier`) instead of a type | as above; tablets and waystones drop all modifiers last and keep the base type or tier |
+| **Normal item** | `query.type` = its base type, rarity `normal`, and at least its item level, quality and rune sockets (`rune_sockets`) where it has them | the third search asks for the base type alone |
+| **Gem** | `query.type` = its name, at least its level (`gem_level`), quality and support sockets (`gem_sockets`), its corrupted state | the third search keeps the name and level only |
+| **Rune, soul core, essence, omen, other stackable** | the currency exchange's rate when it lists the item ([0018](0018-currency-rates.md)); if not, `query.type` = its name. Each listing's price is divided by its stack size and multiplied by the amount the player holds | none: two searches |
+| **Rare with no modifier in the top half of its tiers** (ring, amulet, belt) | its best one or two modifiers anyway; if the site's stat list has no match for them, the pseudo total elemental resistance | as for a rare |
+| **Unidentified, quest, bound to a character or account** | not searched: one plain sentence about that item | |
+
+Modifiers of items the game data has no tiers for (flasks, charms, jewels, tablets, waystones) are matched directly on the copied text against the site's stat list (`StatIndex`, the same matching as for rares), never from game numbers in code. Lines a flask or charm prints about its own use ("Recovers...", "Consumes...", "Currently has...") aren't modifiers and are skipped, as are lines with two numbers (named on the card) and lines with none.
+
+With lookups off nothing is sent. A magic item still gets the card, not a sentence: its base type as a Copy line and its modifiers as Copy rows. The same card is what the player sees when no listing is found.
 
 ### The estimate (pure, `src/engine/trade/estimate.ts`)
 
@@ -69,7 +87,7 @@ This rule is our judgement, not measured against real sales; tune it with more l
 
 ### What the player sees
 
-One bold line: "**List it for about 3 Exalted.**" Under 1 Exalted, Regal Orbs at the live rate; from about 0.8 Divine up, Divine with the Exalted amount ("about 1.5 Divine (about 150 Exalted)"). Then "2 to 6 Exalted across 9 similar listings", plus "rough guess" when confidence is low. The filter card sits behind a "Show filters" control and is shown straight away only when there is no price (no listings, rate limited, offline, a block), with the reason. "Checking prices..." shows while it works; the panel stays usable.
+One bold line: "**List it for about 3 Exalted.**" The unit is the largest of the Divine, the Exalted, the Regal Orb and the Orb of Alchemy that the price reaches one of (the Divine from about 0.8), each at its live exchange rate, so the order is whatever the rates make it; a unit with no rate is skipped. Divine shows the Exalted amount too ("about 1.5 Divine (about 150 Exalted)"). Below 1 of the smallest unit it says "List it for less than 1 Orb of Alchemy." (or the smallest there is; with no rate for any of them, Exalted in decimals). Then "2 to 6 Orbs of Alchemy across 9 similar listings" in the same unit as the headline ("all under 1 Orb of Alchemy" when every listing is), plus "rough guess" when confidence is low. Many of the items above are worth well under 1 Exalted. The filter card sits behind a "Show filters" control and is shown straight away only when there is no price (no listings, rate limited, offline, a block), with the reason. "Checking prices..." shows while it works; the panel stays usable.
 
 ### The model
 
@@ -77,12 +95,14 @@ One bold line: "**List it for about 3 Exalted.**" Under 1 Exalted, Regal Orbs at
 
 ### Tests and evals
 
-Unit tests for the limiter, the client (User-Agent, no cookies, 3+1 request budget, 429, 403, off, stat cache on disk), the searches, the estimate and the service (cache, loosening). The hidden app test uses a fake trade client for: normal, cheap (Regal Orbs), expensive (Divine), no listings, rate limited and setting off, with no request leaving the test. Eval cases use recorded listings (`evals/trade/`), never live ones. `scripts/trade-try.ts` is a by-hand live check: it prints the requests, the rate-limit headers and the estimate.
+Unit tests for the limiter, the client (User-Agent, no cookies, 3+1 request budget, 429, 403, off, stat cache on disk), the searches, the estimate and the service (cache, loosening). The hidden app test uses a fake trade client for: normal, cheap (Regal Orbs), cheaper (Orbs of Alchemy), dust (less than 1 Orb of Alchemy), expensive (Divine), no listings, rate limited, a magic flask with lookups on and off, and the setting off, with no request leaving the test. Unit tests cover the scale in either order and with a rate missing, and the searches for every kind of item above. `scripts/trade-try.ts` takes one example item from `scripts/examples` (`--all` prints the searches for every one, with no request). Eval cases use recorded listings (`evals/trade/`), never live ones. `scripts/trade-try.ts` is a by-hand live check: it prints the requests, the rate-limit headers and the estimate.
 
 ## Confirmed by the first live check, and still open
 
 The maintainer's first live check (a corrupted level 45 rare two-hand sword) confirmed the endpoints, the `poe2` realm segment, the response shapes, the league name, the category ids, the stat ids and the rate-limit headers. The Ip rule for search was `5:10:60,15:60:300,30:300:1800,600:21600:3600` and for fetch `12:4:10,16:12:300,50:300:300,1000:21600:1800`, which the limiter follows from the headers rather than from these numbers. That check also showed the first estimate rule was unusable, hence the changes above. Still to confirm:
 
+- The category ids, option values and filter ids for the items above (`flask.life`, `flask.mana`, `flask.charm`, `jewel`, `map.waystone`, `map.tablet`, `sanctum.relic`, `gem.activegem`, `gem.supportgem`, `currency.rune`, `currency.soulcore`, `currency.omen`; `type`; `ilvl`, `quality`, `rarity` options `magic` and `normal`; `rune_sockets`, `map_tier`, `gem_level`, `gem_sockets`) come from the site's filter list. Whether `query.type` takes a gem's name, a rune's name and a waystone's or tablet's base, and whether a magic item's type is the base alone, is the first thing the live checks must show; so is whether `item.stackSize` is on a fetched stackable (the price is then divided by it) and whether the exchange lists runes, soul cores, essences and omens.
+- The item class names of the kinds that have no sample copy (Life Flasks, Charms, Jewels, Waystones, Tablets, Runes, Soul Cores) and the layout of their copies: the example items in `scripts/examples` are constructed except where `index.json` says otherwise.
 - The filter ids and values added since (`equipment_filters` `dps`/`pdps`/`edps`/`ar`/`ev`/`es`, `status` `securable`/`available`, `trade_filters.collapse`, `rarity` `nonunique`) come from the site's own filter list (`/data/filters`, read once by the maintainer), not from a response to our queries.
 - Whether the 90%/80% shares find comparable items in practice, and whether the cheapest ten is a fair sample.
 

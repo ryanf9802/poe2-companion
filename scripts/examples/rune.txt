@@ -1,0 +1,7 @@
+Item Class: Runes
+Rarity: Currency
+Greater Desert Rune
+--------
+Stack Size: 2/10
+--------
+Place into an empty Rune Socket of a weapon to apply its effect.

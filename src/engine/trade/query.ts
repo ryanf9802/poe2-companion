@@ -1,4 +1,4 @@
-import type { MarketCardData, MarketRow } from "../market/types";
+import type { MarketCardData, MarketRow, TradeSpec } from "../market/types";
 import type { StatEntry } from "./client";
 
 // Decision 0027. A price check card becomes up to three trade searches, loosest last.
@@ -34,6 +34,31 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^one hand(ed)? axes?$/, "weapon.oneaxe"],
   [/^two hand(ed)? axes?$/, "weapon.twoaxe"],
   [/^talismans?$/, "weapon.talisman"],
+  [/^claws?$/, "weapon.claw"],
+  [/^fishing rods?$|^fishingrod$/, "weapon.rod"],
+  [/^traps?$|^traptool$/, "weapon.trap"],
+  [/^(tower|crest)\s?shields?$/, "armour.shield"],
+  // Items the game data has no bases for. The class names are the game's, in singular or plural; unverified for the ones with no sample.
+  [/^life flasks?$/, "flask.life"],
+  [/^mana flasks?$/, "flask.mana"],
+  [/^charms?$/, "flask.charm"],
+  [/^jewels?$/, "jewel"],
+  [/^waystones?$/, "map.waystone"],
+  [/^tablets?$/, "map.tablet"],
+  [/^relics?$/, "sanctum.relic"],
+  [/^logbooks?$/, "map.logbook"],
+  [/^breachstones?$/, "map.breachstone"],
+  [/^(pinnacle|boss) keys?$/, "map.bosskey"],
+  [/^ultimatum keys?$/, "map.ultimatum"],
+  [/^map fragments?$/, "map.fragment"],
+  [/^omens?$/, "currency.omen"],
+  [/^runes?$/, "currency.rune"],
+  [/^soul cores?$/, "currency.soulcore"],
+  [/^idols?$/, "currency.idol"],
+  [/^divination cards?$/, "card"],
+  [/^support gems?$/, "gem.supportgem"],
+  [/^skill gems?$/, "gem.activegem"],
+  [/^meta gems?$/, "gem.metagem"],
 ];
 
 export const categoryFor = (itemClass: string): string | undefined => {
@@ -56,15 +81,23 @@ const ARMOUR_LOCAL = /armour|evasion|energy shield|block/i;
 
 export class StatIndex {
   private readonly byText = new Map<string, StatEntry[]>();
+  private readonly pseudo: Array<{ text: string; id: string }> = [];
 
   constructor(entries: StatEntry[]) {
     for (const e of entries) {
+      if (e.type === "pseudo") this.pseudo.push({ text: norm(e.text), id: e.id });
       if (e.type !== "explicit") continue;
       const k = norm(e.text);
       const list = this.byText.get(k);
       if (list) list.push(e);
       else this.byText.set(k, [e]);
     }
+  }
+
+  /** The site's pseudo stat (a total of several modifiers) whose text ends with these words, or undefined when its list has none. */
+  pseudoFor(text: string): string | undefined {
+    const t = norm(text);
+    return this.pseudo.find((p) => p.text === t || p.text.endsWith(` ${t}`))?.id;
   }
 
   /** The stat id for a modifier text with #, or undefined. When the site has a local and a global form, the item's category decides. */
@@ -141,23 +174,38 @@ interface Variant {
   filters: Filter[];
   equipment?: Equipment;
   ignoreCorruption: boolean;
+  /** The plain properties of an item searched by type (item level, quality, gem level, tier...), possibly relaxed. */
+  spec?: TradeSpec;
 }
+
+const atLeast = (n: number | undefined): { min: number } | undefined => (n === undefined ? undefined : { min: n });
 
 function body(card: MarketCardData, v: Variant, category: string | undefined, corrupted: boolean): unknown {
   const unique = !!card.searchName;
+  const spec = v.spec;
   const typeFilters: Record<string, unknown> = {};
-  if (category && !unique) typeFilters.category = { option: category };
-  // A rare is compared with other non-unique items of its category.
-  if (!unique) typeFilters.rarity = { option: "nonunique" };
-  const misc: Record<string, unknown> = v.ignoreCorruption ? {} : { corrupted: { option: String(corrupted) } };
+  // An item searched by its base type or name needs no category; the rest are compared with others of their category.
+  if (category && !unique && !spec?.type) typeFilters.category = { option: category };
+  // A rare is compared with other non-unique items of its category; a magic or normal item with its own rarity.
+  if (!unique && (!spec || spec.rarity)) typeFilters.rarity = { option: spec?.rarity ?? "nonunique" };
+  if (spec?.ilvl !== undefined) typeFilters.ilvl = atLeast(spec.ilvl);
+  if (spec?.quality) typeFilters.quality = atLeast(spec.quality);
+  const misc: Record<string, unknown> = {};
+  if (!v.ignoreCorruption && card.corrupted !== undefined) misc.corrupted = { option: String(corrupted) };
+  if (spec?.gemLevel !== undefined) misc.gem_level = atLeast(spec.gemLevel);
+  if (spec?.gemSockets) misc.gem_sockets = atLeast(spec.gemSockets);
+  const equipment: Record<string, unknown> = { ...(v.equipment ?? {}) };
+  if (spec?.runeSockets) equipment.rune_sockets = atLeast(spec.runeSockets);
   return {
     query: {
       status: { option: v.status },
       ...(unique ? { name: card.searchName } : {}),
+      ...(spec?.type ? { type: spec.type } : {}),
       stats: [{ type: "and", filters: v.filters.map((f) => ({ id: f.id, value: { min: f.min } })) }],
       filters: {
         ...(Object.keys(typeFilters).length ? { type_filters: { filters: typeFilters } } : {}),
-        ...(v.equipment ? { equipment_filters: { filters: v.equipment } } : {}),
+        ...(Object.keys(equipment).length ? { equipment_filters: { filters: equipment } } : {}),
+        ...(spec?.tier !== undefined ? { map_filters: { filters: { map_tier: atLeast(spec.tier) } } } : {}),
         ...(Object.keys(misc).length ? { misc_filters: { filters: misc } } : {}),
         // One seller can't fill the sample.
         trade_filters: { filters: { collapse: { option: "true" } } },
@@ -165,6 +213,54 @@ function body(card: MarketCardData, v: Variant, category: string | undefined, co
     },
     sort: { price: "asc" },
   };
+}
+
+/** What a third search relaxes in an item searched by its type: the plain properties named in the spec. */
+function relaxed(spec: TradeSpec): TradeSpec {
+  const out: TradeSpec = { ...spec };
+  for (const k of spec.relax ?? []) if (k !== "mods") delete out[k];
+  return out;
+}
+
+/**
+ * Items searched by their type or name (decision 0027, "every item a player can list"): magic items and rares the game data has no
+ * tiers for, normal items, gems, waystones, tablets and stackables. Up to three searches:
+ * - with modifiers (matched on the copied text): instant buyout; then buyout or in person with the least important modifier lowered;
+ *   then without it. With one modifier: the same, then lowered. Waystones and tablets keep their tier and drop all modifiers last.
+ * - without: instant buyout; buyout or in person; then without the properties that were only a nicety (item level, quality, sockets).
+ */
+function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, category: string | undefined, musts: Array<{ row: MarketRow; id: string }>): SearchStep[] {
+  const full: Filter[] = musts.map((m) => ({ id: m.id, min: m.row.min }));
+  const last = musts[musts.length - 1];
+  const lowered = (): Filter[] => full.map((f) => (f.id === last!.id ? { ...f, min: last!.row.lowerMin! } : f));
+  const canLower = !!last && last.row.lowerMin !== undefined && last.row.lowerMin < last.row.min;
+  const make = (status: Status, filters: Filter[], v: TradeSpec, loose: boolean, ignore: boolean, label: string): SearchStep => ({
+    label,
+    query: body(card, { status, filters, ignoreCorruption: ignore, spec: v }, category, corrupted),
+    loosened: loose,
+    ignoredCorruption: ignore,
+    status,
+  });
+  const ignore = corrupted && card.corrupted !== undefined;
+  const what = musts.length ? "the item's type and modifiers" : spec.gemLevel !== undefined ? "the gem's name, level, quality and sockets" : "the item's type and properties";
+  const steps: SearchStep[] = [make("securable", full, spec, false, false, `instant buyout, ${what}`)];
+  const dropsMods = spec.relax?.includes("mods");
+  if (musts.length && !dropsMods) {
+    if (musts.length >= 2) {
+      steps.push(make("available", canLower ? lowered() : full, spec, canLower, false, canLower ? `buyout or in person, ${last!.row.text} lowered` : "buyout or in person, the same filters"));
+      steps.push(make("available", full.slice(0, -1), spec, true, ignore, `buyout or in person, without ${last!.row.text}${ignore ? ", corruption ignored" : ""}`));
+    } else {
+      steps.push(make("available", full, spec, false, false, "buyout or in person, the same filters"));
+      if (canLower) steps.push(make("available", lowered(), spec, true, ignore, `buyout or in person, ${last!.row.text} lowered${ignore ? ", corruption ignored" : ""}`));
+    }
+    return steps;
+  }
+  steps.push(make("available", full, spec, false, false, "buyout or in person, the same filters"));
+  const looser = relaxed(spec);
+  const changed = (spec.relax?.length ?? 0) > 0;
+  if (changed) steps.push(make("available", dropsMods ? [] : full, looser, true, ignore, `buyout or in person, ${spec.gemLevel !== undefined ? "the name and level only" : dropsMods && spec.tier !== undefined ? "its tier only" : "the base type only"}${ignore ? ", corruption ignored" : ""}`));
+  else if (ignore) steps.push(make("available", full, spec, false, true, "buyout or in person, corruption ignored"));
+  return steps;
 }
 
 /**
@@ -175,13 +271,15 @@ function body(card: MarketCardData, v: Variant, category: string | undefined, co
  *    (a minimum is lowered, never dropped); other items lower the last starting filter, or drop it if another remains.
  *    For a corrupted item this last search also ignores corruption.
  * A weapon is compared on DPS and only the modifiers DPS doesn't capture; armour on its main defence plus the card's filters.
- * Uniques: by name with the important rolls, then by name alone.
+ * Uniques: by name with the important rolls, then by name alone. Items searched by type or name: see planSpec.
+ * A rare with no starting filter the site can match falls back to the total elemental resistance, when the site's list has one.
  */
 export function planSearches(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
-  const category = categoryFor(card.category);
+  const spec = card.trade;
+  const category = spec?.category ?? categoryFor(card.category);
   const unique = !!card.searchName;
-  if (!unique && !category) return { reason: `the trade site's category for ${card.category} isn't known here` };
-  const hasEquipment = !unique && !!equipmentFor(card, category, 0);
+  if (!unique && !category && !spec?.type) return { reason: `the trade site's category for ${card.category} isn't known here` };
+  const hasEquipment = !unique && !spec && !!equipmentFor(card, category, 0);
   const musts: Array<{ row: MarketRow; id: string }> = [];
   let unmatched = 0;
   for (const row of card.rows) {
@@ -191,6 +289,14 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
     if (id) musts.push({ row, id });
     else unmatched++;
   }
+  if (spec) {
+    const modless = !spec.fromText || spec.tier !== undefined || spec.relax?.includes("mods");
+    if (!musts.length && !modless) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier to compare on" };
+    return planSpec(card, spec, corrupted, category, musts);
+  }
+  // No modifier of its own to start from: the total elemental resistance, if the site's list has it.
+  const total = !unique && !hasEquipment && !musts.length && card.pseudo ? stats.pseudoFor(card.pseudo.text) : undefined;
+  if (total) musts.push({ row: { text: card.pseudo!.text, min: card.pseudo!.min, need: "must", basis: "item", top: card.pseudo!.min, tier: 0, tierCount: 0 }, id: total });
   if (!unique && !hasEquipment && !musts.length) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier stands out to compare on" };
 
   const full: Filter[] = musts.map((m) => ({ id: m.id, min: m.row.min }));
@@ -222,7 +328,7 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
     };
     return { label, query: body(card, v, category, corrupted), loosened: loose, ignoredCorruption: ignoreCorruption, status };
   };
-  const what = unique ? "by name and its best rolls" : first ? first.label : "the starting filters";
+  const what = unique ? "by name and its best rolls" : first ? first.label : total ? "the total elemental resistance" : "the starting filters";
   const steps: SearchStep[] = [make("securable", false, false, `instant buyout, ${what}`), make("available", false, false, `buyout or in person, ${what}`)];
   const ignore = corrupted;
   if (looser) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));

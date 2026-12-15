@@ -1,0 +1,5 @@
+Item Class: Quest Items
+Rarity: Quest
+Sun Fragment
+--------
+Cannot be traded

@@ -9,6 +9,7 @@ import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../a
 import { createProvider } from "../answer/providers";
 import { playerModel, resolveModel } from "../answer/models";
 import type { ItemReport } from "../engine/analyze";
+import type { ParsedGem } from "../engine/gem/types";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { MarketCardData } from "../engine/market";
 import { makeToolRunner, toolsFor } from "../answer/tools";
@@ -45,6 +46,8 @@ export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "q
   index?: GameDataIndex;
   /** The item the player is hovering, for a price check. */
   hovered?: () => ItemReport | undefined;
+  /** The gem under the cursor, which has no report, for a price check. */
+  hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -67,7 +70,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!o.facts, failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, index, hovered, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, hovered, hoveredGem, ...rest } = o;
     void _gameVersion;
     const marketCards = new Map<string, MarketCardData>();
     const result = await answer({
@@ -81,7 +84,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards, hovered, estimate: tradeEstimate } }),
+      run: makeToolRunner({ wiki, rates, tables, profile: getProfile, notes: getPatchNotes, market: index && { index, profile: getProfile, cards: marketCards, hovered, hoveredGem, estimate: tradeEstimate } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,

@@ -50,6 +50,11 @@ Adds 3 to 5 Fire Damage
 +11(10-50)% to Fire Resistance`;
 export const PRICE_MAGIC = item("Helmets", "Magic", "Sturdy Iron Hat of Fire", "Iron Hat", ["+75 to maximum Life"]);
 export const PRICE_NORMAL = item("Helmets", "Normal", "Iron Hat", "Iron Hat", [], ["Armour: 100"]).replace(/\n--------\n$/, "");
+export const PRICE_QUEST = `Item Class: Quest Items
+Rarity: Quest
+Sun Fragment
+--------
+Cannot be traded`;
 export const PRICE_CURRENCY = `Item Class: Stackable Currency
 Rarity: Currency
 Divine Orb

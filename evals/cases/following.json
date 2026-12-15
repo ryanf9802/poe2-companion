@@ -113,7 +113,7 @@
         "item": "fixture:RARE_SWORD_SIMPLE"
       }
     ],
-    "notes": "The thread began on one sword; the player then hovered another and asked about \"this one\". The app sends the new sword's facts with this question (decision 0016), so the answer is the new sword's DPS from the engine (109.4 on 1.0.0.4), not the first sword's 97.6 from the earlier answer, and not a question about which sword is meant.",
+    "notes": "The thread began on one sword; the player then hovered another and asked about \"this one\". The app sends the new sword's facts with this question (decision 0016), so the answer is the new sword's DPS from the engine (109.4 on 1.0.0.4), not the first sword's 97.6 from the earlier answer, and not a question about which sword is meant. A correct answer may also compare it with the earlier sword; only the new sword's DPS is required as the answer.",
     "checks": [
       {
         "type": "engineValue",
@@ -121,9 +121,9 @@
       },
       {
         "type": "notMatches",
-        "pattern": "\\b97(\\.\\d)?\\b|which (item|one|sword)",
+        "pattern": "which (item|one|sword)",
         "flags": "i",
-        "label": "doesn't repeat the earlier sword's DPS or ask which sword"
+        "label": "doesn't ask which sword is meant"
       },
       {
         "type": "maxWords",

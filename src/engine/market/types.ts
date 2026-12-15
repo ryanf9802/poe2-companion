@@ -68,4 +68,30 @@ export interface MarketCardData {
   metrics?: { dps?: number; pdps?: number; edps?: number; ar?: number; ev?: number; es?: number };
   /** The card sits behind a "Show filters" control because the answer above it is a price. */
   collapsed?: boolean;
+  /** A price check of anything that isn't searched by a category and the card's own rows alone (decision 0027): how the trade site is asked. */
+  trade?: TradeSpec;
 }
+
+/** What a trade search needs beyond the card's rows: the base type or name, and the plain properties that matter. */
+export interface TradeSpec {
+  /** The base type (or, for a gem or a stackable, its name) to put in the search's type. Also shown on the card as a Copy line. */
+  type?: string;
+  /** The site's own category id ("flask.life", "jewel", "map.waystone"), when it isn't found from the card's category. */
+  category?: string;
+  /** The rarity option to ask for; absent for gems and stackables, which have none. */
+  rarity?: "normal" | "magic" | "rare" | "nonunique";
+  ilvl?: number;
+  quality?: number;
+  runeSockets?: number;
+  gemLevel?: number;
+  gemSockets?: number;
+  /** A waystone's tier. */
+  tier?: number;
+  /** A stackable priced by name: how many the player holds (the listings' prices are per stack, so each is divided by its size). */
+  amount?: number;
+  /** The rows' modifiers were read from the copied text, not from the game data's tiers (the data has no flasks, charms or jewels). */
+  fromText?: boolean;
+  /** The third search drops these (normal items: item level, quality, sockets; gems: quality and sockets). */
+  relax?: Array<"ilvl" | "quality" | "runeSockets" | "gemSockets" | "mods">;
+}
+

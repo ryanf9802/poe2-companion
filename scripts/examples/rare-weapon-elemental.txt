@@ -1,0 +1,18 @@
+Item Class: Two Hand Swords
+Rarity: Rare
+Fate Edge
+Rippled Longsword
+--------
+Quality: +20% (augmented)
+Physical Damage: 40-82 (augmented)
+Cold Damage: 7-8 (cold)
+Critical Hit Chance: 8.00%
+Attacks per Second: 1.31 (augmented)
+--------
+Requires: Level 33, 42 Str, 42 Dex
+--------
+Item Level: 60
+--------
+60% increased Physical Damage
+Adds 5 to 8 Cold Damage
++11 to Dexterity

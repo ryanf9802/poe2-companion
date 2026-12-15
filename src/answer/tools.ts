@@ -4,7 +4,9 @@ import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuer
 import { describeRate, type ExchangeRates } from "../engine/exchange";
 import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
-import { marketFacts, marketClasses, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
+import { gemPriceCheck, marketFacts, marketClasses, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
+import type { ParsedGem } from "../engine/gem/types";
+import { NOT_LISTED } from "../engine/trade/answer";
 import { findSkill, type Profile } from "../engine/profile";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
@@ -195,6 +197,8 @@ export interface MarketBackend {
   cards: Map<string, MarketCardData>;
   /** The item the player is hovering, for a price check. */
   hovered?: () => ItemReport | undefined;
+  /** The gem the player is hovering, which has no report, for a price check. */
+  hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
   /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
   estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
 }
@@ -202,14 +206,28 @@ export interface MarketBackend {
 /** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
 export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>): Promise<string> {
   const report = backend.hovered?.();
-  if (!report) throw new Error("The player isn't hovering an item, so there is nothing to price check.");
-  const r = priceCheck(report);
+  const gem = report ? undefined : backend.hoveredGem?.();
+  if (!report && !gem) throw new Error("The player isn't hovering an item, so there is nothing to price check.");
+  const r = report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion);
   if ("message" in r) return priceMessageFacts(r.message);
-  if ("currency" in r) return priceMessageFacts(`Currency, no modifiers. ${currency ? await currency(r.currency.name, r.currency.amount) : "Use currency_rate for its rate."}`);
+  let card: MarketCardData;
+  let unlisted = "";
+  if ("currency" in r) {
+    // On the exchange: its rate. Not listed there (a rune, a soul core, an omen...): searched by name like any other item.
+    let rate: string | undefined;
+    try {
+      rate = currency ? await currency(r.currency.name, r.currency.amount) : "Use currency_rate for its rate.";
+    } catch (err) {
+      if (!r.fallback || !NOT_LISTED.test(err instanceof Error ? err.message : "")) throw err;
+    }
+    if (rate !== undefined) return priceMessageFacts(`Currency, no modifiers. ${rate}`);
+    card = r.fallback!;
+    unlisted = "The currency exchange has no market for it, so it is searched by name. ";
+  } else card = r.card;
   const id = `p${backend.cards.size + 1}`;
-  const outcome = await backend.estimate?.(r.card);
-  backend.cards.set(id, outcome?.kind === "estimate" ? { ...r.card, collapsed: true } : r.card);
-  return priceFacts(r.card, id, outcome);
+  const outcome = await backend.estimate?.(card);
+  backend.cards.set(id, outcome?.kind === "estimate" ? { ...card, collapsed: true } : card);
+  return unlisted + priceFacts(card, id, outcome);
 }
 
 /** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */

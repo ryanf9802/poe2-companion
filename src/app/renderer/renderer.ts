@@ -144,7 +144,9 @@ function marketNote(r: MarketRow): string {
 function marketHtml(d: MarketCardData): string {
   const named = d.searchName
     ? `<div class="mkt-name"><button class="mcopy" data-copy="${esc(d.searchName)}" title="Copy, then paste into the Market's item name search">Copy</button><span>Search by name: <b>${esc(d.searchName)}</b></span></div>`
-    : "";
+    : d.trade?.type
+      ? `<div class="mkt-name"><button class="mcopy" data-copy="${esc(d.trade.type)}" title="Copy, then paste into the Market's item search">Copy</button><span>Search for: <b>${esc(d.trade.type)}</b></span></div>`
+      : "";
   const facts = d.facts?.length ? `<div class="mkt-facts">${d.facts.map(esc).join(" \u00b7 ")}</div>` : "";
   const head = [
     `<span><b>${esc(d.category)}</b></span>`,

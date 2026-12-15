@@ -1,0 +1,5 @@
+Item Class: Soul Cores
+Rarity: Currency
+Soul Core of Tacati
+--------
+Stack Size: 1/10

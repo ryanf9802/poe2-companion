@@ -1,0 +1,11 @@
+Item Class: Tablets
+Rarity: Rare
+Dread Seal
+Breach Precursor Tablet
+--------
+Uses Remaining: 10
+--------
+Item Level: 80
+--------
+Your Maps have 14% increased Pack Size
+Your Maps have 22% increased chance to contain Breaches

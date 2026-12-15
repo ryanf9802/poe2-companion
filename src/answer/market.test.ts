@@ -8,7 +8,7 @@ import { ScriptedProvider } from "./providers/scripted";
 import { makeToolRunner, MARKET_TOOL, PRICE_TOOL, runMarketTool, runPriceCheck, toolsFor } from "./tools";
 import { analyzeItem } from "../engine/analyze";
 import { parseItem } from "../engine/item/parse";
-import { PRICE_CURRENCY, PRICE_HELM, PRICE_MAGIC, PRICE_UNIQUE, priceIndex } from "../engine/market/pricefixtures";
+import { PRICE_CURRENCY, PRICE_HELM, PRICE_MAGIC, PRICE_QUEST, PRICE_UNIQUE, priceIndex } from "../engine/market/pricefixtures";
 
 const profile = setSlot(createProfile("Me", "Duelist", 64), "helmet", HELMET_TEXT(66, 10), 0);
 const backend = () => ({ index, profile: () => profile, cards: new Map<string, MarketCardData>() });
@@ -117,7 +117,8 @@ describe("the price_check tool", () => {
 
   it("needs an item, says plainly what can't be checked, and uses the exchange for currency", async () => {
     await expect(runPriceCheck(pb())).rejects.toThrow(/isn't hovering/);
-    expect(await runPriceCheck(pb(PRICE_MAGIC))).toMatch(/magic item/);
+    expect(await runPriceCheck(pb(PRICE_MAGIC))).toContain('Search by the base type or name "Iron Hat"');
+    expect(await runPriceCheck(pb(PRICE_QUEST))).toMatch(/quest item, so it can't be traded/);
     expect(await runPriceCheck(pb(PRICE_CURRENCY), async (n, a) => `${a} ${n} = 140 Exalted Orb`)).toContain("3 Divine Orb = 140 Exalted Orb");
   });
 
@@ -131,7 +132,7 @@ describe("the price_check tool", () => {
     const r = await say("**Low-value helm. Not worth much.**\n\n[[market:p1]]", PRICE_HELM);
     expect(r.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
     const m = await say("**Cheap.**", PRICE_MAGIC);
-    expect(m.text).toMatch(/^\*\*A magic item has too few modifiers to search on/);
+    expect(m.text).toMatch(/^\*\*Search "Iron Hat" with maximum Life/);
     const c = await say("**3 Divine is worth about 420 Exalted.**", PRICE_CURRENCY, true);
     expect(c.text).toBe("**3 Divine is worth about 420 Exalted.**");
   });

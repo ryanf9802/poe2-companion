@@ -14,6 +14,7 @@ import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables"
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
+import type { ParsedGem } from "../engine/gem/types";
 import { parseItem } from "../engine/item/parse";
 import { isProvider } from "../answer/models";
 import { summarizeReport } from "../engine/summary";
@@ -65,9 +66,9 @@ import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
-import { isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
+import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
-import { withEstimate } from "../engine/trade/answer";
+import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult } from "../engine/trade/service";
 import { initTrade, priceService, tradeEstimate } from "./trade";
 import type { MarketCardData } from "../engine/market";
@@ -837,13 +838,14 @@ async function instantPriceCheck(event: Electron.IpcMainEvent, question?: string
   const send = answerSender(event, id);
   send({ type: "start", ...(asked.changed && asked.about.name ? { item: asked.about.name } : {}) });
   currentSources = [];
-  if (!report) {
-    send({ type: "error", text: currentGem ? "Gems aren't searched by modifiers. Search the Market for the gem's name and set its level and quality." : "There is no item to price check." });
+  const gem = !report && asked.about.text && looksLikeGem(asked.about.text) ? parseGem(asked.about.text) : undefined;
+  if (!report && !gem) {
+    send({ type: "error", text: "There is no item to price check." });
     return;
   }
-  const name = report.item.name ?? report.item.baseType;
-  log("priceCheck", { item: name, rarity: report.item.rarity, asked: !!question });
-  let r = priceAnswer(report);
+  const name = report ? (report.item.name ?? report.item.baseType) : gem!.name;
+  log("priceCheck", { item: name, rarity: report?.item.rarity ?? "Gem", asked: !!question });
+  let r = report ? priceAnswer(report) : gemPriceAnswer(gem!, index?.data.gameVersion ?? "");
   // Experimental (decision 0027): with the setting on, a price from the trade site goes on top. Off: nothing is sent anywhere.
   const trade = priceService();
   if (trade && r.components["market:p1"]) {
@@ -853,16 +855,28 @@ async function instantPriceCheck(event: Electron.IpcMainEvent, question?: string
     log("tradePrice", { outcome: priced.outcome?.kind, ...(priced.outcome?.kind === "estimate" ? { used: priced.outcome.estimate.used, searches: priced.outcome.searches } : {}) });
   }
   let text = r.text;
+  let components: Record<string, ComponentData> = r.components;
   if (r.currency) {
-    try {
-      text = platform.simulated ? "**The exchange isn't available in the app test.**" : `**${describeRate(await lookupBackends().rates.rate(r.currency.name, /^exalted/i.test(r.currency.name) ? "Divine Orb" : "Exalted Orb"), r.currency.amount)}**`;
-    } catch (err) {
-      text = `**Can't reach the currency exchange.** ${err instanceof Error ? err.message : ""}`.trim();
-    }
+    // The exchange's rate when it lists the item; otherwise (runes, soul cores, omens...) a search by name (decision 0027).
+    const cur = r.currency;
+    const c = await priceCurrency(
+      r,
+      async () => {
+        if (platform.simulated) {
+          // The app test has no exchange: Divine, Exalted and Chaos Orbs are "listed", anything else is not.
+          if (!/^(divine|exalted|chaos)/i.test(cur.name)) throw new Error(`Nobody traded ${cur.name} on the exchange in the last full hour.`);
+          return "The exchange isn't available in the app test.";
+        }
+        return describeRate(await lookupBackends().rates.rate(cur.name, /^exalted/i.test(cur.name) ? "Divine Orb" : "Exalted Orb"), cur.amount);
+      },
+      trade,
+    );
+    text = c.text;
+    components = c.components;
+    if (c.outcome) log("tradePrice", { outcome: c.outcome.kind });
   }
-  const components: Record<string, ComponentData> = r.components;
   send({ type: "final", text, components });
-  log("answer", { priceCheck: true, rows: r.components["market:p1"]?.rows.length ?? 0 });
+  log("answer", { priceCheck: true, rows: (components["market:p1"] as MarketCardData | undefined)?.rows.length ?? 0 });
   recordTurn({ id: threadId, item: asked.about.name, facts: asked.about.facts }, { q: question ?? `Price check: ${name}`, a: text, at: Date.now(), ...turnItem(asked), ...(Object.keys(components).length ? { components } : {}) });
   send({ type: "done" });
 }
@@ -871,7 +885,7 @@ ipcMain.on("priceCheck", (event) => void instantPriceCheck(event));
 
 ipcMain.on("ask", async (event, question: string) => {
   // With an item attached, a question that is only a price question never needs the model.
-  if (currentReport && isPriceQuestion(question)) return instantPriceCheck(event, question);
+  if ((currentReport || currentGem) && isPriceQuestion(question)) return instantPriceCheck(event, question);
   const id = askId;
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
@@ -905,6 +919,7 @@ ipcMain.on("ask", async (event, question: string) => {
       send({ type: "done" });
       return;
     }
+    const hoveredGem = (): { gem: ParsedGem; gameVersion: string } | undefined => (!about.report && about.text && looksLikeGem(about.text) ? { gem: parseGem(about.text), gameVersion: index?.data.gameVersion ?? "" } : undefined);
     const options = {
       facts: about.facts,
       history: contextTurns(getThread(threadId)),
@@ -924,6 +939,7 @@ ipcMain.on("ask", async (event, question: string) => {
       refLookup: makeRefLookup({ report: about.report, profile: getProfile(), index }),
       index,
       hovered: () => about.report,
+      hoveredGem,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
@@ -936,7 +952,7 @@ ipcMain.on("ask", async (event, question: string) => {
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => about.report, estimate: tradeEstimate }) : runMarketTool({ index, profile: getProfile, cards }, input);
+        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => about.report, hoveredGem, estimate: tradeEstimate }) : runMarketTool({ index, profile: getProfile, cards }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;

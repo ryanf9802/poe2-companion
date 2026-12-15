@@ -1,0 +1,14 @@
+Item Class: Waystones
+Rarity: Rare
+Gloom Hollow
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Item Rarity: +63% (augmented)
+Waystone Drop Chance: +120% (augmented)
+--------
+Item Level: 79
+--------
+25% increased Monster Pack Size
+Monsters deal 30% extra Damage as Fire
++30% increased Rare Monsters

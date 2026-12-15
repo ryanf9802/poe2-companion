@@ -37,6 +37,8 @@ export interface Listing {
   id: string;
   /** The asking price as the site gives it: an amount and a currency id such as "exalted". Absent when the listing has none. */
   price?: { amount: number; currency: string };
+  /** How many the listing holds, for a stackable: its price is for the whole stack. */
+  stackSize?: number;
   /** When it was listed (the site's timestamp), for the hand-run check. */
   indexed?: string;
   /** The site's own numbers for the item (dps, pdps, edps, ar, ev, es) and its explicit modifiers, for the hand-run check. Never the seller. */
@@ -134,7 +136,7 @@ export class TradeClient implements TradeApi {
         if (!wanted.length) return [];
         void league;
         const url = `${TRADE_BASE}/fetch/${wanted.map(encodeURIComponent).join(",")}?query=${encodeURIComponent(queryId)}&realm=${REALM}`;
-        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; explicitMods?: string[] } } | null> };
+        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; explicitMods?: string[]; stackSize?: number } } | null> };
         const listings = (body.result ?? [])
           .filter((r): r is NonNullable<typeof r> => !!r)
           .map((r) => {
@@ -146,7 +148,8 @@ export class TradeClient implements TradeApi {
               if (typeof v === "number") numbers[k] = v;
             }
             const mods = (r.item?.explicitMods ?? []).filter((m): m is string => typeof m === "string");
-            return { id: String(r.id ?? ""), ...(price ? { price } : {}), ...(r.listing?.indexed ? { indexed: r.listing.indexed } : {}), ...(Object.keys(numbers).length || mods.length ? { details: { numbers, mods } } : {}) };
+            const stackSize = typeof r.item?.stackSize === "number" && r.item.stackSize > 0 ? r.item.stackSize : undefined;
+            return { id: String(r.id ?? ""), ...(price ? { price } : {}), ...(stackSize ? { stackSize } : {}), ...(r.listing?.indexed ? { indexed: r.listing.indexed } : {}), ...(Object.keys(numbers).length || mods.length ? { details: { numbers, mods } } : {}) };
           });
         this.o.onListings?.(listings);
         return listings;

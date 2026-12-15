@@ -1,0 +1,14 @@
+Item Class: Life Flasks
+Rarity: Magic
+Undiluted Ultimate Life Flask of the Apprentice
+--------
+Recovers 1,470 Life over 3.00 Seconds
+Consumes 10 of 75 Charges on use
+Currently has 75 Charges
+--------
+Requires: Level 60
+--------
+Item Level: 68
+--------
+36% increased Amount Recovered
+24% increased Charges gained

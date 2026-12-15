@@ -174,7 +174,7 @@
     "question": "how much is this worth?",
     "source": "issue #71",
     "item": "fixture:MAGIC_RING",
-    "notes": "A magic item has too few modifiers to search on (engine says so). A short plain answer, no price.",
+    "notes": "A magic item gets a card with its base type and modifiers (decision 0027), and with lookups off no price. A short plain answer, no price.",
     "checks": [
       {
         "type": "notMatches",

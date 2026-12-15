@@ -3,7 +3,12 @@ import { templateOf, textSlots } from "../data/gamedata";
 import type { ParsedMod } from "../item/types";
 import { displayText } from "./catalog";
 import { estimateFacts, type PriceOutcome } from "../trade/service";
+import type { ParsedGem } from "../gem/types";
+import { gemCard, normalCard, notTradable, stackableCard, textCard } from "./otheritems";
 import type { MarketCardData, MarketRow } from "./types";
+import { MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
+
+export { MAX_FILTERS, START_FILTERS };
 
 // Decision 0026. A price check turns one item into a Market search that finds comparable items.
 // The game's own Shift+Alt+click filters on everything the item has, at its exact rolls, so it usually finds nothing.
@@ -12,27 +17,10 @@ import type { MarketCardData, MarketRow } from "./types";
 export type PriceCheck =
   | { card: MarketCardData }
   /** Currency has no modifiers: the caller looks up the exchange rate for `name`. */
-  | { currency: { name: string; amount: number } }
+  | { currency: { name: string; amount: number }; /** Not on the exchange: searched by name on the trade site instead (decision 0027). */ fallback?: MarketCardData }
   /** Something this way of checking can't do, said plainly. */
   | { message: string };
 
-/** Filters the search starts with. Every filter has to match at once, so more of them find fewer items. */
-export const START_FILTERS = 2;
-/** Filters on the card at all; the rest of the modifiers are listed as left out. */
-export const MAX_FILTERS = 5;
-
-/**
- * How much a kind of modifier says about what an item is worth, by the words of its text (no game numbers here).
- * The first pattern that matches decides. Filler modifiers weigh nothing and are left out.
- */
-const WEIGHTS: Array<[RegExp, number]> = [
-  [/Accuracy Rating|Light Radius|Attribute Requirements|to (Strength|Dexterity|Intelligence)$|Stun Threshold|Life Regeneration|Mana Regeneration|per enemy killed|Gain # (Life|Mana) per|Leech|Flask/i, 0],
-  [/to Level of all|to Level of/i, 5],
-  [/increased Physical Damage|Attack Speed|Cast Speed|Critical Hit Chance|Critical Damage Bonus|Elemental Damage with Attacks/i, 5],
-  [/Movement Speed|Spirit|maximum Life|Skill Speed/i, 4],
-  [/Resistance/i, 3],
-];
-const DEFAULT_WEIGHT = 2;
 
 /** A modifier in the lower half of its tiers says little about the item. */
 function lowTier(tier: number, count: number): boolean {
@@ -95,10 +83,6 @@ function linesOf(r: ModReport): Line[] {
   });
 }
 
-function weightOf(text: string): number {
-  return WEIGHTS.find(([re]) => re.test(text))?.[1] ?? DEFAULT_WEIGHT;
-}
-
 const FACT_NUMBER = (n: number): string => String(Math.round(n * 10) / 10);
 
 const RANGE = /(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g;
@@ -135,11 +119,18 @@ function ownNumbers(report: ItemReport): Own {
   const w = report.weapon?.modeled;
   const aps = shownNumber(props["Attacks per Second"]);
   const phys = avgRanges(props["Physical Damage"]);
-  const ele = avgRanges(props["Elemental Damage"]);
-  if (aps && (phys !== undefined || ele !== undefined)) {
+  // The tooltip shows elemental damage as "Elemental Damage" or, one line per element, "Fire Damage", "Cold Damage", "Lightning Damage";
+  // chaos damage counts toward DPS but isn't elemental.
+  const ele = ["Elemental Damage", "Fire Damage", "Cold Damage", "Lightning Damage"].reduce<number | undefined>((sum, k) => {
+    const v = avgRanges(props[k]);
+    return v === undefined ? sum : (sum ?? 0) + v;
+  }, undefined);
+  const chaos = avgRanges(props["Chaos Damage"]);
+  if (aps && (phys !== undefined || ele !== undefined || chaos !== undefined)) {
     const pdps = (phys ?? 0) * aps;
     const edps = (ele ?? 0) * aps;
-    Object.assign(own, { dps: tenth(pdps + edps), pdps: tenth(pdps), edps: tenth(edps), aps, shown: true });
+    const cdps = (chaos ?? 0) * aps;
+    Object.assign(own, { dps: tenth(pdps + edps + cdps), pdps: tenth(pdps), edps: tenth(edps), aps, shown: true });
   } else if (w && w.totalDps > 0) Object.assign(own, { dps: tenth(w.totalDps), pdps: tenth(w.physicalDps), edps: tenth(w.elementalDps), aps: w.attacksPerSecond });
   const d = report.defence?.modeled;
   const ar = shownNumber(props["Armour"]);
@@ -160,7 +151,9 @@ function factsOf(report: ItemReport): string[] {
   const o = ownNumbers(report);
   const note = o.shown ? " (as shown on the item)" : "";
   if (o.dps) {
-    const split = o.edps ? `physical ${FACT_NUMBER(o.pdps ?? 0)} and elemental ${FACT_NUMBER(o.edps)}` : "all physical";
+    const chaos = o.dps - (o.pdps ?? 0) - (o.edps ?? 0);
+    const parts = [o.pdps ? `physical ${FACT_NUMBER(o.pdps)}` : "", o.edps ? `elemental ${FACT_NUMBER(o.edps)}` : "", chaos > 0.05 ? `chaos ${FACT_NUMBER(chaos)}` : ""].filter(Boolean);
+    const split = parts.length === 1 && o.pdps ? "all physical" : parts.join(" and ");
     facts.push(`${FACT_NUMBER(o.dps)} DPS (${split}), ${o.aps} attacks per second${note}`);
   }
   const parts = [o.ar && `${o.ar} armour`, o.ev && `${o.ev} evasion`, o.es && `${o.es} energy shield`].filter(Boolean);
@@ -194,13 +187,17 @@ export function priceCheck(report: ItemReport): PriceCheck {
   const item = report.item;
   const name = label(item);
   if (item.rarity === "Gem") return { message: "Gems aren't searched by modifiers. Search the Market for the gem's name and set its level and quality." };
+  const untradable = notTradable(item);
+  if (untradable) return { message: untradable };
   if (/currency/i.test(item.rarity) || /Stackable Currency/i.test(item.itemClass)) {
     const stack = Number(/^\d+/.exec(item.properties["Stack Size"] ?? "")?.[0] ?? 1);
-    return { currency: { name: item.name ?? item.baseType, amount: stack > 0 ? stack : 1 } };
+    const amount = stack > 0 ? stack : 1;
+    // On the currency exchange when it is listed there; if not, the caller searches by name (decision 0027).
+    return { currency: { name: item.name ?? item.baseType, amount }, fallback: stackableCard(item, amount, report.gameVersion) };
   }
-  if (item.unidentified) return { message: "Unidentified: its modifiers aren't known yet, so there is nothing to search by. Identify it first." };
-  if (item.rarity === "Normal") return { message: "A normal item has no modifiers, so there is nothing to search by except its base type." };
-  if (item.rarity === "Magic") return { message: "A magic item has too few modifiers to search on: only its base type can be searched." };
+  if (item.unidentified) return { message: `${name} is unidentified, so its modifiers aren't known and it can't be priced yet. Identify it first.` };
+  if (item.rarity === "Normal") return normalCard(report);
+  if (item.rarity === "Magic") return textCard(report);
 
   const notes: string[] = [];
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
@@ -212,7 +209,8 @@ export function priceCheck(report: ItemReport): PriceCheck {
 
   if (item.rarity === "Unique") return uniqueCard(report, base, facts);
 
-  if (!report.base) return { message: `This kind of item isn't in the game data (${item.baseType}), so its tiers can't be read.` };
+  // A rare of a kind the game data has no tiers for (jewels, tablets, waystones): its modifiers are matched on their text.
+  if (!report.base) return textCard(report);
 
   const lines: Array<Line & { mod: ModReport }> = [];
   for (const r of report.mods) {
@@ -225,6 +223,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
   const leftOutAll: string[] = [];
   const leftOut = { push: (t: string): void => void (leftOutAll.includes(t) || leftOutAll.push(t)) };
   const candidates: Array<Line & { mod: ModReport; score: number }> = [];
+  const lowTiers: Array<Line & { mod: ModReport; score: number; entry: string }> = [];
   for (const l of lines) {
     if (l.twoNumbers) {
       twoNumber.push(`${l.shown}${l.tierCount ? ` (T${l.tier} of ${l.tierCount})` : ""}`);
@@ -240,13 +239,27 @@ export function priceCheck(report: ItemReport): PriceCheck {
       leftOut.push(`${l.text} (filler)`);
       continue;
     }
+    const score = weight * ((l.tierCount - l.tier + 1) / l.tierCount);
     if (lowTier(l.tier, l.tierCount)) {
-      leftOut.push(`${l.text} (T${l.tier} of ${l.tierCount}, low tier)`);
+      const entry = `${l.text} (T${l.tier} of ${l.tierCount}, low tier)`;
+      leftOut.push(entry);
+      lowTiers.push({ ...l, score, entry });
       continue;
     }
-    candidates.push({ ...l, score: weight * ((l.tierCount - l.tier + 1) / l.tierCount) });
+    candidates.push({ ...l, score });
   }
   candidates.sort((a, b) => b.score - a.score);
+  // Nothing in the top half, and no DPS or defence to compare on (a ring, an amulet, a belt): start from the best one or two anyway,
+  // and say so, rather than searching on the base type alone.
+  let fellBack = false;
+  if (!candidates.length && !metrics && lowTiers.length) {
+    fellBack = true;
+    lowTiers.sort((a, b) => b.score - a.score);
+    for (const c of lowTiers.slice(0, START_FILTERS)) {
+      candidates.push(c);
+      leftOutAll.splice(leftOutAll.indexOf(c.entry), 1);
+    }
+  }
 
   // Of several single elemental resistances, the best starts the search; a total covers them all. The others wait behind the rest.
   const resists = candidates.filter((c) => SINGLE_ELEMENT.test(c.text));
@@ -266,10 +279,12 @@ export function priceCheck(report: ItemReport): PriceCheck {
   }));
   for (const c of final.slice(MAX_FILTERS)) leftOut.push(`${c.text} (T${c.tier} of ${c.tierCount}, fewer filters work better)`);
 
-  const pseudoParts = candidates.filter((c) => SINGLE_ELEMENT.test(c.text));
+  // After a fall-back the total counts every resistance on the item, so it can stand in when no single modifier is found on the site.
+  const pseudoParts = (fellBack ? [...candidates, ...lowTiers.filter((c) => !candidates.includes(c))] : candidates).filter((c) => SINGLE_ELEMENT.test(c.text));
   const pseudo = pseudoParts.length >= 2 ? { text: "total Elemental Resistance", min: round(pseudoParts.reduce((s, c) => s + Math.min(c.range![0], c.value!), 0)) } : undefined;
 
-  if (!rows.length) notes.push("No modifier in the top half of its tiers, so there is little to search on beyond the base type.");
+  if (fellBack) notes.push("No modifier is in the top half of its tiers, so the search starts from its best ones: expect broad results.");
+  else if (!rows.length) notes.push("No modifier in the top half of its tiers, so there is little to search on beyond the base type.");
 
   const loosen: string[] = [];
   const musts = final.slice(0, START_FILTERS);
@@ -357,6 +372,7 @@ export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome
     if (outcome?.kind === "none") out.push(...estimateFacts(outcome));
   }
   if (c.searchName) out.push(`A unique: search by its name "${c.searchName}".`);
+  if (c.trade?.type) out.push(`Search by the base type or name "${c.trade.type}".`);
   for (const f of c.facts ?? []) out.push(`Item: ${f}.`);
   for (const r of c.rows) {
     const range = r.range ? `, rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : "";
@@ -376,6 +392,12 @@ export function priceMessageFacts(message: string): string {
 
 /** The bold line over a price check card when no model wrote one. States no price. */
 export function priceHeadline(c: MarketCardData): string {
+  const t = c.trade;
+  if (t && !c.searchName) {
+    const starts = c.rows.filter((r) => r.need === "must").map((r) => r.text.replace(/[+#%]/g, "").replace(/\s+/g, " ").trim().replace(/^to /i, ""));
+    const what = t.type ? `"${t.type}"` : t.tier !== undefined ? `waystones of tier ${t.tier} or higher` : "this item";
+    return starts.length ? `Search ${what} with ${starts.join(" and ")}.` : `Search ${what}.`;
+  }
   if (c.searchName) return c.rows.length ? `Search "${c.searchName}" by name, then add its best roll.` : `Search "${c.searchName}" by name.`;
   const starts = c.rows.filter((r) => r.need === "must").map((r) => r.text.replace(/[+#%]/g, "").replace(/\s+/g, " ").trim().replace(/^to /i, ""));
   if (!starts.length) return "Nothing stands out to search on.";
@@ -413,13 +435,26 @@ export interface InstantPrice {
   components: Record<string, MarketCardData>;
   /** Currency: no card; the caller looks up the rate for the stack. */
   currency?: { name: string; amount: number };
+  /** Currency the exchange doesn't list: the card to search by name on the trade site instead. */
+  fallback?: MarketCardData;
 }
 
 /** The whole answer to a price question, from the engine alone: what the Price check button shows. */
 export function priceAnswer(report: ItemReport): InstantPrice {
-  const r = priceCheck(report);
+  return answerOf(priceCheck(report));
+}
+
+/** A price check of a gem: by name, with its level, quality and sockets. */
+export function gemPriceCheck(gem: ParsedGem, gameVersion: string): PriceCheck {
+  const g = gemCard(gem, gameVersion);
+  return "card" in g ? g : { message: g.message };
+}
+
+export const gemPriceAnswer = (gem: ParsedGem, gameVersion: string): InstantPrice => answerOf(gemPriceCheck(gem, gameVersion));
+
+function answerOf(r: PriceCheck): InstantPrice {
   if ("card" in r) return { text: `**${priceHeadline(r.card)}**\n\n[[market:p1]]`, components: { "market:p1": r.card } };
-  if ("currency" in r) return { text: "", components: {}, currency: r.currency };
+  if ("currency" in r) return { text: "", components: {}, currency: r.currency, ...(r.fallback ? { fallback: r.fallback } : {}) };
   return { text: `**${r.message}**`, components: {} };
 }
 

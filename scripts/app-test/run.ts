@@ -13,6 +13,8 @@ import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VES
 import { iconChecks } from "./iconChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
+/** A constructed magic flask (scripts/examples), the item of the maintainer's first report. */
+const MAGIC_FLASK = readFileSync(path.join(root, "scripts/examples/magic-flask.txt"), "utf8");
 const out = path.join(root, "app-test-out");
 const userData = path.join(out, "userdata");
 const electron = createRequire(import.meta.url)("electron") as unknown as string;
@@ -365,7 +367,7 @@ async function priceCheckChecks(): Promise<void> {
   await click("#qPrice");
   await sleep(400);
   l = await look();
-  check("a magic item gets a short plain answer, no card", /magic item/i.test(l.text) && (await send<number>("count", { arg: ".mkt" })) === 0, l.text.slice(0, 300));
+  check("a magic item gets a card: its base type and its modifiers to copy", /Search for: Iron Ring/.test(l.text) && /\+# to Dexterity/.test(l.text) && !/too few modifiers/.test(l.text) && (await send<number>("count", { arg: ".mkt" })) === 1, l.text.slice(0, 300));
   await send("escape");
   await sleep(300);
 
@@ -465,6 +467,12 @@ async function tradeChecks(): Promise<void> {
   l = await scenario("cheap", "price-estimate-cheap");
   check("a cheap item is priced in Regal Orbs", /List it for about \d+(\.\d+)? Regal Orbs?\./.test(l.text) && !/Exalted\./.test(l.text.split("similar")[0]!.split("across")[0]!.slice(0, 40)), l.text.slice(0, 300));
 
+  l = await scenario("cheaper", "price-estimate-cheaper");
+  check("below a Regal Orb it is priced in Orbs of Alchemy, the range in the same unit", /List it for about \d+(\.\d+)? Orbs of Alchemy\./.test(l.text) && /\d+ to \d+ Orbs of Alchemy across 9/.test(l.text) && !/Regal/.test(l.text.slice(0, 200)), l.text.slice(0, 300));
+
+  l = await scenario("dust", "price-estimate-dust");
+  check("below an Orb of Alchemy it says less than 1 Orb of Alchemy", /List it for less than 1 Orb of Alchemy\./.test(l.text) && /all under 1 Orb of Alchemy across 9/.test(l.text), l.text.slice(0, 300));
+
   l = await scenario("expensive", "price-estimate-expensive");
   check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
 
@@ -475,6 +483,25 @@ async function tradeChecks(): Promise<void> {
   check("rate limited: it says how long to wait and shows the filters", /No price: .*Try again in 42 seconds/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
 
   // The question and the model's tool give the same estimate.
+  // A magic flask: with lookups on it is priced from its base type and modifiers (matched on the site's own stat list).
+  await send("tradeScenario", { arg: "normal" });
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: MAGIC_FLASK });
+  await press();
+  await newThread();
+  await click("#qPrice");
+  await sleep(500);
+  l = await look();
+  check("a magic flask gets a price, not 'too few modifiers'", /List it for about 3 Exalted\./.test(l.text) && !/too few modifiers/.test(l.text), l.text.slice(0, 300));
+  await click(".mkt-fold summary");
+  await sleep(200);
+  l = await look();
+  check("its filters are the base type and its modifiers", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Amount Recovered/.test(l.text), l.text.slice(0, 500));
+  await shot("price-estimate-flask");
+  await send("escape");
+  await sleep(300);
+
   await send("tradeScenario", { arg: "normal" });
   await send("ai", { arg: "on" });
   await send("escape");
@@ -510,6 +537,19 @@ async function tradeChecks(): Promise<void> {
   await send("tradeScenario", { arg: "normal" });
   l = await priceNow();
   check("turned off again: the filter card, and nothing is sent", /\+# to maximum Life/.test(l.text) && !/List it for|No price/.test(l.text) && (await none()), [l.text.slice(0, 200), await calls()]);
+  await send("escape");
+  await sleep(300);
+  // With lookups off a magic flask still gets the card: its base type and modifiers as Copy rows, not a sentence about too few modifiers.
+  await send("hover", { x: 300, y: 300, arg: MAGIC_FLASK });
+  await press();
+  await newThread();
+  await click("#qPrice");
+  await sleep(500);
+  l = await look();
+  check("lookups off, a magic flask gets the card with its base type and modifiers to copy", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Amount Recovered/.test(l.text) && /#% increased Charges gained/.test(l.text) && !/too few modifiers|List it for/.test(l.text) && (await send<number>("evalJs", { arg: "document.querySelectorAll('.mkt .mcopy').length" })) >= 3 && (await none()), l.text.slice(0, 400));
+  await shot("price-card-flask");
+  await send("escape");
+  await sleep(300);
   await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await send("escape");

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { analyzeItem } from "../analyze";
 import { parseItem } from "../item/parse";
 import { isPriceQuestion, priceAnswer, priceCheck, priceHeadline, withoutValueJudgements, type PriceCheck } from "./pricecheck";
-import { PRICE_BOW, PRICE_CURRENCY, PRICE_GEM, PRICE_HELM, PRICE_MAGIC, PRICE_NORMAL, PRICE_UNIQUE, priceIndex } from "./pricefixtures";
+import { PRICE_BOW, PRICE_CURRENCY, PRICE_GEM, PRICE_HELM, PRICE_MAGIC, PRICE_NORMAL, PRICE_QUEST, PRICE_UNIQUE, priceIndex } from "./pricefixtures";
 import type { MarketCardData } from "./types";
 
 const check = (text: string): PriceCheck => priceCheck(analyzeItem(parseItem(text), priceIndex));
@@ -98,19 +98,26 @@ describe("price check of a unique", () => {
 
 describe("what can't be price checked this way", () => {
   it("gives a short plain answer for each", () => {
-    expect(check(PRICE_MAGIC)).toMatchObject({ message: expect.stringMatching(/magic item/i) });
-    expect(check(PRICE_NORMAL)).toMatchObject({ message: expect.stringMatching(/normal item/i) });
+    expect(check(PRICE_QUEST)).toMatchObject({ message: "Sun Fragment is a quest item, so it can't be traded." });
+    expect(check(PRICE_HELM.replace("--------\nItem Level: 70", "--------\nItem Level: 70\n--------\nUnidentified"))).toMatchObject({ message: expect.stringMatching(/Doom Crown is unidentified/) });
     expect(check("Unidentified")).toMatchObject({ message: expect.any(String) });
     expect(check(PRICE_GEM)).toMatchObject({ message: expect.stringMatching(/Gems/) });
   });
 
   it("hands currency to the exchange, with the stack", () => {
-    expect(check(PRICE_CURRENCY)).toEqual({ currency: { name: "Divine Orb", amount: 3 } });
+    expect(check(PRICE_CURRENCY)).toMatchObject({ currency: { name: "Divine Orb", amount: 3 } });
+    // Not on the exchange, it is searched by name (decision 0027).
+    expect(check(PRICE_CURRENCY)).toMatchObject({ fallback: { trade: { type: "Divine Orb", amount: 3 } } });
   });
 
-  it("says plainly when the base isn't in the data", () => {
-    const r = check(PRICE_HELM.replace("Iron Hat", "Mystery Hat").replace("Item Class: Helmets", "Item Class: Helmets"));
-    expect(r).toMatchObject({ message: expect.stringMatching(/isn't in the game data/) });
+  it("searches a rare whose base isn't in the data by its base type, with its modifiers read from the text", () => {
+    const c = card(PRICE_HELM.replace("Iron Hat", "Mystery Hat"));
+    expect(c.trade).toMatchObject({ type: "Mystery Hat", category: "armour.helmet", rarity: "nonunique", fromText: true });
+    expect(c.rows[0]).toMatchObject({ text: "+# to maximum Life", min: 67 });
+  });
+
+  it("says plainly when it can't tell the kind of item", () => {
+    expect(check(PRICE_HELM.replace("Iron Hat", "Mystery Hat").replace("Item Class: Helmets", "Item Class: Mysteries"))).toMatchObject({ message: expect.stringMatching(/isn't searched here yet/) });
   });
 });
 
@@ -133,7 +140,7 @@ describe("priceAnswer", () => {
     const rare = priceAnswer(analyzeItem(parseItem(PRICE_HELM), priceIndex));
     expect(rare.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
     expect(Object.keys(rare.components)).toEqual(["market:p1"]);
-    expect(priceAnswer(analyzeItem(parseItem(PRICE_MAGIC), priceIndex)).text).toMatch(/^\*\*A magic item has too few modifiers to search on/);
+    expect(priceAnswer(analyzeItem(parseItem(PRICE_MAGIC), priceIndex)).text).toBe('**Search "Iron Hat" with maximum Life.**\n\n[[market:p1]]');
     expect(priceAnswer(analyzeItem(parseItem(PRICE_CURRENCY), priceIndex)).currency).toEqual({ name: "Divine Orb", amount: 3 });
   });
 

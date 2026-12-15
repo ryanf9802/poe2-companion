@@ -1,0 +1,27 @@
+Item Class: Two Hand Swords
+Rarity: Rare
+Morbid Saw
+Rippled Longsword
+--------
+Quality: +20% (augmented)
+Physical Damage: 56-111 (augmented)
+Critical Hit Chance: 8.00%
+Attacks per Second: 1.31 (augmented)
+--------
+Requires: Level 33, 42 Str, 42 Dex
+--------
+Item Level: 34
+--------
+{ Prefix Modifier "Wicked" (Tier: 6) — Damage, Physical, Attack }
+67(65-84)% increased Physical Damage
+{ Prefix Modifier "Polished" (Tier: 7) — Damage, Physical, Attack }
+Adds 9(7-11) to 15(14-21) Physical Damage
+{ Prefix Modifier "Journeyman's" (Tier: 7) — Damage, Physical, Attack }
+22(20-24)% increased Physical Damage
++30(21-46) to Accuracy Rating
+{ Suffix Modifier "of Skill" (Tier: 8) — Attack, Speed }
+5(5-7)% increased Attack Speed
+{ Suffix Modifier "of the Lynx" (Tier: 7) — Attribute }
++11(9-12) to Dexterity
+{ Suffix Modifier Unrevealed }
+Unrevealed Desecrated Modifier

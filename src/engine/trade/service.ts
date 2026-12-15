@@ -43,7 +43,7 @@ export type PriceOutcome =
 
 /** The same item and the same filters: a key for the cache. */
 export function cacheKey(card: MarketCardData, league: string): string {
-  return JSON.stringify([league, card.gameVersion, card.name, card.searchName ?? "", card.category, card.corrupted ?? false, card.rows.map((r) => [r.text, r.min, r.need, r.lowerMin ?? null])]);
+  return JSON.stringify([league, card.gameVersion, card.name, card.searchName ?? "", card.category, card.corrupted ?? false, card.trade ?? null, card.rows.map((r) => [r.text, r.min, r.need, r.lowerMin ?? null])]);
 }
 
 export class PriceService {
@@ -90,16 +90,20 @@ export class PriceService {
       const name = l.price && CURRENCY_NAMES[l.price.currency];
       if (name && !rates.has(name)) rates.set(name, name === "Exalted Orb" ? 1 : await this.d.exaltedPer(name).catch(() => undefined));
     }
+    // A stackable's price is for the whole stack: per one, then for the amount the player holds.
+    const held = card.trade?.amount;
     const prices = listings.map((l) => {
       const name = l.price && CURRENCY_NAMES[l.price.currency];
       const per = name ? rates.get(name) : undefined;
-      return l.price && per !== undefined ? l.price.amount * per : undefined;
+      if (!l.price || per === undefined) return undefined;
+      return held ? (l.price.amount * per * held) / (l.stackSize ?? 1) : l.price.amount * per;
     });
     const r = estimatePrice(prices, { total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
     const units: Units = {
       regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
       divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
+      alchInExalted: await this.d.exaltedPer("Orb of Alchemy").catch(() => undefined),
     };
     return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...showEstimate(r.estimate, units) };
   }

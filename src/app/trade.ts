@@ -55,7 +55,7 @@ export const tradeEstimate = (card: MarketCardData): Promise<PriceOutcome> | und
 
 // ----- the app test -----
 
-type Scenario = "normal" | "cheap" | "expensive" | "none" | "limited";
+type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "none" | "limited";
 
 class FakeTrade implements TradeApi {
   scenario: Scenario = "normal";
@@ -63,12 +63,14 @@ class FakeTrade implements TradeApi {
   fetches = 0;
   statCalls = 0;
   /** Exalted per unit, as the exchange would say. */
-  readonly rates: Record<string, number> = { "Divine Orb": 100, "Regal Orb": 0.25, "Exalted Orb": 1 };
+  readonly rates: Record<string, number> = { "Divine Orb": 100, "Regal Orb": 0.25, "Orb of Alchemy": 0.05, "Exalted Orb": 1 };
   async stats(): Promise<StatEntry[]> {
     this.statCalls++;
     return [
       { id: "explicit.stat_life", text: "+# to maximum Life", type: "explicit" },
       { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
+      { id: "explicit.stat_amount", text: "#% increased Amount Recovered", type: "explicit" },
+      { id: "explicit.stat_charges", text: "#% increased Charges gained", type: "explicit" },
     ];
   }
   begin() {
@@ -82,11 +84,10 @@ class FakeTrade implements TradeApi {
       },
       fetch: async (): Promise<Listing[]> => {
         this.fetches++;
-        const prices = { normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3] }[this.scenario as "normal"] ?? [];
-        return prices.map((p, i) => ({
-          id: `l${i}`,
-          price: this.scenario === "expensive" ? { amount: p, currency: "divine" } : this.scenario === "cheap" ? { amount: p * 4, currency: "regal" } : { amount: p, currency: "exalted" },
-        }));
+        const prices = { normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3] }[this.scenario as "normal"] ?? [];
+        const currency = { expensive: "divine", cheap: "regal", cheaper: "alch", dust: "alch" }[this.scenario as "cheap"] ?? "exalted";
+        // "cheap" is 0.5 to 1 Exalted listed in Regal Orbs; "cheaper" a few Orbs of Alchemy; "dust" under one.
+        return prices.map((p, i) => ({ id: `l${i}`, price: { amount: this.scenario === "cheap" ? p * 4 : p, currency } }));
       },
     };
   }

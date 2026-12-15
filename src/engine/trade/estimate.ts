@@ -100,10 +100,11 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
   };
 }
 
-/** What the estimate is shown in: how many Exalted a Regal Orb and a Divine Orb are worth now (either may be unknown). */
+/** What the estimate is shown in: how many Exalted each of these is worth now (any may be unknown, and their order is whatever the live rates make it). */
 export interface Units {
   regalInExalted?: number;
   divineInExalted?: number;
+  alchInExalted?: number;
 }
 
 export interface Shown {
@@ -117,37 +118,66 @@ export interface Shown {
 
 const trim = (n: number): string => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
-function amount(exalted: number, u: Units): { n: number; unit: string; text: string } {
-  if (u.divineInExalted && exalted >= u.divineInExalted * 0.8) {
-    const n = roundPrice(exalted / u.divineInExalted);
-    return { n, unit: "Divine", text: `${trim(n)} Divine` };
-  }
-  if (exalted < 1 && u.regalInExalted) {
-    const n = roundPrice(exalted / u.regalInExalted);
-    return { n, unit: "Regal Orb", text: `${trim(n)} Regal Orb${n === 1 ? "" : "s"}` };
-  }
-  const n = exalted < 1 ? Math.round(exalted * 100) / 100 : roundPrice(exalted);
-  return { n, unit: "Exalted", text: `${trim(n)} Exalted` };
+interface Unit {
+  /** How many Exalted one of it is worth. */
+  per: number;
+  one: string;
+  many: string;
+  /** Reached at this share of one (the Divine counts from 0.8: "about 1 Divine" is still a Divine). */
+  from: number;
 }
 
+/** The units a price can be shown in, biggest first by the live rates; one with no rate is left out. Exalted is always there. */
+function unitsOf(u: Units): Unit[] {
+  const list: Unit[] = [{ per: 1, one: "Exalted", many: "Exalted", from: 1 }];
+  if (u.divineInExalted) list.push({ per: u.divineInExalted, one: "Divine", many: "Divine", from: 0.8 });
+  if (u.regalInExalted) list.push({ per: u.regalInExalted, one: "Regal Orb", many: "Regal Orbs", from: 1 });
+  if (u.alchInExalted) list.push({ per: u.alchInExalted, one: "Orb of Alchemy", many: "Orbs of Alchemy", from: 1 });
+  return list.sort((a, b) => b.per - a.per);
+}
+
+const name = (unit: Unit, n: number): string => (n === 1 ? unit.one : unit.many);
+
+/** The largest unit the price reaches one of; below the smallest, that one with "less than 1" (Exalted alone shows decimals). */
+function unitFor(exalted: number, u: Units): { unit: Unit; below: boolean } {
+  const list = unitsOf(u);
+  const fits = list.find((x) => exalted / x.per >= x.from);
+  if (fits) return { unit: fits, below: false };
+  const smallest = list[list.length - 1]!;
+  return { unit: smallest, below: smallest.per !== 1 };
+}
+
+const inUnit = (exalted: number, unit: Unit): number => (unit.per === 1 ? (exalted < 1 ? Math.round(exalted * 100) / 100 : roundPrice(exalted)) : roundPrice(exalted / unit.per));
+
 export function showEstimate(e: Estimate, u: Units): Shown {
-  const main = amount(e.price, u);
-  const numbers = [trim(main.n)];
-  let headline = `List it for about ${main.text}`;
-  if (main.unit === "Divine") {
-    const ex = roundPrice(e.price);
-    headline += ` (about ${trim(ex)} Exalted)`;
-    numbers.push(trim(ex));
+  const { unit, below } = unitFor(e.price, u);
+  const numbers: string[] = [];
+  let headline: string;
+  if (below) {
+    headline = `List it for less than 1 ${unit.one}.`;
+    numbers.push("1");
+  } else {
+    const n = inUnit(e.price, unit);
+    headline = `List it for about ${trim(n)} ${name(unit, n)}`;
+    numbers.push(trim(n));
+    if (unit.one === "Divine") {
+      const ex = roundPrice(e.price);
+      headline += ` (about ${trim(ex)} Exalted)`;
+      numbers.push(trim(ex));
+    }
+    headline += ".";
   }
-  headline += ".";
-  const unit = main.unit;
   // The range in the same unit as the headline, so "2 to 6" reads at once.
-  const per = unit === "Divine" ? u.divineInExalted! : unit === "Regal Orb" ? u.regalInExalted! : 1;
-  const fmt = (x: number): string => trim(per === 1 ? (x < 1 ? Math.round(x * 100) / 100 : roundPrice(x)) : roundPrice(x / per));
-  const lo = fmt(e.low);
-  const hi = fmt(e.high);
-  numbers.push(lo, hi);
-  const range = lo === hi ? `${lo} ${unit === "Regal Orb" ? "Regal Orbs" : unit}` : `${lo} to ${hi} ${unit === "Regal Orb" ? "Regal Orbs" : unit}`;
+  const lo = inUnit(e.low, unit);
+  const hi = inUnit(e.high, unit);
+  let range: string;
+  if (below && e.high / unit.per < 1) {
+    range = `all under 1 ${unit.one}`;
+    numbers.push("1");
+  } else {
+    numbers.push(trim(lo), trim(hi));
+    range = lo === hi ? `${trim(lo)} ${name(unit, lo)}` : `${trim(lo)} to ${trim(hi)} ${name(unit, hi)}`;
+  }
   const sample = e.total !== undefined && e.total > e.seen ? `from the cheapest ${e.seen} of ${e.total} similar listings` : `across ${e.used} similar listing${e.used === 1 ? "" : "s"}`;
   const extra = [e.loosened ? "including some worse items" : "", e.ignoredCorruption ? "including uncorrupted ones" : "", e.confidence === "low" ? "rough guess" : ""].filter(Boolean);
   const detail = `${range} ${sample}${extra.length ? `, ${extra.join(", ")}` : ""}.`;
