@@ -579,7 +579,7 @@ function renderHistoryDetail(t: Thread): void {
     convo = resumed.turns.map((x) => ({ ...x }));
     resumedItem = resumed.item ?? "Conversation";
     histFrom = undefined;
-    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
+    render({ kind: "empty", aiReady, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
   });
 }
 // ---------- wiring ----------
@@ -612,7 +612,8 @@ function render(next: PanelState, focused = false): void {
     const resuming = next.kind === "empty" && resumedItem !== undefined;
     setHeader(resuming ? resumedItem! : "poe2c", next.kind === "error" ? "Something went wrong" : resuming ? "Resumed thread" : "");
     content.className = "";
-    content.innerHTML = `<div class="empty">${esc(next.message)} ${next.kind === "empty" && !resuming ? `Hover an item and press ${esc(settings.hotkey)}.` : ""}</div>`;
+    // No item is the usual case: the panel is just the question box.
+    content.innerHTML = next.kind === "error" ? `<div class="empty">${esc(next.message)}</div>` : "";
     suggestions = resuming ? [] : ["How does armour work against big hits?", "What should I prioritise on gear at my level?"];
   }
   renderFooter(focused);

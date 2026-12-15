@@ -31,7 +31,7 @@ interface Common {
 
 export type PanelState =
   | (Common & { kind: "item"; report: unknown; facts: string; profile?: ProfilePanelInfo })
-  | (Common & { kind: "empty"; message: string })
+  | (Common & { kind: "empty" })
   | (Common & { kind: "error"; message: string })
   | (Common & { kind: "settings" })
   | (Common & { kind: "recording"; info: RecordingInfo });

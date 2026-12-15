@@ -167,7 +167,9 @@ function createWindow(): BrowserWindow {
   // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
   // Not while recording gear or showing its summary: focus goes back to the game but the panel stays up.
   w.on("blur", () => {
-    if (!isRecording() && !summaryTimer) hidePanel(false);
+    const ours = handingBack;
+    handingBack = false;
+    if (!ours && !isRecording() && !summaryTimer) hidePanel(false);
   });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
@@ -191,6 +193,7 @@ function panelOpen(): boolean {
  */
 function showPanel(focus: boolean): void {
   if (!win) return;
+  handingBack = false;
   log("showPanel", { focus, wasOpen: panelVisible });
   if (!panelVisible) {
     const cursor = platform.cursor();
@@ -301,10 +304,26 @@ function showItem(text: string): void {
   }
 }
 
+let pressId = 0;
+/** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
+let handingBack = false;
+/** The game answered the copy after we'd stopped waiting (a slow frame): swap "No item" for the item. */
+function onLateItem(text: string, press: number): void {
+  const stillEmpty = press === pressId && !currentItemText && !currentThreadId && answerState === "none" && !isRecording();
+  log("lateCapture", { item: itemLabel(text) ?? null, used: stillEmpty });
+  if (!stillEmpty || !panelOpen()) return;
+  showItem(text);
+  showPanel(false);
+  if (platform.panelFocused(win)) {
+    handingBack = true;
+    platform.focusGame();
+  }
+}
+
 /**
  * The app's one hotkey:
  * - over an item: show it (panel without focus)
- * - again on the same item, or over nothing: focus the panel to ask or change settings
+ * - again on the same item, or over nothing: the question box, focused
  * - while the panel has focus: close it
  */
 async function onHotkey(): Promise<void> {
@@ -328,9 +347,11 @@ async function onHotkey(): Promise<void> {
       return;
     }
     const started = Date.now();
-    const text = await platform.copyItem();
+    const press = ++pressId;
+    const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started });
-    if (text) await Promise.all([refreshFromLog(), checkGameVersion()]);
+    // Not worth waiting for: they only matter to the next question and the version notice.
+    if (text) void Promise.all([refreshFromLog(), checkGameVersion()]);
     const visible = panelOpen();
     if (!visible && answerState !== "none" && (!text || text === currentItemText)) {
       // The panel was closed before the player saw the answer: bring the conversation back.
@@ -347,7 +368,7 @@ async function onHotkey(): Promise<void> {
       currentItemName = undefined;
       currentFacts = undefined;
       currentItemText = undefined;
-      sendState({ kind: "empty", message: "No item under the cursor." });
+      sendState({ kind: "empty" });
       showPanel(true);
     }
   } catch (err) {

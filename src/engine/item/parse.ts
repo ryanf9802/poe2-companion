@@ -10,8 +10,19 @@ export function looksLikeItem(text: string): boolean {
   return /^Item Class: .+/m.test(text) && /^Rarity: .+/m.test(text);
 }
 
+/**
+ * The same item always as the same text. PoE2 puts a warning above the name when the item isn't usable right now,
+ * e.g. the weapon set that isn't active; it isn't part of the item.
+ */
+export function normalizeItemText(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, "\n")
+    .trim()
+    .replace(/^You cannot use this item\..*\n-{6,}\n/m, "");
+}
+
 export function parseItem(raw: string): ParsedItem {
-  const text = raw.replace(/\r\n?/g, "\n").trim();
+  const text = normalizeItemText(raw);
   const sections = splitSections(text);
   const header = sections.shift() ?? [];
 

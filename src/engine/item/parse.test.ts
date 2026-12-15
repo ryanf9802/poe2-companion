@@ -80,3 +80,11 @@ describe("parseItem", () => {
     expect(item.mods).toHaveLength(4);
   });
 });
+
+describe("an item that can't be used right now", () => {
+  it("reads the same as without the warning", () => {
+    const inactive = RARE_SWORD_ADVANCED.replace(/^(Rarity: .*)$/m, "$1\nYou cannot use this item. Its stats will be ignored\n--------");
+    expect(inactive).not.toBe(RARE_SWORD_ADVANCED);
+    expect(parseItem(inactive)).toEqual(parseItem(RARE_SWORD_ADVANCED));
+  });
+});

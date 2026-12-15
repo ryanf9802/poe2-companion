@@ -18,7 +18,8 @@ export interface Platform {
   panelFocused(win: BrowserWindow | undefined): boolean;
   /** Put the window on screen without taking focus. */
   present(win: BrowserWindow): void;
-  copyItem(): Promise<string | undefined>;
+  /** Copy the item under the cursor. `onLate` gets it when the game answers after we stopped waiting. */
+  copyItem(onLate?: (text: string) => void): Promise<string | undefined>;
   /** Start listening for the hotkey (only when `shouldFire`) and Esc. */
   startInput(shouldFire: () => boolean, onHotkey: () => void, onEscape: () => void): void;
   stopInput(): void;
@@ -33,7 +34,7 @@ export const realPlatform: Platform = {
   focusPanel: (win) => win.focus(),
   panelFocused: (win) => !!win?.isFocused(),
   present: (win) => win.showInactive(),
-  copyItem: () => copyHoveredItem(),
+  copyItem: copyHoveredItem,
   startInput: (shouldFire, onHotkey, onEscape) => {
     startHotkey(shouldFire, onHotkey);
     watchEscape(onEscape);

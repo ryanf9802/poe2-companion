@@ -117,6 +117,16 @@ async function main(): Promise<void> {
   await sleep(300);
   check("moving far away closes the unfocused panel", !(await look()).open);
 
+  await send("slowGame", { arg: "on" });
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  await sleep(100);
+  l = await look();
+  check("an item the game was slow to copy still shows", l.open && l.active === "game" && /Morbid Saw/.test(l.text), l);
+  await send("slowGame", { arg: "off" });
+  await press();
+  await press();
+
   console.log("\nReaching the panel");
   await send("hover", { x: 1700, y: 400, arg: RARE_SWORD_ADVANCED });
   await press();
@@ -148,6 +158,7 @@ async function main(): Promise<void> {
   await press();
   l = await look();
   check("press over nothing opens the focused panel", l.open && l.active === "panel", l);
+  check("with no item it is just the question box", !/no item/i.test(l.text) && !/hover an item/i.test(l.text), l);
   check("an answer that was read doesn't come back", !/glory/i.test(l.text), l);
   await shot("empty");
   check("a digit types as the first character", (await send("key", { arg: "1" })) === "1");

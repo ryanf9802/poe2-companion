@@ -68,7 +68,8 @@
       .empty { color: var(--muted); padding: 10px 0; }
       .hint { color: var(--muted); font-size: 11.5px; }
       footer { border-top: 1px solid var(--line); padding: 8px 14px 10px; background: var(--panel); }
-      footer:empty { display: none; }
+      footer:empty, main:empty { display: none; }
+      main:empty + footer { border-top: none; padding-top: 10px; }
       .suggestions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
       .suggestions button {
         background: rgba(217,178,106,0.1); border: 1px solid var(--line); color: var(--text);

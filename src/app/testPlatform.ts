@@ -10,6 +10,8 @@ import type { Platform } from "./platform";
 
 let cursor = { x: 300, y: 300 };
 let hovered: string | undefined;
+/** The game answers the copy only after the app stopped waiting for it. */
+let slowGame = false;
 /** Which window the simulated player is typing into. */
 let active: "game" | "panel" | "other" = "game";
 let gameWindowKnown = false;
@@ -36,8 +38,13 @@ export const testPlatform: Platform = {
   focusPanel: () => activate("panel"),
   panelFocused: () => active === "panel",
   present: () => undefined,
-  copyItem: async () => {
+  copyItem: async (onLate) => {
     await new Promise((r) => setTimeout(r, 30));
+    if (slowGame && hovered) {
+      const text = hovered;
+      setTimeout(() => onLate?.(text), 150);
+      return undefined;
+    }
     return hovered;
   },
   startInput: (shouldFire, onHotkey, onEscape) => {
@@ -58,6 +65,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "hover": // put the cursor somewhere, over this item text or over nothing
         cursor = { x: c.x ?? cursor.x, y: c.y ?? cursor.y };
         hovered = c.arg;
+        return true;
+      case "slowGame":
+        slowGame = c.arg === "on";
         return true;
       case "hotkey":
         if (input?.shouldFire()) input.onHotkey();
