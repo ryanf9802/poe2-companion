@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { index, HELMET_TEXT } from "../engine/market/fixtures";
 import type { MarketCardData } from "../engine/market";
 import { createProfile, setSlot } from "../engine/profile";
-import { answer, finishAnswer } from "./pipeline";
+import { answer, finishAnswer, withoutFilterAdvice } from "./pipeline";
 import { systemPromptFor } from "./prompt";
 import { ScriptedProvider } from "./providers/scripted";
 import { makeToolRunner, MARKET_TOOL, runMarketTool, toolsFor } from "./tools";
@@ -63,5 +63,14 @@ describe("the card in an answer", () => {
     // The system prompt carries the Market rules only with the tool.
     expect(provider.requests[0]!.system).toContain("market_filters");
     expect(systemPromptFor(true)).not.toContain("market_filters");
+  });
+});
+
+describe("what the answer says beside the card", () => {
+  it("leaves advice about the number of results to the card, and keeps everything else", () => {
+    const text = "**Look for life first.**\n\n[[market:m1]]\n\n- **Life** matters most. Add cold resistance only if results are too few.\n- Loosen fire resistance first if results are thin.\n- Your helmet has **78 life**.";
+    expect(withoutFilterAdvice(text)).toBe("**Look for life first.**\n\n[[market:m1]]\n\n- **Life** matters most.\n- Your helmet has **78 life**.");
+    expect(withoutFilterAdvice("**Gloves can't roll movement speed.** It only rolls on boots.")).toBe("**Gloves can't roll movement speed.** It only rolls on boots.");
+    expect(withoutFilterAdvice("**Start with fire.**\n\n[[market:m1]]\n\nIf nothing shows, drop the life minimum.")).toBe("**Start with fire.**\n\n[[market:m1]]");
   });
 });

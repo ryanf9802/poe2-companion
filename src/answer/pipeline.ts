@@ -50,7 +50,28 @@ export function finishAnswer(
     const data = resolveMarker(m.name, m.args, refLookup ?? noRefs, (why) => onDropped?.(m.key, why), marketCards);
     if (data) components[m.key] = data;
   }
+  if (Object.values(components).some((c) => c.type === "market")) return { text: withoutFilterAdvice(text), sources, components };
   return { text, sources, components };
+}
+
+/**
+ * The Market card says when to add a filter and when to loosen one, from the engine. Models often repeat it the wrong way
+ * round ("add cold resistance if the results are too few"), so sentences about the number of results are left to the card.
+ */
+export function withoutFilterAdvice(text: string): string {
+  const about = /\btoo (?:few|many|thin)\b|\b(?:results?|listings?) (?:is|are|look|looks|gets?) (?:too )?(?:few|many|thin|scarce|empty)\b|\bif (?:nothing|no results?|there(?:'s| is| are) (?:nothing|no))\b|\bloosen\b/i;
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s*\[\[/.test(line) || !about.test(line)) {
+      out.push(line);
+      continue;
+    }
+    const [, bullet = "", rest = ""] = /^(\s*(?:[-*]|\d+\.)\s+)?(.*)$/.exec(line) ?? [];
+    // A sentence ends at . ! or ? before a space, or at a semicolon: "Add fire resistance; add cold only if results are thin."
+    const kept = rest.split(/(?<=[.!?]\**)\s+|;\s+/).filter((s) => s && !about.test(s)).join(" ");
+    if (kept) out.push(bullet + kept);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export interface AnswerOptions extends PromptInput {
