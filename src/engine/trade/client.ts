@@ -163,7 +163,9 @@ export class TradeClient implements TradeApi {
     const wait = this.limiter.wait(kind);
     if (wait > MAX_WAIT_MS) {
       const seconds = Math.ceil(wait / 1000);
-      throw new TradeError("rate_limited", `The trade site is rate limiting this app. Try again in ${seconds} seconds.`, seconds);
+      // The server said to wait, or it is this app's own spacing of requests that does.
+      const server = this.limiter.serverWait(kind) >= wait;
+      throw new TradeError("rate_limited", server ? `The trade site is rate limiting this app. Try again in ${seconds} seconds.` : `Too many price checks in a short time. Try again in ${seconds} seconds.`, seconds);
     }
     if (wait > 0) {
       await this.sleep(wait);

@@ -73,6 +73,14 @@ describe("TradeClient", () => {
     expect(JSON.stringify([weapon, armour])).not.toMatch(/account|seller/i);
   });
 
+  it("blames its own spacing, not the site, when its own limiter is what waits", async () => {
+    const limits = { "X-Rate-Limit-Rules": "Ip", "X-Rate-Limit-Ip": "5:10:60", "X-Rate-Limit-Ip-State": "4:10:0" };
+    const h = harness([{ ...search, headers: limits }, search]);
+    const check = h.client.begin();
+    await check.search("L", {});
+    await expect(check.search("L", {})).rejects.toMatchObject({ kind: "rate_limited", message: expect.stringMatching(/^Too many price checks in a short time\. Try again in \d+ seconds\.$/) });
+  });
+
   it("on 429 honours Retry-After, tells how long, and sends nothing more of that kind until then", async () => {
     const h = harness([{ status: 429, headers: { "Retry-After": "42" } }, search]);
     const check = h.client.begin();

@@ -69,6 +69,11 @@ export class Limiter {
     return wait;
   }
 
+  /** Milliseconds the server itself has told us to wait (a restriction or a 429), apart from our own spacing. */
+  serverWait(kind: string): number {
+    return Math.max(0, (this.blockedUntil.get(kind) ?? 0) - this.now());
+  }
+
   /** A request of this kind is being sent now. */
   record(kind: string): void {
     const list = this.hits.get(kind) ?? [];
@@ -83,9 +88,14 @@ export class Limiter {
     if (rules.length) this.rules.set(kind, rules);
     const t = this.now();
     const list = this.hits.get(kind) ?? [];
-    for (const s of state) {
+    // Shortest window first. Hits the server counts that we don't are placed just outside the next shorter window, so a count that
+    // only a longer window shows (a shared address, earlier sessions) can't fill the shorter ones.
+    let shorter = 0;
+    for (const s of [...state].sort((a, b) => a.period - b.period)) {
       const own = list.filter((x) => x > t - s.period * 1000).length;
-      for (let i = own; i < s.hits; i++) list.push(t);
+      const at = shorter ? t - shorter * 1000 - 1 : t;
+      for (let i = own; i < s.hits; i++) list.push(at);
+      shorter = s.period;
       if (s.restricted > 0) this.blockedUntil.set(kind, Math.max(this.blockedUntil.get(kind) ?? 0, t + s.restricted * 1000));
     }
     this.hits.set(kind, list);

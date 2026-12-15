@@ -77,3 +77,31 @@ describe("Limiter", () => {
     expect(l.wait("fetch")).toBe(0);
   });
 });
+
+describe("Limiter with hits only a longer window shows", () => {
+  it("doesn't let them fill the shorter windows (the live headers of the first search)", () => {
+    let t = 1_000_000;
+    const l = new Limiter(() => t);
+    l.record("search");
+    l.learn("search", headers({
+      "x-rate-limit-rules": "Ip",
+      "x-rate-limit-ip": "5:10:60,15:60:300,30:300:1800,600:21600:3600",
+      "x-rate-limit-ip-state": "1:10:0,2:60:0,2:300:0,17:21600:0",
+    }));
+    // The second search may go at once: 1 of 5 in 10 s, 2 of 15 in 60 s, 2 of 30 in 300 s, 17 of 600 in 6 h.
+    expect(l.wait("search")).toBe(0);
+    expect(l.serverWait("search")).toBe(0);
+    for (let i = 0; i < 2; i++) {
+      l.record("search");
+      t += 100;
+      expect(l.wait("search")).toBe(0);
+    }
+  });
+  it("still counts what the shorter window itself shows", () => {
+    const t = 0;
+    const l = new Limiter(() => t);
+    l.learn("search", headers({ "x-rate-limit-rules": "Ip", "x-rate-limit-ip": "5:10:60", "x-rate-limit-ip-state": "4:10:0" }));
+    expect(l.wait("search")).toBeGreaterThan(0);
+  });
+});
+
