@@ -18,12 +18,15 @@
     "wiki": "tsx scripts/build-wiki.ts",
     "build:app": "node scripts/build-app.mjs",
     "start": "npm run build:app && electron .",
-    "demo": "npm run build:app && electron . --demo"
+    "demo": "npm run build:app && electron . --demo",
+    "dist": "npm run build:app && electron-builder --win --publish never",
+    "dist:dir": "npm run build:app && electron-builder --win --dir --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
@@ -34,6 +37,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
+    "electron-updater": "^6.8.11",
     "koffi": "^3.5.0",
     "uiohook-napi": "^1.5.5"
   }

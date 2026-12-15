@@ -16,7 +16,10 @@ import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recor
 import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
 import { getProfile, loadProfile, panelInfo, refreshFromLog, wearItem } from "./profile";
 import { profileSummary, type SlotId } from "../engine/profile";
+import { paths } from "./paths";
+import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
+import { startAutoUpdate } from "./updater";
 import { loadWikiIndex, wikiContextFor, wikiReady } from "./wiki";
 
 const WIDTH = 440;
@@ -39,9 +42,9 @@ let registeredHotkey = "";
 let busy = false;
 let panelVisible = false;
 
-const appDir = app.getAppPath();
-const dataFile = path.join(appDir, "data", "game-data.json");
-const capturesDir = path.join(appDir, "captures");
+const appDir = paths.appDir;
+const dataFile = path.join(paths.dataDir, "game-data.json");
+const capturesDir = paths.capturesDir;
 
 async function loadGameData(): Promise<GameDataIndex> {
   let data: GameData | undefined;
@@ -427,6 +430,10 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  if (paths.seedDir) {
+    const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
+    if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
+  }
   await Promise.all([loadStoredKey(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex()]);
   void refreshFromLog();
   await refreshGameVersion();
@@ -442,6 +449,7 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error("Failed to load game data:", err);
   }
+  startAutoUpdate();
   if (process.argv.includes("--demo")) {
     if (win.webContents.isLoading()) win.webContents.once("did-finish-load", () => void runDemo(win!));
     else void runDemo(win);
