@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { ProfilePanelInfo } from "./profile";
 
 import type { Thread } from "./history";
 
@@ -13,7 +14,7 @@ interface Common {
 }
 
 export type PanelState =
-  | (Common & { kind: "item"; report: unknown; facts: string })
+  | (Common & { kind: "item"; report: unknown; facts: string; profile?: ProfilePanelInfo })
   | (Common & { kind: "empty"; message: string })
   | (Common & { kind: "error"; message: string })
   | (Common & { kind: "settings" });
@@ -44,6 +45,7 @@ const api = {
   historyCurrent: (): Promise<Thread | null> => ipcRenderer.invoke("history:current"),
   historyNewThread: () => ipcRenderer.send("history:newThread"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
+  wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };

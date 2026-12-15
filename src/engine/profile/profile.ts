@@ -1,0 +1,221 @@
+import { parseItem } from "../item/parse";
+import type { ParsedItem } from "../item/types";
+import {
+  PROFILE_SCHEMA_VERSION,
+  SLOTS,
+  type GearEntry,
+  type LogEvent,
+  type Profile,
+  type SlotId,
+  type StoredProfile,
+} from "./types";
+
+/** Gear is "probably stale" after this many levels since it was synced... */
+export const STALE_LEVELS = 5;
+/** ...or this many days. */
+export const STALE_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+export const SLOT_LABELS: Record<SlotId, string> = {
+  weapon1: "Weapon (set 1)",
+  offhand1: "Off-hand (set 1)",
+  weapon2: "Weapon (set 2)",
+  offhand2: "Off-hand (set 2)",
+  helmet: "Helmet",
+  bodyArmour: "Body armour",
+  gloves: "Gloves",
+  boots: "Boots",
+  amulet: "Amulet",
+  ring1: "Ring 1",
+  ring2: "Ring 2",
+  belt: "Belt",
+};
+
+const FIXED: Record<string, SlotId[]> = {
+  Helmets: ["helmet"],
+  "Body Armours": ["bodyArmour"],
+  Gloves: ["gloves"],
+  Boots: ["boots"],
+  Amulets: ["amulet"],
+  Rings: ["ring1", "ring2"],
+  Belts: ["belt"],
+};
+const OFFHAND = /^(Shields|Bucklers|Quivers|Foci|Focuses)$/;
+const WEAPON =
+  /^(One Hand|Two Hand|Bows?|Crossbows?|Quarterstaves|Staves|Staffs?|Spears?|Wands?|Sceptres?|Flails?|Claws?|Daggers?|Talismans?|Warstaves)/;
+const TWO_HANDED = /^(Two Hand|Bows?|Crossbows?|Quarterstaves|Staves|Staffs?|Warstaves|Talismans?)/;
+
+/** Which slots an item class can go in. More than one means the player picks (rings, weapon sets). Empty: not tracked. */
+export function slotChoices(itemClass: string): SlotId[] {
+  const fixed = FIXED[itemClass];
+  if (fixed) return fixed;
+  if (OFFHAND.test(itemClass)) return ["offhand1", "offhand2"];
+  if (WEAPON.test(itemClass)) return ["weapon1", "weapon2"];
+  return [];
+}
+
+export function isTwoHanded(itemClass: string): boolean {
+  return TWO_HANDED.test(itemClass);
+}
+
+export function createProfile(name: string, className: string, level: number, levelAt?: number): Profile {
+  return {
+    schemaVersion: PROFILE_SCHEMA_VERSION,
+    character: { name, className, level, ...(levelAt !== undefined ? { levelAt } : {}) },
+    damageTags: [],
+    defenceTags: [],
+    skills: [],
+    gear: {},
+  };
+}
+
+/**
+ * Apply a log event. A level line for a different character starts a fresh profile (gear belongs to one
+ * character). Levels never go down for the same character.
+ */
+export function applyLogEvent(profile: Profile | undefined, event: LogEvent): Profile {
+  if (!profile || profile.character.name !== event.name) {
+    return createProfile(event.name, event.className, event.level, event.at);
+  }
+  return {
+    ...profile,
+    character: {
+      ...profile.character,
+      className: event.className,
+      level: Math.max(profile.character.level, event.level),
+      ...(event.at !== undefined ? { levelAt: event.at } : {}),
+    },
+  };
+}
+
+export function applyLogEvents(profile: Profile | undefined, events: LogEvent[]): Profile | undefined {
+  let p = profile;
+  for (const e of events) p = applyLogEvent(p, e);
+  return p;
+}
+
+/** Record that the player wears this item in this slot. A two-hander empties that weapon set's off-hand. */
+export function setSlot(profile: Profile, slot: SlotId, raw: string, now: number, item?: ParsedItem): Profile {
+  const parsed = item ?? parseItem(raw);
+  if (!slotChoices(parsed.itemClass).includes(slot)) {
+    throw new Error(`${parsed.itemClass} doesn't go in ${SLOT_LABELS[slot]}.`);
+  }
+  const entry: GearEntry = { raw, item: parsed, syncedAt: now, syncedLevel: profile.character.level };
+  const gear = { ...profile.gear, [slot]: entry };
+  if ((slot === "weapon1" || slot === "weapon2") && isTwoHanded(parsed.itemClass)) {
+    delete gear[slot === "weapon1" ? "offhand1" : "offhand2"];
+  }
+  return { ...profile, gear };
+}
+
+export function clearSlot(profile: Profile, slot: SlotId): Profile {
+  const gear = { ...profile.gear };
+  delete gear[slot];
+  return { ...profile, gear };
+}
+
+/** The equipped item(s) an item would replace: one entry per candidate slot that has something in it. */
+export function equippedFor(profile: Profile, itemClass: string): Array<{ slot: SlotId; entry: GearEntry }> {
+  const out: Array<{ slot: SlotId; entry: GearEntry }> = [];
+  for (const slot of slotChoices(itemClass)) {
+    const entry = profile.gear[slot];
+    if (entry) out.push({ slot, entry });
+  }
+  return out;
+}
+
+/** Is this slot's gear likely out of date? Gear changes between syncs, so we only say "probably". */
+export function isStale(profile: Profile, entry: GearEntry, now: number): boolean {
+  if (now - entry.syncedAt > STALE_DAYS * DAY_MS) return true;
+  return entry.syncedLevel !== undefined && profile.character.level - entry.syncedLevel >= STALE_LEVELS;
+}
+
+export function staleSlots(profile: Profile, now: number): SlotId[] {
+  return SLOTS.filter((s) => {
+    const e = profile.gear[s];
+    return e && isStale(profile, e, now);
+  });
+}
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago". */
+export function formatAge(syncedAt: number, now: number): string {
+  const s = Math.max(0, Math.round((now - syncedAt) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86_400)} d ago`;
+}
+
+/** Defence types of the equipped gear, from base properties. Explicit `defenceTags` win when set. */
+export function deriveDefenceTags(profile: Profile): string[] {
+  if (profile.defenceTags.length) return profile.defenceTags;
+  const found = new Set<string>();
+  for (const slot of SLOTS) {
+    const props = profile.gear[slot]?.item.properties;
+    if (!props) continue;
+    for (const key of Object.keys(props)) {
+      if (/^Armour$/i.test(key)) found.add("armour");
+      else if (/^Evasion/i.test(key)) found.add("evasion");
+      else if (/^Energy Shield$/i.test(key)) found.add("energy shield");
+    }
+  }
+  return [...found];
+}
+
+// ---------- storage ----------
+
+export function serialize(profile: Profile): string {
+  const gear: StoredProfile["gear"] = {};
+  for (const slot of SLOTS) {
+    const e = profile.gear[slot];
+    if (e) gear[slot] = { raw: e.raw, syncedAt: e.syncedAt, ...(e.syncedLevel !== undefined ? { syncedLevel: e.syncedLevel } : {}) };
+  }
+  const stored: StoredProfile = { ...profile, gear };
+  return JSON.stringify(stored, null, 2);
+}
+
+/** Bring an older stored shape up to the current one. Add a case per schema bump. */
+function migrate(data: Record<string, unknown>): Record<string, unknown> | undefined {
+  const version = data.schemaVersion;
+  if (typeof version !== "number" || version > PROFILE_SCHEMA_VERSION) return undefined;
+  // v1 is current; future versions: `if (version < 2) { ...; data.schemaVersion = 2 }`
+  return data;
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** Read a stored profile. Returns undefined for anything unusable (corrupt, or written by a newer app). */
+export function deserialize(text: string): Profile | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!data || typeof data !== "object") return undefined;
+  const d = migrate(data as Record<string, unknown>);
+  if (!d) return undefined;
+  const c = d.character as Profile["character"] | undefined;
+  if (!c || typeof c.name !== "string" || typeof c.className !== "string" || typeof c.level !== "number") return undefined;
+  const profile = createProfile(c.name, c.className, c.level, c.levelAt);
+  if (typeof c.ascendancy === "string") profile.character.ascendancy = c.ascendancy;
+  profile.damageTags = strings(d.damageTags);
+  profile.defenceTags = strings(d.defenceTags);
+  profile.skills = strings(d.skills);
+  const gear = (d.gear ?? {}) as Record<string, { raw?: unknown; syncedAt?: unknown; syncedLevel?: unknown }>;
+  for (const slot of SLOTS) {
+    const g = gear[slot];
+    if (!g || typeof g.raw !== "string" || typeof g.syncedAt !== "number") continue;
+    try {
+      profile.gear[slot] = {
+        raw: g.raw,
+        item: parseItem(g.raw),
+        syncedAt: g.syncedAt,
+        ...(typeof g.syncedLevel === "number" ? { syncedLevel: g.syncedLevel } : {}),
+      };
+    } catch {
+      // A copy the parser no longer accepts is dropped rather than failing the whole profile.
+    }
+  }
+  return profile;
+}
