@@ -43,7 +43,7 @@ npm run eval:app -- <options>                   # same, with the key saved in th
 npm run eval -- --fake                          # scripted model: free, tests the runner
 ```
 
-Patch notes only, both models (about $0.5 on Sonnet alone):
+Patch notes only, both models (13 cases, measured on 2026-12-15 without the grader: $0.16 on Sonnet, $0.01 on Haiku):
 
 ```
 npm run eval:app -- --models claude-haiku-5-5,claude-sonnet-5-5 --cases "patch-*" --judge --max-cost 2.00
