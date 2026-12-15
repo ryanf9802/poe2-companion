@@ -307,7 +307,7 @@ describe("runner", () => {
 
 describe("command line", () => {
   it("parses options and rejects mistakes", () => {
-    expect(parseArgs([])).toMatchObject({ models: ["claude-opus-5-5"], runs: 1, parallel: 3, maxCost: 1, judge: false, tools: "live" });
+    expect(parseArgs([])).toMatchObject({ models: ["claude-haiku-5-5"], runs: 1, parallel: 3, maxCost: 1, judge: false, tools: "live" });
     expect(parseArgs(["--models", "a,b", "--cases=data-*", "--runs", "3", "--max-cost", "$0.50", "--judge", "--tools", "record"])).toMatchObject({ models: ["a", "b"], cases: ["data-*"], runs: 3, maxCost: 0.5, judge: true, tools: "record" });
     expect(parseArgs(["--max-cost", "none"]).maxCost).toBeUndefined();
     expect(() => parseArgs(["--runs", "0"])).toThrow();

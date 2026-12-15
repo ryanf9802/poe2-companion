@@ -42,6 +42,9 @@ import {
   notMe,
   panelInfo,
   peekGem,
+  noteReading,
+  pickRecordedSkill,
+  recordGrantedSkill,
   pickRecordedSupport,
   recordCapture,
   recordFromScreen,
@@ -549,6 +552,9 @@ async function endRecording(onlyIfOpen = false): Promise<void> {
   if (!isRecording()) return;
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = undefined;
+  // The last press may still be being read.
+  await recordQueue;
+  if (!isRecording()) return;
   const info = finishRecording();
   platform.screenReader.stop();
   updateTray();
@@ -563,13 +569,29 @@ async function onRecordingHotkey(): Promise<void> {
   armRecordTimer();
   await refreshFromLog();
   // Nothing copied: a support sitting in a skill can't be copied, so its name is read off the screen (once, only here).
-  const info = text ? await recordCapture(text) : await recordFromScreen(platform);
-  if (!info.active) {
-    if (recordTimer) clearTimeout(recordTimer);
-    recordTimer = undefined;
-    updateTray();
+  if (text) {
+    queueRecording(() => recordCapture(text));
+    return;
   }
-  showRecording(info);
+  const shot = await platform.screenReader.grab(platform.cursor());
+  // The picture is taken, so the player can move on and press again while it is read.
+  showRecording(noteReading(1));
+  queueRecording(async () => {
+    try {
+      return await recordFromScreen(platform, shot);
+    } finally {
+      noteReading(-1);
+    }
+  });
+}
+
+/** Presses are saved one at a time, in the order they were made: a support belongs to the skill pressed before it. */
+let recordQueue: Promise<void> = Promise.resolve();
+function queueRecording(save: () => Promise<RecordingInfo>): void {
+  recordQueue = recordQueue.then(async () => {
+    await save();
+    if (isRecording()) showRecording(currentRecording());
+  }).catch((err: unknown) => log("recordFailed", err instanceof Error ? err : { error: String(err) }));
 }
 
 function openSettings(): void {
@@ -692,6 +714,20 @@ ipcMain.handle("supportNames", () => supportNames());
 ipcMain.handle("recordPick", async (_e, name: string) => {
   log("recordPick", { name: String(name) });
   const info = await pickRecordedSupport(String(name));
+  armRecordTimer();
+  if (platform.panelFocused(win)) platform.focusGame();
+  return info;
+});
+ipcMain.handle("recordGranted", async (_e, name: string) => {
+  log("recordGranted", { name: String(name) });
+  const info = await recordGrantedSkill(String(name));
+  armRecordTimer();
+  if (platform.panelFocused(win)) platform.focusGame();
+  return info;
+});
+ipcMain.handle("recordPickSkill", async (_e, name: string) => {
+  log("recordPickSkill", { name: String(name) });
+  const info = await pickRecordedSkill(String(name));
   armRecordTimer();
   if (platform.panelFocused(win)) platform.focusGame();
   return info;

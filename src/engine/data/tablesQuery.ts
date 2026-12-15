@@ -310,7 +310,7 @@ export class GameTables {
     const free = Math.max(0, saved.sockets - saved.supports.length);
     return [
       "",
-      `The player's saved ${saved.name}: ${saved.sockets} support socket${saved.sockets === 1 ? "" : "s"}, ${saved.supports.length} used (${saved.supports.join(", ") || "none"}), ${free} free.`,
+      !saved.sockets ? `The player's saved ${saved.name} has these supports: ${saved.supports.join(", ") || "none"}. How many sockets it has isn't known.` : `The player's saved ${saved.name}: ${saved.sockets} support socket${saved.sockets === 1 ? "" : "s"}, ${saved.supports.length} used (${saved.supports.join(", ") || "none"}), ${free} free.`,
       `Of the game's recommended supports, already in it: ${used.join(", ") || "none"}.`,
       `Recommended and not in it yet: ${notYet.join(", ") || "none"}.`,
       other.length ? `In it but not in the game's list: ${other.join(", ")}.` : "",

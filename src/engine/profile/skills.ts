@@ -31,16 +31,23 @@ function newSupport(profile: Profile, name: string, now: number, raw?: string): 
   return { name, ...(raw && gem ? { raw: gem.raw, gem } : {}), syncedAt: now, ...(profile.character ? { syncedLevel: profile.character.level } : {}) };
 }
 
+/** "Rapid Attacks II" and "Rapid Attacks I" are the same support in another tier: a skill holds one of them. */
+const familyKey = (name: string): string => skillKey(name.replace(/\s+(I{1,3}|IV|V)$/, ""));
+
 /**
- * Put a support in a skill's sockets. One already there with the same name is replaced; `replaceAll` first empties the
- * sockets (the first support recorded in a session replaces the old ones).
+ * Put a support in a skill's sockets. One already there with the same name, or another tier of it, is replaced. `keep`
+ * (while recording) says which supports are known to be current: when the sockets are full, the first of the others
+ * makes room. Nothing is removed while there is room, so recording one support never loses the rest.
  */
-export function addSupport(profile: Profile, skillName: string, supportName: string, now: number, opts: { raw?: string; replaceAll?: boolean } = {}): Profile {
+export function addSupport(profile: Profile, skillName: string, supportName: string, now: number, opts: { raw?: string; keep?: (support: string) => boolean } = {}): Profile {
   const skill = findSkill(profile, skillName);
   if (!skill) throw new Error(`${skillName} isn't one of your saved skills.`);
   const entry = newSupport(profile, supportName, now, opts.raw);
-  const kept = opts.replaceAll ? [] : skill.supports;
-  const i = kept.findIndex((s) => skillKey(s.name) === skillKey(supportName));
+  const same = skill.supports.findIndex((s) => skillKey(s.name) === skillKey(supportName));
+  const i = same >= 0 ? same : skill.supports.findIndex((s) => familyKey(s.name) === familyKey(supportName));
+  const sockets = skill.gem.gem.supportSockets; // 0: not known (a skill without a gem), so nothing is swapped out
+  const oldest = i < 0 && opts.keep && sockets > 0 && skill.supports.length >= sockets ? skill.supports.findIndex((s) => !opts.keep!(s.name)) : -1;
+  const kept = skill.supports.filter((_, j) => j !== oldest);
   const supports = i < 0 ? [...kept, entry] : kept.map((s, j) => (j === i ? entry : s));
   return { ...profile, skills: profile.skills.map((s) => (s === skill ? { ...s, supports } : s)) };
 }

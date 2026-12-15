@@ -180,14 +180,13 @@ export function minimumFor(entry: StatEntry, own: number | undefined): Pick<Mark
   return { ...common, min: asked.min, basis: "tier", tier: asked.tier };
 }
 
+/** What to change when nothing shows, for the filters to start with. The others are only added when there are too many results. */
 function loosenSteps(rows: MarketRow[], entries: StatEntry[], maxPrice: string | undefined): string[] {
   const steps: string[] = [];
-  const nice = rows.filter((r) => r.need === "nice");
-  if (nice.length) steps.push(`Drop "${nice[nice.length - 1]!.text}"`);
   // A looser minimum: the next tier down from the one asked for, never below the player's own item.
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i]!;
-    if (r.basis !== "tier" || (nice.length && r === nice[nice.length - 1])) continue;
+    if (r.basis !== "tier" || r.need !== "must") continue;
     const wearable = entries[i]!.tiers.filter((t) => t.wearable);
     const lower = wearable[Math.min(2, wearable.length - 1)]!;
     if (lower.min < r.min) {
@@ -195,6 +194,7 @@ function loosenSteps(rows: MarketRow[], entries: StatEntry[], maxPrice: string |
       break;
     }
   }
+  if (rows.filter((r) => r.need === "must").length > 1) steps.push(`Drop "${rows.filter((r) => r.need === "must").at(-1)!.text}"`);
   if (maxPrice) steps.push("Raise the max price");
   return steps;
 }
@@ -266,7 +266,8 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; prof
   }
   if (entries.length > MAX_ROWS) entries.length = MAX_ROWS;
 
-  const mustCount = Math.ceil(entries.length / 2);
+  // Every filter has to match at once, so the search starts with two: four strong rolls on one item are rare and expensive.
+  const mustCount = Math.min(2, entries.length);
   const rows: MarketRow[] = entries.map((e, i) => {
     const own = ownFor(profile, slots, e.key);
     const m = minimumFor(e, own?.value);
@@ -309,7 +310,7 @@ export function marketFacts(plan: MarketPlan, id: string): string {
   for (const r of c.rows) {
     const cur = r.current !== undefined ? `; ${r.currentSlot ? `${r.currentSlot} has` : "yours has"} ${r.current === 0 ? "none" : r.current}` : "";
     const why = r.basis === "capped" ? " (yours is already at the top for their level)" : r.basis === "yours" ? " (one above yours)" : ` (T${r.tier} of ${r.tierCount}, up to ${r.top})`;
-    out.push(`- ${r.text}: min ${r.min}${why}, ${r.need === "must" ? "must-have" : "nice-to-have"}${cur}`);
+    out.push(`- ${r.text}: min ${r.min}${why}, ${r.need === "must" ? "start with this" : "add only if there are too many results"}${cur}`);
   }
   if (c.pseudo) out.push(`Pseudo total: "${c.pseudo.text}" min ${c.pseudo.min} (the Market's wording isn't verified; the card says so).`);
   if (c.loosen.length) out.push(`If nothing is found: ${c.loosen.join("; ")}.`);

@@ -47,12 +47,12 @@ npm start
 
 ```
 npm run eval -- --dry-run                       # estimate only
-npm run eval -- --models claude-opus-5-5 --cases data-waypoint-count,mech-efficiency-war-banner,currency-divine-exalted,build-what-is-my-build,build-character-level --max-cost 1.00
+npm run eval -- --models claude-haiku-5-5 --cases data-waypoint-count,mech-efficiency-war-banner,currency-divine-exalted,build-what-is-my-build,build-character-level --max-cost 1.00
 npm run eval:app -- <same options>              # use the key saved in the app instead of an environment variable
 npm run eval -- --fake                          # scripted model: free, tests the runner
 ```
 
-The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at roughly $0.07 each on Claude Opus 5.5, so around $0.40; all 69 cases are roughly $2.50 on Opus, $1.10 on Sonnet and $0.15 on Haiku, estimated from the first run's averages (three cases search the web, which costs far more each; see [`evals/README.md`](evals/README.md)), and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
+The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at well under a cent each on Claude Haiku 5.5; a run of 69 cases was roughly $1.10 on Sonnet and $0.15 on Haiku, estimated from the first run's averages (three cases search the web, which costs far more each; see [`evals/README.md`](evals/README.md)), and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
 
 ## Contributing
 

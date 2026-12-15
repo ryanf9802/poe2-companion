@@ -1,6 +1,6 @@
 /**
  * The PowerShell program behind screen reading: Windows' own text recognition (Windows.Media.Ocr).
- * It reads one base64 PNG per stdin line and answers with one JSON line of recognised lines and their boxes.
+ * It reads one base64 picture per stdin line and answers with one JSON line of recognised lines and their boxes.
  * Started once when recording begins and stopped when it ends, so the start-up cost is paid once.
  * Nothing is written to disk: the image arrives on stdin and is gone when the line has been read.
  */

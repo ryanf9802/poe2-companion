@@ -19,7 +19,7 @@ export interface RecordSession {
   skills: string[];
   /** The skill the next supports go to: the one recorded most recently this session. */
   target?: string;
-  /** Skills whose old supports were already replaced this session. The first support recorded for a skill clears them. */
+  /** Supports recorded this session, as `supportedKey` writes them. Older ones make room for new ones when the sockets are full. */
   supported: string[];
   /** Supports saved this session. */
   supportCount: number;
@@ -100,6 +100,14 @@ export function recordCopy(profile: Profile, session: RecordSession, raw: string
 
 const NO_SKILL = "Press on the skill first, then its supports.";
 
+const supportedKey = (skill: string, support: string): string => `${skillKey(skill)}|${skillKey(support)}`;
+
+/** Supports go to this saved skill from now on, as if it had just been recorded. */
+export function aimAt(session: RecordSession, profile: Profile, skill: string): RecordSession {
+  const found = findSkill(profile, skill);
+  return found ? { ...session, target: skillKey(found.gem.gem.name) } : session;
+}
+
 /** Save a copied gem: a skill is added or updated, a support goes to the skill recorded most recently this session. */
 export function recordGem(profile: Profile, session: RecordSession, raw: string, now: number): RecordResult {
   const gem = parseGem(raw);
@@ -118,20 +126,19 @@ export function recordGem(profile: Profile, session: RecordSession, raw: string,
 
 /**
  * A support, by name (read off the screen, picked, or copied from a loose gem), goes to the skill recorded most recently
- * this session. The first support recorded for a skill replaces its old ones, so recording again leaves nothing stale.
+ * this session. Recording a whole skill again replaces all its old supports, one by one, once the sockets are full.
  */
 export function recordSupportName(profile: Profile, session: RecordSession, name: string, now: number, raw?: string): RecordResult {
   const skill = session.target ? findSkill(profile, session.target) : undefined;
   if (!skill) return { ok: false, message: NO_SKILL };
-  const key = skillKey(skill.gem.gem.name);
-  const fresh = !session.supported.includes(key);
-  if (!fresh && hasSupport(skill, name)) return { ok: false, message: `${name} is already saved on ${skill.gem.gem.name}.` };
-  const next = addSupport(profile, skill.gem.gem.name, name, now, { ...(raw ? { raw } : {}), replaceAll: fresh });
+  const keep = (support: string): boolean => session.supported.includes(supportedKey(skill.gem.gem.name, support));
+  if (keep(name) && hasSupport(skill, name)) return { ok: false, message: `${name} is already saved on ${skill.gem.gem.name}.` };
+  const next = addSupport(profile, skill.gem.gem.name, name, now, { ...(raw ? { raw } : {}), keep });
   const after = findSkill(next, skill.gem.gem.name)!;
   const sockets = skill.gem.gem.supportSockets;
-  const note = after.supports.length > sockets ? `${skill.gem.gem.name} has ${sockets} support socket${sockets === 1 ? "" : "s"}, and ${after.supports.length} supports are saved on it.` : undefined;
+  const note = sockets > 0 && after.supports.length > sockets ? `${skill.gem.gem.name} has ${sockets} support socket${sockets === 1 ? "" : "s"}, and ${after.supports.length} supports are saved on it.` : undefined;
   const label = `a support for ${skill.gem.gem.name}`;
-  const sessionNext: SessionState = { ...state(session), supported: fresh ? [...session.supported, key] : session.supported, supportCount: session.supportCount + 1 };
+  const sessionNext: SessionState = { ...state(session), supported: [...session.supported, supportedKey(skill.gem.gem.name, name)], supportCount: session.supportCount + 1 };
   return { ok: true, profile: next, session: { ...sessionNext, last: { label, name, before: profile, sessionBefore: state(session) } }, name, label, ...(note ? { note } : {}) };
 }
 

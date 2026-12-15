@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { averagesByModel, costOf, formatCostLine, makeRecord, searchesUnpriced, summarizeRecent, type CostRecord } from "./cost";
-import { MODELS, resolveModel, DEFAULT_MODEL_ID } from "./models";
+import { listModels, MODELS, playerModel, resolveModel, DEFAULT_MODEL_ID } from "./models";
 import { NO_USAGE } from "./types";
 
 const opus = resolveModel("claude-opus-5-5");
@@ -33,8 +33,16 @@ describe("costOf", () => {
 describe("models", () => {
   it("come from the data file, with a default and prices that say when they were checked", () => {
     expect(resolveModel(undefined).id).toBe(DEFAULT_MODEL_ID);
-    expect(DEFAULT_MODEL_ID).toBe("claude-opus-5-5");
+    expect(DEFAULT_MODEL_ID).toBe("claude-haiku-5-5");
     for (const m of MODELS) expect(m.inputPerM === null || m.pricesChecked !== null).toBe(true);
+  });
+
+  it("offers Haiku and Sonnet, and a saved model that is no longer offered falls back to the default", () => {
+    expect(listModels().filter((m) => m.provider === "anthropic").map((m) => m.id).sort()).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    expect(playerModel("claude-opus-5-5").id).toBe("claude-haiku-5-5");
+    expect(playerModel("claude-sonnet-5-5").id).toBe("claude-sonnet-5-5");
+    expect(playerModel(undefined).id).toBe("claude-haiku-5-5");
+    expect(resolveModel("claude-opus-5-5").id).toBe("claude-opus-5-5");
   });
 
   it("leaves OpenAI prices unknown until confirmed", () => {

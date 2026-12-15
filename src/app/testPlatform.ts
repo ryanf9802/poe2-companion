@@ -2,7 +2,7 @@ import { screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
 import type { ScreenLine } from "../engine/gem/screenName";
 import type { Platform } from "./platform";
-import type { ReadRequest, ScreenRead } from "./screenReader";
+import type { ScreenRead, Shot } from "./screenReader";
 
 /**
  * The simulated desktop for the app test (scripts/app-test), used only with POE2C_APP_TEST set.
@@ -32,6 +32,8 @@ let screenLines: ScreenLine[] = [];
 let zoomLines: ScreenLine[] | undefined;
 let readerOn = true;
 const reads: Array<{ zoomed: boolean }> = [];
+/** How long one read takes: a slow one shows that presses made meanwhile aren't lost. */
+let readDelay = 0;
 const DISPLAY = { x: 0, y: 0, w: 1920, h: 1080 };
 
 export const testAiOn = (): boolean => scriptedAi;
@@ -96,10 +98,14 @@ export const testPlatform: Platform = {
   screenReader: {
     start: async () => readerOn,
     stop: () => undefined,
-    read: async (req: ReadRequest): Promise<ScreenRead | undefined> => {
-      reads.push({ zoomed: !!req.region });
+    grab: async (at) => ({ cursor: at, display: DISPLAY, lines: screenLines, zoom: zoomLines }) as unknown as Shot,
+    read: async (shot, region, zoom = 1): Promise<ScreenRead | undefined> => {
+      reads.push({ zoomed: zoom > 1 });
+      await new Promise((r) => setTimeout(r, readDelay));
       if (!readerOn) return undefined;
-      return { lines: req.region ? (zoomLines ?? screenLines) : screenLines, display: DISPLAY };
+      const s = shot as unknown as { lines: ScreenLine[]; zoom?: ScreenLine[] };
+      const lines = zoom > 1 ? (s.zoom ?? s.lines) : s.lines;
+      return { lines: region ? lines.filter((l) => l.x < region.x + region.w && l.x + l.w > region.x && l.y < region.y + region.h && l.y + l.h > region.y) : lines, display: DISPLAY };
     },
   },
   startInput: (shouldFire, onHotkey, onEscape) => {
@@ -129,6 +135,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           readerOn = Array.isArray(v) ? true : !v.off;
           reads.length = 0;
         }
+        return true;
+      case "readDelay":
+        readDelay = Number(c.arg ?? 0);
         return true;
       case "reads": // how many times the screen was read, and how many of those were the enlarged second look
         return { count: reads.length, zoomed: reads.filter((r) => r.zoomed).length };

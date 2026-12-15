@@ -21,11 +21,8 @@ export interface ScreenRead {
   display: { x: number; y: number; w: number; h: number };
 }
 
-export interface ReadRequest {
-  cursor: { x: number; y: number };
-  /** Read only this part (screen DIPs), enlarged: a second look at a line whose numeral was missed. */
-  region?: { x: number; y: number; w: number; h: number };
-}
+/** A part of the display, in the same coordinates. */
+export type Region = { x: number; y: number; w: number; h: number };
 
 let proc: ChildProcessWithoutNullStreams | undefined;
 let ready: Promise<boolean> | undefined;
@@ -51,6 +48,7 @@ export function startScreenReader(): Promise<boolean> {
       settle(false, String(err));
       return;
     }
+    const mine = proc;
     proc.stderr.on("data", () => undefined);
     proc.stdout.on("data", (d: Buffer) => {
       buffer += d.toString("utf8");
@@ -72,6 +70,8 @@ export function startScreenReader(): Promise<boolean> {
     proc.on("error", (err) => settle(false, String(err)));
     proc.on("exit", () => {
       settle(false, "exited");
+      // An old one ending after recording was started again must not touch the new one.
+      if (proc && proc !== mine) return;
       if (pending) {
         clearTimeout(pending.timer);
         pending.resolve(undefined);
@@ -99,11 +99,11 @@ export function stopScreenReader(): void {
   setTimeout(() => p.kill(), 500).unref();
 }
 
-function recognise(png: Buffer): Promise<string | undefined> {
+function recognise(picture: Buffer): Promise<string | undefined> {
   return new Promise((resolve) => {
     if (!proc) return resolve(undefined);
     pending = { resolve, timer: setTimeout(() => ((pending = undefined), resolve(undefined)), 8000) };
-    proc.stdin.write(`${png.toString("base64")}\n`);
+    proc.stdin.write(`${picture.toString("base64")}\n`);
   });
 }
 
@@ -112,49 +112,60 @@ function ownBounds(): Electron.Rectangle[] {
   return BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible() && w.getOpacity() > 0).map((w) => w.getBounds());
 }
 
-/** Read the display the cursor is on. Undefined when reading isn't available or failed. */
-export async function readScreen(req: ReadRequest): Promise<ScreenRead | undefined> {
+/** A picture of the display under the cursor, in memory only. It is dropped as soon as the press it belongs to is done. */
+export interface Shot {
+  cursor: { x: number; y: number };
+  display: { x: number; y: number; w: number; h: number };
+  image: Electron.NativeImage;
+  own: Electron.Rectangle[];
+  grabMs: number;
+}
+
+/** Take the picture. Quick, so the player can move on while it is being read. */
+export async function grabScreen(cursor: { x: number; y: number }): Promise<Shot | undefined> {
   const started = Date.now();
-  if (!(await startScreenReader())) return undefined;
-  const display = screen.getDisplayNearestPoint(req.cursor);
+  const display = screen.getDisplayNearestPoint(cursor);
+  const own = ownBounds();
   const sf = display.scaleFactor;
-  const px = { w: Math.round(display.bounds.width * sf), h: Math.round(display.bounds.height * sf) };
-  const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: px.w, height: px.h } });
+  const size = { width: Math.round(display.bounds.width * sf), height: Math.round(display.bounds.height * sf) };
+  const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: size });
   const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[screen.getAllDisplays().findIndex((d) => d.id === display.id)] ?? sources[0];
   if (!source || source.thumbnail.isEmpty()) return undefined;
-  let image = source.thumbnail;
-  const size = image.getSize();
-  // Black out our own windows (the thumbnail may differ a little from the display's pixel size).
-  const bitmap = Buffer.from(image.toBitmap());
-  const kx = size.width / display.bounds.width;
-  const ky = size.height / display.bounds.height;
-  for (const b of ownBounds()) {
-    const x0 = Math.max(0, Math.floor((b.x - display.bounds.x) * kx));
-    const y0 = Math.max(0, Math.floor((b.y - display.bounds.y) * ky));
-    const x1 = Math.min(size.width, Math.ceil((b.x + b.width - display.bounds.x) * kx));
-    const y1 = Math.min(size.height, Math.ceil((b.y + b.height - display.bounds.y) * ky));
-    for (let y = y0; y < y1; y++) {
-      for (let i = (y * size.width + x0) * 4; i < (y * size.width + x1) * 4; i += 4) bitmap.writeUInt32LE(0xff000000, i);
+  const b = display.bounds;
+  return { cursor, display: { x: b.x, y: b.y, w: b.width, h: b.height }, image: source.thumbnail, own, grabMs: Date.now() - started };
+}
+
+/** Read a part of the picture (all of it without `region`), `zoom` times enlarged. Undefined when reading isn't available or failed. */
+export async function readShot(shot: Shot, region?: Region, zoom = 1): Promise<ScreenRead | undefined> {
+  const started = Date.now();
+  if (!(await startScreenReader())) return undefined;
+  const { display } = shot;
+  const size = shot.image.getSize();
+  // The picture may differ a little from the display's pixel size.
+  const kx = size.width / display.w;
+  const ky = size.height / display.h;
+  const r = region ?? display;
+  const x = Math.min(size.width - 8, Math.max(0, Math.round((r.x - display.x) * kx)));
+  const y = Math.min(size.height - 8, Math.max(0, Math.round((r.y - display.y) * ky)));
+  const rect = { x, y, width: Math.min(size.width - x, Math.max(8, Math.round(r.w * kx))), height: Math.min(size.height - y, Math.max(8, Math.round(r.h * ky))) };
+  let image = shot.image.crop(rect);
+  // Black out our own windows as they were when the picture was taken.
+  let bitmap: Buffer | undefined;
+  for (const b of shot.own) {
+    const x0 = Math.max(0, Math.floor((b.x - display.x) * kx) - rect.x);
+    const y0 = Math.max(0, Math.floor((b.y - display.y) * ky) - rect.y);
+    const x1 = Math.min(rect.width, Math.ceil((b.x + b.width - display.x) * kx) - rect.x);
+    const y1 = Math.min(rect.height, Math.ceil((b.y + b.height - display.y) * ky) - rect.y);
+    if (x1 <= x0 || y1 <= y0) continue;
+    bitmap ??= Buffer.from(image.toBitmap());
+    for (let row = y0; row < y1; row++) {
+      for (let i = (row * rect.width + x0) * 4; i < (row * rect.width + x1) * 4; i += 4) bitmap.writeUInt32LE(0xff000000, i);
     }
   }
-  image = nativeImage.createFromBitmap(bitmap, { width: size.width, height: size.height });
-  let origin = { x: 0, y: 0 };
-  let zoom = 1;
-  if (req.region) {
-    const rect = {
-      x: Math.max(0, Math.round((req.region.x - display.bounds.x) * kx)),
-      y: Math.max(0, Math.round((req.region.y - display.bounds.y) * ky)),
-      width: Math.max(8, Math.round(req.region.w * kx)),
-      height: Math.max(8, Math.round(req.region.h * ky)),
-    };
-    rect.width = Math.min(rect.width, size.width - rect.x);
-    rect.height = Math.min(rect.height, size.height - rect.y);
-    image = image.crop(rect);
-    origin = { x: rect.x, y: rect.y };
-    zoom = 2;
-    image = image.resize({ width: rect.width * zoom, height: rect.height * zoom, quality: "best" });
-  }
-  const answer = await recognise(image.toPNG());
+  if (bitmap) image = nativeImage.createFromBitmap(bitmap, { width: rect.width, height: rect.height });
+  if (zoom !== 1) image = image.resize({ width: rect.width * zoom, height: rect.height * zoom, quality: "best" });
+  // JPEG: several times quicker to encode, send and decode than PNG, and the text reads the same.
+  const answer = await recognise(image.toJPEG(95));
   if (!answer) return undefined;
   try {
     const parsed = JSON.parse(answer) as { lines?: Array<{ t: string; x: number; y: number; w: number; h: number }>; error?: string };
@@ -164,13 +175,13 @@ export async function readScreen(req: ReadRequest): Promise<ScreenRead | undefin
     }
     const lines = parsed.lines.map((l) => ({
       text: l.t,
-      x: display.bounds.x + (origin.x + l.x / zoom) / kx,
-      y: display.bounds.y + (origin.y + l.y / zoom) / ky,
+      x: display.x + (rect.x + l.x / zoom) / kx,
+      y: display.y + (rect.y + l.y / zoom) / ky,
       w: l.w / zoom / kx,
       h: l.h / zoom / ky,
     }));
-    log("ocrRead", { ms: Date.now() - started, lines: lines.length, zoomed: !!req.region });
-    return { lines, display: { x: display.bounds.x, y: display.bounds.y, w: display.bounds.width, h: display.bounds.height } };
+    log("ocrRead", { grabMs: shot.grabMs, ms: Date.now() - started, lines: lines.length, part: region ? (zoom > 1 ? "zoomed" : "near") : "all" });
+    return { lines, display };
   } catch {
     return undefined;
   }

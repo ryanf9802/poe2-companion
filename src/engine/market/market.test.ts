@@ -143,7 +143,7 @@ describe("the card", () => {
   it("has a category, level, price and rows in the model's order, the first half must-have", () => {
     const r = ok(planMarket({ slot: "helmet", stats: ["life", "fire res"], budget: { amount: 2, currency: "Divine Orb" } }, { index, profile }));
     expect(r.card).toMatchObject({ type: "market", slot: "Helmet", category: "Helmet", level: 64, maxLevel: 64, maxPrice: "2 Divine Orb", gameVersion: "9.9.9.9" });
-    expect(r.card.rows.map((x) => [x.text, x.need])).toEqual([["+# to maximum Life", "must"], ["+#% to Fire Resistance", "nice"]]);
+    expect(r.card.rows.map((x) => [x.text, x.need])).toEqual([["+# to maximum Life", "must"], ["+#% to Fire Resistance", "must"]]);
   });
 
   it("has no max level for a category without level requirements, and takes the weakest ring", () => {
@@ -174,7 +174,12 @@ describe("the card", () => {
     expect(one.card.pseudo).toBeUndefined();
     const r = ok(planMarket({ slot: "ring", stats: ["life", "fire res", "life"] }, { index }));
     expect(r.card.rows).toHaveLength(2);
-    expect(r.card.loosen[0]).toMatch(/^Drop /);
+    expect(r.card.loosen[0]).toMatch(/^(Lower|Drop) /);
+  });
+
+  it("starts the search with two filters and keeps the rest for too many results", () => {
+    const r = ok(planMarket({ slot: "ring", stats: ["life", "fire res", "cold res", "lightning res"] }, { index }));
+    expect(r.card.rows.map((x) => x.need)).toEqual(r.card.rows.map((_, i) => (i < 2 ? "must" : "nice")));
   });
 
   it("is small enough to save with every answer", () => {

@@ -149,6 +149,14 @@ function decide(options: Known[], line: ScreenLine): NameMatch {
   return { kind: "ambiguous", options: options.map((k) => k.name), line };
 }
 
+/** The part of the screen where the tooltip under the cursor is: reading only this is several times quicker. */
+export function nearCursor(cursor: { x: number; y: number }, display: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  const w = Math.min(display.w, 1120);
+  const h = Math.min(display.h, 960);
+  const clamp = (v: number, lo: number, hi: number): number => Math.round(Math.min(Math.max(v, lo), hi));
+  return { x: clamp(cursor.x - w / 2, display.x, display.x + display.w - w), y: clamp(cursor.y - h / 2, display.y, display.y + display.h - h), w, h };
+}
+
 /** A box around a line, grown for a second, larger look at it. Clamped to the screen. */
 export function enlargeAround(line: ScreenLine, screen: { w: number; h: number }): { x: number; y: number; w: number; h: number } {
   const padX = Math.round(line.w * 0.6) + 40;
