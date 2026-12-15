@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
+import type { ExchangeRates } from "../engine/exchange";
 import type { WikiLookup } from "../engine/wiki/lookup";
 import { MAX_LOOKUP_ROUNDS, runAnswer } from "./answerLoop";
 
@@ -7,13 +8,14 @@ const reply = (stop_reason: string, ...content: unknown[]) => ({ stop_reason, co
 const text = (t: string) => ({ type: "text", text: t });
 const tool = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 
-function setup(replies: Anthropic.Beta.BetaMessage[], wiki: Partial<WikiLookup> = {}) {
+function setup(replies: Anthropic.Beta.BetaMessage[], wiki: Partial<WikiLookup> = {}, rates: Partial<ExchangeRates> = {}) {
   const calls: { messages: Anthropic.Beta.BetaMessageParam[]; lookups: boolean }[] = [];
   const onLookup = vi.fn<(label: string) => void>();
   const run = () =>
     runAnswer({
       messages: [{ role: "user", content: "q" }],
       wiki: wiki as WikiLookup,
+      rates: rates as ExchangeRates,
       call: async (messages, lookups) => {
         calls.push({ messages: [...messages], lookups });
         return replies[Math.min(calls.length, replies.length) - 1]!;
@@ -43,6 +45,16 @@ describe("runAnswer", () => {
     });
     expect(await run()).toBe("ok");
     expect(calls[1]!.messages.at(-1)!.content).toEqual([{ type: "tool_result", tool_use_id: "t1", content: "429", is_error: true }]);
+  });
+
+  it("answers a currency question from the exchange", async () => {
+    const orb = (name: string) => ({ id: name, name });
+    const rate = vi.fn(async () => ({ have: orb("Divine Orb"), want: orb("Exalted Orb"), league: "L", rate: 142.8, volume: 13749, hour: Math.floor(Date.now() / 3.6e6) * 3600 - 3600 }));
+    const { run, calls, onLookup } = setup([reply("tool_use", tool("t1", "currency_rate", { have: "Divine Orb", want: "Exalted Orb", amount: 2 })), reply("end_turn", text("286"))], {}, { rate });
+    await run();
+    expect(rate).toHaveBeenCalledWith("Divine Orb", "Exalted Orb", undefined);
+    expect(onLookup).toHaveBeenCalledWith("Checking the currency exchange");
+    expect(JSON.stringify(calls[1]!.messages.at(-1))).toContain("2 Divine Orb = 286 Exalted Orb");
   });
 
   it("stops offering lookups after the limit", async () => {

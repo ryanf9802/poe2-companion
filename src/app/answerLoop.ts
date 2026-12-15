@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { describeRate, type ExchangeRates } from "../engine/exchange";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 
 type Message = Anthropic.Beta.BetaMessage;
@@ -44,14 +45,33 @@ export const WIKI_TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+export const RATE_TOOL: Anthropic.Beta.BetaTool = {
+  name: "currency_rate",
+  description:
+    "Live exchange rate between two currencies or other items traded on the in-game Currency Exchange (orbs, runes, essences, omens, catalysts and so on), from what players actually traded in the last full hour. Use it for every question about what a currency is worth. It doesn't cover gear.",
+  input_schema: {
+    type: "object",
+    properties: {
+      have: str('The currency being priced, full name, e.g. "Divine Orb"'),
+      want: str('The currency to price it in, e.g. "Exalted Orb"'),
+      amount: { type: "number", description: "How many of `have`. Default 1" },
+      league: str('Only if the player names one: "hardcore", "Standard" or a league name. Default: the current softcore league'),
+    },
+    required: ["have", "want"],
+  },
+};
+
+export const TOOLS: Anthropic.Beta.BetaTool[] = [...WIKI_TOOLS, RATE_TOOL];
+
 /** What the panel shows while a lookup runs. */
 export function describeLookup(name: string, input: Record<string, unknown>): string {
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
+  if (name === "currency_rate") return "Checking the currency exchange";
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
 
-async function runTool(wiki: WikiLookup, use: ToolUse): Promise<string> {
+async function runTool(wiki: WikiLookup, rates: ExchangeRates, use: ToolUse): Promise<string> {
   const input = (use.input ?? {}) as Record<string, unknown>;
   const need = (key: string): string => {
     const value = input[key];
@@ -63,6 +83,10 @@ async function runTool(wiki: WikiLookup, use: ToolUse): Promise<string> {
       return wiki.search(need("query"));
     case "read_wiki_page":
       return wiki.page(need("title"));
+    case "currency_rate": {
+      const amount = typeof input.amount === "number" && input.amount > 0 ? input.amount : 1;
+      return describeRate(await rates.rate(need("have"), need("want"), typeof input.league === "string" && input.league ? input.league : undefined), amount);
+    }
     case "list_table_fields":
       return wiki.tableFields(need("table"));
     case "query_wiki_table": {
@@ -78,6 +102,7 @@ async function runTool(wiki: WikiLookup, use: ToolUse): Promise<string> {
 export interface LoopOptions {
   messages: Param[];
   wiki: WikiLookup;
+  rates: ExchangeRates;
   /** One model call. `lookups` is false when it must answer without more tool use. */
   call: (messages: Param[], lookups: boolean, onText: (delta: string) => void) => Promise<Message>;
   onText: (delta: string) => void;
@@ -107,7 +132,7 @@ export async function runAnswer(o: LoopOptions): Promise<string> {
       uses.map(async (use): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
         const started = Date.now();
         try {
-          const text = await runTool(o.wiki, use);
+          const text = await runTool(o.wiki, o.rates, use);
           o.onTool?.({ name: use.name, input: use.input, ms: Date.now() - started, chars: text.length });
           return { type: "tool_result", tool_use_id: use.id, content: text };
         } catch (err) {

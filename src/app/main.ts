@@ -10,6 +10,7 @@ import type { GameData } from "../engine/data/types";
 import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
+import { EXCHANGE_DOCS } from "../engine/exchange";
 import { splitSources } from "../engine/wiki/lookup";
 import { ask, aiConfigured, buildMessages, clearApiKey, loadStoredKey, setApiKey } from "./ai";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
@@ -638,7 +639,7 @@ ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
 // Source links under answers open in the default browser; only wiki pages are allowed.
 ipcMain.on("openLink", (_e, url: string) => {
-  if (/^https:\/\/www\.poe2wiki\.net\/wiki\//.test(url)) void shell.openExternal(url);
+  if (/^https:\/\/www\.poe2wiki\.net\/wiki\//.test(url) || url === EXCHANGE_DOCS) void shell.openExternal(url);
 });
 ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
 ipcMain.handle("setKey", async (_e, key: string) => {
@@ -723,7 +724,7 @@ ipcMain.on("ask", async (event, question: string) => {
     const { text: answer, sources } = splitSources(raw);
     const components = resolveComponents(answer);
     send({ type: "final", text: answer, components });
-    if (sources.length) send({ type: "sources", sources, attribution: WIKI_ATTRIBUTION });
+    if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url !== EXCHANGE_DOCS) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
     send({ type: "done" });

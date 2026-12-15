@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
+import { ExchangeRates } from "../engine/exchange";
 import { WikiLookup } from "../engine/wiki/lookup";
 import { WikiSearch } from "../engine/wiki/search";
 import type { WikiIndexFile } from "../engine/wiki/types";
@@ -55,4 +56,15 @@ export function wikiLookup(): WikiLookup {
     }),
   });
   return lookup;
+}
+
+let rates: ExchangeRates | undefined;
+
+/** Live currency rates. Item names are matched through the wiki's item table, which carries the game's own ids. */
+export function exchangeRates(): ExchangeRates {
+  rates ??= new ExchangeRates({
+    userAgent: wikiUserAgent(app.getVersion()),
+    findItem: (name) => wikiLookup().itemId(name),
+  });
+  return rates;
 }
