@@ -1,0 +1,102 @@
+[
+  {
+    "id": "follow-one-word-dps",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "dps",
+    "source": "written for this suite",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "notes": "A one-word question about the hovered item. The right answer is the engine's DPS, with no clarifying question and no essay. Engine output on 1.0.0.4: 109.4 total DPS.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "dps"
+      },
+      {
+        "type": "toolNotUsed",
+        "any": [
+          "currency_rate"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 40
+      }
+    ],
+    "examples": {
+      "correct": "**109.4 DPS.**\n\n- All physical, at 1.31 attacks per second.",
+      "wrong": "**Which DPS do you mean?**\n\n- Physical, elemental or total?"
+    }
+  },
+  {
+    "id": "follow-up-gem-difference",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "and how much more is that than the first one?",
+    "source": "written for this suite",
+    "history": [
+      {
+        "q": "what do Efficiency I and Efficiency II do?",
+        "a": "**Both cut a skill's cost.**\n\n- **Efficiency I:** 30% less Cost\n- **Efficiency II:** 40% less Cost\n\nSources: Efficiency I; Efficiency II"
+      }
+    ],
+    "notes": "A follow-up that depends on the earlier turn: 'that' is Efficiency II (40% less) and 'the first one' is Efficiency I (30% less), from the wiki pages in the earlier answer. The difference is 10 percentage points (a third more). The model must not ask what 'that' means.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(\\b10\\b|\\bten\\b|\\b33(\\.\\d)?\\s?%|a third|one third|1/3)",
+        "label": "gives the difference (10 points, or a third more)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(which|what)\\s+(one|gem|skill|do you mean)",
+        "label": "doesn't ask what it refers to"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**10 points more.**\n\n- Efficiency II gives **40%** less cost against **30%** for I.",
+      "wrong": "**What do you mean by that?**\n\n- Which gems are you comparing?"
+    }
+  },
+  {
+    "id": "follow-up-next-tier",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "what would the next tier roll?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "history": [
+      {
+        "q": "what tier is the % physical damage mod?",
+        "a": "**T6 of 8.**\n\n- It rolled **67** in a **65-84** range."
+      }
+    ],
+    "notes": "A follow-up that depends on the earlier turn and the item: the mod is the % increased Physical Damage (T6). Engine output on 1.0.0.4: 'next tier T5 (85-109)% increased Physical Damage needs item level 33' (the sword is item level 34, so it is possible).",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "85",
+          "109"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(which|what)\\s+(mod|modifier|affix|item)\\s+(do you mean|are you)",
+        "label": "doesn't ask which mod"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**T5: (85-109)% increased Physical Damage.**\n\n- It needs **item level 33**; this sword is 34.",
+      "wrong": "**T7: (25-34)% increased Physical Damage.**\n\n- That's the next tier down."
+    }
+  }
+]

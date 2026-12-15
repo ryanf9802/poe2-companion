@@ -1,13 +1,15 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
 import { wikiContextFor } from "../answer/knowledge";
+import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
 import type { ToolRunner } from "../answer/tools";
-import type { ModelInfo, Provider, Usage } from "../answer/types";
+import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
+import { webSearchRequest } from "../answer/webSearchConfig";
 import { NO_USAGE, addUsage } from "../answer/types";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { WikiSearch } from "../engine/wiki/search";
-import { resolveItem, versionFits } from "./cases";
+import { resolveItem, usesWeb, versionFits } from "./cases";
 import { runChecks, type Subject } from "./checks";
 import { buildCaseContext, type CaseContext } from "./engine";
 import type { Judge } from "./judge";
@@ -21,6 +23,8 @@ export interface RunEnv {
   tools: ToolRunner;
   gameVersion: string;
   wikiVersion?: string;
+  /** The current major patch and its release date (from the wiki's versions table), told to the model and used to judge stale sources. */
+  patch?: PatchInfo;
 }
 
 export interface RunConfig {
@@ -38,8 +42,14 @@ export interface RunConfig {
   ignoreVersion?: boolean;
   /** Longest an answer may take. */
   timeoutMs?: number;
-  /** Cost to assume before a model has answered once. */
-  estimate: (model: ModelInfo) => number | null;
+  /** Cost to assume before a model has answered once (with and without the web search). */
+  estimate: (model: ModelInfo, web: boolean) => number | null;
+  /** Which cases offer the web search: "auto" follows each case (meta cases do), "on" and "off" force it. */
+  web?: "auto" | "on" | "off";
+  /** The search limits to offer; the app's defaults when absent. */
+  webSearch?: WebSearchRequest;
+  /** Today, YYYY-MM-DD. */
+  today?: string;
   onProgress?: (line: string) => void;
 }
 
@@ -66,6 +76,10 @@ export interface Attempt {
   lookups: LookupSummary[];
   rounds: number;
   stop?: string;
+  /** The case offered the web search. */
+  web?: boolean;
+  /** Pages the web searches returned, with the age they reported. */
+  webResults?: WebResult[];
   usage: Usage;
   /** Dollars; null when the model's price is unknown. */
   cost: number | null;
@@ -161,6 +175,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     return p;
   };
   const attempts: Attempt[] = [];
+  const today = cfg.today ?? todayOf();
+  const webRequest = cfg.webSearch ?? webSearchRequest();
   let stoppedForCost = false;
   /** Models whose key was refused: there is no point sending the rest. */
   const refused = new Set<string>();
@@ -174,7 +190,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       return skipped(c, m, run, `written for game version ${c.gameVersion}, data is ${cfg.env.gameVersion}`);
     }
     if (refused.has(m.id)) return skipped(c, m, run, "the provider refused the key");
-    const estimate = budget.tryStart(m.id, cfg.estimate(m));
+    const web = usesWeb(c, cfg.web ?? "auto") && m.capabilities.webSearch;
+    const budgetKey = `${m.id}${web ? ":web" : ""}`;
+    const estimate = budget.tryStart(budgetKey, cfg.estimate(m, web));
     if (estimate === undefined) {
       stoppedForCost = true;
       return skipped(c, m, run, "cost limit");
@@ -186,6 +204,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const itemText = c.item ? resolveItem(c.item) : undefined;
       const wiki = wikiContextFor(cfg.env.search, c.question, itemTerms(itemText));
       let result;
+      const dropped: string[] = [];
       let error: string | undefined;
       let spent: Usage = NO_USAGE;
       try {
@@ -195,12 +214,18 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             run: tools,
             refLookup: ctx.refLookup,
             facts: ctx.facts,
-            history: [],
+            history: (c.history ?? []).flatMap((t) => [
+              { role: "user" as const, content: t.q },
+              { role: "assistant" as const, content: t.a },
+            ]),
             question: c.question,
             wiki: wiki?.text,
             character: ctx.character,
             comparison: ctx.comparison,
             slotIds: ctx.slotIds,
+            freshness: { today, gameVersion: cfg.env.gameVersion, patch: cfg.env.patch, ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
+            webSearch: web ? webRequest : undefined,
+            onSourceDropped: (title) => dropped.push(title),
           }),
           cfg.timeoutMs ?? 180_000,
         );
@@ -216,9 +241,20 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
         return { ...base, status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
       }
-      const subject: Subject = { text: result.text, sources: result.sources, components: result.components, lookups: result.lookups, wikiText: wiki?.text ?? "" };
+      const subject: Subject = {
+        text: result.text,
+        sources: result.sources,
+        components: result.components,
+        lookups: result.lookups,
+        wikiText: wiki?.text ?? "",
+        webResults: result.webResults,
+        searches: result.usage.searches,
+        droppedSources: dropped,
+      };
       const judge = cfg.judge;
       const checks = await runChecks(c, subject, {
+        today,
+        patchDate: cfg.env.patch?.date,
         engine: {
           context: ctx,
           gameVersion: cfg.env.gameVersion,
@@ -237,11 +273,13 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         lookups: result.lookups.map(({ name, input, ms, chars, error: e }) => ({ name, input, ms, chars, ...(e ? { error: e } : {}) })),
         rounds: result.rounds,
         stop: result.stop,
+        web,
+        webResults: result.webResults,
         checks,
         passed: scored.length ? scored.every((k) => k.ok === true) : null,
       };
     } finally {
-      budget.finish(m.id, estimate, actual);
+      budget.finish(budgetKey, estimate, actual);
     }
   }
 

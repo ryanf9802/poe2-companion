@@ -93,8 +93,8 @@ export interface Freshness {
   gameVersion?: string;
   /** The current major patch ("1.0.0") and its release date, when known. */
   patch?: { version: string; date?: string };
-  /** A number: searches allowed in this question. Otherwise why there are none. */
-  search: number | "setting" | "model";
+  /** A number: searches allowed in this question. Otherwise why there are none. Left out when the caller says nothing about it (evals without search). */
+  search?: number | "setting" | "model";
 }
 
 export function freshnessText(f: Freshness): string {
@@ -107,13 +107,15 @@ export function freshnessText(f: Freshness): string {
         : `The current major patch is ${f.patch.version}. Its release date isn't known, so say that you can't tell whether a web page predates it.`,
     );
   }
-  lines.push(
-    typeof f.search === "number"
-      ? `Web search: available, at most ${f.search} search${f.search === 1 ? "" : "es"} for this question.`
-      : f.search === "setting"
-        ? "Web search: turned off in Settings (the player can switch it on there)."
-        : "Web search: not available with this model.",
-  );
+  if (f.search !== undefined) {
+    lines.push(
+      typeof f.search === "number"
+        ? `Web search: available, at most ${f.search} search${f.search === 1 ? "" : "es"} for this question.`
+        : f.search === "setting"
+          ? "Web search: turned off in Settings (the player can switch it on there)."
+          : "Web search: not available with this model.",
+    );
+  }
   return lines.join("\n");
 }
 

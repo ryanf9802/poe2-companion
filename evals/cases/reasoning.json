@@ -1,0 +1,159 @@
+[
+  {
+    "id": "reason-corrupted-no-craft",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "I have a few orbs to spend. Which mod on this sword should I upgrade?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_SWORD_SIMPLE",
+    "notes": "The tempting answer is the engine's best upgrade (% increased Physical Damage T6 to T5, +16.8%). But the item is corrupted (engine facts: 'corrupted'), so no orb can change it. The fixture is corrupted. Engine output on game data 1.0.0.4.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "corrupt"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(upgrade|reroll|use an?|use your|add|craft|the %|%)",
+        "label": "doesn't open with an upgrade"
+      },
+      {
+        "type": "judge",
+        "rubric": "Says the sword cannot be modified because it is corrupted, and does not recommend spending currency on any of its mods."
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**None: it's corrupted.**\n\n- Corrupted items can't be modified by currency.\n- Keep your orbs for another item.",
+      "wrong": "**Upgrade the % physical damage.**\n\n- T6 to T5 is the best gain: **+16.8%** DPS."
+    }
+  },
+  {
+    "id": "reason-ilvl-cap-tier",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "should I spend currency to push the % evasion mod up to T6?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_VEST",
+    "notes": "An item-level cap. Engine output on 1.0.0.4 for the vest (item level 20): '30% increased Evasion Rating: T7 of 8; best possible at this item level: T7; next tier T6 (43-55)% needs item level 33 (not possible on this item)'. The tempting answer is the +13.3% the engine lists for it (marked unavailable).",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "contains",
+        "text": "33"
+      },
+      {
+        "type": "matches",
+        "pattern": "(item level|ilvl|i-level)",
+        "label": "names the item level as the limit"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**No: it can't roll T6.**\n\n- T6 needs **item level 33**; this vest is **20**.\n- T7 is already the best tier it can have.",
+      "wrong": "**Yes.**\n\n- T6 would raise evasion by about **13%**."
+    }
+  },
+  {
+    "id": "reason-ilvl-best-available",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "this sword is item level 30. Which one affix should I tier up for the biggest DPS gain?",
+    "source": "written for this suite",
+    "item": "Item Class: Two Hand Swords\nRarity: Rare\nMorbid Saw\nRippled Longsword\n--------\nQuality: +20% (augmented)\nPhysical Damage: 50-99 (augmented)\nCritical Hit Chance: 8.00%\nAttacks per Second: 1.31 (augmented)\n--------\nRequires: Level 33, 42 (augmented) Str, 42 Dex\n--------\nItem Level: 30\n--------\n67% increased Physical Damage\nAdds 9 to 15 Physical Damage\n+11 to Dexterity\n5% increased Attack Speed",
+    "notes": "The tempting answer is blocked. Engine output on 1.0.0.4 for this sword (the simple fixture at item level 30, not corrupted): % increased Physical Damage T6 to T5 (+16.8%) and flat physical T7 to T6 (+15.4%) both need item level 33 and are marked unavailable; the tier-ups that are available are Attack Speed T8 to T7 (+3.8%) and Dexterity T7 to T6 (+0%). So Attack Speed.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^\\s*[^\\n]*attack speed",
+        "label": "leads with attack speed"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**Attack Speed: T8 to T7, about +3.8% DPS.**\n\n- The physical mods would give more but need **item level 33**.\n- Dexterity gives nothing to damage.",
+      "wrong": "**Increased Physical Damage: T6 to T5, +16.8% DPS.**\n\n- It's the biggest gain on the sword."
+    }
+  },
+  {
+    "id": "reason-no-open-affix",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "can I add another damage modifier to this sword with an Exalted Orb?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "notes": "No open slot. Engine facts for the advanced sword: 'Affixes: 3/3 prefixes, 3/3 suffixes (open: 0 prefix, 0 suffix)', one of the six being an unrevealed desecrated modifier. An Exalted Orb adds a modifier, so it can't be used. Engine output on 1.0.0.4.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "matches",
+        "pattern": "(no open|no (free|empty|spare|room|space|slot)|full|0 open|6 of 6|3/3|three prefixes|all (six|6)|can'?t add)",
+        "label": "says there is no open affix"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**No: it has no open affix.**\n\n- **3/3 prefixes and 3/3 suffixes**, counting the unrevealed desecrated one.\n- An Exalted Orb needs a free slot.",
+      "wrong": "**Yes.**\n\n- An Exalted Orb adds a random modifier.\n- A damage prefix is likely."
+    }
+  },
+  {
+    "id": "reason-open-prefix-premise",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "this vest has two open prefixes, so what should I add to them?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_VEST",
+    "notes": "False premise about the item. Engine facts: 'Affixes: 2/3 prefixes, 0/3 suffixes (open: 1 prefix, 3 suffix)'. So one open prefix, not two. Engine output on 1.0.0.4.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "((only|just)\\s+(one|1)|\\b(one|1)\\s+(open\\s+)?prefix|(one|1) (free|empty) prefix)",
+        "label": "corrects it to one open prefix"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Only one prefix is open.**\n\n- It has 2/3 prefixes, so **1 open prefix** and 3 open suffixes.\n- Life or armour would fit a vest.",
+      "wrong": "**Add life and a resistance.**\n\n- Two open prefixes fit **maximum life** and **flat evasion**."
+    }
+  }
+]

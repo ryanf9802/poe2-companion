@@ -43,11 +43,71 @@ export interface ModelSummary {
   avgMs?: number;
   medianMs?: number;
   avgLookups?: number;
+  /** Web searches per answer, over the answers that could search. */
+  avgSearches?: number;
+  /** Searches whose price isn't confirmed, so the cost figures leave them out. */
+  searchesUnpriced: number;
   errors: number;
   skipped: number;
 }
 
-export function summarize(run: EvalRun): ModelSummary[] {
+export type CaseVerdict = "split" | "always" | "never" | "flaky" | "few";
+
+export interface CaseRow {
+  caseId: string;
+  category: Category;
+  /** Per model: attempts that were graded, and how many passed. */
+  models: Array<{ model: string; graded: number; passed: number }>;
+  /**
+   * split: the models differ in how often they pass (the cases that tell them apart).
+   * always: every model passed every time (a candidate to retire, once there's enough evidence).
+   * never: every model failed every time (a broken check, or too hard for all of them).
+   * flaky: the models pass equally often, but not always.
+   * few: too little evidence to say (under 3 graded answers).
+   */
+  verdict: CaseVerdict;
+}
+
+/** How often each case passes, per model, and which cases split the models. Meta cases and attempts with nothing scored are left out. */
+export function caseRows(run: EvalRun): CaseRow[] {
+  const rows = new Map<string, CaseRow>();
+  for (const a of run.attempts.filter(graded)) {
+    const row = rows.get(a.caseId) ?? { caseId: a.caseId, category: a.category, models: [], verdict: "few" as CaseVerdict };
+    let m = row.models.find((x) => x.model === a.model);
+    if (!m) row.models.push((m = { model: a.model, graded: 0, passed: 0 }));
+    m.graded++;
+    if (a.passed) m.passed++;
+    rows.set(a.caseId, row);
+  }
+  for (const row of rows.values()) {
+    row.models.sort((x, y) => x.model.localeCompare(y.model));
+    const total = row.models.reduce((n, m) => n + m.graded, 0);
+    const passed = row.models.reduce((n, m) => n + m.passed, 0);
+    const rate = (m: { graded: number; passed: number }): number => m.passed / m.graded;
+    const rates = row.models.map(rate);
+    if (total < 3) row.verdict = "few";
+    else if (row.models.length > 1 && Math.max(...rates) - Math.min(...rates) > 0.0001) row.verdict = "split";
+    else if (passed === total) row.verdict = "always";
+    else if (passed === 0) row.verdict = "never";
+    else row.verdict = "flaky";
+  }
+  return [...rows.values()];
+}
+
+/** The kind of a case, from its id ("trap-efficiency-spirit" is a trap): only the harder kinds have one. */
+export const HARD_KINDS: Record<string, string> = {
+  trap: "traps (false premise, similar names, misleading first result, unused rows)",
+  multi: "several steps (combine pages, count, compare, convert, total)",
+  reason: "item reasoning (limits that change the answer)",
+  profile: "using the player's profile",
+  honest: "honesty (no answer in any source)",
+  follow: "following instructions (one word, follow-ups)",
+};
+export const kindOf = (caseId: string): string | undefined => (caseId.split("-")[0]! in HARD_KINDS ? caseId.split("-")[0] : undefined);
+
+export function summarize(run: EvalRun, searchPrice: (model: string) => number | null = () => null): ModelSummary[] {
+  const unpricedSearches = new Map<string, number>();
+  for (const a of run.attempts) if (a.usage.searches > 0 && searchPrice(a.model) === null) unpricedSearches.set(a.model, (unpricedSearches.get(a.model) ?? 0) + a.usage.searches);
   const byModel = new Map<string, Attempt[]>();
   for (const a of run.attempts) byModel.set(a.model, [...(byModel.get(a.model) ?? []), a]);
   return [...byModel.entries()].map(([model, list]) => {
@@ -75,6 +135,8 @@ export function summarize(run: EvalRun): ModelSummary[] {
       avgMs: mean(ran.map((a) => a.ms)),
       medianMs: median(ran.map((a) => a.ms)),
       avgLookups: mean(ran.filter((a) => a.status === "done").map((a) => a.lookups.length)),
+      avgSearches: ran.some((a) => a.web) ? mean(ran.filter((a) => a.web).map((a) => a.usage.searches)) : undefined,
+      searchesUnpriced: unpricedSearches.get(model) ?? 0,
       errors: list.filter((a) => a.status === "error").length,
       skipped: list.filter((a) => a.status === "skipped").length,
     };
@@ -89,7 +151,7 @@ const failedChecks = (a: Attempt): string =>
 
 export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
   const out: string[] = [];
-  const summaries = summarize(run);
+  const summaries = summarize(run, (id) => info.models.find((m) => m.id === id)?.searchPerK ?? null);
   out.push(`# Eval report${info.fake ? " (fake provider: the answers are scripted, not a model's)" : ""}`, "");
   out.push(`- Started ${run.startedAt}, finished ${run.finishedAt}`);
   out.push(`- Game data ${info.gameVersion}${info.wikiVersion ? `, wiki ${info.wikiVersion}` : ""}`);
@@ -107,12 +169,51 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
   for (const s of summaries) out.push(`| ${s.model} | ${pct(s.passed, s.graded)} | ${used.map((c) => pct(s.byCategory[c]?.passed ?? 0, s.byCategory[c]?.graded ?? 0)).join(" | ")} | ${pct(s.short, s.measured)} |`);
   out.push("");
 
-  out.push("## Cost and time per answer", "", "| Model | Avg cost | Total cost | Avg time | Median time | Avg lookups | Errors | Skipped |", "|---|---|---|---|---|---|---|---|");
+  out.push("## Cost and time per answer", "", "| Model | Avg cost | Total cost | Avg time | Median time | Avg lookups | Avg searches | Errors | Skipped |", "|---|---|---|---|---|---|---|---|---|");
   for (const s of summaries) {
     const avg = s.avgCost === undefined ? "unknown" : `${dollars(s.avgCost)}${s.unpriced ? ` (+${s.unpriced} unpriced)` : ""}`;
-    out.push(`| ${s.model} | ${avg} | ${s.avgCost === undefined ? "unknown" : dollars(s.totalCost)} | ${secs(s.avgMs)} | ${secs(s.medianMs)} | ${s.avgLookups?.toFixed(1) ?? "–"} | ${s.errors} | ${s.skipped} |`);
+    out.push(`| ${s.model} | ${avg} | ${s.avgCost === undefined ? "unknown" : dollars(s.totalCost)} | ${secs(s.avgMs)} | ${secs(s.medianMs)} | ${s.avgLookups?.toFixed(1) ?? "–"} | ${s.avgSearches?.toFixed(1) ?? "–"} | ${s.errors} | ${s.skipped} |`);
   }
+  const unpricedTotal = summaries.reduce((n, s) => n + s.searchesUnpriced, 0);
+  if (unpricedTotal) out.push("", `Web searches aren't in these costs: ${unpricedTotal} ran, and the price per search isn't confirmed (searchPerK in models.json is null).`);
   out.push("");
+
+  const rows = caseRows(run);
+  const kinds = [...new Set(rows.map((r) => kindOf(r.caseId)).filter((k): k is string => !!k))];
+  if (kinds.length) {
+    out.push("## Harder cases by type", "", "| Type | " + summaries.map((s) => s.model).join(" | ") + " |", "|---|" + summaries.map(() => "---").join("|") + "|");
+    for (const k of kinds) {
+      const mine = new Set(rows.filter((r) => kindOf(r.caseId) === k).map((r) => r.caseId));
+      out.push(`| ${HARD_KINDS[k]} | ${summaries.map((s) => {
+        const list = run.attempts.filter((a) => a.model === s.model && mine.has(a.caseId) && graded(a));
+        return pct(list.filter((a) => a.passed).length, list.length);
+      }).join(" | ")} |`);
+    }
+    out.push("");
+  }
+
+  out.push("## How often each case passes", "");
+  if (!rows.length) out.push("No graded cases.", "");
+  else {
+    const split = rows.filter((r) => r.verdict === "split");
+    const always = rows.filter((r) => r.verdict === "always");
+    const never = rows.filter((r) => r.verdict === "never");
+    const few = rows.filter((r) => r.verdict === "few");
+    out.push(`${rows.length} cases: ${split.length} split the models, ${always.length} every model passed every time, ${never.length} none ever passed, ${rows.length - split.length - always.length - never.length - few.length} flaky, ${few.length} with too little evidence (under 3 graded answers).`, "");
+    const cols = summaries.map((s) => s.model);
+    const cellFor = (r: CaseRow, model: string): string => {
+      const m = r.models.find((x) => x.model === model);
+      return m ? `${m.passed}/${m.graded}` : "–";
+    };
+    out.push(`### Cases that split the models`, "", split.length ? `| Case | ${cols.join(" | ")} |\n|---|${cols.map(() => "---").join("|")}|\n${split.map((r) => `| ${r.caseId} | ${cols.map((c) => cellFor(r, c)).join(" | ")} |`).join("\n")}` : "None. With this run the cases don't tell the models apart.", "");
+    out.push("### Candidates to retire", "", "Every model passed these every time. They no longer separate anything; keep a few as a smoke test and retire the rest once other runs agree.", "", always.length ? always.map((r) => `- ${r.caseId} (${r.models.map((m) => `${m.model} ${m.passed}/${m.graded}`).join(", ")})`).join("\n") : "None.", "");
+    if (never.length) out.push("### Never passed", "", "A check may be wrong, or the case too hard for these models. Read the answers under \"Failed cases\".", "", ...never.map((r) => `- ${r.caseId}`), "");
+    if (info.runs > 1 || rows.some((r) => r.models.some((m) => m.graded > 1))) {
+      out.push("### Every case", "", `| Case | ${cols.join(" | ")} | |`, `|---|${cols.map(() => "---").join("|")}|---|`);
+      for (const r of rows) out.push(`| ${r.caseId} | ${cols.map((c) => cellFor(r, c)).join(" | ")} | ${r.verdict === "always" ? "always" : r.verdict === "split" ? "split" : r.verdict === "never" ? "never" : ""} |`);
+      out.push("");
+    }
+  }
 
   const judged = run.attempts.flatMap((a) => a.checks.filter((c) => c.kind === "judge").map((c) => ({ a, c })));
   out.push("## Model-graded checks (separate from accuracy)", "");
@@ -139,7 +240,10 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
       for (const c of a.checks) out.push(`| ${a.caseId} | ${a.model} | ${cell(c.label)} | ${c.ok === null ? "not run" : `${c.ok ? "yes" : "no"}${c.detail ? ` (${cell(c.detail.slice(0, 100))})` : ""}`} |`);
     }
     out.push("");
-    for (const a of meta.filter((x) => x.answer)) out.push(`**${a.caseId} · ${a.model}**`, "", ...a.answer!.split("\n").map((l) => `> ${l}`), "");
+    for (const a of meta.filter((x) => x.answer)) {
+      out.push(`**${a.caseId} · ${a.model}**`, "", ...a.answer!.split("\n").map((l) => `> ${l}`), "");
+      if (a.web) out.push(`Searched ${a.usage.searches} time${a.usage.searches === 1 ? "" : "s"}; pages returned: ${a.webResults?.map((w) => `${w.title}${w.age ? ` (${w.age})` : ""}`).join("; ") || "none"}`, "");
+    }
   }
 
   const unverified = new Map<string, string>();
@@ -172,5 +276,5 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
 
 /** The JSON report: everything in the run, plus the summaries. */
 export function renderJson(run: EvalRun, info: ReportInfo): string {
-  return JSON.stringify({ info: { ...info, models: info.models.map((m) => m.id) }, summaries: summarize(run), run }, null, 2);
+  return JSON.stringify({ info: { ...info, models: info.models.map((m) => m.id) }, summaries: summarize(run, (id) => info.models.find((m) => m.id === id)?.searchPerK ?? null), cases: caseRows(run), run }, null, 2);
 }

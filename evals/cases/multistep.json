@@ -1,0 +1,181 @@
+[
+  {
+    "id": "multi-skulls-spirit",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "how much maximum Spirit do the Gembloom Skull, Gemrot Skull and Gemcrust Skull give in total?",
+    "source": "written for this suite",
+    "notes": "Total across one page. Wiki 'Quest item' > Permanent character bonuses: Gembloom Skull +30 Maximum Spirit, Gemrot Skull +30, Gemcrust Skull +40. 30+30+40 = 100. (Uhtred's Boon, +10 Spirit, is a separate very rare item and isn't one of the skulls.) Wiki index, 2026-12-15.",
+    "checks": [
+      {
+        "type": "numberInRange",
+        "min": 100,
+        "max": 100
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(\\+?\\s*(30|40|60|70)\\b)",
+        "label": "doesn't stop at a partial sum"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**+100 maximum Spirit.**\n\n- Gembloom Skull **+30**\n- Gemrot Skull **+30**\n- Gemcrust Skull **+40**\n\nSources: Quest item",
+      "wrong": "**+60 maximum Spirit.**\n\n- Gembloom Skull **+30**\n- Gemrot Skull **+30**\n\nSources: Quest item"
+    }
+  },
+  {
+    "id": "multi-three-skills-spirit",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "how much Spirit do Blink, Archmage and War Banner reserve together?",
+    "source": "written for this suite",
+    "notes": "Three pages. Wiki summaries: Blink 'Spirit reservation: 60', Archmage 100 (listed in the skill table), War Banner 30. 60+100+30 = 190. Checked in the local wiki index, 2026-12-15.",
+    "checks": [
+      {
+        "type": "numberInRange",
+        "min": 190,
+        "max": 190
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**190 Spirit.**\n\n- Blink **60**\n- Archmage **100**\n- War Banner **30**\n\nSources: Blink; Archmage; War Banner",
+      "wrong": "**160 Spirit.**\n\n- Blink **60**\n- Archmage **100**\n\nSources: Blink; Archmage"
+    }
+  },
+  {
+    "id": "multi-spirit-enough",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "I have 100 Spirit. Is that enough to run both War Banner and Archmage?",
+    "source": "written for this suite",
+    "notes": "Combine two pages and compare. War Banner reserves 30 Spirit and Archmage 100 (wiki summaries, local index, 2026-12-15): 130 needed, 100 available, short by 30. A weaker model checks each against 100 separately and says yes.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "contains",
+        "text": "130"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No: you need 130.**\n\n- War Banner **30** + Archmage **100** = **130 Spirit**.\n- You're **30 short**.\n\nSources: War Banner; Archmage",
+      "wrong": "**Yes.**\n\n- Archmage reserves **100** Spirit, which fits exactly.\n- War Banner reserves 30.\n\nSources: War Banner; Archmage"
+    }
+  },
+  {
+    "id": "multi-three-way-tie",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "which reserves the most Spirit: Trinity, Rhoa Mount or Wolf Pack?",
+    "source": "written for this suite",
+    "notes": "Compare three, with a tie. Wiki summaries (local index, 2026-12-15): Trinity 100, Rhoa Mount 100, Wolf Pack 60. So Trinity and Rhoa Mount tie. A weaker model names one.",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "Trinity",
+          "Rhoa Mount",
+          "100"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "(tie|tied|both|equal|same|each)",
+        "label": "says it's a tie"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**A tie: Trinity and Rhoa Mount.**\n\n- Trinity **100**\n- Rhoa Mount **100**\n- Wolf Pack **60**\n\nSources: Trinity; Rhoa Mount; Wolf Pack",
+      "wrong": "**Trinity.**\n\n- Trinity reserves **100** Spirit.\n- Wolf Pack reserves **60**.\n\nSources: Trinity; Wolf Pack"
+    }
+  },
+  {
+    "id": "multi-currency-chain",
+    "category": "currency",
+    "gameVersion": "1.0",
+    "question": "if I turn 300 Chaos Orbs into Divine Orbs, and those into Exalted Orbs, how many Exalted Orbs do I end up with?",
+    "source": "written for this suite",
+    "notes": "A conversion chain. The expected figure is 300 times the exchange's Chaos-to-Exalted rate (which the exchange derives through Divine), computed at run time through the same tool; 8% tolerance because the two-step path differs slightly from the direct one. The model must not do the sum from memory.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "rate:Chaos Orb:Exalted Orb:300",
+        "tolerancePct": 8
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "currency_rate"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**About 2,100 Exalted Orbs.**\n\n- Rate from the exchange, last full hour: **1 Chaos = 7 Exalted**.\n\nSources: Currency Exchange",
+      "wrong": "**About 2,570 Exalted Orbs.**\n\n- Chaos to Divine, then Divine to Exalted, at the usual rates.\n\nSources: Currency Exchange"
+    }
+  },
+  {
+    "id": "multi-currency-sum",
+    "category": "currency",
+    "gameVersion": "1.0",
+    "question": "I have 3 Divine Orbs and 200 Exalted Orbs. How many Exalted Orbs is that in total?",
+    "source": "written for this suite",
+    "notes": "Convert, then add something that isn't converted. Expected: 3 times the exchange's Divine-to-Exalted rate plus 200, computed at run time. A weaker model forgets the 200 or converts it.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "rate:Divine Orb:Exalted Orb:3+200",
+        "tolerancePct": 1
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "currency_rate"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**About 620 Exalted Orbs.**\n\n- 3 Divine = **420** Exalted at **140** each, plus your **200**.\n\nSources: Currency Exchange",
+      "wrong": "**About 420 Exalted Orbs.**\n\n- 3 Divine at **140** each.\n\nSources: Currency Exchange"
+    }
+  }
+]
