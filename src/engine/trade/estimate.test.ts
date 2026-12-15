@@ -115,12 +115,17 @@ describe("showEstimate", () => {
     expect(s.headline).toBe("List it for about 0.5 Exalted.");
     expect(s.detail).toMatch(/rough guess/);
   });
+  it("shows each end of the range in the unit it reads best in, at the live rates", () => {
+    const rates = { divineInExalted: 202.7, regalInExalted: 0.478, augInExalted: 0.118, transmuteInExalted: 0.094 };
+    expect(showEstimate({ ...base, price: 0.6, low: 0.478, high: 1 }, rates).detail).toMatch(/^1 Regal Orb to 1 Exalted across/);
+    expect(showEstimate({ ...base, price: 0.6, low: 0.478, high: 1 }, rates).numbers).toEqual(expect.arrayContaining(["1"]));
+  });
   describe("the scale below Exalted (Regal Orb, Orb of Alchemy)", () => {
     const live = { divineInExalted: 100, regalInExalted: 0.25, alchInExalted: 0.05 };
     it("uses Orbs of Alchemy below 1 Regal Orb, in the headline and the range", () => {
-      const s = showEstimate({ ...base, price: 0.15, low: 0.1, high: 0.3 }, live);
+      const s = showEstimate({ ...base, price: 0.15, low: 0.1, high: 0.2 }, live);
       expect(s.headline).toBe("List it for about 3 Orbs of Alchemy.");
-      expect(s.detail).toBe("2 to 6 Orbs of Alchemy across 9 similar listings.");
+      expect(s.detail).toBe("2 to 4 Orbs of Alchemy across 9 similar listings.");
     });
     it("says less than 1 Orb of Alchemy below that", () => {
       const s = showEstimate({ ...base, price: 0.02, low: 0.01, high: 0.04 }, live);
@@ -197,10 +202,12 @@ describe("a glut at the floor", () => {
     expect(shown(ten(1), undefined, 2428).headline).toBe(WORTH);
   });
 
-  it("body armour: one cheaper than the floor, a total at the site's cap reads 'over 10,000'", () => {
-    const s = shown([0.25, 1, 1, 1, 1, 1, 1, 1, 1, 1], body, 10000);
+  it("body armour: one at 1 Regal Orb (0.478 Exalted), shown as 1 Regal Orb, and a total at the site's cap reads 'over 10,000'", () => {
+    const r = estimatePrice([0.478, 1, 1, 1, 1, 1, 1, 1, 1, 1], { ages: body, total: 10000 });
+    if (!r.ok) throw new Error(r.reason);
+    const s = showEstimate(r.estimate, { divineInExalted: 202.7, regalInExalted: 0.478, augInExalted: 0.118, transmuteInExalted: 0.094 });
     expect(s.headline).toBe(WORTH);
-    expect(s.detail).toBe("over 10,000 similar ones are listed, the cheapest at 0.25 Exalted.");
+    expect(s.detail).toBe("over 10,000 similar ones are listed, the cheapest at 1 Regal Orb.");
   });
 
   it("is not set off by the Stone Charm (146 from 4 Exalted up) or waystones (10,000 at 3 to 4 Exalted)", () => {

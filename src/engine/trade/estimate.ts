@@ -36,7 +36,7 @@ export const SITE_CAP = 10000;
 
 /** Items dumped at the lowest price and left unsold: what the floor listings look like. */
 export interface Glut {
-  /** The most the floor listings ask, and the least, Exalted. */
+  /** What most of the floor listings ask (their median), and the least, Exalted. */
   top: number;
   cheapest: number;
   /** The site's count of similar listings. */
@@ -105,7 +105,7 @@ export function findGlut(prices: Array<number | undefined>, ages: Array<number |
   const old = aged.length >= GLUT_MIN_AGED && aged.filter((r) => r.age! > GLUT_OLD_HOURS).length / aged.length >= GLUT_OLD_SHARE;
   if (!old && total < GLUT_CROWD) return undefined;
   const ps = floor.map((r) => r.p);
-  return { top: Math.max(...ps), cheapest: Math.min(...ps), total, old };
+  return { top: at([...ps].sort((a, b) => a - b), 0.5), cheapest: Math.min(...ps), total, old };
 }
 
 /** `prices`: one entry per fetched listing, in Exalted, or undefined when it had no price or no rate. */
@@ -213,17 +213,24 @@ function showGlut(g: Glut, u: Units): Shown {
   const { unit, below } = unitFor(g.top, u);
   const numbers: string[] = [];
   const n = inUnit(g.top, unit);
-  const c = inUnit(g.cheapest, unit);
   let headline: string;
-  let cheapest: string;
   if (below) {
     headline = `Worth less than 1 ${unit.one}, and it may not sell.`;
-    cheapest = `under 1 ${unit.one}`;
     numbers.push("1");
   } else {
     headline = `Worth ${trim(n)} ${name(unit, n)} at most, and it may not sell.`;
-    cheapest = `${trim(c)} ${name(unit, c)}`;
-    numbers.push(trim(n), trim(c));
+    numbers.push(trim(n));
+  }
+  // The cheapest in the unit it reads best in, like any price: "1 Regal Orb", never "0.48 Exalted".
+  const c = unitFor(g.cheapest, u);
+  let cheapest: string;
+  if (c.below) {
+    cheapest = `under 1 ${c.unit.one}`;
+    numbers.push("1");
+  } else {
+    const cn = inUnit(g.cheapest, c.unit);
+    cheapest = `${trim(cn)} ${name(c.unit, cn)}`;
+    numbers.push(trim(cn));
   }
   const count = g.total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : String(g.total);
   numbers.push(String(g.total >= SITE_CAP ? SITE_CAP : g.total), "10000");
@@ -250,12 +257,20 @@ export function showEstimate(e: Estimate, u: Units): Shown {
     headline += ".";
   }
   // The range in the same unit as the headline, so "2 to 6" reads at once.
+  const lu = unitFor(e.low, u);
+  const hu = unitFor(e.high, u);
   const lo = inUnit(e.low, unit);
   const hi = inUnit(e.high, unit);
   let range: string;
   if (below && e.high / unit.per < 1) {
     range = `all under 1 ${unit.one}`;
     numbers.push("1");
+  } else if (!below && !lu.below && !hu.below && (lu.unit.one !== unit.one || hu.unit.one !== unit.one)) {
+    // The ends read best in different units: each in its own, "1 Regal Orb to 1 Exalted", never "0.48 to 1 Exalted".
+    const a = inUnit(e.low, lu.unit);
+    const b = inUnit(e.high, hu.unit);
+    numbers.push(trim(a), trim(b));
+    range = lu.unit.one === hu.unit.one ? `${trim(a)} to ${trim(b)} ${name(hu.unit, b)}` : `${trim(a)} ${name(lu.unit, a)} to ${trim(b)} ${name(hu.unit, b)}`;
   } else {
     numbers.push(trim(lo), trim(hi));
     range = lo === hi ? `${trim(lo)} ${name(unit, lo)}` : `${trim(lo)} to ${trim(hi)} ${name(unit, hi)}`;
