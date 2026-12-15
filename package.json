@@ -1,6 +1,7 @@
 {
   "name": "poe2-companion",
   "version": "0.1.0",
+  "author": "Ryan Fitzpatrick",
   "private": true,
   "description": "Path of Exile 2 in-game companion: fast, exact answers in an overlay",
   "license": "UNLICENSED",

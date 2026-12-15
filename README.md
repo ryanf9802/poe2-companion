@@ -1,4 +1,6 @@
-# PoE2 Companion
+# poe2c
+
+A Path of Exile 2 companion.
 
 Get fast, sourced answers to Path of Exile 2 questions without leaving the game. Hover an item, press one hotkey, and read the answer in an overlay.
 
@@ -15,7 +17,7 @@ Windows only for now.
 
 ## Install
 
-Download `PoE2-Companion-Setup-<version>.exe` from the [latest release](https://github.com/ryanf9802/poe2-companion/releases/latest) and run it. It installs for your user only (no admin prompt), adds a Start-menu entry and starts the app in the tray. The app updates itself: new versions download in the background and install when you quit.
+Download `poe2c-Setup-<version>.exe` from the [latest release](https://github.com/ryanf9802/poe2-companion/releases/latest) and run it. It installs for your user only (no admin prompt), adds a Start-menu entry and starts the app in the tray. The app updates itself: new versions download in the background and install when you quit.
 
 The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 

@@ -275,7 +275,7 @@ function applyHotkey(text: string): { ok: boolean; message?: string } {
 function updateTray(): void {
   if (!tray) return;
   const game = detectedGameVersion();
-  tray.setToolTip(`PoE2 Companion: hover an item and press ${registeredHotkey}${game ? `\nGame ${game}` : ""}`);
+  tray.setToolTip(`poe2c: hover an item and press ${registeredHotkey}${game ? `\nGame ${game}` : ""}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },

@@ -1,6 +1,6 @@
 # Windows installer and update feed (decision 0014). Build with `npm run dist`.
 appId: net.poe2companion.app
-productName: PoE2 Companion
+productName: poe2c
 copyright: Not affiliated with Grinding Gear Games
 
 directories:
@@ -38,7 +38,7 @@ win:
   target:
     - target: nsis
       arch: x64
-  artifactName: PoE2-Companion-Setup-${version}.${ext}
+  artifactName: poe2c-Setup-${version}.${ext}
   # Code signing is not set up (it costs money; see docs/releasing.md). To sign later, add the
   # certificate or signing-service secrets to the release workflow and electron-builder picks
   # them up; nothing here needs to change for a plain certificate (CSC_LINK, CSC_KEY_PASSWORD).

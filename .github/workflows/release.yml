@@ -72,6 +72,6 @@ jobs:
         run: |
           gh release create "$TAG" \
             --draft --verify-tag --generate-notes --title "$TAG" \
-            release/PoE2-Companion-Setup-*.exe \
-            release/PoE2-Companion-Setup-*.exe.blockmap \
+            release/poe2c-Setup-*.exe \
+            release/poe2c-Setup-*.exe.blockmap \
             release/latest.yml

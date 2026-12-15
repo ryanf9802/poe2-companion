@@ -281,7 +281,7 @@ function openSettingsView(): void {
 
 function renderSettings(message = ""): void {
   histView = undefined;
-  setHeader("Settings", "PoE2 Companion");
+  setHeader("Settings", "poe2c");
   content.className = "";
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
@@ -516,7 +516,7 @@ function render(next: PanelState, focused = false): void {
     renderItem(next.report as ItemReport);
   } else {
     const resuming = next.kind === "empty" && resumedItem !== undefined;
-    setHeader(resuming ? resumedItem! : "PoE2 Companion", next.kind === "error" ? "Something went wrong" : resuming ? "Resumed thread" : "");
+    setHeader(resuming ? resumedItem! : "poe2c", next.kind === "error" ? "Something went wrong" : resuming ? "Resumed thread" : "");
     content.className = "";
     content.innerHTML = `<div class="empty">${esc(next.message)} ${next.kind === "empty" && !resuming ? `Hover an item and press ${esc(settings.hotkey)}.` : ""}</div>`;
     suggestions = resuming ? [] : ["How does armour work against big hits?", "What should I prioritise on gear at my level?"];
