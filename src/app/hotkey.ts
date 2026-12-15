@@ -1,0 +1,88 @@
+import { uIOhook, UiohookKey } from "uiohook-napi";
+
+/**
+ * The app's one hotkey, watched with a low-level keyboard hook that never consumes keys.
+ * Unlike a registered Windows hotkey, the key keeps working normally in other apps;
+ * the callback only runs when `shouldFire()` says so (game or panel active).
+ */
+
+export interface ParsedHotkey {
+  keycode: number;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+}
+
+const PUNCTUATION: Record<string, string> = {
+  "`": "Backquote",
+  "-": "Minus",
+  "=": "Equal",
+  "[": "BracketLeft",
+  "]": "BracketRight",
+  "\\": "Backslash",
+  ";": "Semicolon",
+  "'": "Quote",
+  ",": "Comma",
+  ".": "Period",
+  "/": "Slash",
+};
+
+/** Parse "Alt+`", "`", "Control+Shift+F2" (Electron accelerator style). */
+export function parseHotkey(text: string): ParsedHotkey | undefined {
+  // Split on "+" but keep a literal "+" key out of scope: not supported.
+  const parts = text.split("+").map((p) => p.trim()).filter(Boolean);
+  const keyName = parts.pop();
+  if (!keyName) return undefined;
+  const mods = new Set(parts.map((p) => p.toLowerCase()));
+  let name: string | undefined = PUNCTUATION[keyName];
+  if (!name && /^[a-z]$/i.test(keyName)) name = keyName.toUpperCase();
+  if (!name && /^[0-9]$/.test(keyName)) name = keyName;
+  if (!name && /^F([1-9]|1[0-9]|2[0-4])$/i.test(keyName)) name = keyName.toUpperCase();
+  if (!name && /^num[0-9]$/i.test(keyName)) name = `Numpad${keyName.slice(3)}`;
+  if (!name && ["Space", "Tab", "Insert", "Delete", "Home", "End", "PageUp", "PageDown"].includes(keyName)) name = keyName;
+  const keycode = name ? (UiohookKey as Record<string, number>)[name] : undefined;
+  if (keycode === undefined) return undefined;
+  return {
+    keycode,
+    ctrl: mods.has("control") || mods.has("ctrl"),
+    alt: mods.has("alt"),
+    shift: mods.has("shift"),
+  };
+}
+
+let current: ParsedHotkey | undefined;
+let paused = false;
+let held = false;
+let started = false;
+
+export function setHotkey(text: string): boolean {
+  const parsed = parseHotkey(text);
+  if (!parsed) return false;
+  current = parsed;
+  return true;
+}
+
+export function pauseHotkey(value: boolean): void {
+  paused = value;
+}
+
+export function startHotkey(shouldFire: () => boolean, onPress: () => void): void {
+  if (started) return;
+  started = true;
+  uIOhook.on("keydown", (e) => {
+    if (!current || paused || e.keycode !== current.keycode) return;
+    if (e.ctrlKey !== current.ctrl || e.altKey !== current.alt || e.shiftKey !== current.shift) return;
+    if (held) return; // ignore key repeat while held
+    held = true;
+    if (shouldFire()) onPress();
+  });
+  uIOhook.on("keyup", (e) => {
+    if (current && e.keycode === current.keycode) held = false;
+  });
+  uIOhook.start();
+}
+
+export function stopHotkey(): void {
+  if (started) uIOhook.stop();
+  started = false;
+}

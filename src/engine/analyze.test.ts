@@ -47,13 +47,15 @@ describe("analyzeItem: weapon", () => {
 
   it("ranks upgrades by DPS gain", () => {
     const [first, second] = report.upgrades;
-    expect(first?.label).toBe("Tier up: #% increased Physical Damage");
+    expect(first?.label).toBe("#% increased Physical Damage: T6 → T5");
     expect(first?.changePercent).toBeCloseTo(16.8, 0);
-    expect(second?.label).toBe("Tier up: Adds # to # Physical Damage");
+    expect(second?.label).toBe("Adds # to # Physical Damage: T7 → T6");
     expect(second?.changePercent).toBeCloseTo(15.4, 0);
-    const speed = report.upgrades.find((u) => u.label === "Tier up: #% increased Attack Speed");
+    const speed = report.upgrades.find((u) => u.label === "#% increased Attack Speed: T8 → T7");
     expect(speed?.changePercent).toBeCloseTo(3.8, 0);
-    expect(report.upgrades.some((u) => u.label.startsWith("Quality"))).toBe(false);
+    expect(report.upgrades.some((u) => u.kind === "quality")).toBe(false);
+    const tierIds = report.upgrades.filter((u) => u.kind === "tier").map((u) => u.modId);
+    expect(new Set(tierIds).size).toBe(tierIds.length);
   });
 });
 

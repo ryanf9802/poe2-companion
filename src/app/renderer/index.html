@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>poe2c</title>
+    <style>
+      :root {
+        --bg: rgba(14, 12, 10, 0.93);
+        --panel: rgba(30, 26, 22, 0.9);
+        --line: rgba(160, 130, 90, 0.25);
+        --text: #e8e0d2;
+        --muted: #9c917f;
+        --gold: #d9b26a;
+        --magic: #8888ff;
+        --rare: #ffff77;
+        --unique: #af6025;
+        --good: #6fcf7f;
+        --mid: #d9c56a;
+        --low: #9c917f;
+        --bad: #d46a5a;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: transparent; }
+      body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; }
+      #root {
+        max-height: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+        display: flex; flex-direction: column; overflow: hidden;
+      }
+      header {
+        display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px 8px 14px;
+        border-bottom: 1px solid var(--line); -webkit-app-region: drag;
+      }
+      header .title { flex: 1; min-width: 0; }
+      header .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      header .sub { color: var(--muted); font-size: 11.5px; }
+      header button { -webkit-app-region: no-drag; }
+      .icon { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 15px; padding: 0 4px; line-height: 1; }
+      .icon:hover { color: var(--gold); }
+      .rarity-Rare .name { color: var(--rare); }
+      .rarity-Magic .name { color: var(--magic); }
+      .rarity-Unique .name { color: var(--unique); }
+      #compat { padding: 4px 14px; font-size: 11.5px; color: var(--mid); background: rgba(217, 197, 106, 0.08); border-bottom: 1px solid var(--line); }
+      main { overflow-y: auto; padding: 6px 14px 10px; }
+      .summary { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+      .summary b { color: var(--text); font-size: 13px; }
+      .best { background: rgba(111, 207, 127, 0.08); border: 1px solid rgba(111, 207, 127, 0.25); border-radius: 6px; padding: 6px 8px; margin: 6px 0 8px; }
+      .best .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+      .best .gain { color: var(--good); font-weight: 700; float: right; }
+      .mod { display: grid; grid-template-columns: 44px 1fr 14px; gap: 0 6px; padding: 3px 0; cursor: pointer; border-radius: 4px; }
+      .mod:hover { background: rgba(255,255,255,0.03); }
+      .mod .detail { grid-column: 2 / 4; color: var(--muted); font-size: 11.5px; padding: 1px 0 3px; display: none; }
+      .mod.open .detail, .details-on .mod .detail { display: block; }
+      .tier { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 1px; }
+      .tier small { color: var(--muted); font-weight: 400; }
+      .t-good { color: var(--good); } .t-mid { color: var(--mid); } .t-low { color: var(--low); } .t-none { color: var(--muted); font-weight: 400; }
+      .up { color: var(--good); font-weight: 700; } .ok { color: var(--good); } .no { color: var(--bad); }
+      .more { margin-top: 6px; }
+      .wear { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+      .wear .no { color: var(--bad, #e07070); }
+      .linkbtn { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }
+      .linkbtn:hover { color: var(--gold); }
+      .upgrade { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 12px; }
+      .upgrade small { display: block; color: var(--muted); font-size: 11px; }
+      .upgrade .gain { font-weight: 700; white-space: nowrap; color: var(--good); }
+      .upgrade.unavailable { opacity: 0.45; }
+      .note { color: var(--mid); font-size: 11.5px; margin-top: 6px; }
+      .empty { color: var(--muted); padding: 10px 0; }
+      .hint { color: var(--muted); font-size: 11.5px; }
+      footer { border-top: 1px solid var(--line); padding: 8px 14px 10px; background: var(--panel); }
+      footer:empty { display: none; }
+      .suggestions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+      .suggestions button {
+        background: rgba(217,178,106,0.1); border: 1px solid var(--line); color: var(--text);
+        border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 11.5px; cursor: pointer;
+      }
+      .suggestions kbd { color: var(--gold); margin-right: 4px; font-family: inherit; }
+      input[type=text], input[type=password] {
+        width: 100%; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px;
+        color: var(--text); padding: 7px 10px; font: inherit; outline: none; user-select: text;
+      }
+      input:focus { border-color: var(--gold); }
+      .answer ul { margin: 4px 0; padding-left: 18px; }
+      .answer p { margin: 4px 0; }
+      .qa { padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--line); user-select: text; }
+      .sources { margin-top: 5px; color: var(--muted); font-size: 11px; }
+      .sources .linkbtn { font-size: 11px; text-decoration: underline; }
+      .sources div { opacity: 0.8; }
+      .qa .q { color: var(--gold); font-weight: 600; }
+      .settings h2 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); margin: 12px 0 6px; font-weight: 600; }
+      .settings .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+      .settings .key {
+        min-width: 110px; text-align: center; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
+        background: rgba(0,0,0,0.35); font-weight: 600;
+      }
+      .settings .key.recording { border-color: var(--gold); color: var(--gold); }
+      .btn {
+        background: rgba(217,178,106,0.12); border: 1px solid var(--line); color: var(--text);
+        border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer;
+      }
+      .btn:hover { border-color: var(--gold); }
+      label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 6px 0; }
+      .qa.collapsed .a { display: none; }
+      .qa.collapsed .q { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-weight: 400; color: var(--muted); }
+      .qa.collapsed .q::before { content: "\25B8 "; }
+      #thread { max-height: 45vh; overflow-y: auto; }
+      .threadbar { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
+      .hist input[type=text] { margin-bottom: 4px; }
+      .hbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 2px 0 6px; }
+      .hrow { padding: 5px 6px; margin: 0 -6px; border-radius: 4px; cursor: pointer; }
+      .hrow:hover { background: rgba(255,255,255,0.05); }
+      .hrow .hq { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .hrow .hmeta { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <header id="header">
+        <div class="title"><div class="name">poe2c</div><div class="sub"></div></div>
+      </header>
+      <div id="compat" hidden></div>
+      <main id="content"></main>
+      <footer id="footer"></footer>
+    </div>
+    <script src="renderer.js"></script>
+  </body>
+</html>

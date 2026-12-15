@@ -1,0 +1,277 @@
+import type { WikiIndexFile } from "./types";
+
+// Pure-JS BM25 over wiki sections (decision: no native modules, see docs/decisions/0012-wiki-search.md).
+// Title and heading matches count extra, a page whose title appears in the question gets a bonus,
+// and version-history sections are ranked a little lower than the page's real text.
+
+const K1 = 1.2;
+const B = 0.75;
+const TITLE_WEIGHT = 3;
+const HEADING_WEIGHT = 2;
+const EXTRA_TERM_WEIGHT = 0.4;
+const HISTORY_FACTOR = 0.7;
+const TITLE_BONUS = 2;
+/** A title must be this distinctive (summed idf, as a fraction of the rarest possible term) to be guaranteed a place: "Glory" yes, "Skill" no. */
+const NAMED_MIN_FRACTION = 0.45;
+const MAX_NAMED = 3;
+/** A second section from a page already in the results counts for this much less. */
+const SAME_PAGE_FACTOR = 0.75;
+
+const STOPWORDS = new Set(
+  "a an the of to in on for and or is are was were be been it its this that these those with as at by from do does did will would can could should how what when why which who if then than so not i me my we you your they them there here into per".split(" "),
+);
+
+/** Light stemmer: enough to match plurals and verb endings (moving/moves/move, applies/apply). */
+export function stem(word: string): string {
+  let w = word;
+  if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
+  else if (w.length > 4 && /(?:s|x|z|ch|sh)es$/.test(w)) w = w.slice(0, -2);
+  else if (w.length > 3 && w.endsWith("s") && !/(?:ss|us|is)$/.test(w)) w = w.slice(0, -1);
+  if (w.length > 6 && w.endsWith("ation")) w = `${w.slice(0, -5)}at`; // desecration -> desecrat, as desecrated does
+  else if (w.length > 5 && w.endsWith("ing")) w = w.slice(0, -3);
+  else if (w.length > 4 && w.endsWith("ed")) w = w.slice(0, -2);
+  if (w.length > 3 && w.endsWith("e")) w = w.slice(0, -1);
+  return w;
+}
+
+/** Lower-cased word tokens, stemmed. Keeps stopwords unless asked (titles need them: "Rise of the Abyssal"). */
+export function tokenize(text: string, dropStopwords = true): string[] {
+  const words = text.toLowerCase().replace(/['’]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+  return (dropStopwords ? words.filter((w) => !STOPWORDS.has(w)) : words).map((w) => NUMERALS[w] ?? stem(w));
+}
+
+/**
+ * Players write "efficiency 2" for "Efficiency II": gem tiers match either way. Roman numerals become digits,
+ * except "i", which stays (it's also the pronoun) and "1" maps to it. Applied after stopwords are dropped.
+ */
+const NUMERALS: Record<string, string> = { "1": "i", ii: "2", iii: "3", iv: "4", v: "5" };
+
+export interface WikiHit {
+  title: string;
+  url: string;
+  heading: string;
+  /** Full text of the matching section (at most about 1200 characters). */
+  text: string;
+  /** Short excerpt around the best-matching sentences. */
+  snippet: string;
+  score: number;
+  revisionTimestamp: string;
+  license: string;
+  attribution: string;
+}
+
+export interface SearchOptions {
+  /** Extra context terms (an item's name and base type). They count for less than the question's own words. */
+  extra?: string[];
+  limit?: number;
+  /** Drop hits scoring below this fraction of the best hit. */
+  relativeCutoff?: number;
+  /** Most sections to return from one page. */
+  perPage?: number;
+}
+
+interface Chunk {
+  page: number;
+  section: number;
+  length: number;
+  terms: Map<string, number>;
+  isLead: boolean;
+  isHistory: boolean;
+}
+
+export class WikiSearch {
+  private readonly chunks: Chunk[] = [];
+  private readonly postings = new Map<string, number[]>();
+  private readonly titlePostings = new Map<string, number[]>();
+  private readonly titleTerms: string[][] = [];
+  private avgLength = 1;
+
+  constructor(private readonly data: WikiIndexFile) {
+    let total = 0;
+    data.pages.forEach((page, p) => {
+      const titleTokens = tokenize(page.title);
+      const unique = [...new Set(titleTokens)];
+      this.titleTerms.push(unique);
+      for (const t of unique) {
+        const list = this.titlePostings.get(t);
+        if (list) list.push(p);
+        else this.titlePostings.set(t, [p]);
+      }
+      page.sections.forEach((section, s) => {
+        const terms = new Map<string, number>();
+        const add = (tokens: string[], weight: number) => {
+          for (const t of tokens) terms.set(t, (terms.get(t) ?? 0) + weight);
+        };
+        const body = tokenize(section.text);
+        add(body, 1);
+        add(titleTokens, TITLE_WEIGHT);
+        add(tokenize(section.heading), HEADING_WEIGHT);
+        const index = this.chunks.length;
+        this.chunks.push({
+          page: p,
+          section: s,
+          length: body.length + 1,
+          terms,
+          isLead: s === 0 || section.heading === "Summary",
+          isHistory: /^version history/i.test(section.heading),
+        });
+        total += body.length + 1;
+        for (const term of terms.keys()) {
+          const list = this.postings.get(term);
+          if (list) list.push(index);
+          else this.postings.set(term, [index]);
+        }
+      });
+    });
+    this.avgLength = this.chunks.length ? total / this.chunks.length : 1;
+  }
+
+  get pageCount(): number {
+    return this.data.pages.length;
+  }
+
+  get meta(): { builtAt: string; latestVersion?: string; license: { name: string; url: string } } {
+    return { builtAt: this.data.builtAt, ...(this.data.latestVersion ? { latestVersion: this.data.latestVersion } : {}), license: this.data.license };
+  }
+
+  private idf(term: string): number {
+    const df = this.postings.get(term)?.length ?? 0;
+    const n = this.chunks.length;
+    return Math.log(1 + (n - df + 0.5) / (df + 0.5));
+  }
+
+  search(question: string, opts: SearchOptions = {}): WikiHit[] {
+    const limit = opts.limit ?? 5;
+    const weights = new Map<string, number>();
+    for (const t of tokenize(question)) weights.set(t, 1);
+    for (const extra of opts.extra ?? []) {
+      for (const t of tokenize(extra)) if (!weights.has(t)) weights.set(t, EXTRA_TERM_WEIGHT);
+    }
+    if (!weights.size) return [];
+
+    const scores = new Map<number, number>();
+    for (const [term, weight] of weights) {
+      const list = this.postings.get(term);
+      if (!list) continue;
+      const idf = this.idf(term);
+      for (const ci of list) {
+        const c = this.chunks[ci]!;
+        const tf = c.terms.get(term)!;
+        const norm = tf * (K1 + 1) / (tf + K1 * (1 - B + (B * c.length) / this.avgLength));
+        scores.set(ci, (scores.get(ci) ?? 0) + weight * idf * norm);
+      }
+    }
+
+    // Pages whose title is (mostly) in the question get a bonus on their text. "Mostly" is measured in idf,
+    // so "desecration" finds "Desecrated modifier" but "armour" doesn't pull in every "Armour ..." page.
+    const pageBonus = new Map<number, number>();
+    const matched = new Map<number, number>();
+    const named: { page: number; total: number }[] = [];
+    for (const term of new Set(tokenize(question))) {
+      for (const p of this.titlePostings.get(term) ?? []) matched.set(p, (matched.get(p) ?? 0) + this.idf(term));
+    }
+    for (const [p, m] of matched) {
+      const total = this.titleTerms[p]!.reduce((sum, t) => sum + this.idf(t), 0);
+      const fraction = m / total;
+      if (fraction >= 0.6) pageBonus.set(p, TITLE_BONUS * total * fraction * fraction);
+      if (fraction > 0.99 && total >= NAMED_MIN_FRACTION * Math.log(this.chunks.length + 1)) named.push({ page: p, total });
+    }
+    // "Banner" is covered by "War Banner" when both are named, so it doesn't take a slot of its own.
+    const covered = (p: number) => named.some((o) => o.page !== p && this.titleTerms[p]!.every((t) => this.titleTerms[o.page]!.includes(t)) && this.titleTerms[o.page]!.length > this.titleTerms[p]!.length);
+    named.splice(0, named.length, ...named.filter((n) => !covered(n.page)).sort((a, b) => b.total - a.total));
+    if (pageBonus.size) {
+      this.chunks.forEach((c, ci) => {
+        const bonus = pageBonus.get(c.page);
+        if (bonus) scores.set(ci, (scores.get(ci) ?? 0) + bonus * (c.isLead ? 1 : 0.5));
+      });
+    }
+
+    const ranked = [...scores.entries()]
+      .map(([ci, score]) => ({ ci, score: score * (this.chunks[ci]!.isHistory ? HISTORY_FACTOR : 1) }))
+      .sort((a, b) => b.score - a.score);
+    if (!ranked.length) return [];
+
+    const best = ranked[0]!.score;
+    const cutoff = best * (opts.relativeCutoff ?? 0.35);
+    const perPage = opts.perPage ?? 2;
+    const used = new Map<number, number>();
+    const hits: WikiHit[] = [];
+    // Greedy pick with a penalty for repeating a page, so one page can't fill the list with its own sections.
+    let pool = ranked.slice(0, 200);
+    while (hits.length < limit && pool.length) {
+      let pick = 0;
+      let pickScore = -1;
+      pool.forEach(({ ci, score: raw }, i) => {
+        const page = this.chunks[ci]!.page;
+        const score = raw * SAME_PAGE_FACTOR ** (used.get(page) ?? 0);
+        if (score > pickScore) {
+          pick = i;
+          pickScore = score;
+        }
+      });
+      const { ci } = pool[pick]!;
+      pool = pool.filter((_, i) => i !== pick);
+      const score = pickScore;
+      const c = this.chunks[ci]!;
+      if (score < cutoff) break;
+      if ((used.get(c.page) ?? 0) >= perPage) continue;
+      used.set(c.page, (used.get(c.page) ?? 0) + 1);
+      hits.push(this.toHit(ci, score, weights));
+    }
+
+    // A page the question names outright ("Glory", "War Banner") is always represented, even when other
+    // pages' text matches more words: a question that combines several things needs each of them.
+    const protectedTitles = new Set<string>();
+    for (const { page } of named.slice(0, MAX_NAMED)) {
+      protectedTitles.add(this.data.pages[page]!.title);
+      if (hits.some((h) => h.title === this.data.pages[page]!.title)) continue;
+      const top = ranked.find((r) => this.chunks[r.ci]!.page === page);
+      if (!top) continue;
+      hits.push(this.toHit(top.ci, top.score, weights));
+    }
+    while (hits.length > limit) {
+      let drop = -1;
+      hits.forEach((h, i) => {
+        if (!protectedTitles.has(h.title) && (drop < 0 || h.score < hits[drop]!.score)) drop = i;
+      });
+      if (drop < 0) break;
+      hits.splice(drop, 1);
+    }
+    return hits.sort((a, b) => b.score - a.score);
+  }
+
+  private toHit(ci: number, score: number, weights: Map<string, number>): WikiHit {
+    const c = this.chunks[ci]!;
+    const page = this.data.pages[c.page]!;
+    const section = page.sections[c.section]!;
+    return {
+      title: page.title,
+      url: page.url,
+      heading: section.heading,
+      text: section.text,
+      snippet: makeSnippet(section.text, new Set(weights.keys())),
+      score: Math.round(score * 100) / 100,
+      revisionTimestamp: page.revisionTimestamp,
+      license: page.license,
+      attribution: page.attribution,
+    };
+  }
+}
+
+/** About 300 characters starting at the sentence that mentions the most query terms. */
+export function makeSnippet(text: string, terms: Set<string>, max = 300): string {
+  if (text.length <= max) return text;
+  const sentences = text.match(/[^.!?\n]+(?:[.!?]+(?=\s|$)|\n|$)/g) ?? [text];
+  let bestIndex = 0;
+  let bestScore = -1;
+  sentences.forEach((s, i) => {
+    const score = new Set(tokenize(s).filter((t) => terms.has(t))).size;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+    }
+  });
+  let out = sentences.slice(bestIndex).join("").trim();
+  if (out.length > max) out = `${out.slice(0, max).replace(/\s+\S*$/, "")}…`;
+  return out;
+}

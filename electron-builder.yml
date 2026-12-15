@@ -1,0 +1,62 @@
+# Windows installer and update feed (decision 0014). Build with `npm run dist`.
+appId: net.poe2companion.app
+productName: poe2c
+copyright: Not affiliated with Grinding Gear Games
+
+directories:
+  output: release
+
+# Everything is bundled into out/ by esbuild; only the native modules need node_modules.
+files:
+  - out/**
+  - "!out/**/*.map"
+  - assets/**
+  - package.json
+  - "!node_modules/uiohook-napi/prebuilds/!(win32-x64)/**"
+  - "!node_modules/uiohook-napi/{src,libuiohook}/**"
+
+# Native modules can't be loaded from inside the asar archive.
+asarUnpack:
+  - node_modules/uiohook-napi/**
+  - node_modules/koffi/**
+
+# Both are prebuilt N-API binaries (stable across Electron versions), so nothing is rebuilt.
+npmRebuild: false
+
+# Game data and wiki index built at release time (`npm run data`, `npm run wiki`) become seeds
+# in resources/seed. The app copies them to userData on first run (src/app/seed.ts).
+extraResources:
+  - from: data
+    to: seed
+    filter:
+      - game-data.json
+      - wiki-index.json
+
+electronLanguages: [en-US]
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+  artifactName: poe2c-Setup-${version}.${ext}
+  # Code signing is not set up (it costs money; see docs/releasing.md). To sign later, add the
+  # certificate or signing-service secrets to the release workflow and electron-builder picks
+  # them up; nothing here needs to change for a plain certificate (CSC_LINK, CSC_KEY_PASSWORD).
+  signAndEditExecutable: true
+
+nsis:
+  oneClick: true          # no wizard, no questions
+  perMachine: false       # per-user install under %LocalAppData%, no admin prompt
+  allowElevation: false
+  createStartMenuShortcut: true
+  createDesktopShortcut: false
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+
+# Where electron-updater looks (written into the app as app-update.yml).
+# Only published, non-prerelease releases are used; drafts are invisible to the app.
+publish:
+  provider: github
+  owner: ryanf9802
+  repo: poe2-companion
+  releaseType: release

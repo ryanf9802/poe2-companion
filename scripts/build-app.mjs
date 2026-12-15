@@ -1,0 +1,36 @@
+// Bundles the Electron app into out/ with esbuild.
+import { build } from "esbuild";
+import { copyFile, mkdir } from "node:fs/promises";
+
+await mkdir("out", { recursive: true });
+
+const common = { bundle: true, sourcemap: true, logLevel: "warning", target: "es2023" };
+
+await Promise.all([
+  build({
+    ...common,
+    entryPoints: ["src/app/main.ts"],
+    outfile: "out/main.cjs",
+    platform: "node",
+    format: "cjs",
+    external: ["electron", "electron-updater", "uiohook-napi", "koffi"],
+  }),
+  build({
+    ...common,
+    entryPoints: ["src/app/preload.ts"],
+    outfile: "out/preload.cjs",
+    platform: "node",
+    format: "cjs",
+    external: ["electron"],
+  }),
+  build({
+    ...common,
+    entryPoints: ["src/app/renderer/renderer.ts"],
+    outfile: "out/renderer.js",
+    platform: "browser",
+    format: "iife",
+  }),
+  copyFile("src/app/renderer/index.html", "out/index.html"),
+]);
+
+console.log("Built app into out/");

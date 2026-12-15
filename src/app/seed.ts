@@ -1,0 +1,32 @@
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+/** Data files an installer can ship as seeds (built at release time by `npm run data` and `npm run wiki`). */
+export const SEED_FILES = ["game-data.json", "wiki-index.json"];
+const MARKER = "seed-version.txt";
+
+/**
+ * Copy the seeds bundled with the installer into the writable data folder (decision 0014).
+ * A file is copied when it's missing, and every file is copied again the first time a new app
+ * version runs, since the release's seeds are newer than whatever an older install had.
+ * The app's own refresh (game data) then takes over. Returns the files copied.
+ */
+export async function seedData(seedDir: string, dataDir: string, appVersion: string): Promise<string[]> {
+  await mkdir(dataDir, { recursive: true });
+  const marker = path.join(dataDir, MARKER);
+  const upgraded = (await readFile(marker, "utf8").catch(() => "")).trim() !== appVersion;
+  const copied: string[] = [];
+  for (const name of SEED_FILES) {
+    const target = path.join(dataDir, name);
+    const exists = await readFile(target).then(() => true, () => false);
+    if (exists && !upgraded) continue;
+    try {
+      await copyFile(path.join(seedDir, name), target);
+      copied.push(name);
+    } catch {
+      /* this seed isn't bundled: the app falls back to downloading, or runs without it */
+    }
+  }
+  await writeFile(marker, appVersion);
+  return copied;
+}

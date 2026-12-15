@@ -1,4 +1,6 @@
-# PoE2 Companion
+# poe2c
+
+A Path of Exile 2 companion.
 
 Get fast, sourced answers to Path of Exile 2 questions without leaving the game. Hover an item, press one hotkey, and read the answer in an overlay.
 
@@ -13,6 +15,32 @@ Get fast, sourced answers to Path of Exile 2 questions without leaving the game.
 
 Windows only for now.
 
+## Install
+
+Download `poe2c-Setup-<version>.exe` from the [latest release](https://github.com/ryanf9802/poe2-companion/releases/latest) and run it. It installs for your user only (no admin prompt), adds a Start-menu entry and starts the app in the tray. The app updates itself: new versions download in the background and install when you quit.
+
+The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+Maintainers: see [docs/releasing.md](docs/releasing.md).
+## Try it (development build)
+
+Needs Node.js 22 or newer.
+
+```
+npm ci
+npm start
+```
+
+1. Run Path of Exile 2 in **windowed fullscreen**.
+2. Hover an item and press **`** (the key under Esc). A compact panel shows each modifier's tier, which ones can still tier up (↑), and the single best upgrade. The game keeps focus and sound.
+3. Click a modifier for its range and next tier, or **More** for every upgrade option.
+4. Press **`** again to ask a question (with AI on), and again to close. **Esc** or clicking back into the game also closes it.
+
+- ` is the app's only hotkey. It only works while the game or the panel is active, and the key keeps working normally in every other app. Change it in **Settings** (the gear in the panel, or the tray icon). The game still sees the key, so pick one your game doesn't use.
+- The first start downloads the game data (a few seconds). After that it checks for newer data in the background.
+- Every item you check is saved to `captures/`, which helps test the parser against real items.
+- AI answers are optional: add an Anthropic API key in Settings. It's checked, then stored encrypted on your PC.
+- `npm run demo` shows a sample item without the game. Quit from the tray icon.
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md) first. It covers the workflow for humans and AI agents alike.
