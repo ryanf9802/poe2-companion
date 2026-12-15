@@ -1,11 +1,15 @@
 // Pure logic for question history: threads, recall cursor, filtering. No Electron imports, so it
 // runs in main, in the renderer bundle and in tests.
 
+import type { ComponentData } from "../engine/components";
+
 export interface HistoryTurn {
   q: string;
   a: string;
   /** Epoch ms. */
   at: number;
+  /** Data for the components the answer placed, by marker key (see engine/markers.ts). Absent in older files. */
+  components?: Record<string, ComponentData>;
 }
 
 /** One conversation about one item (or about nothing). */
@@ -126,4 +130,40 @@ export function arrowTakenByRecall(key: "ArrowUp" | "ArrowDown", value: string, 
   if (selStart !== selEnd) return false;
   if (key === "ArrowUp") return !value.slice(0, selStart).includes("\n");
   return !value.slice(selEnd).includes("\n");
+}
+
+// ---------- loading ----------
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Threads from a saved file's contents. Older files (no components) load as they are; malformed entries are dropped, not fatal. */
+export function normalizeThreads(saved: unknown): Thread[] {
+  const list = isObject(saved) && Array.isArray(saved.threads) ? saved.threads : [];
+  const out: Thread[] = [];
+  for (const raw of list) {
+    if (!isObject(raw) || typeof raw.id !== "string" || !Array.isArray(raw.turns)) continue;
+    const turns: HistoryTurn[] = [];
+    for (const t of raw.turns) {
+      if (!isObject(t) || typeof t.q !== "string") continue;
+      const components = isObject(t.components)
+        ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare")))
+        : undefined;
+      turns.push({
+        q: t.q,
+        a: typeof t.a === "string" ? t.a : "",
+        at: typeof t.at === "number" ? t.at : 0,
+        ...(components && Object.keys(components).length ? { components: components as Record<string, ComponentData> } : {}),
+      });
+    }
+    const at = typeof raw.updated === "number" ? raw.updated : (turns.at(-1)?.at ?? 0);
+    out.push({
+      id: raw.id,
+      ...(typeof raw.item === "string" ? { item: raw.item } : {}),
+      ...(typeof raw.facts === "string" ? { facts: raw.facts } : {}),
+      turns,
+      created: typeof raw.created === "number" ? raw.created : at,
+      updated: at,
+    });
+  }
+  return out;
 }

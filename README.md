@@ -32,9 +32,9 @@ npm start
 ```
 
 1. Run Path of Exile 2 in **windowed fullscreen**.
-2. Hover an item and press **`** (the key under Esc). A compact panel shows each modifier's tier, which ones can still tier up (↑), and the single best upgrade. The game keeps focus and sound.
-3. Click a modifier for its range and next tier, or **More** for every upgrade option.
-4. Press **`** again to ask a question (with AI on), and again to close. **Esc** or clicking back into the game also closes it.
+2. Press **`** (the key under Esc). The question box opens with the cursor in it. If you were hovering an item, it sits in the box as a chip (click its x to leave it out of the question).
+3. Type a question and press Enter. Answers start with a short verdict and can include an item card or a comparison with the gear you saved, drawn from the app's exact numbers. With no AI key, Enter on an empty box shows the item card, the best upgrade and the comparison instead.
+4. History, Gear and Settings sit under the box (**Ctrl+H**, **Ctrl+G**, **Ctrl+,**). Press **`** again, **Esc**, or click back into the game to close.
 
 - ` is the app's only hotkey. It only works while the game or the panel is active, and the key keeps working normally in every other app. Change it in **Settings** (the gear in the panel, or the tray icon). The game still sees the key, so pick one your game doesn't use.
 - The first start downloads the game data (a few seconds). After that it checks for newer data in the background.

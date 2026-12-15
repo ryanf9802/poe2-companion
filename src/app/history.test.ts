@@ -5,6 +5,7 @@ import {
   capThreads,
   contextTurns,
   filterThreads,
+  normalizeThreads,
   freshRecall,
   recallNewer,
   recallOlder,
@@ -138,5 +139,23 @@ describe("relativeTime", () => {
     expect(relativeTime(now - 5 * 60_000, now)).toBe("5m ago");
     expect(relativeTime(now - 3 * 3_600_000, now)).toBe("3h ago");
     expect(relativeTime(now - 2 * 86_400_000, now)).toBe("2d ago");
+  });
+});
+
+describe("normalizeThreads", () => {
+  it("loads an old file without components", () => {
+    const old = { version: 1, threads: [{ id: "a", created: 1, updated: 2, turns: [{ q: "q", a: "**No.**", at: 2 }] }] };
+    expect(normalizeThreads(old)).toEqual(old.threads);
+  });
+
+  it("keeps components saved with a turn", () => {
+    const card = { type: "item", name: "Morbid Saw", rarity: "Rare", sub: "", main: [], mods: [], top: 0 };
+    const saved = { threads: [{ id: "a", created: 1, updated: 2, turns: [{ q: "q", a: "[[item:hovered]]", at: 2, components: { "item:hovered": card, bad: "x" } }] }] };
+    expect(normalizeThreads(saved)[0]!.turns[0]!.components).toEqual({ "item:hovered": card });
+  });
+
+  it("drops malformed entries instead of failing", () => {
+    expect(normalizeThreads(null)).toEqual([]);
+    expect(normalizeThreads({ threads: [1, { id: 5 }, { id: "ok", turns: [null, { q: "x" }] }] })).toMatchObject([{ id: "ok", turns: [{ q: "x", a: "" }] }]);
   });
 });

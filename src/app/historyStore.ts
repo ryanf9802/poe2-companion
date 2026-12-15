@@ -2,7 +2,7 @@ import { app } from "electron";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { addTurn, recentQuestions, type HistoryTurn, type Thread, type ThreadMeta } from "./history";
+import { addTurn, normalizeThreads, recentQuestions, type HistoryTurn, type Thread, type ThreadMeta } from "./history";
 
 // Main owns history.json in userData: { version: 1, threads: Thread[] }, most recently updated first.
 
@@ -13,8 +13,7 @@ let writing: Promise<void> = Promise.resolve();
 
 export async function loadHistory(): Promise<void> {
   try {
-    const saved = JSON.parse(await readFile(file(), "utf8")) as { threads?: Thread[] };
-    threads = Array.isArray(saved.threads) ? saved.threads : [];
+    threads = normalizeThreads(JSON.parse(await readFile(file(), "utf8")));
   } catch {
     threads = [];
   }

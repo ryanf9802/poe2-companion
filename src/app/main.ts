@@ -1,7 +1,9 @@
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { analyzeItem } from "../engine/analyze";
+import { analyzeItem, type ItemReport } from "../engine/analyze";
+import { compareFacts, compareItems, itemCard, resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
+import { findMarkers } from "../engine/markers";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
@@ -9,7 +11,7 @@ import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { splitSources } from "../engine/wiki/lookup";
-import { ask, aiConfigured, clearApiKey, loadStoredKey, setApiKey } from "./ai";
+import { ask, aiConfigured, buildMessages, clearApiKey, loadStoredKey, setApiKey } from "./ai";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
 import { contextTurns } from "./history";
@@ -36,10 +38,10 @@ import {
   whoLabel,
   type RecordingInfo,
 } from "./profile";
-import { profileSummary, type SlotId } from "../engine/profile";
+import { equippedFor, profileSummary, type GearEntry, SLOT_LABELS, SLOTS, type SlotId } from "../engine/profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { startTestControl, testPlatform } from "./testPlatform";
+import { scriptedAnswer, startTestControl, testAiOn, testPlatform } from "./testPlatform";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
@@ -58,6 +60,10 @@ let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
 let currentFacts: string | undefined;
 let currentItemText: string | undefined;
+/** The engine's analysis of the item in the question box, for components and the Enter-with-no-text view. */
+let currentReport: ItemReport | undefined;
+/** The question box has text in it. A late item doesn't attach then. */
+let draftTyped = false;
 /** The conversation new questions continue; undefined until the first question of a thread. */
 let currentThreadId: string | undefined;
 let currentItemName: string | undefined;
@@ -69,6 +75,14 @@ const READ_MS = 5000;
 let readTimer: NodeJS.Timeout | undefined;
 let watchTimer: NodeJS.Timeout | undefined;
 let registeredHotkey = "";
+/** The panel fades out over this long, then the window goes fully transparent (it stays shown). */
+const CLOSE_MS = 100;
+let closeTimer: NodeJS.Timeout | undefined;
+/** Where the panel opened from, in panel coordinates, and which edge stays put when it grows. */
+let panelOrigin = { x: 0, y: 0 };
+let panelAnchor: "top" | "bottom" = "top";
+/** The panel may grow to this share of the screen's work area, then the conversation scrolls. */
+const MAX_HEIGHT_SHARE = 0.8;
 let busy = false;
 let panelVisible = false;
 /** Recording mode ends after this long without a hotkey press. The timer only ends the mode; it never reads anything. */
@@ -188,22 +202,37 @@ function panelOpen(): boolean {
 }
 
 /**
+ * Where the panel goes: on the opposite half of the screen from the cursor, so it doesn't cover the tooltip.
+ * `origin` is the point of the panel nearest where it comes from (the middle of its nearest edge, until the
+ * companion icon provides the real one). One small function, so the icon's placement can replace it.
+ */
+function placePanel(): { x: number; y: number; origin: { x: number; y: number } } {
+  const cursor = platform.cursor();
+  const area = screen.getDisplayNearestPoint(cursor).workArea;
+  const [width, height] = win!.getSize() as [number, number];
+  const onRight = cursor.x > area.x + area.width / 2;
+  const margin = Math.round(area.width * 0.04);
+  const x = onRight ? area.x + margin : area.x + area.width - width - margin;
+  const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
+  return { x: Math.round(x), y: Math.round(y), origin: { x: onRight ? width : 0, y: Math.round(height / 2) } };
+}
+
+/**
  * Open the panel. Without focus by default, so the game keeps focus, sound and its tooltip.
- * Placed on the opposite half of the screen from the cursor, so it doesn't cover the tooltip.
+ * The window is always shown; the page fades and scales it in from `panelOrigin`.
  */
 function showPanel(focus: boolean): void {
   if (!win) return;
   handingBack = false;
-  log("showPanel", { focus, wasOpen: panelVisible });
-  if (!panelVisible) {
-    const cursor = platform.cursor();
-    const area = screen.getDisplayNearestPoint(cursor).workArea;
-    const [width, height] = win.getSize() as [number, number];
-    const onRight = cursor.x > area.x + area.width / 2;
-    const margin = Math.round(area.width * 0.04);
-    const x = onRight ? area.x + margin : area.x + area.width - width - margin;
-    const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
-    win.setPosition(Math.round(x), Math.round(y));
+  const wasOpen = panelVisible;
+  log("showPanel", { focus, wasOpen });
+  if (closeTimer) clearTimeout(closeTimer);
+  closeTimer = undefined;
+  if (!wasOpen) {
+    const placed = placePanel();
+    win.setPosition(placed.x, placed.y);
+    panelOrigin = placed.origin;
+    panelAnchor = placed.origin.y > win.getSize()[1]! / 2 ? "bottom" : "top";
   }
   autoHide = new AutoHide(platform.cursor());
   panelVisible = true;
@@ -211,6 +240,7 @@ function showPanel(focus: boolean): void {
   win.setIgnoreMouseEvents(false);
   win.setOpacity(1);
   if (!win.isVisible()) platform.present(win);
+  if (!wasOpen) win.webContents.send("reveal", panelOrigin, panelAnchor);
   if (focus) {
     stopCursorWatch();
     platform.rememberGameWindow();
@@ -221,7 +251,10 @@ function showPanel(focus: boolean): void {
   }
 }
 
-/** Close the panel: invisible and click-through. Hands focus back to the game if the panel had it. */
+/**
+ * Close the panel. Clicks and focus go back to the game at once; the page fades out, and only then the window
+ * turns transparent. Opening again during the fade cancels that.
+ */
 function hidePanel(returnFocus = true): void {
   if (!win || !panelVisible) return;
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
@@ -229,8 +262,12 @@ function hidePanel(returnFocus = true): void {
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win);
-  win.setOpacity(0);
   win.setIgnoreMouseEvents(true);
+  win.webContents.send("conceal");
+  closeTimer = setTimeout(() => {
+    closeTimer = undefined;
+    if (!panelVisible) win?.setOpacity(0);
+  }, CLOSE_MS + 40);
   if (hadFocus && returnFocus) platform.focusGame();
 }
 
@@ -253,11 +290,16 @@ function stopCursorWatch(): void {
   watchTimer = undefined;
 }
 
+/** AI answers are available: a key, or in the app test the scripted model. */
+function aiOn(): boolean {
+  return aiConfigured() || (platform.simulated && testAiOn());
+}
+
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   if (summaryTimer) clearTimeout(summaryTimer);
   summaryTimer = undefined;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -285,45 +327,64 @@ function dropAnswer(): void {
   answerState = "none";
 }
 
-function showItem(text: string): void {
-  dropAnswer();
-  currentThreadId = undefined;
+function clearItem(): void {
+  currentItemText = undefined;
+  currentReport = undefined;
+  currentFacts = undefined;
   currentItemName = undefined;
+}
+
+/** The item under the cursor becomes the box's chip and the question's context. */
+function attachItem(text: string): void {
+  clearItem();
   currentItemText = text;
   void saveCapture(text);
   try {
     if (!index) throw new Error("Game data is still loading. Try again in a moment.");
     const report = analyzeItem(parseItem(text), index);
+    currentReport = report;
     currentFacts = summarizeReport(report);
     currentItemName = report.item.name ?? report.item.baseType;
-    sendState({ kind: "item", report, facts: currentFacts, profile: panelInfo(text) });
+    win?.webContents.send("chip", { name: currentItemName, rarity: report.item.rarity });
   } catch (err) {
-    log("showItemFailed", err instanceof Error ? err : { error: String(err) });
-    currentFacts = undefined;
-    sendState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
+    log("attachItemFailed", err instanceof Error ? err : { error: String(err) });
+    clearItem();
+    win?.webContents.send("chip", undefined, err instanceof Error ? err.message : String(err));
   }
+}
+
+/** A new, empty question box. Shown at once without focus, so the game can still receive the copy keypress. */
+function openFresh(): void {
+  dropAnswer();
+  currentThreadId = undefined;
+  clearItem();
+  draftTyped = false;
+  if (!panelVisible) win?.setSize(WIDTH, 140);
+  sendState({ kind: "ask" });
+  showPanel(false);
+}
+
+/** The box takes focus: from here on, typing goes into it. */
+function focusAsk(): void {
+  showPanel(true);
 }
 
 let pressId = 0;
 /** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
 let handingBack = false;
-/** The game answered the copy after we'd stopped waiting (a slow frame): swap "No item" for the item. */
+/** The game answered the copy after we'd stopped waiting (a slow frame): attach the item if nothing has been typed or asked. */
 function onLateItem(text: string, press: number): void {
-  const stillEmpty = press === pressId && !currentItemText && !currentThreadId && answerState === "none" && !isRecording();
+  const stillEmpty = press === pressId && !currentItemText && !currentThreadId && !draftTyped && answerState === "none" && !isRecording();
   log("lateCapture", { item: itemLabel(text) ?? null, used: stillEmpty });
   if (!stillEmpty || !panelOpen()) return;
-  showItem(text);
-  showPanel(false);
-  if (platform.panelFocused(win)) {
-    handingBack = true;
-    platform.focusGame();
-  }
+  attachItem(text);
 }
 
 /**
  * The app's one hotkey:
- * - over an item: show it (panel without focus)
- * - again on the same item, or over nothing: the question box, focused
+ * - closed: the question box opens at once (without focus, the game still has to receive the copy), then takes
+ *   focus when the copy is done. Over an item the box carries it as a chip.
+ * - an answer nobody read yet: the same press brings that conversation back instead
  * - while the panel has focus: close it
  */
 async function onHotkey(): Promise<void> {
@@ -348,29 +409,22 @@ async function onHotkey(): Promise<void> {
     }
     const started = Date.now();
     const press = ++pressId;
+    // What an unread answer shows depends on the item, so that case waits for the copy.
+    const reopen = !panelOpen() && answerState !== "none";
+    if (!reopen) openFresh();
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started });
     // Not worth waiting for: they only matter to the next question and the version notice.
     if (text) void Promise.all([refreshFromLog(), checkGameVersion()]);
-    const visible = panelOpen();
-    if (!visible && answerState !== "none" && (!text || text === currentItemText)) {
+    if (reopen && (!text || text === currentItemText)) {
       // The panel was closed before the player saw the answer: bring the conversation back.
       log("reopenAnswer", { answer: answerState });
       showPanel(true);
-    } else if (text && (!visible || text !== currentItemText)) {
-      showItem(text);
-      showPanel(false);
-    } else if (visible) {
-      showPanel(true);
-    } else {
-      dropAnswer();
-      currentThreadId = undefined;
-      currentItemName = undefined;
-      currentFacts = undefined;
-      currentItemText = undefined;
-      sendState({ kind: "empty" });
-      showPanel(true);
+      return;
     }
+    if (reopen) openFresh();
+    if (text) attachItem(text);
+    focusAsk();
   } catch (err) {
     log("hotkeyFailed", err instanceof Error ? err : { error: String(err) });
   } finally {
@@ -477,12 +531,63 @@ ipcMain.on("hide", () => hidePanel());
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * 0.85)));
+  const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * MAX_HEIGHT_SHARE)));
   const b = win.getBounds();
   if (Math.abs(b.height - h) < 2) return;
-  const y = Math.min(b.y, area.y + area.height - h - 8);
-  win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
+  // Grow away from the edge nearest the icon, and move only as far as needed to stay on screen.
+  const wanted = panelAnchor === "bottom" ? b.y + b.height - h : b.y;
+  const y = Math.min(Math.max(wanted, area.y + 8), area.y + area.height - h - 8);
+  win.setBounds({ x: b.x, y: Math.round(y), width: b.width, height: h });
 });
+ipcMain.on("removeItem", () => {
+  log("removeItem", { item: currentItemName ?? null });
+  clearItem();
+});
+ipcMain.on("draft", (_e, typed: boolean) => {
+  draftTyped = !!typed;
+});
+/** Comparisons of the item in the box with what the player saved in its slot(s); the same item is skipped. */
+function wornComparisons(): Array<{ slot: SlotId; entry: GearEntry }> {
+  const profile = getProfile();
+  if (!profile || !currentReport || !currentItemText) return [];
+  return equippedFor(profile, currentReport.item.itemClass).filter((e) => e.entry.raw !== currentItemText);
+}
+
+ipcMain.handle("peek", () => {
+  if (!currentReport || !currentItemText || !index) return null;
+  const blocks: ComponentData[] = [itemCard(currentReport, { withBest: true })];
+  for (const { slot, entry } of wornComparisons().slice(0, 2)) {
+    blocks.push(compareItems(currentReport, analyzeItem(entry.item, index), { a: "This", b: "Worn", slot: SLOT_LABELS[slot] }));
+  }
+  log("peek", { blocks: blocks.length });
+  return { blocks, profile: panelInfo(currentItemText), gameVersion: currentReport.gameVersion };
+});
+
+/** Reports for the refs a component may name: "hovered" or a gear slot id. */
+const refLookup: RefLookup = (ref) => {
+  if (ref === "hovered") return currentReport && { report: currentReport, label: "This" };
+  const slot = SLOTS.find((s) => s === ref);
+  const entry = slot && getProfile()?.gear[slot];
+  return entry && index && slot ? { report: analyzeItem(entry.item, index), label: SLOT_LABELS[slot] } : undefined;
+};
+
+/** The engine's comparison text for the model, so its verdict matches the component the player sees. */
+function comparisonFacts(): string | undefined {
+  if (!currentReport || !index) return undefined;
+  const parts = wornComparisons().slice(0, 2).map(({ slot, entry }) => compareFacts(compareItems(currentReport!, analyzeItem(entry.item, index!), { a: "This", b: "Worn", slot: SLOT_LABELS[slot] })));
+  return parts.length ? parts.join("\n\n") : undefined;
+}
+
+/** Data for each component marker in a finished answer. Anything unknown or unresolvable is dropped and logged. */
+function resolveComponents(answer: string): Record<string, ComponentData> {
+  const out: Record<string, ComponentData> = {};
+  for (const m of findMarkers(answer)) {
+    const data = resolveMarker(m.name, m.args, refLookup, (why) => log("componentDropped", { marker: m.key, why }));
+    if (data) out[m.key] = data;
+  }
+  return out;
+}
+
 ipcMain.on("focus", () => {
   stopCursorWatch();
   platform.rememberGameWindow();
@@ -557,7 +662,7 @@ ipcMain.on("ask", async (event, question: string) => {
   const id = askId;
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
-  const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string }) => {
+  const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
     if (id !== askId) return;
     if (payload.type === "start") answerState = "waiting";
     else if (payload.type === "done" || payload.type === "error") {
@@ -581,29 +686,34 @@ ipcMain.on("ask", async (event, question: string) => {
     if (!itemTerms.length && currentItemName) itemTerms = [currentItemName];
     const wiki = wikiContextFor(question, itemTerms);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
-    if (!aiConfigured()) {
+    if (!aiOn()) {
       if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
       // No AI key: show the best wiki excerpt itself.
       send({ type: "delta", text: wiki?.excerpt ?? "Nothing on the wiki matched that." });
       send({ type: "done" });
       return;
     }
-    const raw = await ask({
+    const options = {
       facts: currentFacts,
       history: contextTurns(getThread(threadId)),
       question,
       wiki: wiki?.text,
       character: characterSummary(),
+      comparison: comparisonFacts(),
+      slotIds: SLOTS.filter((s) => getProfile()?.gear[s]),
       compatNote: compatPromptNote(),
-      onText: (delta) => send({ type: "delta", text: delta }),
-      onLookup: (label) => send({ type: "lookup", text: label }),
-    });
+      onText: (delta: string) => send({ type: "delta", text: delta }),
+      onLookup: (label: string) => send({ type: "lookup", text: label }),
+    };
+    // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
+    const raw = platform.simulated && testAiOn() ? await scriptedAnswer(buildMessages(options), options.onText) : await ask(options);
     // The model names the pages it used on a last line; show them as links instead.
     const { text: answer, sources } = splitSources(raw);
-    send({ type: "final", text: answer });
+    const components = resolveComponents(answer);
+    send({ type: "final", text: answer, components });
     if (sources.length) send({ type: "sources", sources, attribution: WIKI_ATTRIBUTION });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
-    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now() });
+    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -626,9 +736,9 @@ ipcMain.handle("history:resume", (_e, id: string) => {
   if (!thread) return null;
   dropAnswer();
   currentThreadId = thread.id;
+  clearItem();
   currentFacts = thread.facts;
   currentItemName = thread.item;
-  currentItemText = undefined;
   return thread;
 });
 
@@ -636,12 +746,12 @@ ipcMain.handle("history:resume", (_e, id: string) => {
 async function runDemo(w: BrowserWindow): Promise<void> {
   const { RARE_SWORD_ADVANCED } = await import("../engine/item/fixtures");
   if (!index) return;
-  const report = analyzeItem(parseItem(RARE_SWORD_ADVANCED), index);
-  currentFacts = summarizeReport(report);
-  sendState({ kind: "item", report, facts: currentFacts });
+  sendState({ kind: "ask" });
+  attachItem(RARE_SWORD_ADVANCED);
   w.removeAllListeners("blur");
   w.center();
   w.showInactive();
+  w.webContents.send("reveal", { x: 0, y: 0 }, "top");
   await new Promise((r) => setTimeout(r, 800));
   const image = await w.webContents.capturePage();
   await mkdir(capturesDir, { recursive: true });
@@ -688,7 +798,7 @@ app.whenReady().then(async () => {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
-  if (platform.simulated) startTestControl(win, () => ({ open: panelOpen(), recording: isRecording() }));
+  if (platform.simulated) startTestControl(win, () => ({ open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity() }));
   else startAutoUpdate();
   log("started");
   if (process.argv.includes("--demo")) {

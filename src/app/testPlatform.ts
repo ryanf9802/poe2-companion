@@ -15,8 +15,29 @@ let slowGame = false;
 /** Which window the simulated player is typing into. */
 let active: "game" | "panel" | "other" = "game";
 let gameWindowKnown = false;
+/** Extra time the simulated game takes to answer the copy keypress. */
+let copyDelay = 0;
+// A scripted stand-in for the model, so the app test covers the whole ask path without a key or a network call.
+// It can only be switched on by a test command, and test commands only exist when POE2C_APP_TEST is set.
+let scriptedAi = false;
+const replies: string[] = [];
+let lastPrompt = "";
 let panel: BrowserWindow | undefined;
 let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
+
+export const testAiOn = (): boolean => scriptedAi;
+
+/** Stand-in for the model call: streams the next scripted reply (or "**OK.**") and remembers what it was told. */
+export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; content?: unknown }>, onText: (delta: string) => void): Promise<string> {
+  const last = messages[messages.length - 1];
+  lastPrompt = typeof last?.content === "string" ? last.content : JSON.stringify(last?.content);
+  const text = replies.shift() ?? "**OK.**";
+  for (let i = 0; i < text.length; i += 80) {
+    onText(text.slice(i, i + 80));
+    await new Promise((r) => setTimeout(r, 6));
+  }
+  return text;
+}
 
 /** Windows reports the panel losing focus a moment after the fact, not during the call that caused it. */
 function activate(next: typeof active): void {
@@ -39,7 +60,7 @@ export const testPlatform: Platform = {
   panelFocused: () => active === "panel",
   present: () => undefined,
   copyItem: async (onLate) => {
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 30 + copyDelay));
     if (slowGame && hovered) {
       const text = hovered;
       setTimeout(() => onLate?.(text), 150);
@@ -66,6 +87,23 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         cursor = { x: c.x ?? cursor.x, y: c.y ?? cursor.y };
         hovered = c.arg;
         return true;
+      case "copyDelay":
+        copyDelay = Number(c.arg ?? 0);
+        return true;
+      case "ai": // use the scripted model
+        scriptedAi = c.arg !== "off";
+        return true;
+      case "reply": // the next answer the scripted model gives
+        replies.push(c.arg ?? "");
+        return true;
+      case "prompt":
+        return lastPrompt;
+      case "chord": // a shortcut typed into the focused panel, e.g. "ctrl+h"
+        return js(`(() => { const parts = ${JSON.stringify(c.arg)}.split("+"); const key = parts.pop();
+          const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
+          (document.activeElement ?? document).dispatchEvent(ev); return ev.defaultPrevented; })()`);
+      case "scroll": // scroll the conversation to its top or bottom
+        return js(`(() => { const t = document.getElementById("thread"); if (!t) return false; t.scrollTop = ${JSON.stringify(c.arg)} === "top" ? 0 : t.scrollHeight; return true; })()`);
       case "slowGame":
         slowGame = c.arg === "on";
         return true;
@@ -97,6 +135,11 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           active,
           text: await js(`document.body.innerText.replace(/\\s+/g, " ").trim()`),
           contentHeight: await js("document.body.scrollHeight"),
+          ...((await js(`(() => { const r = document.getElementById("root"); const t = document.getElementById("thread"); const q = document.getElementById("question");
+            const qb = q && q.getBoundingClientRect(); const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
+            return { rootOpen: r.classList.contains("open"), rootOpacity: Number(cs.opacity), rootTransform: cs.transform,
+              thread: t ? { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight, scrollTop: t.scrollTop } : null,
+              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, moreHint: !!h && !h.hidden, ready: r.dataset.ready }; })()`)) as object),
           bounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,
         };
