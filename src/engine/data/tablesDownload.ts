@@ -2,6 +2,7 @@ import { writeFile, rename, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { UPSTREAM } from "./download";
 import type { GameTablesFile } from "./tables";
+import { downloadPobTree } from "./pobTree";
 import { buildGameTables, validateGameTables, type RawExport } from "./tablesBuild";
 
 // Downloads the parts of the repoe-fork/poe2 export the tables are built from (about 65 MB, 37 MB of it skills.json) and builds
@@ -32,7 +33,12 @@ export async function downloadRawExport(upstream = UPSTREAM): Promise<{ raw: Raw
     j<RawExport["mods"]>("mods.json"),
     fetch(`${upstream}/exported-version.txt`, { headers: { "User-Agent": USER_AGENT } }).then((r) => (r.ok ? r.text() : "unknown")),
   ]);
-  return { raw: { areas, gems, skills, keywords, augments, baseNames: bases, uniques, ascendancies, characters, passives: tree.passives, mods }, version: version.trim() };
+  // Effect text for passives from Path of Building's tree (decision 0022). Optional: without it the build uses the old wording.
+  const pob = await downloadPobTree(version.trim(), { "User-Agent": USER_AGENT });
+  return {
+    raw: { areas, gems, skills, keywords, augments, baseNames: bases, uniques, ascendancies, characters, passives: tree.passives, mods, pob: pob.tree ?? null, pobNote: pob.note },
+    version: version.trim(),
+  };
 }
 
 export async function downloadGameTables(upstream = UPSTREAM): Promise<GameTablesFile> {

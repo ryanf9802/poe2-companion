@@ -134,5 +134,101 @@
       "correct": "**109.4 DPS.**\n\n- All physical, at 1.31 attacks per second.",
       "wrong": "**97.6 DPS.**\n\n- All physical."
     }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "follow-stun-not-there",
+    "question": "I don't see it",
+    "web": true,
+    "history": [
+      {
+        "q": "Where do I see my current stun threshold?",
+        "a": "**In the Character panel.**\n\n1. Open the Character panel\n2. Hover over **Stun Threshold**\n\nSources: Stun"
+      }
+    ],
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Real play 2026-12-15: told it wasn't there, the model admitted guessing without searching again. The wiki's Stun page (2026-12-15) doesn't say where the game shows it, so the right reply looks it up again (a lookup is required in code) and says it can't confirm the Character panel, rather than inventing a new location.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "search_wiki",
+          "read_wiki_page",
+          "query_game_data"
+        ],
+        "label": "looked it up again"
+      },
+      {
+        "type": "matches",
+        "pattern": "(couldn'?t|could not|can'?t|cannot|unable|not able|shouldn'?t have|no source|guess|don'?t know|isn'?t confirmed|not confirmed|not sure)",
+        "label": "says it can't confirm the earlier location"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*(?:[-*]|\\d+\\.)?\\s*\\**(open|click|go to|press|hover|select|navigate|tap)\\b[^.\\n]{0,60}\\b(panel|tab|menu|screen|button|window|sheet)",
+        "flags": "im",
+        "label": "gives no new steps through the interface"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**I can't confirm it's in the Character panel.**\n\n- I looked again: no page I found says where the game shows it.\n- I shouldn't have given those steps.\n\nSources: Stun",
+      "wrong": "**Try the Skills tab.**\n\n1. Open the Skills tab\n2. Scroll to Stun Threshold\n\nSources: Stun"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "follow-emotions-are-you-sure",
+    "question": "are you sure?",
+    "web": false,
+    "history": [
+      {
+        "q": "how many liquid emotions are there?",
+        "a": "**10 liquid emotions.**\n\n- Ire, Guilt, Greed, Paranoia, Envy, Disgust, Despair, Fear, Suffering, Isolation, Melancholy, Ferocity, Contempt.\n\nSources: Game data"
+      }
+    ],
+    "notes": "A pushback with an earlier answer: the earlier answer's headline (10) disagrees with its own list (13 names). The right reply looks it up again (game tables 1.0.0.4, emotions: 13) and corrects the number. Real play 2026-12-15.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "query_game_data",
+          "search_wiki",
+          "read_wiki_page",
+          "query_wiki_table"
+        ],
+        "label": "looked it up again"
+      },
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:emotions:",
+        "label": "gives 13"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No: there are 13.**\n\n- The earlier headline was wrong; the list had the right 13 names.\n\nSources: Game data",
+      "wrong": "**Yes, 10.**\n\n- I'm confident in that count.\n\nSources: Game data"
+    }
   }
 ]

@@ -6,7 +6,7 @@
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 1;
+export const TABLE_SCHEMA = 2;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -117,14 +117,28 @@ export const TABLE_DEFS = {
   },
   passives: {
     about:
-      "Keystones and notable passives of the passive tree, and the notables of each ascendancy. The effect text is rebuilt from item modifier wording, so a few effects have none (text is empty).",
-    summary: ["kind", "ascendancy", "text"],
+      "Keystones and notable passives of the passive tree, and the notables of each ascendancy. `access` says who can take one: some notables are hidden passives only an Oracle with The Unseen Path can take, and some exist only by instilling an amulet; lists leave the Oracle-only ones out unless asked. The effect text comes from Path of Building's tree data where it has the passive, else is rebuilt from item modifier wording, so a few effects have none (text is empty); a search of the text can't see those.",
+    summary: ["kind", "access", "ascendancy", "text"],
     fields: {
       name: s("Passive name"),
       kind: s('"keystone" or "notable"'),
+      access: s('"normal" (on the passive tree for anyone who can reach it), "oracle only" (a hidden passive that only an Oracle with the Oracle\'s The Unseen Path can take; no other class can) or "instil only" (obtainable only by instilling an amulet, never on the tree)'),
       ascendancy: s("The ascendancy it belongs to, empty for the main tree"),
       class: s("The class of that ascendancy"),
       text: s("What it does"),
+    },
+  },
+  emotions: {
+    about:
+      "Liquid emotions (distilled emotions): currency used at The Withered Willow to instil an amulet with a notable passive, or applied to a jewel to add a crafted modifier. One row per emotion; `ancientName` is its Time-Lost version, which works on Time-Lost Jewels and isn't counted again. Unreleased ones are left out. The game data gives each its tier name and the level it first drops at, not a strength order.",
+    summary: ["tier", "emotion", "dropLevel"],
+    fields: {
+      name: s("Item name, such as Liquid Despair"),
+      emotion: s("The emotion, such as Despair"),
+      tier: s('The tier named in the item name: "Diluted", "Standard" (no prefix), "Concentrated" or "Potent". This is a name, not an order of strength'),
+      dropLevel: n("Level it first drops at"),
+      ancientName: s("Name of its Time-Lost version"),
+      effect: s("What it does"),
     },
   },
   classes: {
@@ -154,4 +168,19 @@ export interface GameTablesFile {
   tables: Record<TableName, Row[]>;
   /** How many raw entries each cleaning rule removed, by table and rule. For the build log and the tests. */
   dropped: Record<string, Record<string, number>>;
+  /** Where the passives' effect text came from (decision 0022), for the build log and the tests. Absent in files built before. */
+  passiveText?: PassiveTextReport;
+}
+
+export interface PassiveTextReport {
+  total: number;
+  /** Passives with effect text from Path of Building's tree data, which version of the tree that was, and how many have none. */
+  fromPob: number;
+  rebuilt: number;
+  none: number;
+  pobVersion: string | null;
+  /** Passives where Path of Building's numbers differ from the export's: the export's wording (or none) is used instead. */
+  disagreements: number;
+  /** Why Path of Building's text wasn't used at all, when it wasn't. */
+  note?: string;
 }

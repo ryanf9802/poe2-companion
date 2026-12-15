@@ -121,4 +121,4 @@ Building, testing and evals are in [docs/development.md](docs/development.md). R
 
 poe2c is not affiliated with or endorsed by Grinding Gear Games. Path of Exile is a trademark of Grinding Gear Games.
 
-Game data comes from community sources: the [repoe-fork/poe2](https://github.com/repoe-fork/poe2) export of the game's data files, [poe2wiki.net](https://www.poe2wiki.net) (text under CC BY-NC-SA 3.0), and Path of Building. Currency rates are from GGG's public exchange data.
+Game data comes from community sources: the [repoe-fork/poe2](https://github.com/repoe-fork/poe2) export of the game's data files, [poe2wiki.net](https://www.poe2wiki.net) (text under CC BY-NC-SA 3.0), and [Path of Building for PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (MIT licence, copyright (c) 2016 David Gowor), whose passive tree supplies the effect text of passives. The licence notice ships with the app in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The game's text and data belong to Grinding Gear Games. Currency rates are from GGG's public exchange data.

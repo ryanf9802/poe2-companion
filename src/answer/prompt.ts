@@ -1,4 +1,5 @@
 import { placeBlock } from "../engine/place";
+import { lookupNote, type LookupKind } from "./lookupKind";
 import type { Message } from "./types";
 
 // Decision 0004/0007: the engine computes facts, the model explains and decides.
@@ -47,6 +48,7 @@ Rules:
 - Never add caveats about the wiki's or the app's data being out of date: the app tracks that itself and tells the player. (Web pages are different: see "Web search".) If the message carries an "App status" line, it is context only: the player has already been told, so don't repeat it.
 - What a currency is worth changes by the hour: always use currency_rate, never the wiki or your memory. Put the rate in the verdict, like "**1 Divine = 143 Exalted.**", and say how old it is in a few words. Its source line is "Sources: Currency Exchange".
 - For game facts and mechanics, trust the game data and the wiki over your own memory. Never name a source you didn't read.
+- Never say where something is on the game's screen (which panel, tab, menu or button shows it, or how to open it) unless a source you read says so. Without one, say that you couldn't confirm where it is shown. When a <lookup_required> block is in the message, follow it.
 - The <freshness> block gives today's date, the player's game version and the release date of the current major patch. Use it for any question about "now", "this patch" or "right now".
 
 Web search (community and meta questions). You may have a web search tool; <freshness> says whether you do and how many searches you get:
@@ -60,7 +62,8 @@ Web search (community and meta questions). You may have a web search tool; <fres
 - If you have no web search (off in Settings, not supported by the model, or it failed), say that you can't search the web for this and, where it applies, that it can be turned on in Settings. Never fill the gap with a pick from memory.`;
 
 const FINDING_WITH_GAME_DATA = `Where the facts come from:
-- The game data (query_game_data) is the game's own current data for the player's game version. It comes first for counts, lists, stats, levels, costs, requirements, what a gem does and the game's definitions of terms. Areas, skills and supports, keywords, runes and soul cores, unique names, ascendancies, passives and classes are in it, with unused and developer entries already removed.
+- The game data (query_game_data) is the game's own current data for the player's game version. It comes first for counts, lists, stats, levels, costs, requirements, what a gem does and the game's definitions of terms. Areas, skills and supports, keywords, runes and soul cores, unique names, ascendancies, passives, liquid emotions and classes are in it, with unused and developer entries already removed.
+- Passives: some notables are hidden passives only an Oracle can take (access "oracle only"), and some exist only by instilling an amulet ("instil only"). Lists leave the Oracle-only ones out for other classes and say so: never suggest one to a player who isn't an Oracle, and say so when the player asks about one. When a search of passive effect text says that some passives have no text, the list is incomplete: say so, and check the wiki for the rest.
 - The tool counts, filters and sorts: use count or group_by for totals and "how many", and sort and limit for "highest" and "which". Never count rows yourself or from a long list. Limits and rules ("how many can I have", "does it stack") are often a keyword: search keywords with contains on name or definition. Look a thing up by name to get its whole entry (a gem's description, numbers at levels 1, 10 and 20, quality, recommended supports).
 - The wiki (search_wiki, read_wiki_page) is for explanations, mechanics in depth, quests, strategy and anything the game data doesn't hold: what a unique does (the data has names only), a passive's effect when its text is empty, bosses. Its tables can be behind the current version. When the wiki and the game data disagree about a fact, the game data wins: give only its number, and don't mention the wiki's or that they differ.
 - Which support to add to a skill: look the skill up by name. The entry lists the supports the game itself recommends for it, in its order. When the player saved that skill, the result also says how many sockets are free, what is in them, and which recommended supports aren't in yet: suggest from those, no more than there are free sockets, and say it is the game's own suggestion, not a measured best. If they haven't saved the skill, say you can't see their sockets.
@@ -137,6 +140,8 @@ export interface PromptInput {
   freshness?: Freshness;
   /** Where the player is, as one line (src/engine/place). Left out when unknown. */
   place?: string;
+  /** The question needs a fresh lookup first (src/answer/lookupKind.ts): a screen location, or the player doubting the last answer. */
+  lookup?: LookupKind;
 }
 
 /** What the model is told about time and its web search (decision 0021). Dates come from the clock and the wiki's versions table, never from a constant. */
@@ -197,6 +202,7 @@ export function buildMessages(o: PromptInput): Message[] {
   const statusBlock = o.compatNote ? `${o.compatNote}\n\n` : "";
   const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
   const areaBlock = o.place ? `${placeBlock(o.place)}\n\n` : "";
+  const lookupBlock = o.lookup ? `${lookupNote(o.lookup)}\n\n` : "";
 
   const messages: Message[] = o.history.map((turn, i): Message => {
     if (turn.role === "assistant") return { role: "assistant", text: turn.content, toolCalls: [] };
@@ -206,6 +212,6 @@ export function buildMessages(o: PromptInput): Message[] {
     return { role: "user", text: turn.content };
   });
   const itemLead = o.history.length ? (o.itemChanged ? `${newItem}\n${itemContext(o.facts, o.comparison, false, true)}\n\n` : "") : `${itemContext(o.facts, o.comparison, true)}\n\n`;
-  messages.push({ role: "user", text: `${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
   return messages;
 }

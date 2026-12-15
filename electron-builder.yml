@@ -35,6 +35,8 @@ extraResources:
       - game-tables.json
       - wiki-index.json
       - patch-notes.json
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 
 electronLanguages: [en-US]
 

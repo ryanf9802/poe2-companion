@@ -39,8 +39,8 @@ function untiered(key: string): string | undefined {
 
 // ---------------------------------------------------------------- query input
 
-export type Op = "equals" | "contains" | "atLeast" | "atMost" | "isTrue";
-export const OPS: readonly Op[] = ["equals", "contains", "atLeast", "atMost", "isTrue"];
+export type Op = "equals" | "contains" | "atLeast" | "atMost" | "isTrue" | "isEmpty" | "hasValue";
+export const OPS: readonly Op[] = ["equals", "contains", "atLeast", "atMost", "isTrue", "isEmpty", "hasValue"];
 
 export interface Condition {
   field: string;
@@ -73,6 +73,8 @@ export interface SavedSkill {
 export interface QueryContext {
   /** The player's saved skill of this name, if they have one. */
   savedSkill?: (name: string) => SavedSkill | undefined;
+  /** What the player's class is called: the class and ascendancy names the game log gave (it may give only one of them). */
+  playerClasses?: string[];
 }
 
 export const DEFAULT_LIMIT = 25;
@@ -91,13 +93,25 @@ function cellText(v: Cell | undefined, cap = CELL_CAP): string {
   return text.length > cap ? `${text.slice(0, cap).replace(/\s+\S*$/, "")}... (cut)` : text;
 }
 
+/** What each non-normal access of a passive says, in words a reader can't take for the normal tree (decision 0022). */
+const ACCESS_TEXT: Record<string, string> = {
+  "oracle only": "ORACLE ONLY (a hidden passive: only an Oracle with The Unseen Path can take it; no other class can)",
+  "instil only": "INSTIL ONLY (not on the passive tree: obtainable only by instilling an amulet with a liquid emotion)",
+};
+const ACCESS_SHORT: Record<string, string> = { "oracle only": "ORACLE ONLY (hidden, Oracle's Unseen Path)", "instil only": "INSTIL ONLY (amulet instilling, not on the tree)" };
+
+function show(table: TableName, field: string, v: Cell | undefined, cap: number): string {
+  if (table === "passives" && field === "access" && typeof v === "string" && ACCESS_SHORT[v]) return ACCESS_SHORT[v]!;
+  return cellText(v, cap);
+}
+
 /** Every filled field of a row, one per line. */
 export function fullEntry(table: TableName, row: Row): string {
   const out: string[] = [`${row.name} (${table})`];
   for (const key of Object.keys(TABLE_DEFS[table].fields)) {
     if (key === "name" || isEmpty(row[key])) continue;
     const v = row[key]!;
-    out.push(`${key}: ${Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
+    out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
   }
   return out.join("\n");
 }
@@ -106,6 +120,10 @@ function describeCondition(c: Condition): string {
   switch (c.op) {
     case "isTrue":
       return `${c.field} is true`;
+    case "isEmpty":
+      return `${c.field} is empty`;
+    case "hasValue":
+      return `${c.field} has a value`;
     case "equals":
       return `${c.field} = ${String(c.value)}`;
     case "contains":
@@ -136,9 +154,9 @@ export class GameTables {
   constructor(file: GameTablesFile) {
     this.gameVersion = file.gameVersion;
     this.builtAt = file.builtAt;
-    this.tables = file.tables;
+    this.tables = Object.fromEntries(TABLE_NAMES.map((t) => [t, file.tables[t] ?? []])) as Record<TableName, Row[]>;
     for (const table of TABLE_NAMES) {
-      for (const row of file.tables[table] ?? []) {
+      for (const row of this.tables[table]) {
         const key = nameKey(String(row.name));
         if (!key) continue;
         const entry: Entry = { table, row };
@@ -223,7 +241,8 @@ export class GameTables {
     if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name), ctx);
     const def = TABLE_DEFS[table];
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
-    const matched = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const all = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx) : { matched: all, notes: [] as string[] };
     const filterText = conditions.length ? ` where ${conditions.map(describeCondition).join(" and ")}` : "";
     const head = `${this.header()} - ${table}${filterText}`;
 
@@ -238,9 +257,9 @@ export class GameTables {
       const numeric = def.fields[field as keyof typeof def.fields].type === "number";
       const sorted = [...groups].sort(([a, x], [b, y]) => (numeric ? Number(a) - Number(b) || a.localeCompare(b) : y - x || a.localeCompare(b)));
       const shown = sorted.slice(0, MAX_LIMIT);
-      return `${head}, counted by ${field}: ${matched.length} rows in ${sorted.length} groups\n${shown.map(([k, n]) => `${k}: ${n}`).join("\n")}${sorted.length > shown.length ? `\n(${sorted.length - shown.length} more groups not shown)` : ""}`;
+      return `${head}, counted by ${field}: ${matched.length} rows in ${sorted.length} groups\n${shown.map(([k, n]) => `${k}: ${n}`).join("\n")}${sorted.length > shown.length ? `\n(${sorted.length - shown.length} more groups not shown)` : ""}${notes.map((n) => `\n${n}`).join("")}`;
     }
-    if (input.count) return `${head}: ${matched.length} rows (of ${this.tables[table].length} in the table)`;
+    if (input.count) return `${head}: ${matched.length} rows (of ${this.tables[table].length} in the table)${notes.map((n) => `\n${n}`).join("")}`;
 
     const fields = input.fields?.length ? input.fields.map((f) => this.checkField(table, f)) : ["name", ...def.summary];
     const explicit = !!input.fields?.length;
@@ -263,7 +282,7 @@ export class GameTables {
     let used = 0;
     let shown = 0;
     for (const row of sorted.slice(0, limit)) {
-      const line = fields.map((f) => cellText(row[f], explicit ? 600 : 120)).join(" | ");
+      const line = fields.map((f) => show(table, f, row[f], explicit ? 600 : 120)).join(" | ");
       if (used + line.length > MAX_CHARS && shown > 0) break;
       lines.push(line);
       used += line.length + 1;
@@ -275,7 +294,37 @@ export class GameTables {
       fields.join(" | "),
       ...lines,
       ...(shown < matched.length ? ["(There are more rows. Add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.)"] : []),
+      ...notes,
     ].join("\n");
+  }
+
+  /**
+   * Passive lists (decision 0022): Oracle-only passives are left out unless the question is about them (a filter on `access`) or
+   * the player is an Oracle, and the result says how many were left out and why. A filter on `text` can't see passives that have
+   * no effect text, and the result says how many those are.
+   */
+  private passiveScope(all: Row[], conditions: Condition[], ctx: QueryContext): { matched: Row[]; notes: string[] } {
+    const notes: string[] = [];
+    const asked = conditions.some((c) => c.field === "access");
+    const isOracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
+    let matched = all;
+    if (!asked && !isOracle) {
+      matched = all.filter((r) => r.access !== "oracle only");
+      const left = all.length - matched.length;
+      if (left > 0) {
+        notes.push(
+          `Left out: ${left} Oracle-only passive${left === 1 ? "" : "s"} that match${left === 1 ? "es" : ""} (hidden passives only an Oracle with The Unseen Path can take, so they aren't options for ${ctx.playerClasses?.length ? `this ${ctx.playerClasses.join("/")}` : "a player whose class isn't known to be Oracle"}). To see them, filter access equals "oracle only".`,
+        );
+      }
+    }
+    if (conditions.some((c) => c.field === "text")) {
+      const scope = this.tables.passives.filter((row) => conditions.filter((c) => c.field !== "text").every((c) => this.matches("passives", row, c)) && (asked || isOracle || row.access !== "oracle only"));
+      const blank = scope.filter((r) => isEmpty(r.text)).length;
+      if (blank > 0) {
+        notes.push(`Incomplete: ${blank} of the ${scope.length} passives in scope have no effect text in the game data, so this text search couldn't match them. The list may be missing passives; the wiki's passive_skills table has their text.`);
+      }
+    }
+    return { matched, notes };
   }
 
   private lookup(table: TableName, name: string, ctx: QueryContext): string {
@@ -357,6 +406,9 @@ export class GameTables {
     if (!op) throw new Error(`Unknown op "${String(c.op)}". Ops: ${OPS.join(", ")}.`);
     const field = this.checkField(table, c.field);
     const def: FieldDef = (TABLE_DEFS[table].fields as Record<string, FieldDef>)[field]!;
+    if (op === "isEmpty" || op === "hasValue") return { field, op };
+    // "equals" with nothing (a model's way of asking for "no ascendancy") means the field is empty.
+    if (op === "equals" && (c.value === undefined || c.value === null || c.value === "") && def.type !== "boolean" && def.type !== "number") return { field, op: "isEmpty" };
     if (op === "isTrue") {
       if (def.type !== "boolean") throw new Error(`isTrue needs a yes/no field, and ${field} is ${def.type}. Use equals or contains.`);
       return { field, op };
@@ -375,6 +427,10 @@ export class GameTables {
     switch (c.op) {
       case "isTrue":
         return v === true;
+      case "isEmpty":
+        return isEmpty(v);
+      case "hasValue":
+        return !isEmpty(v);
       case "atLeast":
         return typeof v === "number" && v >= Number(c.value);
       case "atMost":
@@ -498,8 +554,10 @@ export function compactEntry(table: TableName, row: Row): string {
       return `- ${name} (game keyword): ${clip(String(row.definition), 420)}`;
     case "uniques":
       return `- ${name} (unique ${String(row.class)}; the game data has no mods for uniques)`;
+    case "emotions":
+      return `- ${name} (liquid emotion, ${row.tier} tier, drops from level ${row.dropLevel ?? "?"}${row.ancientName ? `; Time-Lost version: ${row.ancientName}` : ""}): ${clip(String(row.effect ?? ""), 200)}`;
     case "passives":
-      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
+      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "instil only" ? ", INSTIL ONLY: not on the tree, obtained by instilling an amulet" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
     case "ascendancies":
       return `- ${name} (${row.class} ascendancy; notables: ${clip(list(row.notables), 260)})`;
     case "classes":
