@@ -7,7 +7,7 @@ import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
-import type { MarketCardData } from "../engine/market";
+import { isPriceQuestion, priceAnswer, type MarketCardData } from "../engine/market";
 import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
 import { webSearchRequest } from "../answer/webSearchConfig";
@@ -206,11 +206,43 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, status: "skipped", reason, sources: [], components: [], lookups: [], rounds: 0, usage: NO_USAGE, cost: null, ms: 0, checks: [], passed: null,
   });
 
+  async function instantAttempt(c: EvalCase, m: ModelInfo, run: number): Promise<Attempt> {
+    const started = Date.now();
+    const ctx = contextOf(c);
+    const cards = new Map<string, MarketCardData>();
+    const tools = runnerFor(ctx, cards);
+    const r = ctx.report ? priceAnswer(ctx.report) : undefined;
+    let text = r?.text ?? "**There is no item to price check.**";
+    if (r?.currency) text = `**${await rateText(r.currency.name, r.currency.amount)}**`;
+    const components = r?.components ?? {};
+    const subject: Subject = { text, sources: [], components, lookups: [{ name: "price_check", input: {}, ms: 0, chars: text.length, output: text }], wikiText: "" };
+    const checks = await runChecks(c, subject, {
+      today,
+      patchDate: cfg.env.patch?.date,
+      engine: {
+        context: ctx,
+        tables: cfg.env.tables,
+        gameVersion: cfg.env.gameVersion,
+        wikiVersion: cfg.env.wikiVersion,
+        rate: async (have, want) => rateFrom(await tools({ id: "eval", name: "currency_rate", input: { have, want } })),
+      },
+      judge: cfg.judge ? (rubric, s) => cfg.judge!.grade(c.question, rubric, s) : undefined,
+    });
+    const scored = checks.filter((k) => k.scored);
+    return {
+      caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, status: "done", reason: "no model: the engine's price check", answer: text, sources: [], components: Object.keys(components),
+      lookups: [{ name: "price_check", input: {}, ms: 0, chars: text.length }], rounds: 0, stop: "instant", usage: NO_USAGE, cost: 0, ms: Date.now() - started, checks,
+      passed: scored.length ? scored.every((k) => k.ok === true) : null,
+    };
+  }
+
   async function attempt(c: EvalCase, m: ModelInfo, run: number): Promise<Attempt> {
     if (!cfg.ignoreVersion && !versionFits(c.gameVersion, cfg.env.gameVersion)) {
       return skipped(c, m, run, `written for game version ${c.gameVersion}, data is ${cfg.env.gameVersion}`);
     }
     if (refused.has(m.id)) return skipped(c, m, run, "the provider refused the key");
+    // A question that is only a price question is answered by the engine, as in the app: no model, no cost.
+    if (c.item && isPriceQuestion(c.question)) return instantAttempt(c, m, run);
     const web = usesWeb(c, cfg.web ?? "auto") && m.capabilities.webSearch;
     const budgetKey = `${m.id}${web ? ":web" : ""}`;
     const estimate = budget.tryStart(budgetKey, cfg.estimate(m, web));

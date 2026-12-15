@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeItem } from "../analyze";
 import { parseItem } from "../item/parse";
-import { priceCheck, priceHeadline, type PriceCheck } from "./pricecheck";
+import { isPriceQuestion, priceAnswer, priceCheck, priceHeadline, withoutValueJudgements, type PriceCheck } from "./pricecheck";
 import { PRICE_BOW, PRICE_CURRENCY, PRICE_GEM, PRICE_HELM, PRICE_MAGIC, PRICE_NORMAL, PRICE_UNIQUE, priceIndex } from "./pricefixtures";
 import type { MarketCardData } from "./types";
 
@@ -92,7 +92,7 @@ describe("price check of a unique", () => {
   it("without ranges (a plain copy) it is the name alone, and says how to get more", () => {
     const plain = card(PRICE_UNIQUE.replace(/\(\d+-\d+\)/g, "").replace(/\{ Unique Modifier \}\n/g, ""));
     expect(plain.rows).toEqual([]);
-    expect(plain.notes.join(" ")).toMatch(/Ctrl\+Alt\+C/);
+    expect(plain.notes.join(" ")).toMatch(/This copy showed no roll ranges, so only the name is searched\./);
   });
 });
 
@@ -111,5 +111,52 @@ describe("what can't be price checked this way", () => {
   it("says plainly when the base isn't in the data", () => {
     const r = check(PRICE_HELM.replace("Iron Hat", "Mystery Hat").replace("Item Class: Helmets", "Item Class: Helmets"));
     expect(r).toMatchObject({ message: expect.stringMatching(/isn't in the game data/) });
+  });
+});
+
+describe("isPriceQuestion", () => {
+  it("accepts a question that is only a price question", () => {
+    for (const q of ["price check", "Price check?", "price check this", "pc", "PC!", "price this", "what's this worth", "Whats this worth?", "what\u2019s this worth", "how much is this", "how much is this worth?", "is this worth anything", "what can I sell this for?", "price check please"]) {
+      expect(isPriceQuestion(q), q).toBe(true);
+    }
+  });
+
+  it("sends everything else to the model", () => {
+    for (const q of ["is this worth equipping", "how much dps is this", "what's this worth for my build", "price check and is it better than mine", "is this better than mine", "how much is this worth to me in dps", "what is a price check", "pc build", ""]) {
+      expect(isPriceQuestion(q), q).toBe(false);
+    }
+  });
+});
+
+describe("priceAnswer", () => {
+  it("is the headline and the card's marker, or a plain sentence, or the currency to look up", () => {
+    const rare = priceAnswer(analyzeItem(parseItem(PRICE_HELM), priceIndex));
+    expect(rare.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
+    expect(Object.keys(rare.components)).toEqual(["market:p1"]);
+    expect(priceAnswer(analyzeItem(parseItem(PRICE_MAGIC), priceIndex)).text).toMatch(/^\*\*A magic item has too few modifiers to search on/);
+    expect(priceAnswer(analyzeItem(parseItem(PRICE_CURRENCY), priceIndex)).currency).toEqual({ name: "Divine Orb", amount: 3 });
+  });
+
+  it("says nothing about what an item is worth", () => {
+    for (const t of [PRICE_MAGIC, PRICE_NORMAL, PRICE_GEM, PRICE_HELM, PRICE_BOW, PRICE_UNIQUE]) {
+      const a = priceAnswer(analyzeItem(parseItem(t), priceIndex));
+      const c = Object.values(a.components)[0];
+      expect(`${a.text} ${JSON.stringify(c ?? {})}`).not.toMatch(/worth|cheap|expensive|price|value/i);
+    }
+  });
+});
+
+describe("withoutValueJudgements", () => {
+  const fallback = "Start with maximum Life.";
+  it("removes sentences that judge worth or say what moves the price, and keeps the rest", () => {
+    const text = "**Low-value helm.**\n\n[[market:p1]]\n\n- Life is the stat that matters. It raises the resale value.\n- Accuracy is filler.\n- Not worth much, honestly; cold resistance is a low tier.";
+    expect(withoutValueJudgements(text, fallback)).toBe("**Start with maximum Life.**\n\n[[market:p1]]\n\n- Life is the stat that matters.\n- Accuracy is filler.\n- cold resistance is a low tier.");
+  });
+
+  it("never leaves an empty answer, and leaves a clean one alone", () => {
+    expect(withoutValueJudgements("**Vendor trash.**", fallback)).toBe("**Start with maximum Life.**");
+    expect(withoutValueJudgements("**Cheap.**\n\n[[market:p1]]", fallback)).toBe("**Start with maximum Life.**\n\n[[market:p1]]");
+    const clean = "**Life and fire resistance matter most.**\n\n[[market:p1]]\n\nIt is worth searching on both.";
+    expect(withoutValueJudgements(clean, fallback)).toBe(clean);
   });
 });

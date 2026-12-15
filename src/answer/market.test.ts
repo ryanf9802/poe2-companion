@@ -103,6 +103,21 @@ describe("the price_check tool", () => {
     expect(await runPriceCheck(pb(PRICE_CURRENCY), async (n, a) => `${a} ${n} = 140 Exalted Orb`)).toContain("3 Divine Orb = 140 Exalted Orb");
   });
 
+  it("leaves out judgements of worth after a price check, but not an exchange rate", async () => {
+    const say = (text: string, item: string, rate?: boolean) => {
+      const b = pb(item);
+      const provider = new ScriptedProvider((r) => (r.messages.at(-1)!.role !== "tool" ? { toolCalls: [{ name: rate ? "currency_rate" : "price_check", input: rate ? { have: "Divine Orb", want: "Exalted Orb" } : {} }] } : { text }));
+      const run = makeToolRunner({ wiki: undefined as never, rates: { rate: async () => ({}) } as never, market: b });
+      return answer({ provider, run: rate ? async () => "3 Divine Orb = 420 Exalted Orb" : run, tools: toolsFor(false, true), marketCards: b.cards, history: [], question: "q" });
+    };
+    const r = await say("**Low-value helm. Not worth much.**\n\n[[market:p1]]", PRICE_HELM);
+    expect(r.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
+    const m = await say("**Cheap.**", PRICE_MAGIC);
+    expect(m.text).toMatch(/^\*\*A magic item has too few modifiers to search on/);
+    const c = await say("**3 Divine is worth about 420 Exalted.**", PRICE_CURRENCY, true);
+    expect(c.text).toBe("**3 Divine is worth about 420 Exalted.**");
+  });
+
   it("works end to end through the answer pipeline", async () => {
     const b = pb(PRICE_UNIQUE);
     const provider = new ScriptedProvider((r) => (r.messages.at(-1)!.role !== "tool" ? { toolCalls: [{ name: "price_check", input: {} }] } : { text: "**Movement speed is what makes it.**\n\n[[market:p1]]" }));

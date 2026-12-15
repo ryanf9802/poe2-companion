@@ -21,6 +21,8 @@ import { caseRows, kindOf, renderMarkdown } from "./report";
 import { Budget, runEvals, type Attempt, type EvalRun, type RunConfig } from "./runner";
 import { splitSources } from "../engine/wiki/lookup";
 import { Tape, tapeKey } from "./tape";
+import { PRICE_HELM, priceIndex } from "../engine/market/pricefixtures";
+import { NO_USAGE } from "../answer/types";
 import type { CheckSpec, EvalCase } from "./types";
 
 const index = new GameDataIndex(mini as GameData);
@@ -416,6 +418,19 @@ const runConfig = (over: Partial<RunConfig> = {}): RunConfig => ({
   tape: new Tape("live", "unused"),
   estimate: () => 0.01,
   ...over,
+});
+
+describe("price questions are answered by the engine", () => {
+  it("with no model call and no cost, and the checks see the card", async () => {
+    const c = base({ id: "p", category: "item", question: "what's this worth?", item: PRICE_HELM, checks: [{ type: "marketCard", slot: "Helmet" }, { type: "toolUsed", any: ["price_check"] }] });
+    const provider = { id: "anthropic" as const, chat: async () => { throw new Error("the model must not be called"); } };
+    const run = await runEvals(runConfig({ cases: [c], makeProvider: () => provider as never, ignoreVersion: true, env: { index: priceIndex, tools: async () => "", gameVersion: "1.0.0.4" } }));
+    expect(run.attempts[0]).toMatchObject({ status: "done", cost: 0, rounds: 0, passed: true });
+    expect(run.attempts[0]!.usage).toEqual(NO_USAGE);
+    const other = base({ id: "q", question: "what's this worth for my build?", item: "fixture:RARE_HELM" });
+    const sent = await runEvals(runConfig({ cases: [other], ignoreVersion: true }));
+    expect(sent.attempts[0]!.rounds).toBeGreaterThan(0);
+  });
 });
 
 describe("web search checks", () => {

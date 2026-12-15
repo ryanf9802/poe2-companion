@@ -202,7 +202,7 @@ export async function runPriceCheck(backend: MarketBackend, currency?: (name: st
   if (!report) throw new Error("The player isn't hovering an item, so there is nothing to price check.");
   const r = priceCheck(report);
   if ("message" in r) return priceMessageFacts(r.message);
-  if ("currency" in r) return priceMessageFacts(currency ? await currency(r.currency.name, r.currency.amount) : "Currency isn't checked this way: use currency_rate.");
+  if ("currency" in r) return priceMessageFacts(`Currency, no modifiers. ${currency ? await currency(r.currency.name, r.currency.amount) : "Use currency_rate for its rate."}`);
   const id = `p${backend.cards.size + 1}`;
   backend.cards.set(id, r.card);
   return priceFacts(r.card, id);

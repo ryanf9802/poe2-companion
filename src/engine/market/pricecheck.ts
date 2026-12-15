@@ -77,7 +77,7 @@ function linesOf(r: ModReport): Line[] {
     const tier = match?.tier ?? 0;
     const tierCount = match?.tierCount ?? 0;
     const single = slots.length === 1;
-    // A unique has no tiers: the copy's own range, when it showed one (Ctrl+Alt+C).
+    // A unique has no tiers: the copy's own range, when it showed one.
     const copyRange = i === 0 && single ? m.ranges[0] : undefined;
     const range: [number, number] | undefined = single ? (defSlots.length === 1 ? defSlots[0] : copyRange ?? undefined) : undefined;
     return {
@@ -128,14 +128,14 @@ const label = (item: ItemReport["item"]): string => item.name ?? item.baseType;
 export function priceCheck(report: ItemReport): PriceCheck {
   const item = report.item;
   const name = label(item);
-  if (item.rarity === "Gem") return { message: "Gems aren't priced by modifiers. Search the Market for the gem's name and set its level and quality." };
+  if (item.rarity === "Gem") return { message: "Gems aren't searched by modifiers. Search the Market for the gem's name and set its level and quality." };
   if (/currency/i.test(item.rarity) || /Stackable Currency/i.test(item.itemClass)) {
     const stack = Number(/^\d+/.exec(item.properties["Stack Size"] ?? "")?.[0] ?? 1);
     return { currency: { name: item.name ?? item.baseType, amount: stack > 0 ? stack : 1 } };
   }
   if (item.unidentified) return { message: "Unidentified: its modifiers aren't known yet, so there is nothing to search by. Identify it first." };
-  if (item.rarity === "Normal") return { message: "A normal item has no modifiers. Search by its base type only if the base itself is rare or high level." };
-  if (item.rarity === "Magic") return { message: "A magic item has too few modifiers to search on. Only its base type and one or two modifiers tell it apart, and that is rarely worth a search." };
+  if (item.rarity === "Normal") return { message: "A normal item has no modifiers, so there is nothing to search by except its base type." };
+  if (item.rarity === "Magic") return { message: "A magic item has too few modifiers to search on: only its base type can be searched." };
 
   const notes: string[] = [];
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
@@ -232,7 +232,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
 
 type CardBase = Pick<MarketCardData, "type" | "name" | "gameVersion" | "notes" | "loosen">;
 
-/** A unique is searched by name. Only a roll that is well up its range, with its range known (Ctrl+Alt+C), is worth a filter. */
+/** A unique is searched by name. Only a roll that is well up its range, with its range known, is worth a filter. */
 function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceCheck {
   const item = report.item;
   const rows: MarketRow[] = [];
@@ -262,7 +262,7 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
     rows.push({ text: r.text, min, need: "must", current: r.value, basis: "item", top: r.range[1], tier: 0, tierCount: 0, range: r.range });
   }
   for (const r of rolls) if (!good.includes(r)) leftOut.push(`${r.text} (rolled ${r.value} of ${r.range[0]}\u2013${r.range[1]}, not high enough to matter)`);
-  if (!rolls.length && !item.advanced) base.notes.push("Copy it with Ctrl+Alt+C to see each roll's range: then the best rolls can be added as filters.");
+  if (!rolls.length && !item.advanced) base.notes.push("This copy showed no roll ranges, so only the name is searched.");
   const loosen = rows.length ? [`Drop "${rows[rows.length - 1]!.text}"`] : [];
   return {
     card: {
@@ -309,4 +309,81 @@ export function priceHeadline(c: MarketCardData): string {
   const starts = c.rows.filter((r) => r.need === "must").map((r) => r.text.replace(/[+#%]/g, "").replace(/\s+/g, " ").trim().replace(/^to /i, ""));
   if (!starts.length) return "Nothing stands out to search on.";
   return `Start with ${starts.join(" and ")}.`;
+}
+
+// ---------- the question that is only a price check ----------
+
+const PRICE_QUESTIONS: RegExp[] = [
+  /^(please )?(price ?check|pc)( (this|it|that))?( please)?$/,
+  /^price (this|it|that)( please)?$/,
+  /^(what'?s|what is|whats) (this|it|that) worth$/,
+  /^how much is (this|it|that)( worth)?$/,
+  /^is (this|it|that) worth anything$/,
+  /^what can i sell (this|it|that) for$/,
+];
+
+/**
+ * Is the whole question just a price check ("price check?", "what's this worth")? Strict on purpose: anything more
+ * ("is this worth equipping", "what's this worth for my build", "price check and is it better than mine") goes to the model.
+ */
+export function isPriceQuestion(question: string): boolean {
+  const q = question
+    .toLowerCase()
+    .replace(/[\u2019`]/g, "'")
+    .replace(/[?!.,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return PRICE_QUESTIONS.some((re) => re.test(q));
+}
+
+export interface InstantPrice {
+  /** The bold headline and, with a card, its marker. */
+  text: string;
+  components: Record<string, MarketCardData>;
+  /** Currency: no card; the caller looks up the rate for the stack. */
+  currency?: { name: string; amount: number };
+}
+
+/** The whole answer to a price question, from the engine alone: what the Price check button shows. */
+export function priceAnswer(report: ItemReport): InstantPrice {
+  const r = priceCheck(report);
+  if ("card" in r) return { text: `**${priceHeadline(r.card)}**\n\n[[market:p1]]`, components: { "market:p1": r.card } };
+  if ("currency" in r) return { text: "", components: {}, currency: r.currency };
+  return { text: `**${r.message}**`, components: {} };
+}
+
+// ---------- no value judgements ----------
+
+const JUDGEMENT = new RegExp(
+  [
+    "\\b(?:worthless|low[- ]value|high[- ]value|vendor trash|trash|junk|cheap|cheaper|expensive|pricey|overpriced)\\b",
+    "\\bworth (?:very |that |too )?(?:little|nothing|much|a lot|a fortune|more|less|anything)\\b",
+    "\\b(?:raises?|lowers?|cuts?|reduces?|drops?|boosts?|hurts?|increases?|decreases?|drives?|drive|adds? to|improves?|kills?|tanks?) (?:its |the |this item's |an item's )?(?:price|resale|value|worth)\\b",
+    "\\b(?:price|resale value|resale price)\\b",
+  ].join("|"),
+  "i",
+);
+
+/**
+ * The price check card says what to search for; the app knows no prices, so a sentence that judges what the item is worth,
+ * or says what raises or cuts its price, is removed, the way withoutFilterAdvice removes advice about result counts.
+ * Never leaves an empty answer: with nothing left but markers, the engine's headline is put in front.
+ */
+export function withoutValueJudgements(text: string, fallback: string): string {
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s*\[\[/.test(line) || !JUDGEMENT.test(line)) {
+      out.push(line);
+      continue;
+    }
+    const [, bullet = "", rest = ""] = /^(\s*(?:[-*]|\d+\.)\s+)?(.*)$/.exec(line) ?? [];
+    const kept = rest.split(/(?<=[.!?]\**)\s+|;\s+/).filter((x) => x && !JUDGEMENT.test(x)).join(" ");
+    if (kept) out.push(bullet + kept);
+  }
+  const cleaned = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const prose = cleaned.split("\n").filter((l) => l.trim() && !/^\s*\[\[/.test(l));
+  // The verdict line went, or everything did: the engine's headline takes its place.
+  const first = (t: string): string => t.split("\n").find((l) => l.trim())?.trim() ?? "";
+  const lostVerdict = first(text).startsWith("**") && !first(cleaned).startsWith("**");
+  return prose.length && !lostVerdict ? cleaned : `**${fallback.replace(/^\*\*|\*\*$/g, "")}**${cleaned ? `\n\n${cleaned}` : ""}`;
 }

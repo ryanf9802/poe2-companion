@@ -344,15 +344,25 @@ async function priceCheckChecks(): Promise<void> {
   await send("escape");
   await sleep(300);
 
-  console.log("\nPrice check through the model");
+  console.log("\nPrice check as a question");
   await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
-  l = await askScripted("what's this worth", `@price {}\n**Life and fire resistance are what count.**\n\n[[market:p1]]`, 600);
-  check("'what's this worth' with an item gives the same card, with the model's one line", /Life and fire resistance are what count/.test(l.text) && /rolled 78 of 60\u201379/.test(l.text) && !l.text.includes("[["), l.text.slice(0, 400));
+  const promptBefore = await send<string>("prompt");
+  await send("ask", { arg: "what's this worth?" });
+  await sleep(600);
+  l = await look();
+  check("a question that is only a price question gets the card, and the model is never called", /rolled 78 of 60\u201379/.test(l.text) && (await send<string>("prompt")) === promptBefore, l.text.slice(0, 400));
   await send("clickGame");
   await sleep(300);
   check("and it is pinned as well", settled(await look(), true), await look());
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  l = await askScripted("what's this worth for my build", `@price {}\n**Low-value helm. Not worth much.** Life raises its price.\n\n[[market:p1]]`, 600);
+  check("any other question goes to the model, and its card comes with the model's line", /rolled 78 of 60\u201379/.test(l.text), l.text.slice(0, 400));
+  check("but its judgements of worth are left out, with the engine's headline instead", !/Low-value|worth much|raises its price/.test(l.text) && /Start with maximum Life and Fire Resistance/.test(l.text), l.text.slice(0, 400));
   await send("escape");
   await sleep(300);
 }

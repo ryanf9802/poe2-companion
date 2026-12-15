@@ -56,7 +56,7 @@ export function verdictOf(text: string): string {
 /** Titles the model could have read: named in the first search, asked for, or returned by a lookup. */
 function wasRead(title: string, s: Subject): boolean {
   const t = lower(title);
-  if (/^(market filters \()?game data/.test(t)) return !!s.dataText || s.lookups.some((l) => l.name === "query_game_data" || l.name === "market_filters");
+  if (/^(market filters \()?game data/.test(t)) return !!s.dataText || s.lookups.some((l) => l.name === "query_game_data" || l.name === "market_filters" || l.name === "price_check");
   if (/^data:/.test(t)) return s.lookups.some((l) => l.name === "query_wiki_table" || l.name === "list_table_fields");
   if (/currency exchange/.test(t)) return s.lookups.some((l) => l.name === "currency_rate");
   if (lower(s.wikiText).includes(t)) return true;
