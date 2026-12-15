@@ -8,7 +8,7 @@ import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
-import { compareItems, itemCard, type ComponentData, type RefLookup } from "../engine/components";
+import { compareItems, itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
@@ -24,7 +24,7 @@ import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
-import { contextTurns } from "./history";
+import { contextTurns, itemDiffers, latestItem } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
@@ -82,7 +82,8 @@ installCrashLogging();
 const platform = process.env.POE2C_APP_TEST ? testPlatform : realPlatform;
 
 const WIDTH = 440;
-const HEIGHT = 560;
+/** The window starts as tall as an empty question box; the page then fits it to its content. */
+const HEIGHT = 140;
 
 let win: BrowserWindow | undefined;
 let tray: Tray | undefined;
@@ -93,10 +94,12 @@ let currentItemText: string | undefined;
 let currentReport: ItemReport | undefined;
 /** The item in the box is a skill or support gem: no analysis, a small gem card on Enter. */
 let currentGem = false;
-/** The question box has text in it. A late item doesn't attach then. */
-let draftTyped = false;
-/** What the page was last told to show. */
-let lastStateKind = "";
+/** The player typed in the box since the last hotkey press. A late item doesn't attach then. */
+let typedSincePress = false;
+/** The item was copied (or copied again) during this opening of the panel. Ctrl+N keeps only such an item. */
+let itemFresh = false;
+/** What the box shows for the attached item. */
+let currentChip: { name: string; rarity: string } | undefined;
 /** The conversation new questions continue; undefined until the first question of a thread. */
 let currentThreadId: string | undefined;
 /** The sources shown under the answer on screen. A web link opens only if it is one of these or one in a saved answer. */
@@ -109,7 +112,7 @@ let autoHide: AutoHide | undefined;
  * stays up when the game takes focus and the cursor leaves it. Esc, the close button and the hotkey still close it.
  */
 let marketPin = false;
-/** The last question's answer: still coming, or finished but not on screen long enough to read. Reopening then shows it. */
+/** The last question's answer: still coming, or finished but not on screen long enough to read. Only the companion icon shows it (thinking, answer ready). */
 let answerState: "none" | "waiting" | "unread" = "none";
 const READ_MS = 5000;
 let readTimer: NodeJS.Timeout | undefined;
@@ -276,6 +279,7 @@ function showPanel(focus: boolean, clickable = true): void {
   closeTimer = undefined;
   if (!wasOpen) {
     placePanel();
+    itemFresh = false;
   }
   autoHide = new AutoHide(platform.cursor());
   panelVisible = true;
@@ -344,7 +348,6 @@ function aiOn(): boolean {
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   if (summaryTimer) clearTimeout(summaryTimer);
   summaryTimer = undefined;
-  lastStateKind = state.kind;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
   win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, skills: skillCount(), who: whoLabel() }, compatNotice: compatReport().notice });
 }
@@ -368,7 +371,7 @@ function startReading(): void {
   }, READ_MS);
 }
 
-/** Leave the current question behind: a late answer to it is ignored. */
+/** Leave the current question behind: a late answer to it is saved to its thread's history, but never reaches the panel. */
 function dropAnswer(): void {
   askId++;
   answerState = "none";
@@ -378,7 +381,7 @@ function dropAnswer(): void {
 /** Does the conversation on screen end in an answer with a Market card? Then the panel stays up while the player uses the Market. */
 function syncMarketPin(): void {
   const turn = getThread(currentThreadId)?.turns.at(-1);
-  marketPin = !!turn?.components && Object.values(turn.components).some((c) => c.type === "market");
+  marketPin = answerState !== "waiting" && !!turn?.components && Object.values(turn.components).some((c) => c.type === "market");
 }
 
 function clearItem(): void {
@@ -387,45 +390,57 @@ function clearItem(): void {
   currentReport = undefined;
   currentFacts = undefined;
   currentItemName = undefined;
+  currentChip = undefined;
+  itemFresh = false;
 }
 
-/** The item under the cursor becomes the box's chip and the question's context. */
-function attachItem(text: string): void {
-  clearItem();
-  currentItemText = text;
-  void saveCapture(text);
+/** A copied item as the box and the model see it. Throws when it can't be read. */
+function readItem(text: string): { gem: boolean; report?: ItemReport; facts: string; name: string; rarity: string } {
   if (looksLikeGem(text)) {
     const gem = parseGem(text);
     if (gem.kind === "unknown" || !gem.name) log("gemUnreadable", gemProblemLog(gem));
-    currentGem = true;
-    currentFacts = factsForGem(text);
-    currentItemName = gem.name || "Gem";
-    win?.webContents.send("chip", { name: currentItemName, rarity: "Gem" });
+    return { gem: true, facts: factsForGem(text), name: gem.name || "Gem", rarity: "Gem" };
+  }
+  if (!index) throw new Error("Game data is still loading. Try again in a moment.");
+  const report = analyzeItem(parseItem(text), index);
+  return { gem: false, report, facts: summarizeReport(report), name: report.item.name ?? report.item.baseType, rarity: report.item.rarity };
+}
+
+/**
+ * The item under the cursor becomes the box's chip and the context of the next question, whatever is on screen: the conversation stays.
+ * The same item again changes nothing. An item that can't be read leaves the one attached, and the box says why.
+ */
+function attachItem(text: string): void {
+  if (text === currentItemText) {
+    itemFresh = true;
     return;
   }
+  void saveCapture(text);
   try {
-    if (!index) throw new Error("Game data is still loading. Try again in a moment.");
-    const report = analyzeItem(parseItem(text), index);
-    currentReport = report;
-    currentFacts = summarizeReport(report);
-    currentItemName = report.item.name ?? report.item.baseType;
-    win?.webContents.send("chip", { name: currentItemName, rarity: report.item.rarity });
+    const item = readItem(text);
+    clearItem();
+    currentItemText = text;
+    currentGem = item.gem;
+    currentReport = item.report;
+    currentFacts = item.facts;
+    currentItemName = item.name;
+    currentChip = { name: item.name, rarity: item.rarity };
+    itemFresh = true;
+    win?.webContents.send("chip", currentChip);
   } catch (err) {
     log("attachItemFailed", err instanceof Error ? err : { error: String(err) });
-    clearItem();
     win?.webContents.send("chip", undefined, err instanceof Error ? err.message : String(err));
   }
 }
 
-/** A new, empty question box. Shown at once without focus, so the game can still receive the copy keypress. */
-function openFresh(): void {
-  dropAnswer();
-  currentThreadId = undefined;
-  clearItem();
-  draftTyped = false;
-  if (!panelVisible) win?.setSize(WIDTH, 140);
+/**
+ * Show the question box with whatever the player left in it: the conversation, its item, unsent text and scroll (the page keeps them).
+ * Without focus by default, so the game can still receive the copy keypress.
+ */
+function openAsk(focus = false): void {
   sendState({ kind: "ask" });
-  showPanel(false, false);
+  syncMarketPin();
+  showPanel(focus, focus);
 }
 
 /** The box takes focus: from here on, typing goes into it. */
@@ -436,20 +451,19 @@ function focusAsk(): void {
 let pressId = 0;
 /** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
 let handingBack = false;
-/** The game answered the copy after we'd stopped waiting (a slow frame): attach the item if nothing has been typed or asked. */
+/** The game answered the copy after we'd stopped waiting (a slow frame): attach the item unless the player has started typing since. */
 function onLateItem(text: string, press: number): void {
-  const stillEmpty = press === pressId && !currentItemText && !currentThreadId && !draftTyped && answerState === "none" && !isRecording();
-  log("lateCapture", { item: itemLabel(text) ?? null, used: stillEmpty });
-  if (!stillEmpty || !panelOpen()) return;
-  attachItem(text);
+  const use = press === pressId && !typedSincePress && !isRecording() && panelOpen();
+  log("lateCapture", { item: itemLabel(text) ?? null, used: use });
+  if (use) attachItem(text);
 }
 
 /**
  * The app's one hotkey:
- * - closed: the question box opens at once (without focus, the game still has to receive the copy), then takes
- *   focus when the copy is done. Over an item the box carries it as a chip.
- * - an answer nobody read yet: the same press brings that conversation back instead
+ * - closed: the question box opens at once, where the player left it (without focus, the game still has to receive the
+ *   copy), then takes focus when the copy is done. Over an item the box gets it as its chip; the conversation stays.
  * - while the panel has focus: close it
+ * - over a Market card: the panel is up already; over nothing the press closes it, over an item it attaches the item
  */
 async function onHotkey(): Promise<void> {
   const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), recording: isRecording(), busy };
@@ -473,14 +487,10 @@ async function onHotkey(): Promise<void> {
     }
     const started = Date.now();
     const press = ++pressId;
-    // What an unread answer shows depends on the item, so that case waits for the copy.
-    // Unsent text comes back with the thread and item it was typed for. Nothing has to wait: it shows at once.
-    const unsent = !panelOpen() && answerState === "none" && draftTyped && lastStateKind === "ask";
-    const reopen = unsent || (!panelOpen() && answerState !== "none");
-    if (unsent) showPanel(false, false);
-    // With a Market card up the box doesn't replace it until there is an item to ask about.
+    typedSincePress = false;
+    // With a Market card up the panel is up already: it stays as it is until the copy says whether to close it.
     const pinned = marketPin && panelOpen();
-    if (!reopen && !pinned) openFresh();
+    if (!pinned) openAsk();
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned });
     if (pinned) {
@@ -488,19 +498,13 @@ async function onHotkey(): Promise<void> {
         hidePanel();
         return;
       }
-      openFresh();
+      openAsk();
     }
     // Not worth waiting for: they only matter to the next question and the version notice.
-    if (text) void Promise.all([refreshFromLog(), checkGameVersion()]);
-    if (reopen && (!text || text === currentItemText)) {
-      // The panel was closed before the player saw the answer: bring the conversation back.
-      log("reopenAnswer", { answer: answerState, unsent });
-      syncMarketPin();
-      showPanel(true);
-      return;
+    if (text) {
+      void Promise.all([refreshFromLog(), checkGameVersion()]);
+      attachItem(text);
     }
-    if (reopen) openFresh();
-    if (text) attachItem(text);
     focusAsk();
   } catch (err) {
     log("hotkeyFailed", err instanceof Error ? err : { error: String(err) });
@@ -509,7 +513,7 @@ async function onHotkey(): Promise<void> {
   }
 }
 
-/** A click on the companion icon: close the panel, or open it on the unread answer, or on the question box. Never copies an item. */
+/** A click on the companion icon: close the panel, or open it where the player left off. Never copies an item. */
 function toggleFromIcon(): void {
   if (!win || busy) return;
   log("iconClick", { open: panelOpen(), answer: answerState });
@@ -518,9 +522,7 @@ function toggleFromIcon(): void {
     return;
   }
   platform.rememberGameWindow();
-  if (answerState === "none" && !(draftTyped && lastStateKind === "ask")) openFresh();
-  else syncMarketPin();
-  showPanel(true);
+  openAsk(true);
 }
 
 // ---------- gear recording ----------
@@ -649,13 +651,24 @@ ipcMain.on("removeItem", () => {
   log("removeItem", { item: currentItemName ?? null });
   clearItem();
 });
-ipcMain.on("draft", (_e, typed: boolean) => {
-  draftTyped = !!typed;
+ipcMain.on("typing", () => {
+  typedSincePress = true;
 });
 /** Comparisons of the item in the box with what the player saved in its slot(s); the same item is skipped. */
 function wornComparisons(): Array<{ slot: SlotId; entry: GearEntry }> {
   return wornComparisonsFor(getProfile(), currentReport, currentItemText);
 }
+
+/**
+ * The item a question is about: what is attached when it is asked. Taken once, so an item hovered while the answer is on its way
+ * changes neither the answer nor what is saved with it. `changed`: it differs from the item the thread's earlier questions were about.
+ */
+function itemAsked(threadId: string) {
+  const about = { name: currentItemName, facts: currentFacts, report: currentReport, text: currentItemText };
+  return { about, changed: itemDiffers(getThread(threadId), about.facts) };
+}
+/** The fields a saved turn gets when its item differs from the one before it. */
+const turnItem = (a: ReturnType<typeof itemAsked>) => (a.changed && a.about.facts ? { item: a.about.name ?? "Item", facts: a.about.facts } : {});
 
 ipcMain.handle("peek", () => {
   if (currentGem && currentItemText) {
@@ -671,13 +684,6 @@ ipcMain.handle("peek", () => {
   return { blocks, profile: panelInfo(currentItemText), gameVersion: currentReport.gameVersion };
 });
 
-/** Reports for the refs a component may name: "hovered" or a gear slot id. */
-const refLookup: RefLookup = (ref) => makeRefLookup({ report: currentReport, profile: getProfile(), index })(ref);
-
-/** The engine's comparison text for the model, so its verdict matches the component the player sees. */
-function comparisonFacts(): string | undefined {
-  return comparisonFactsFor(getProfile(), currentReport, currentItemText, index);
-}
 
 ipcMain.on("focus", () => {
   stopCursorWatch();
@@ -800,7 +806,7 @@ function characterSummary(): string | undefined {
 
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
 function answerSender(event: Electron.IpcMainEvent, id: number) {
-  return (payload: { type: string; text?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
+  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
     if (payload.type === "start") {
@@ -821,11 +827,12 @@ function answerSender(event: Electron.IpcMainEvent, id: number) {
  */
 async function instantPriceCheck(event: Electron.IpcMainEvent, question?: string): Promise<void> {
   const id = askId;
-  const report = currentReport;
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
+  const asked = itemAsked(threadId);
+  const report = asked.about.report;
   const send = answerSender(event, id);
-  send({ type: "start" });
+  send({ type: "start", ...(asked.changed && asked.about.name ? { item: asked.about.name } : {}) });
   currentSources = [];
   if (!report) {
     send({ type: "error", text: currentGem ? "Gems aren't searched by modifiers. Search the Market for the gem's name and set its level and quality." : "There is no item to price check." });
@@ -845,7 +852,7 @@ async function instantPriceCheck(event: Electron.IpcMainEvent, question?: string
   const components: Record<string, ComponentData> = r.components;
   send({ type: "final", text, components });
   log("answer", { priceCheck: true, rows: r.components["market:p1"]?.rows.length ?? 0 });
-  if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question ?? `Price check: ${name}`, a: text, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
+  recordTurn({ id: threadId, item: asked.about.name, facts: asked.about.facts }, { q: question ?? `Price check: ${name}`, a: text, at: Date.now(), ...turnItem(asked), ...(Object.keys(components).length ? { components } : {}) });
   send({ type: "done" });
 }
 
@@ -857,19 +864,21 @@ ipcMain.on("ask", async (event, question: string) => {
   const id = askId;
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
+  const asked = itemAsked(threadId);
+  const { about } = asked;
   const send = answerSender(event, id);
-  send({ type: "start" });
+  send({ type: "start", ...(asked.changed && about.name ? { item: about.name } : {}) });
   currentSources = [];
   const started = Date.now();
-  log("ask", { question: question.slice(0, 120), thread: threadId, item: currentItemName });
+  log("ask", { question: question.slice(0, 120), thread: threadId, item: about.name, itemChanged: asked.changed });
   try {
     // Where the player is, from the log as it is now (decision 0023).
     await refreshFromLog();
     const place = currentPlace(getProfile()?.character?.name);
     log("place", { id: place?.id ?? null, level: place?.level ?? null });
     // The item's name and base type are weaker search hints beside the question itself.
-    let terms = itemTerms(currentItemText);
-    if (!terms.length && currentItemName) terms = [currentItemName];
+    let terms = itemTerms(about.text);
+    if (!terms.length && about.name) terms = [about.name];
     terms = [...terms, ...placeHint(question, place)];
     const gameVersion = detectedGameVersion() ?? index?.data.gameVersion;
     // Wiki pages older than the current patch get the notes' newer entries beside them; questions about changes also search the notes (decision 0024).
@@ -886,23 +895,24 @@ ipcMain.on("ask", async (event, question: string) => {
       return;
     }
     const options = {
-      facts: currentFacts,
+      facts: about.facts,
       history: contextTurns(getThread(threadId)),
+      itemChanged: asked.changed,
       question,
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
       character: characterSummary(),
-      comparison: comparisonFacts(),
+      comparison: comparisonFactsFor(getProfile(), about.report, about.text, index),
       slotIds: gearSlotIds(getProfile()),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
-      refLookup,
+      refLookup: makeRefLookup({ report: about.report, profile: getProfile(), index }),
       index,
-      hovered: () => currentReport,
+      hovered: () => about.report,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
@@ -914,11 +924,11 @@ ipcMain.on("ask", async (event, question: string) => {
       let priced = false;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => currentReport }) : runMarketTool({ index, profile: getProfile, cards }, input);
+        const facts = __price ? await runPriceCheck({ index, profile: getProfile, cards, hovered: () => about.report }) : runMarketTool({ index, profile: getProfile, cards }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
       }
-      finished = finishAnswer(raw, refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
+      finished = finishAnswer(raw, options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
       // As in answer(): after a price check the app knows no prices, so judgements of worth are left out.
       const card = [...cards.values()].find((c) => c.name);
       if (priced && card) finished.text = withoutValueJudgements(finished.text, priceHeadline(card));
@@ -929,7 +939,8 @@ ipcMain.on("ask", async (event, question: string) => {
     // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
-    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    // Saved to its own thread even if the player has since started another: only the panel forgets it.
+    recordTurn({ id: threadId, item: about.name, facts: about.facts }, { q: question, a: answer, at: Date.now(), ...turnItem(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -942,10 +953,13 @@ ipcMain.on("ask", async (event, question: string) => {
 // Question history: threads are saved in history.json; the renderer lists and resumes them over IPC.
 ipcMain.handle("history:threads", () => listThreads());
 ipcMain.handle("history:recall", () => questionRecall());
-ipcMain.handle("history:current", () => getThread(currentThreadId) ?? null);
-ipcMain.on("history:newThread", () => {
+/** Ctrl+N and the "New" control: the conversation ends. The item copied during this opening stays attached (the page gets its chip); an older one goes. */
+ipcMain.handle("thread:new", () => {
+  log("newThread", { keepItem: itemFresh && !!currentItemText });
   dropAnswer();
   currentThreadId = undefined;
+  if (!itemFresh) clearItem();
+  return currentChip;
 });
 ipcMain.handle("history:resume", (_e, id: string) => {
   const thread = getThread(id);
@@ -953,8 +967,7 @@ ipcMain.handle("history:resume", (_e, id: string) => {
   dropAnswer();
   currentThreadId = thread.id;
   clearItem();
-  currentFacts = thread.facts;
-  currentItemName = thread.item;
+  ({ item: currentItemName, facts: currentFacts } = latestItem(thread));
   syncMarketPin();
   return thread;
 });

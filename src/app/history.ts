@@ -14,6 +14,12 @@ export interface HistoryTurn {
   sources?: { title: string; url: string }[];
   /** The area the player was in when they asked (decision 0023). Absent when unknown and in older files. */
   area?: string;
+  /**
+   * Set only when the question was about a different item than the one before it (the player hovered another mid-thread; decision 0016):
+   * its name for the history view, and the engine facts the model was given, so later questions in the thread still know it.
+   */
+  item?: string;
+  facts?: string;
 }
 
 /** One conversation about one item (or about nothing). */
@@ -58,13 +64,37 @@ export function capThreads(threads: readonly Thread[], max = MAX_THREADS): Threa
   return [...threads].sort((a, b) => b.updated - a.updated).slice(0, max);
 }
 
-/** The thread's latest turns as chat messages for the model (always starts with a user message). */
-export function contextTurns(thread: Thread | undefined, max = CONTEXT_TURNS): { role: "user" | "assistant"; content: string }[] {
+/** The item the thread's latest question was about: its name and facts. */
+export function latestItem(thread: Thread | undefined): { item?: string; facts?: string } {
+  let item = thread?.item;
+  let facts = thread?.facts;
+  for (const t of thread?.turns ?? []) {
+    if (t.facts === undefined) continue;
+    facts = t.facts;
+    item = t.item ?? item;
+  }
+  return { item, facts };
+}
+
+/** Is this a different item than the thread's latest question was about? Only an item can differ: asking with none attached changes nothing. */
+export const itemDiffers = (thread: Thread | undefined, facts: string | undefined): boolean => !!thread?.turns.length && !!facts && facts !== latestItem(thread).facts;
+
+/**
+ * The thread's latest turns as chat messages for the model (always starts with a user message). Each question carries the facts of its item
+ * where it brought in a different one, and the first of them carries the item it was about, so the prompt can say which item each was.
+ */
+export function contextTurns(thread: Thread | undefined, max = CONTEXT_TURNS): { role: "user" | "assistant"; content: string; facts?: string }[] {
   if (!thread) return [];
-  return thread.turns.slice(-max).flatMap((t) => [
-    { role: "user" as const, content: t.q },
-    { role: "assistant" as const, content: t.a },
-  ]);
+  let facts = thread.facts;
+  const aboutFacts = thread.turns.map((t) => (facts = t.facts ?? facts));
+  const from = Math.max(0, thread.turns.length - max);
+  return thread.turns.slice(from).flatMap((t, i) => {
+    const own = i === 0 ? aboutFacts[from] : t.facts;
+    return [
+      { role: "user" as const, content: t.q, ...(own !== undefined ? { facts: own } : {}) },
+      { role: "assistant" as const, content: t.a },
+    ];
+  });
 }
 
 /** Where the player was at the thread's latest question, for the history list when there is no item. */
@@ -165,6 +195,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
         ...(components && Object.keys(components).length ? { components: components as Record<string, ComponentData> } : {}),
         ...(sources.length ? { sources: sources.map((x) => ({ title: x.title, url: x.url })) } : {}),
         ...(typeof t.area === "string" && t.area ? { area: t.area.slice(0, 80) } : {}),
+        ...(typeof t.facts === "string" && t.facts ? { facts: t.facts, ...(typeof t.item === "string" && t.item ? { item: t.item.slice(0, 120) } : {}) } : {}),
       });
     }
     const at = typeof raw.updated === "number" ? raw.updated : (turns.at(-1)?.at ?? 0);

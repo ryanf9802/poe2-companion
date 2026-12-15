@@ -40,7 +40,8 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
 - **Gear and gem recording.** Switch on Record, then press the hotkey over each piece of gear and skill gem. Supports are read from the screen or picked from a list. Answers then fit your build and your free sockets.
-- **History and threads.** Every question is saved. Open old answers with their numbers intact, or continue a thread. Text you typed but didn't send is kept when the panel closes.
+- **Always back where you left off.** Closing the panel loses nothing: the hotkey or the icon brings back the same conversation, its item, anything you typed and where you had scrolled, even an answer that was still on its way. Press **Ctrl+N** for a new thread. Hover another item mid-conversation and it becomes the item of your next question.
+- **History and threads.** Every question is saved, with the item it was about. Open old answers with their numbers intact, or continue a thread.
 - **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, when an answer is ready and when it is recording. Click it to open the panel. Drag it where you like.
 
 <p align="center">
@@ -72,9 +73,9 @@ You need Windows, [Node.js](https://nodejs.org) 22 or newer and [Git](https://gi
    ```
    The first start downloads the game data (a few seconds, so be online). The app lives in the tray; quit it from there.
 2. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
-3. Hover an item and press `` ` ``. The panel opens with the item attached. Press **Enter** on the empty box to see the item card, the best upgrade and a comparison. That part works with no AI key.
+3. Hover an item and press `` ` ``. The panel opens with the item attached. Press **Enter** on the empty box to see the item card, the best upgrade and a comparison. That part works with no AI key. Press the hotkey over nothing and the panel opens where you left it.
 4. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
-5. Press **Ctrl+H** for history, **Ctrl+G** for gear and gems, **Ctrl+,** for settings. **Esc**, the hotkey again, or clicking back into the game closes the panel.
+5. Press **Ctrl+H** for history, **Ctrl+G** for gear and gems, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey again, or clicking back into the game closes the panel. Opening it again brings back what you had.
 
 ### Optional: an AI key for written answers
 

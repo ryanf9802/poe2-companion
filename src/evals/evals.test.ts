@@ -14,7 +14,7 @@ import { resolveModel } from "../answer/models";
 import { CaseError, loadCases, selectCases, usesWeb, validateCase, versionFits } from "./cases";
 import { ageInDays, runCheck, runChecks, type CheckEnv, type Subject } from "./checks";
 import { parseArgs, runCli } from "./cli";
-import { buildCaseContext, engineValue } from "./engine";
+import { buildCaseContext, caseHistory, engineValue } from "./engine";
 import { estimateRun } from "./estimate";
 import { parseVerdict } from "./judge";
 import { caseRows, kindOf, renderMarkdown } from "./report";
@@ -525,6 +525,37 @@ describe("web search checks", () => {
     expect(sent).toHaveLength(3);
     expect(sent[1]).toMatchObject({ role: "assistant", text: "**One.**" });
     expect(JSON.stringify(sent[2])).toContain("and next?");
+  });
+
+  it("sends the item a follow-up is about: the earlier turn keeps its item, the question brings the new one", async () => {
+    const swords = (extra: Partial<EvalCase>) => base({ item: "fixture:RARE_SWORD_SIMPLE", history: [{ q: "first?", a: "**One.**", ...(extra.history?.[0] ?? {}) }], question: "and next?", ...extra });
+    const sentFor = async (c: EvalCase): Promise<string[]> => {
+      let sent: unknown[] = [];
+      await runEvals(runConfig({ cases: [c], makeProvider: () => new ScriptedProvider((req) => ((sent = req.messages), { text: "**Two.**" })) }));
+      return sent.map((m) => (m as { text?: string }).text ?? "");
+    };
+    const same = await sentFor(swords({}));
+    expect(same[0]).toContain("<facts>");
+    expect(same.at(-1)).not.toContain("<facts>");
+    const other = await sentFor(swords({ history: [{ q: "first?", a: "**One.**", item: "fixture:RARE_SWORD_ADVANCED" }] }));
+    expect(other[0]).toContain("Morbid Saw");
+    expect(other[0]).toContain("<facts>");
+    expect(other.at(-1)).toMatch(/different item/);
+    expect(other.at(-1)).toContain("<facts>");
+    expect(other.at(-1)).not.toEqual(same.at(-1));
+  });
+
+  it("reads which item each earlier turn was about, and checks the name", () => {
+    expect(() => validateCase(base({ history: [{ q: "a", a: "b", item: "fixture:NOPE" }] }), "t.json")).toThrow(CaseError);
+    const c = base({ item: "fixture:RARE_SWORD_ADVANCED", history: [{ q: "a", a: "b", item: "fixture:RARE_SWORD_SIMPLE" }, { q: "c", a: "d" }] });
+    const ctx = buildCaseContext(c, index);
+    expect(ctx.historyFacts[0]).toBeDefined();
+    expect(ctx.historyFacts[1]).toBeUndefined();
+    expect(ctx.historyFacts[0]).not.toEqual(ctx.facts);
+    const { turns, itemChanged } = caseHistory(c, ctx);
+    expect(turns.filter((t) => t.role === "user").map((t) => t.facts === ctx.historyFacts[0])).toEqual([true, false]);
+    expect(itemChanged).toBe(true);
+    expect(caseHistory(base({ item: "fixture:RARE_SWORD_ADVANCED", history: [{ q: "a", a: "b" }] }), buildCaseContext(base({ item: "fixture:RARE_SWORD_ADVANCED", history: [{ q: "a", a: "b" }] }), index)).itemChanged).toBe(false);
   });
 });
 

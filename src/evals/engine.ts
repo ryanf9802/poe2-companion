@@ -22,6 +22,8 @@ export interface CaseContext {
   refLookup: RefLookup;
   /** The saved gear the item would be compared with. */
   worn: ItemReport[];
+  /** The facts of the item each earlier turn was about, where the case names one. */
+  historyFacts: (string | undefined)[];
   /** Where the player is, as the app tells the model, and the area behind it (for the search hint). */
   place?: string;
   placeView?: PlaceView;
@@ -62,12 +64,32 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
     profile,
     report,
     facts: report ? factsOf(report) : undefined,
+    historyFacts: (c.history ?? []).map((t) => (t.item ? factsOf(analyzeText(resolveItem(t.item), index)) : undefined)),
     comparison: comparisonFacts(profile, report, itemText, index),
     character: characterText(profile),
     slotIds: gearSlotIds(profile),
     refLookup: makeRefLookup({ report, profile, index }),
     worn,
   };
+}
+
+/**
+ * The earlier turns as the app sends them (decision 0016): the first question carries the item the conversation started with, a question
+ * that brought in another item carries its facts, and `itemChanged` says the item now hovered isn't the one the last question was about.
+ */
+export function caseHistory(c: EvalCase, ctx: CaseContext): { turns: { role: "user" | "assistant"; content: string; facts?: string }[]; itemChanged: boolean } {
+  let facts = ctx.historyFacts[0] ?? ctx.facts;
+  const turns = (c.history ?? []).flatMap((t, i) => {
+    const own = ctx.historyFacts[i];
+    const brings = i > 0 && own !== undefined && own !== facts;
+    if (own !== undefined) facts = own;
+    const carried = i === 0 ? facts : brings ? facts : undefined;
+    return [
+      { role: "user" as const, content: t.q, ...(carried !== undefined ? { facts: carried } : {}) },
+      { role: "assistant" as const, content: t.a },
+    ];
+  });
+  return { turns, itemChanged: !!c.history?.length && !!ctx.facts && ctx.facts !== facts };
 }
 
 /** "waypoint=true,act<=6" as conditions on a table. */

@@ -100,13 +100,26 @@ export function systemPromptFor(gameData: boolean, market = false): string {
 
 export const SYSTEM_PROMPT = systemPromptFor(true);
 
-export type Turn = { role: "user" | "assistant"; content: string };
+export type Turn = {
+  role: "user" | "assistant";
+  content: string;
+  /**
+   * On a question: the facts of the item it was about, when it is the first question sent or brought in a different item than the one before.
+   * Absent on the others, which carry on with the item above them.
+   */
+  facts?: string;
+};
 
 export interface PromptInput {
   /** The engine's facts about the item in question. */
   facts?: string;
   history: Turn[];
   question: string;
+  /**
+   * The item in `facts` is a different one than the earlier turns were about (decision 0016: the player hovered another item mid-conversation).
+   * Its facts and comparison then go with this question; with the same item they are sent once, with the first question.
+   */
+  itemChanged?: boolean;
   /** Excerpts from the first, automatic wiki search. */
   wiki?: string;
   /** Entries from the first, automatic search of the patch notes (decision 0024), for questions about changes. */
@@ -165,15 +178,18 @@ export function freshnessText(f: Freshness): string {
 
 /** The messages for one question: the engine's facts go first, wiki excerpts with this turn only. Pure, so tests can read what the model is told. */
 export function buildMessages(o: PromptInput): Message[] {
-  const itemContext =
-    (o.facts
-      ? `Facts from the app's engine about the item the player is hovering (ref "hovered"):\n<facts>\n${o.facts}\n</facts>`
+  /** The item (and the player's gear, once per conversation) a question is asked about. */
+  const itemContext = (facts: string | undefined, comparison: string | undefined, withPlayer: boolean, withSlots = withPlayer): string =>
+    (facts
+      ? `Facts from the app's engine about the item the player is hovering (ref "hovered"):\n<facts>\n${facts}\n</facts>`
       : "The player isn't hovering an item (there is no ref \"hovered\").") +
-    (o.comparison ? `\n\nThe engine's comparison of that item with the gear the player has saved in its slot:\n<comparison>\n${o.comparison}\n</comparison>` : "") +
-    (o.character
+    (comparison ? `\n\nThe engine's comparison of that item with the gear the player has saved in its slot:\n<comparison>\n${comparison}\n</comparison>` : "") +
+    (withPlayer && o.character
       ? `\n\nThe player's character and the gear they recorded as equipped:\n<character>\n${o.character}\n</character>`
       : "") +
-    (o.slotIds?.length ? `\n\nSlot ids that hold recorded gear (refs for components): ${o.slotIds.join(", ")}.` : "");
+    (withSlots && o.slotIds?.length ? `\n\nSlot ids that hold recorded gear (refs for components): ${o.slotIds.join(", ")}.` : "");
+  const earlierItem = "This question was about a different item than the ones before it.";
+  const newItem = "The player has hovered a different item since the earlier questions. This question is about it, and \"hovered\" now means this item.";
   // Wiki excerpts are looked up for the current question, so they go with this turn only.
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
   const notesBlock = o.patchNotes ? `Entries from the official patch notes that matched this question:\n<patch_notes>\n${o.patchNotes}\n</patch_notes>\n\n` : "";
@@ -182,12 +198,14 @@ export function buildMessages(o: PromptInput): Message[] {
   const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
   const areaBlock = o.place ? `${placeBlock(o.place)}\n\n` : "";
 
-  const messages: Message[] = o.history.map(
-    (turn, i): Message =>
-      turn.role === "user"
-        ? { role: "user", text: i === 0 ? `${itemContext}\n\nQuestion: ${turn.content}` : turn.content }
-        : { role: "assistant", text: turn.content, toolCalls: [] },
-  );
-  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
+  const messages: Message[] = o.history.map((turn, i): Message => {
+    if (turn.role === "assistant") return { role: "assistant", text: turn.content, toolCalls: [] };
+    // The first message of the conversation carries the item it started with; a question that brought in another item says so.
+    if (i === 0) return { role: "user", text: `${itemContext(turn.facts ?? (o.itemChanged ? undefined : o.facts), o.itemChanged ? undefined : o.comparison, true)}\n\nQuestion: ${turn.content}` };
+    if (turn.facts) return { role: "user", text: `${earlierItem}\n${itemContext(turn.facts, undefined, false)}\n\nQuestion: ${turn.content}` };
+    return { role: "user", text: turn.content };
+  });
+  const itemLead = o.history.length ? (o.itemChanged ? `${newItem}\n${itemContext(o.facts, o.comparison, false, true)}\n\n` : "") : `${itemContext(o.facts, o.comparison, true)}\n\n`;
+  messages.push({ role: "user", text: `${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
   return messages;
 }

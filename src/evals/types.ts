@@ -80,8 +80,12 @@ export interface EvalCase {
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */
   area?: { id: string; level: number; name?: string; minutesAgo?: number; before?: { id: string; name?: string }[]; deaths?: number };
-  /** Earlier turns of the conversation, oldest first. The question is a follow-up to them. */
-  history?: { q: string; a: string }[];
+  /**
+   * Earlier turns of the conversation, oldest first. The question is a follow-up to them. A turn's "item" (same formats as "item") is the item
+   * it was about when that isn't the case's own item: the player hovered another one mid-conversation. Without one, a turn is about the item
+   * of the turn before it, the first about the case's item.
+   */
+  history?: { q: string; a: string; item?: string }[];
   /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */
   web?: boolean;
   /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */

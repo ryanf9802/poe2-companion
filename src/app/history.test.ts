@@ -5,6 +5,8 @@ import {
   capThreads,
   contextTurns,
   filterThreads,
+  itemDiffers,
+  latestItem,
   normalizeThreads,
   freshRecall,
   recallNewer,
@@ -63,6 +65,51 @@ describe("contextTurns", () => {
     expect(ctx[0]).toEqual({ role: "user", content: "q2" });
     expect(ctx[19]).toEqual({ role: "assistant", content: "answer to q11" });
     expect(contextTurns(undefined)).toEqual([]);
+  });
+});
+
+describe("an item that changes mid-thread", () => {
+  /** Sword first, a helmet from the second question, the sword again at the fourth. */
+  const mixed = (): Thread => {
+    let t = addTurn([], { id: "a", item: "Sword", facts: "SWORD" }, turn("q0", 0));
+    t = addTurn(t, { id: "a" }, { ...turn("q1", 1), item: "Helmet", facts: "HELM" });
+    t = addTurn(t, { id: "a" }, turn("q2", 2));
+    t = addTurn(t, { id: "a" }, { ...turn("q3", 3), item: "Sword", facts: "SWORD" });
+    return t[0]!;
+  };
+
+  it("knows which item the latest question was about", () => {
+    expect(latestItem(mixed())).toEqual({ item: "Sword", facts: "SWORD" });
+    expect(latestItem({ ...mixed(), turns: mixed().turns.slice(0, 3) })).toEqual({ item: "Helmet", facts: "HELM" });
+    expect(latestItem(undefined)).toEqual({});
+  });
+
+  it("calls an item different only if there is one and it isn't the one before", () => {
+    const t = mixed();
+    expect(itemDiffers(t, "SWORD")).toBe(false);
+    expect(itemDiffers(t, "HELM")).toBe(true);
+    expect(itemDiffers(t, undefined)).toBe(false);
+    expect(itemDiffers(undefined, "HELM")).toBe(false);
+    expect(itemDiffers({ ...t, turns: [] }, "HELM")).toBe(false);
+  });
+
+  it("gives each question the facts of its item where it changed, and the first the item it started with", () => {
+    const ctx = contextTurns(mixed());
+    const users = ctx.filter((m) => m.role === "user");
+    expect(users.map((m) => m.facts)).toEqual(["SWORD", "HELM", undefined, "SWORD"]);
+    expect(ctx.filter((m) => m.role === "assistant").every((m) => !("facts" in m))).toBe(true);
+  });
+
+  it("still says what the first question of a shortened window was about", () => {
+    const users = contextTurns(mixed(), 2).filter((m) => m.role === "user");
+    expect(users.map((m) => [m.content, m.facts])).toEqual([["q2", "HELM"], ["q3", "SWORD"]]);
+  });
+
+  it("is saved and loaded with the turn, and a name without facts is dropped", () => {
+    const back = normalizeThreads(JSON.parse(JSON.stringify({ threads: [mixed(), { id: "b", turns: [{ q: "x", a: "y", at: 1, item: "Lonely" }] }] })));
+    expect(back[0]!.turns[1]).toMatchObject({ item: "Helmet", facts: "HELM" });
+    expect(back[0]!.turns[0]).not.toHaveProperty("facts");
+    expect(back[1]!.turns[0]).not.toHaveProperty("item");
   });
 });
 

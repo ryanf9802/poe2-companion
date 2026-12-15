@@ -4,7 +4,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 
 ## Cases
 
-`cases/*.json`: arrays of cases. A case has a question, optional hovered `item`, saved `gear` and `skills` (a skill gem copy and the supports in its sockets), a `build`, a `character`, earlier turns in `history`, the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
+`cases/*.json`: arrays of cases. A case has a question, optional hovered `item`, saved `gear` and `skills` (a skill gem copy and the supports in its sockets), a `build`, a `character`, earlier turns in `history` (a turn may name the `item` it was about when the player hovered another one mid-conversation: `follow-item-changed-mid-thread`), the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
 
 | File | What it is |
 |---|---|
