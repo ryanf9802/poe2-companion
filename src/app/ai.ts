@@ -4,9 +4,9 @@ import { existsSync } from "node:fs";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { runAnswer, WIKI_TOOLS } from "./answerLoop";
+import { runAnswer, TOOLS } from "./answerLoop";
 import { log } from "./log";
-import { wikiLookup } from "./wiki";
+import { exchangeRates, wikiLookup } from "./wiki";
 
 // Decision 0004/0007: the engine computes facts, the model explains and decides.
 // Anthropic first; the OpenAI adapter comes with #28.
@@ -55,6 +55,7 @@ Rules:
 - "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
 - Use the <character> block when present. If the answer depends on the build and you don't know it, answer the common case and name the one thing that would change it.
 - Never add caveats about patches, game versions or data being out of date: the app tracks that itself and tells the player. If the message carries an "App status" line, it is context only: the player has already been told, so don't repeat it.
+- What a currency is worth changes by the hour: always use currency_rate, never the wiki or your memory. Put the rate in the verdict, like "**1 Divine = 143 Exalted.**", and say how old it is in a few words. Its source line is "Sources: Currency Exchange".
 - For game facts and mechanics, trust the wiki over your own memory. Never name a source you didn't read.
 
 Finding the answer:
@@ -164,6 +165,7 @@ export async function ask(o: AskOptions): Promise<string> {
   return runAnswer({
     messages,
     wiki: wikiLookup(),
+    rates: exchangeRates(),
     onText: o.onText,
     onLookup: o.onLookup,
     onTool: (info) => log("lookup", info),
@@ -172,7 +174,7 @@ export async function ask(o: AskOptions): Promise<string> {
         model: MODEL,
         max_tokens: 8000,
         system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
-        tools: WIKI_TOOLS,
+        tools: TOOLS,
         tool_choice: { type: lookups ? "auto" : "none" },
         output_config: { effort: "medium" },
         betas: ["server-side-fallback-2026-07-01"],

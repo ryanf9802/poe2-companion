@@ -45,6 +45,15 @@ describe("WikiLookup", () => {
   });
 });
 
+describe("itemId", () => {
+  it("finds the game's id, for plurals too, and can't be used to break out of the query", async () => {
+    const { wiki, urls } = lookup(() => ({ cargoquery: [{ title: { name: "Orb of Annulment", id: "Metadata/X" } }] }));
+    expect(await wiki.itemId('Orbs of "Annulment')).toEqual({ id: "Metadata/X", name: "Orb of Annulment" });
+    expect(urls[0]!.get("where")).toContain('"Orb of Annulment"');
+    expect(urls[0]!.get("where")!.split('"')).toHaveLength(5);
+  });
+});
+
 describe("splitSources", () => {
   it("takes the sources line off the answer", () => {
     const { text, sources } = splitSources("**About 100.**\n\n- Act 1: 14\n\nSources: Waypoint; Data: areas");

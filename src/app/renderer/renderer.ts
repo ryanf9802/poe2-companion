@@ -693,7 +693,7 @@ function renderSources(e: AnswerEvent): void {
   if (!streamingEl?.parentElement || !e.sources?.length) return;
   const box = document.createElement("div");
   box.className = "sources";
-  box.innerHTML = `Wiki: ${e.sources
+  box.innerHTML = `Source: ${e.sources
     .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>`)
     .join(", ")}<div>${esc(e.attribution ?? "")}</div>`;
   box.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));

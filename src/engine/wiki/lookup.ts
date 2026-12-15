@@ -1,6 +1,7 @@
 import { makePage } from "./build";
 import type { WikiClient } from "./fetch";
 import type { WikiHit } from "./search";
+import { EXCHANGE_DOCS } from "../exchange";
 import { pageUrl, type WikiPage } from "./types";
 
 /**
@@ -118,6 +119,22 @@ export class WikiLookup {
     });
   }
 
+  /** An item's name and the game's own id for it, by name (singular or plural). */
+  async itemId(name: string): Promise<{ id: string; name: string } | undefined> {
+    const clean = name.replace(/["\\%_]/g, "").trim();
+    if (!clean) return undefined;
+    const names = [clean, clean.replace(/s$/i, ""), clean.replace(/^(\w+)s\b/, "$1")];
+    const body = await this.input.client.query({
+      action: "cargoquery",
+      tables: "items",
+      fields: "name,metadata_id=id",
+      where: `metadata_id IS NOT NULL AND name IN (${[...new Set(names)].map((n) => `"${n}"`).join(",")})`,
+      limit: "5",
+    });
+    const row = ((body.cargoquery ?? []) as { title: { name: string; id: string } }[])[0]?.title;
+    return row?.id ? { id: row.id, name: decode(row.name) } : undefined;
+  }
+
   private checkTable(table: string): void {
     if (!Object.hasOwn(WIKI_TABLES, table)) throw new Error(`Unknown table "${table}". Tables: ${Object.keys(WIKI_TABLES).join(", ")}`);
   }
@@ -140,6 +157,7 @@ export function splitSources(answer: string): { text: string; sources: { title: 
     .map((t) => t.replace(/[*_[\]]/g, "").replace(/\.$/, "").trim())
     .filter(Boolean)
     .map((title) => {
+      if (/^(Data:\s*)?(GGG )?Currency Exchange$/i.test(title)) return { title: "Currency Exchange (GGG)", url: EXCHANGE_DOCS };
       const table = /^Data:\s*(\w+)$/i.exec(title)?.[1];
       return { title, url: table ? pageUrl(`Special:CargoTables/${table}`) : pageUrl(title) };
     });
