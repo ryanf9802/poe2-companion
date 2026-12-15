@@ -95,6 +95,9 @@ interface Look {
   inputFocused: boolean;
   moreHint: boolean;
   ready: string | undefined;
+  /** The titles of the clickable sources under the answers, and all the source text. */
+  sourceLinks: string[];
+  sourceText: string;
 }
 const look = () => send<Look>("look");
 const press = async () => {
@@ -150,7 +153,7 @@ const COMPARE_ANSWER = `**Yes: more DPS.**
 
 - The **physical roll** is the gain.
 
-Sources: Efficiency II`;
+Sources: Game data; Efficiency II`;
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `- Point number ${i + 1} about how glory works in the game`).join("\n");
 
 async function main(): Promise<void> {
@@ -523,6 +526,7 @@ async function main(): Promise<void> {
   check("the verdict is plain text", /Yes: more DPS\./.test(l.text) && !l.text.includes("**"), l.text);
   const told = await send<string>("prompt");
   check("the model got the engine's comparison and the slot ids", /<comparison>/.test(told) && /weapon1/.test(told) && /DPS:/.test(told) && /Slot ids that hold recorded gear/.test(told), told.slice(0, 300));
+  check("the Game data source is plain text and the wiki page is a link", l.sourceLinks.join(",") === "Efficiency II" && /Game data/.test(l.sourceText) && /Wiki text: poe2wiki\.net/.test(l.sourceText), { links: l.sourceLinks, text: l.sourceText });
   await shot("answer-components");
   await send("clickGame");
   await sleep(300);

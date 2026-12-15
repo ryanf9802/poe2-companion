@@ -151,7 +151,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
         ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare")))
         : undefined;
       const sources = Array.isArray(t.sources)
-        ? t.sources.filter((x): x is { title: string; url: string } => isObject(x) && typeof x.title === "string" && typeof x.url === "string" && x.url.startsWith("https://"))
+        ? t.sources.filter((x): x is { title: string; url: string } => isObject(x) && typeof x.title === "string" && typeof x.url === "string" && (x.url.startsWith("https://") || (x.url === "" && /^Game data\b/.test(x.title))))
         : [];
       turns.push({
         q: t.q,

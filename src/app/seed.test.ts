@@ -14,12 +14,14 @@ describe("seedData", () => {
     data = path.join(root, "data");
     await mkdir(seeds);
     await writeFile(path.join(seeds, "game-data.json"), "seed-game");
+    await writeFile(path.join(seeds, "game-tables.json"), "seed-tables");
     await writeFile(path.join(seeds, "wiki-index.json"), "seed-wiki");
   });
   afterEach(() => rm(root, { recursive: true, force: true }));
 
   it("copies missing files on first run", async () => {
-    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json", "wiki-index.json"]);
+    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json", "game-tables.json", "wiki-index.json"]);
+    expect(await readFile(path.join(data, "game-tables.json"), "utf8")).toBe("seed-tables");
     expect(await readFile(path.join(data, "wiki-index.json"), "utf8")).toBe("seed-wiki");
   });
 
@@ -40,6 +42,6 @@ describe("seedData", () => {
 
   it("tolerates a missing seed", async () => {
     await rm(path.join(seeds, "wiki-index.json"));
-    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json"]);
+    expect(await seedData(seeds, data, "1.0.0")).toEqual(["game-data.json", "game-tables.json"]);
   });
 });

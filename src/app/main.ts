@@ -9,6 +9,7 @@ import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
 import { compareItems, itemCard, type ComponentData, type RefLookup } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
+import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
@@ -179,7 +180,10 @@ async function checkGameVersion(): Promise<void> {
   if (after !== before) {
     log("gameVersion", { before, after });
     updateTray();
-    if (dataLagsGame() && !platform.simulated) void refreshGameData();
+    if (dataLagsGame() && !platform.simulated) {
+      void refreshGameData();
+      void refreshGameTables();
+    }
   }
 }
 
@@ -733,11 +737,13 @@ ipcMain.on("ask", async (event, question: string) => {
     let terms = itemTerms(currentItemText);
     if (!terms.length && currentItemName) terms = [currentItemName];
     const wiki = wikiContextFor(question, terms);
-    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
+    const gameData = gameContextFor(question);
+    log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [] });
     if (!aiOn()) {
-      if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
-      // No AI key: show the best wiki excerpt itself.
-      send({ type: "delta", text: wiki?.excerpt ?? "Nothing on the wiki matched that." });
+      const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
+      if (wiki || gameData) send({ type: "sources", sources: [...dataSource, ...(wiki?.sources ?? [])], attribution: wiki?.attribution });
+      // No AI key: show what the game data holds on a name in the question, else the best wiki excerpt itself.
+      send({ type: "delta", text: gameData?.text ?? wiki?.excerpt ?? "Nothing on the wiki or in the game data matched that." });
       send({ type: "done" });
       return;
     }
@@ -746,6 +752,7 @@ ipcMain.on("ask", async (event, question: string) => {
       history: contextTurns(getThread(threadId)),
       question,
       wiki: wiki?.text,
+      gameData: gameData && { text: gameData.text, version: gameData.version },
       character: characterSummary(),
       comparison: comparisonFacts(),
       slotIds: gearSlotIds(getProfile()),
@@ -825,7 +832,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex()]);
+  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables()]);
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
@@ -851,7 +858,10 @@ app.whenReady().then(async () => {
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
-    if (!platform.simulated) void refreshGameData();
+    if (!platform.simulated) {
+      void refreshGameData();
+      void refreshGameTables();
+    }
   } catch (err) {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });

@@ -175,7 +175,8 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
             const qb = q && q.getBoundingClientRect(); const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
             return { rootOpen: r.classList.contains("open"), rootOpacity: Number(cs.opacity), rootTransform: cs.transform,
               thread: t ? { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight, scrollTop: t.scrollTop } : null,
-              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, moreHint: !!h && !h.hidden, ready: r.dataset.ready }; })()`)) as object),
+              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, moreHint: !!h && !h.hidden, ready: r.dataset.ready,
+              sourceLinks: [...document.querySelectorAll(".sources button")].map((b) => b.textContent), sourceText: [...document.querySelectorAll(".sources")].map((s) => s.textContent).join(" | ") }; })()`)) as object),
           bounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,
         };

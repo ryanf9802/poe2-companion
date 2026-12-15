@@ -12,6 +12,8 @@ export interface Subject {
   lookups: LookupTrace[];
   /** The excerpts of the first, automatic wiki search, as the model saw them. */
   wikiText: string;
+  /** The game data entries of the first search, as the model saw them. */
+  dataText?: string;
   /** Pages the model's own web searches returned. Absent when none ran. */
   webResults?: WebResult[];
   /** Searches the provider ran. */
@@ -53,6 +55,7 @@ export function verdictOf(text: string): string {
 /** Titles the model could have read: named in the first search, asked for, or returned by a lookup. */
 function wasRead(title: string, s: Subject): boolean {
   const t = lower(title);
+  if (/^game data/.test(t)) return !!s.dataText || s.lookups.some((l) => l.name === "query_game_data");
   if (/^data:/.test(t)) return s.lookups.some((l) => l.name === "query_wiki_table" || l.name === "list_table_fields");
   if (/currency exchange/.test(t)) return s.lookups.some((l) => l.name === "currency_rate");
   if (lower(s.wikiText).includes(t)) return true;
@@ -167,13 +170,19 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       return { ok: nums.some((n) => n >= spec.min && n <= spec.max), detail: `numbers: ${nums.slice(0, 12).join(", ") || "none"}` };
     }
     case "engineValue": {
-      const raw = await engineValue(spec.value, env.engine);
-      if (typeof raw !== "number") return { ok: false, detail: `${spec.value} isn't a number` };
-      const expected = spec.abs ? Math.abs(raw) : raw;
-      const tolerance = spec.tolerance ?? (spec.tolerancePct !== undefined ? Math.abs(expected) * (spec.tolerancePct / 100) : Math.max(0.6, Math.abs(expected) * 0.01));
-      const candidates = spec.pattern ? numbersMatching(text, spec.pattern) : numbersIn(text);
-      const near = candidates.some((n) => Math.abs(n - expected) <= tolerance);
-      return { ok: near, detail: `engine ${spec.value} = ${expected}${spec.pattern ? ` (looking for ${spec.pattern})` : ""}` };
+      // Several values separated by "|" are alternatives: the answer is right if it matches any of them.
+      const found: number[] = [];
+      let near = false;
+      for (const one of spec.value.split("|")) {
+        const raw = await engineValue(one, env.engine);
+        if (typeof raw !== "number") return { ok: false, detail: `${one} isn't a number` };
+        const expected = spec.abs ? Math.abs(raw) : raw;
+        found.push(expected);
+        const tolerance = spec.tolerance ?? (spec.tolerancePct !== undefined ? Math.abs(expected) * (spec.tolerancePct / 100) : Math.max(0.6, Math.abs(expected) * 0.01));
+        const candidates = spec.pattern ? numbersMatching(text, spec.pattern) : numbersIn(text);
+        if (candidates.some((n) => Math.abs(n - expected) <= tolerance)) near = true;
+      }
+      return { ok: near, detail: `engine ${spec.value} = ${found.join(" or ")}${spec.pattern ? ` (looking for ${spec.pattern})` : ""}` };
     }
     case "engineText": {
       const expected = String(await engineValue(spec.value, env.engine));

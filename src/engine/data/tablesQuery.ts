@@ -199,6 +199,18 @@ export class GameTables {
     return [...new Set(scored.sort((a, b) => b.score - a.score || a.name.length - b.name.length).map((s) => s.name))].slice(0, limit);
   }
 
+  /** How many rows match. For the evals, which compute their expected numbers from the data instead of writing them down. */
+  countWhere(table: TableName, where: Condition[]): number {
+    const conditions = where.map((c) => this.checkCondition(table, c));
+    return this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))).length;
+  }
+
+  /** One field of the entry with this name. */
+  fieldOf(table: TableName, name: string, field: string): Cell | undefined {
+    const entry = this.find(name, table)[0];
+    return entry?.row[this.checkField(table, field)];
+  }
+
   // ------------------------------------------------------------ the tool
 
   header(): string {
