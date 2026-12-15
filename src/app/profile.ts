@@ -3,9 +3,10 @@ import { copyFile, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gemFacts } from "../engine/gem/describe";
 import { parseGem } from "../engine/gem/parse";
-import { enlargeAround, matchSupportName } from "../engine/gem/screenName";
+import { enlargeAround, matchSupportName, nearCursor } from "../engine/gem/screenName";
 import { parseItem } from "../engine/item/parse";
 import {
+  aimAt,
   applyLogEvents,
   emptyProfile,
   equippedFor,
@@ -44,6 +45,7 @@ import { LogTail } from "./logTail";
 import { log } from "./log";
 import { feedPlace } from "./place";
 import type { Platform } from "./platform";
+import type { Shot } from "./screenReader";
 import { supportNames } from "./wiki";
 
 /** What the panel needs to show about the profile for the item it is displaying. */
@@ -65,6 +67,10 @@ export interface RecordingInfo {
   target?: string;
   /** A support was read but its tier or exact name is unclear: the panel shows these as buttons. */
   choose?: string[];
+  /** Supports read before any skill was recorded this session: the panel asks which saved skill they are in. */
+  whose?: { supports: string[]; skills: string[] };
+  /** Presses whose screen picture is still being read. */
+  reading?: number;
   /** A warning that goes with a successful save, e.g. more supports than sockets. */
   note?: string;
   /** "Nadoros, level 59 Master at Arms", when known. */
@@ -225,6 +231,9 @@ let lastNote: string | undefined;
 let lastWarning: string | undefined;
 /** Tiers (or near matches) to pick from after a support's name was read without its numeral. */
 let pendingChoice: string[] | undefined;
+/** Supports read while no skill had been recorded yet this session, waiting for the player to say which skill. */
+let homeless: string[] = [];
+let reading = 0;
 
 export function isRecording(): boolean {
   return session !== undefined;
@@ -235,6 +244,7 @@ export function startRecording(): void {
   lastNote = undefined;
   lastWarning = undefined;
   pendingChoice = undefined;
+  homeless = [];
 }
 
 function recordingInfo(): RecordingInfo {
@@ -245,6 +255,8 @@ function recordingInfo(): RecordingInfo {
     skills: skillRows(profile ?? emptyProfile(), session, Date.now()),
     ...(session?.target && profile && findSkill(profile, session.target) ? { target: findSkill(profile, session.target)!.gem.gem.name } : {}),
     ...(pendingChoice ? { choose: pendingChoice } : {}),
+    ...(session && homeless.length ? { whose: { supports: homeless, skills: profile?.skills.map((s) => s.gem.gem.name) ?? [] } } : {}),
+    ...(reading ? { reading } : {}),
     ...(lastWarning ? { note: lastWarning } : {}),
     who: whoLabel(),
     ...(last && (last.slot === undefined || session!.filled.includes(last.slot)) ? { lastSaved: { label: last.label, name: last.name } } : {}),
@@ -286,8 +298,9 @@ async function applyRecorded(result: ReturnType<typeof recordCopy>): Promise<Rec
  * A press that copied nothing, in Record mode: read the support's name from the screen under the cursor. Once per press,
  * only here, and the picture is never kept (screenReader.ts). Tier-less or unclear names become buttons, never a guess.
  */
-export async function recordFromScreen(platform: Platform): Promise<RecordingInfo> {
+export async function recordFromScreen(platform: Platform, shot: Shot | undefined): Promise<RecordingInfo> {
   if (!session) return recordingInfo();
+  lastNote = undefined;
   const known = supportNames();
   lastWarning = undefined;
   pendingChoice = undefined;
@@ -295,18 +308,20 @@ export async function recordFromScreen(platform: Platform): Promise<RecordingInf
     lastNote = "Nothing copied. Supports are read from the screen with the wiki index, which isn't loaded. Use Add support on a skill.";
     return recordingInfo();
   }
-  const cursor = platform.cursor();
   const started = Date.now();
-  const first = await platform.screenReader.read({ cursor });
-  if (!first) {
+  // The tooltip is near the cursor, so that part is read first. All of the screen only if no name was there.
+  let first = shot && (await platform.screenReader.read(shot, nearCursor(shot.cursor, shot.display)));
+  if (shot && first && matchSupportName(first.lines, shot.cursor, known).kind === "none") first = await platform.screenReader.read(shot);
+  if (!shot || !first) {
     log("screenReadUnavailable");
     lastNote = "Nothing copied, and the screen couldn't be read. Use Add support on a skill.";
     return recordingInfo();
   }
+  const { cursor } = shot;
   let found = matchSupportName(first.lines, cursor, known);
   if (found.kind === "tiers" || found.kind === "ambiguous") {
     // A larger second look at that line may recover the numeral.
-    const second = await platform.screenReader.read({ cursor, region: enlargeAround(found.line, first.display) });
+    const second = await platform.screenReader.read(shot, enlargeAround(found.line, first.display), 2);
     if (second) {
       const again = matchSupportName(second.lines, cursor, known);
       if (again.kind !== "none") found = again;
@@ -317,7 +332,7 @@ export async function recordFromScreen(platform: Platform): Promise<RecordingInf
     lastNote = "No item under the cursor, and no support name found there.";
     return recordingInfo();
   }
-  if (found.kind === "match") return applyRecorded(recordSupportName(profile ?? emptyProfile(), session, found.name, Date.now()));
+  if (found.kind === "match") return saveSupport(found.name);
   lastNote = found.kind === "tiers" ? "Which tier is it? The tier number wasn't readable." : "Which one is it?";
   pendingChoice = found.options;
   return recordingInfo();
@@ -326,7 +341,38 @@ export async function recordFromScreen(platform: Platform): Promise<RecordingInf
 /** The player picked one of the offered names (or typed one into the picker) while recording. */
 export async function pickRecordedSupport(name: string): Promise<RecordingInfo> {
   if (!session) return recordingInfo();
+  return saveSupport(name);
+}
+
+/** Save a support to the skill being recorded. Without one, keep it and ask which skill it is in, rather than lose the press. */
+async function saveSupport(name: string): Promise<RecordingInfo> {
+  if (!session) return recordingInfo();
+  if (!session.target && profile?.skills.length) {
+    pendingChoice = undefined;
+    lastNote = undefined;
+    lastWarning = undefined;
+    if (!homeless.includes(name)) homeless.push(name);
+    return recordingInfo();
+  }
   return applyRecorded(recordSupportName(profile ?? emptyProfile(), session, name, Date.now()));
+}
+
+/** The player said which skill the waiting supports are in. It takes the next ones too. */
+export async function pickRecordedSkill(name: string): Promise<RecordingInfo> {
+  if (!session || !profile) return recordingInfo();
+  session = aimAt(session, profile, name);
+  if (!session.target) return recordingInfo();
+  const waiting = homeless;
+  homeless = [];
+  let info = recordingInfo();
+  for (const support of waiting) info = await saveSupport(support);
+  return info;
+}
+
+/** A press is being read (or no longer is): the panel says so at once, so the player knows it counted. */
+export function noteReading(change: 1 | -1): RecordingInfo {
+  reading = Math.max(0, reading + change);
+  return recordingInfo();
 }
 
 export async function undoLastRecord(): Promise<RecordingInfo> {
@@ -354,6 +400,7 @@ export function finishRecording(): RecordingInfo {
   lastNote = undefined;
   lastWarning = undefined;
   pendingChoice = undefined;
+  homeless = [];
   return info;
 }
 

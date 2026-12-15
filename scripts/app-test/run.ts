@@ -425,6 +425,33 @@ async function main(): Promise<void> {
   check("Esc ends recording with a summary of gems too", !l.recording && /Saved 2 skills, 5 supports/.test(l.text), l.text);
   check("the list shows each skill with its level and supports", /Bloodied Blade Lv 14 \u00b7 4\/4 Efficiency II \u00b7 Precision II \u00b7 Thornskin II \u00b7 Bleed I/.test(l.text) && /Herald of Blood Lv 13 \u00b7 1\/3 Mysticism II/.test(l.text), l.text);
   await shot("gear-and-gems");
+  // A new session, with the support pressed first. Then a slow read, with the next press made before it is done.
+  await click("#recordGear");
+  await send("screen", { arg: JSON.stringify(support("EFFICIENCY II", 395)) });
+  await press();
+  l = await look();
+  check("a support pressed before any skill isn't lost: the panel asks which skill", /Read Efficiency II/.test(l.text) && /Which skill is it in/.test(l.text), l.text);
+  await shot("recording-which-skill");
+  await click('.pickskill[data-name="Herald of Blood"]');
+  check("picking the skill saves it there, and the next ones go there too", /Saved Efficiency II as a support for Herald of Blood/.test(await seen()) && /Supports go to Herald of Blood/.test(await seen()), await seen());
+  await send("readDelay", { arg: "900" });
+  await send("screen", { arg: JSON.stringify(support("CLARITY II", 395)) });
+  await press();
+  check("a support press shows at once that it is being read", /Reading the support/.test(await seen()), await seen());
+  await send("hover", { x: 300, y: 300, arg: GEM_BLOODIED_BLADE });
+  await press();
+  await sleep(1200);
+  l = await look();
+  check("a press made while a support is read isn't lost, and the support stays with its own skill", /Herald of Blood Lv 13 \u00b7 3\/3 Mysticism II \u00b7 Efficiency II \u00b7 Clarity II/.test(l.text) && /Supports go to Bloodied Blade/.test(l.text) && !/Reading the support/.test(l.text), l.text);
+  await send("screen", { arg: JSON.stringify(support("PRECISION II", 395)) });
+  await send("hover", { x: 300, y: 400 });
+  await press();
+  await send("escape");
+  await sleep(1300);
+  l = await look();
+  check("ending while a support is being read still saves it", !l.recording && /Saved 1 skill, 3 supports/.test(l.text), l.text);
+  await send("readDelay", { arg: "0" });
+  for (const [skill, sup] of [["Herald of Blood", "Efficiency II"], ["Herald of Blood", "Clarity II"]]) await click(`.rmsup[data-skill="${skill}"][data-sup="${sup}"]`);
   await send("clickGame");
   await sleep(300);
 

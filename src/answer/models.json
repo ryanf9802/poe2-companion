@@ -1,5 +1,5 @@
 {
-  "default": "claude-opus-5-5",
+  "default": "claude-haiku-5-5",
   "judge": "claude-sonnet-5-5",
   "webSearchMaxUses": 2,
   "models": [
@@ -7,6 +7,7 @@
       "id": "claude-opus-5-5",
       "provider": "anthropic",
       "label": "Claude Opus 5.5",
+      "offered": false,
       "inputPerM": 4,
       "outputPerM": 20,
       "cacheReadPerM": 0.4,
@@ -14,7 +15,7 @@
       "searchPerK": null,
       "pricesChecked": "2026-12-14",
       "capabilities": { "caching": true, "webSearch": true, "effort": true, "fallbacks": true },
-      "note": "Input and output prices from the maintainer. Cache prices use Anthropic's standard 0.1x (read) and 1.25x (write) of the input price and weren't re-checked for this model."
+      "note": "Not offered in Settings: more than these questions need. Kept for evals and for pricing old records. Input and output prices from the maintainer. Cache prices use Anthropic's standard 0.1x (read) and 1.25x (write) of the input price and weren't re-checked for this model."
     },
     {
       "id": "claude-sonnet-5-5",

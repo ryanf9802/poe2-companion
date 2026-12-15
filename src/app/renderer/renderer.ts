@@ -541,24 +541,30 @@ function renderRecording(info: RecordingInfo): void {
     info.skills.length || info.active
       ? `<div class="skhead">Skills</div>${info.skills.length ? info.skills.map((s) => skillHtml(s, info.active)).join("") : `<div class="hint">None yet. Press on a skill gem first.</div>`}`
       : "";
-  const note = info.message
+  const note = info.reading
+    ? `<div class="hint">Reading the support\u2026 you can go on to the next one.</div>`
+    : info.message
     ? `<div class="no">${esc(info.message)}</div>`
     : info.active && info.lastSaved
       ? `<div class="yes">Saved ${esc(info.lastSaved.name)} as ${esc(info.lastSaved.label)}</div>`
       : "";
   const warn = info.note ? `<div class="hint">${esc(info.note)}</div>` : "";
   const choose = info.choose?.length ? `<div class="choose">${info.choose.map((n) => `<button class="btn pick" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : "";
+  const whose = info.whose
+    ? `<div class="yes">Read ${esc(info.whose.supports.join(", "))}</div><div class="hint">Which skill ${info.whose.supports.length > 1 ? "are they" : "is it"} in?</div><div class="choose">${info.whose.skills.map((n) => `<button class="btn pickskill" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`
+    : "";
   const actions = info.active
     ? `<button class="btn" id="doneRec">Done</button>${info.canUndo ? `<button class="btn" id="undoRec">Undo last</button>` : ""}<span class="hint">Esc also finishes</span>`
     : `<button class="btn" id="recordGear">${saved || info.skills.length ? "Update gear and gems" : "Record gear and gems"}</button>${info.who ? `<button class="linkbtn" id="notMe" title="Use this if the app picked up someone else's character">Not your character?</button>` : ""}`;
   content.className = "";
-  content.innerHTML = `${top}<div class="slots">${rows}</div>${skills}${note}${warn}${choose}<div class="gearactions">${actions}</div>`;
+  content.innerHTML = `${top}<div class="slots">${rows}</div>${skills}${note}${warn}${choose}${whose}<div class="gearactions">${actions}</div>`;
   const on = (id: string, run: () => void): void => document.getElementById(id)?.addEventListener("click", run);
   on("doneRec", () => window.panel.recordDone());
   on("recordGear", () => window.panel.recordStart());
   on("notMe", () => window.panel.notMe());
   on("undoRec", () => void window.panel.recordUndo().then(renderRecording));
   content.querySelectorAll<HTMLButtonElement>(".pick").forEach((b) => (b.onclick = () => void window.panel.recordPick(b.dataset.name!).then(renderRecording)));
+  content.querySelectorAll<HTMLButtonElement>(".pickskill").forEach((b) => (b.onclick = () => void window.panel.recordPickSkill(b.dataset.name!).then(renderRecording)));
   content.querySelectorAll<HTMLButtonElement>(".rmsup").forEach((b) => (b.onclick = () => void window.panel.removeSupport(b.dataset.skill!, b.dataset.sup!).then(renderRecording)));
   content.querySelectorAll<HTMLButtonElement>(".addsup").forEach((b) => (b.onclick = () => openSupportPicker(b.dataset.skill!)));
   content.querySelectorAll<HTMLButtonElement>(".rmskill").forEach((b) => {

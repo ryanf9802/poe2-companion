@@ -3,6 +3,7 @@ import { fakeSkill, GEM_BLOODIED_BLADE, GEM_HERALD_OF_BLOOD, GEM_SUPPORT_EFFICIE
 import { parseGem } from "../gem/parse";
 import { MAGIC_RING } from "../item/fixtures";
 import {
+  aimAt,
   addSupport,
   applyLogEvents,
   createProfile,
@@ -68,7 +69,7 @@ describe("recording skills", () => {
     r = { profile: s.profile, session: s.session };
     expect(r.session.target).toBe("herald of blood");
   });
-  it("updating a skill keeps its supports and its place; recording supports again replaces the old ones", () => {
+  it("updating a skill keeps its supports and its place; recording supports again loses nothing while there is room", () => {
     const first = press(emptyProfile(), newRecordSession(), GEM_BLOODIED_BLADE, GEM_SUPPORT_EFFICIENCY_II);
     const withMore = press(first.profile, first.session, GEM_SUPPORT_ODD_CLASS);
     const second = press(withMore.profile, newRecordSession(), GEM_HERALD_OF_BLOOD);
@@ -78,10 +79,31 @@ describe("recording skills", () => {
     expect(names(updated.profile, "Bloodied Blade")).toEqual(["Efficiency II", "Bleed I"]);
     const again = recordSupportName(updated.profile, updated.session, "Rage II", NOW);
     if (!again.ok) throw new Error(again.message);
-    expect(names(again.profile, "Bloodied Blade")).toEqual(["Rage II"]);
+    expect(names(again.profile, "Bloodied Blade")).toEqual(["Efficiency II", "Bleed I", "Rage II"]);
     const next = recordSupportName(again.profile, again.session, "Bleed I", NOW);
     if (!next.ok) throw new Error(next.message);
-    expect(names(next.profile, "Bloodied Blade")).toEqual(["Rage II", "Bleed I"]);
+    expect(names(next.profile, "Bloodied Blade")).toEqual(["Efficiency II", "Bleed I", "Rage II"]);
+  });
+  it("with full sockets, recording a skill again swaps every old support out; another tier takes its place at once", () => {
+    const record = (from: { profile: Profile; session: ReturnType<typeof newRecordSession> }, list: string[]) => {
+      let r = press(from.profile, from.session, GEM_HERALD_OF_BLOOD);
+      for (const n of list) {
+        const s = recordSupportName(r.profile, r.session, n, NOW);
+        if (!s.ok) throw new Error(s.message);
+        r = { profile: s.profile, session: s.session };
+      }
+      return r;
+    };
+    const old = record({ profile: emptyProfile(), session: newRecordSession() }, ["Bleed I", "Rage I", "Clarity I"]);
+    expect(names(record({ profile: old.profile, session: newRecordSession() }, ["Precision I"]).profile, "Herald of Blood")).toEqual(["Rage I", "Clarity I", "Precision I"]);
+    expect(names(record({ profile: old.profile, session: newRecordSession() }, ["Precision I", "Rage I", "Mysticism I"]).profile, "Herald of Blood")).toEqual(["Rage I", "Precision I", "Mysticism I"]);
+    expect(names(record({ profile: old.profile, session: newRecordSession() }, ["Rage II"]).profile, "Herald of Blood")).toEqual(["Bleed I", "Rage II", "Clarity I"]);
+  });
+  it("a skill can be named by the player instead of pressed on", () => {
+    const base = press(emptyProfile(), newRecordSession(), GEM_BLOODIED_BLADE, GEM_HERALD_OF_BLOOD);
+    const s = recordSupportName(base.profile, aimAt(newRecordSession(), base.profile, "Bloodied Blade"), "Bleed I", NOW);
+    expect(s.ok && names(s.profile, "Bloodied Blade")).toEqual(["Bleed I"]);
+    expect(aimAt(newRecordSession(), base.profile, "No Such Skill").target).toBeUndefined();
   });
   it("refuses a support that is already on the skill, but a new session may record it again", () => {
     const r = press(emptyProfile(), newRecordSession(), GEM_BLOODIED_BLADE, GEM_SUPPORT_EFFICIENCY_II);
@@ -115,21 +137,21 @@ describe("recording skills", () => {
 });
 
 describe("undo", () => {
-  it("undoes a skill, a support, and the reset of old supports", () => {
+  it("undoes a skill and a support", () => {
     const base = press(emptyProfile(), newRecordSession(), GEM_BLOODIED_BLADE, GEM_SUPPORT_EFFICIENCY_II);
     const next = recordSupportName(base.profile, newRecordSession(), "x", NOW); // no target: refused
     expect(next.ok).toBe(false);
     const fresh = press(base.profile, newRecordSession(), GEM_BLOODIED_BLADE);
     const s = recordSupportName(fresh.profile, fresh.session, "Bleed I", NOW);
     if (!s.ok) throw new Error(s.message);
-    expect(names(s.profile, "Bloodied Blade")).toEqual(["Bleed I"]);
+    expect(names(s.profile, "Bloodied Blade")).toEqual(["Efficiency II", "Bleed I"]);
     const u = undoRecord(s.session)!;
     expect(names(u.profile, "Bloodied Blade")).toEqual(["Efficiency II"]);
     expect(u.session.supportCount).toBe(0);
     expect(u.session.supported).toEqual([]);
     expect(u.session.target).toBe("bloodied blade");
     const again = recordSupportName(u.profile, u.session, "Bleed I", NOW);
-    expect(again.ok && names(again.profile, "Bloodied Blade")).toEqual(["Bleed I"]);
+    expect(again.ok && names(again.profile, "Bloodied Blade")).toEqual(["Efficiency II", "Bleed I"]);
   });
   it("undoes a new skill: gone, and no target", () => {
     const r = press(emptyProfile(), newRecordSession(), GEM_BLOODIED_BLADE);

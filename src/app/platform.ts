@@ -1,5 +1,5 @@
 import { screen, type BrowserWindow } from "electron";
-import { readScreen, startScreenReader, stopScreenReader, type ReadRequest, type ScreenRead } from "./screenReader";
+import { grabScreen, readShot, startScreenReader, stopScreenReader, type Region, type ScreenRead, type Shot } from "./screenReader";
 import { copyHoveredItem } from "./capture";
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { startHotkey, stopHotkey, watchEscape } from "./hotkey";
@@ -28,7 +28,10 @@ export interface Platform {
   screenReader: {
     start(): Promise<boolean>;
     stop(): void;
-    read(req: ReadRequest): Promise<ScreenRead | undefined>;
+    /** The picture for one press. The game is free again once this is done. */
+    grab(cursor: { x: number; y: number }): Promise<Shot | undefined>;
+    /** The text in it, or in one part of it, enlarged `zoom` times. */
+    read(shot: Shot, region?: Region, zoom?: number): Promise<ScreenRead | undefined>;
   };
   /** Start listening for the hotkey (only when `shouldFire`) and Esc. */
   startInput(shouldFire: () => boolean, onHotkey: () => void, onEscape: () => void): void;
@@ -45,7 +48,7 @@ export const realPlatform: Platform = {
   panelFocused: (win) => !!win?.isFocused(),
   present: (win) => win.showInactive(),
   copyItem: copyHoveredItem,
-  screenReader: { start: startScreenReader, stop: stopScreenReader, read: readScreen },
+  screenReader: { start: startScreenReader, stop: stopScreenReader, grab: grabScreen, read: readShot },
   startInput: (shouldFire, onHotkey, onEscape) => {
     startHotkey(shouldFire, onHotkey);
     watchEscape(onEscape);

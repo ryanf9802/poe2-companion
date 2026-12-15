@@ -138,6 +138,8 @@ export interface ModelInfo {
   id: string;
   provider: ProviderId;
   label: string;
+  /** False: not in the Settings list, and a saved choice of it falls back to the default. Evals can still use it. */
+  offered?: boolean;
   /** US dollars per million tokens; null when not confirmed. */
   inputPerM: number | null;
   outputPerM: number | null;

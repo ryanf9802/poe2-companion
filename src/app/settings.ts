@@ -1,7 +1,7 @@
 import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_MODEL_ID } from "../answer/models";
+import { DEFAULT_MODEL_ID, resolveModel } from "../answer/models";
 
 export interface Settings {
   /**
@@ -43,6 +43,8 @@ export async function loadSettings(): Promise<Settings> {
     current = { ...DEFAULT_SETTINGS, ...saved };
     // Alt+` was the default before 0.1; move anyone still on it to the new default.
     if (current.hotkey === "Alt+`") current.hotkey = DEFAULT_SETTINGS.hotkey;
+    // A model the app no longer offers.
+    if (resolveModel(current.model).offered === false) current.model = DEFAULT_MODEL_ID;
   } catch {
     current = { ...DEFAULT_SETTINGS };
   }
