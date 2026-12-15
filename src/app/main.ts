@@ -93,6 +93,8 @@ let currentReport: ItemReport | undefined;
 let currentGem = false;
 /** The question box has text in it. A late item doesn't attach then. */
 let draftTyped = false;
+/** What the page was last told to show. */
+let lastStateKind = "";
 /** The conversation new questions continue; undefined until the first question of a thread. */
 let currentThreadId: string | undefined;
 /** The sources shown under the answer on screen. A web link opens only if it is one of these or one in a saved answer. */
@@ -340,6 +342,7 @@ function aiOn(): boolean {
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   if (summaryTimer) clearTimeout(summaryTimer);
   summaryTimer = undefined;
+  lastStateKind = state.kind;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
   win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, skills: skillCount(), who: whoLabel() }, compatNotice: compatReport().notice });
 }
@@ -469,7 +472,10 @@ async function onHotkey(): Promise<void> {
     const started = Date.now();
     const press = ++pressId;
     // What an unread answer shows depends on the item, so that case waits for the copy.
-    const reopen = !panelOpen() && answerState !== "none";
+    // Unsent text comes back with the thread and item it was typed for. Nothing has to wait: it shows at once.
+    const unsent = !panelOpen() && answerState === "none" && draftTyped && lastStateKind === "ask";
+    const reopen = unsent || (!panelOpen() && answerState !== "none");
+    if (unsent) showPanel(false, false);
     // With a Market card up the box doesn't replace it until there is an item to ask about.
     const pinned = marketPin && panelOpen();
     if (!reopen && !pinned) openFresh();
@@ -486,7 +492,7 @@ async function onHotkey(): Promise<void> {
     if (text) void Promise.all([refreshFromLog(), checkGameVersion()]);
     if (reopen && (!text || text === currentItemText)) {
       // The panel was closed before the player saw the answer: bring the conversation back.
-      log("reopenAnswer", { answer: answerState });
+      log("reopenAnswer", { answer: answerState, unsent });
       syncMarketPin();
       showPanel(true);
       return;
@@ -510,7 +516,7 @@ function toggleFromIcon(): void {
     return;
   }
   platform.rememberGameWindow();
-  if (answerState === "none") openFresh();
+  if (answerState === "none" && !(draftTyped && lastStateKind === "ask")) openFresh();
   else syncMarketPin();
   showPanel(true);
 }

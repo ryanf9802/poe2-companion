@@ -247,6 +247,9 @@ function updatePlaceholder(): void {
   input.placeholder = chip ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
 }
 
+/** What is typed and not sent. It survives closing the panel and visiting other views; sending or clearing it ends it. */
+let unsent = "";
+
 function renderAsk(): void {
   view = "ask";
   histView = undefined;
@@ -269,7 +272,12 @@ function renderAsk(): void {
   const input = $<HTMLInputElement>("question");
   renderChip();
   initThreadUI(input);
-  input.addEventListener("input", () => window.panel.draft(!!input.value.trim()));
+  input.value = unsent;
+  window.panel.draft(!!unsent.trim());
+  input.addEventListener("input", () => {
+    unsent = input.value;
+    window.panel.draft(!!unsent.trim());
+  });
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     if (input.value.trim()) submit(input.value);
@@ -391,6 +399,7 @@ function submit(question: string): void {
   streamingComponents = undefined;
   const input = document.getElementById("question") as HTMLInputElement | null;
   if (input) input.value = "";
+  unsent = "";
   window.panel.draft(false);
   renderChip();
   window.panel.ask(question);
