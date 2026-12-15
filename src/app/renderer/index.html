@@ -55,6 +55,13 @@
       /* The question view: the box and quick row stay put; only the conversation under them scrolls. */
       main.ask { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
       .askbar { padding: 10px 14px 4px; flex: none; }
+      /* Opening upward, the box stays beside the icon and the conversation grows above it. */
+      body[data-anchor="bottom"] main.ask { flex-direction: column-reverse; }
+      body[data-anchor="bottom"] .askbar { padding-bottom: 10px; }
+      ::-webkit-scrollbar { width: 8px; }
+      ::-webkit-scrollbar-thumb { background: rgba(217, 178, 106, 0.28); border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(217, 178, 106, 0.5); }
+      ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
       .field { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
       .field:focus-within { border-color: var(--gold); }
       [data-ready="0"] .field { opacity: 0.75; }
@@ -151,7 +158,8 @@
       }
       .btn:hover { border-color: var(--gold); }
       label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 6px 0; }
-      .qa.collapsed .a { display: none; }
+      .qa.collapsed .a, .qa.collapsed .sources { display: none; }
+      #thread > .qa:first-child { border-top: none; }
       .qa.collapsed .q { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-weight: 400; color: var(--muted); }
       .qa.collapsed .q::before { content: "\25B8 "; }
       #thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 14px 10px; }

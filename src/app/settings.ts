@@ -10,11 +10,16 @@ export interface Settings {
   hotkey: string;
   /** Show ranges, rolls and every upgrade without clicking. */
   showDetails: boolean;
+  /** The round companion icon over the game that opens the panel and shows its state. */
+  showCompanionIcon: boolean;
+  /** Where the icon was left, relative to a display's work area (see companionIconLogic). Unset means the default spot. */
+  companionIconPos?: { display: number; fx: number; fy: number };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   hotkey: "`",
   showDetails: false,
+  showCompanionIcon: true,
 };
 
 const file = (): string => path.join(app.getPath("userData"), "settings.json");

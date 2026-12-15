@@ -7,6 +7,7 @@ import type { Thread } from "./history";
 export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
+  showCompanionIcon: boolean;
 }
 
 export interface AnswerEvent {

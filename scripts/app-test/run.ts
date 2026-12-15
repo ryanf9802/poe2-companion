@@ -8,6 +8,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "
 import { createRequire } from "node:module";
 import path from "node:path";
 import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
+import { iconChecks } from "./iconChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const out = path.join(root, "app-test-out");
@@ -78,6 +79,8 @@ interface Look {
   active: string;
   text: string;
   contentHeight: number;
+  /** Open and taking the mouse, rather than letting it through to the game. */
+  clickable: boolean;
   bounds: Electron.Rectangle;
   workArea: Electron.Rectangle;
   winOpacity: number;
@@ -191,6 +194,7 @@ async function main(): Promise<void> {
   l = await look();
   check("the box shows at once while the copy runs, game still has focus", l.open && l.active === "game" && l.winOpacity === 1 && l.rootOpen, l);
   check("it is animating in: partly visible, scaled", l.rootOpacity > 0 && l.rootOpacity < 1 && l.rootTransform !== "none", { o: l.rootOpacity, t: l.rootTransform });
+  check("it leaves the mouse to the game while the item is copied", !l.clickable, l);
   check("it doesn't claim to be ready yet, and has no item yet", l.ready === "0" && !l.inputFocused && !/Morbid/.test(l.text), l);
   await shot("opening-mid-animation");
   await sleep(600);
@@ -409,7 +413,10 @@ async function main(): Promise<void> {
 
   console.log("\nLong answers");
   await press();
+  l = await look();
+  const boxTop = l.bounds.y + l.inputTop!;
   l = await askScripted("how does glory work", `**Short.**\n\n${lines(8)}`);
+  check("the question box stays put beside the icon while the answer grows", Math.abs(l.bounds.y + l.inputTop! - boxTop) <= 30, { before: boxTop, after: l.bounds.y + l.inputTop! });
   check("a medium answer fits fully: the window is as tall as its content and nothing scrolls", l.thread !== null && l.thread.scrollHeight <= l.thread.clientHeight + 2 && Math.abs(l.contentHeight - l.bounds.height) <= 4 && !l.moreHint, l);
   await shot("answer-medium");
   l = await askScripted("tell me everything about glory", `**Long.**\n\n${lines(140)}`, 1200);
@@ -478,6 +485,8 @@ async function main(): Promise<void> {
   await press();
   await click("#qGear");
   check("and after another restart", /Morbid Saw/.test((await look()).text));
+
+  await iconChecks({ send, sleep, check, look, press, click, out, restart: async () => { await stop(); await start(); } });
 
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));

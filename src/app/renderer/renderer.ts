@@ -28,7 +28,7 @@ const compat = $<HTMLElement>("compat");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "`", showDetails: false };
+let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true };
 let build = "";
 let gear: PanelState["gear"] = { saved: 0, slots: 0 };
 let recordingActive = false;
@@ -366,6 +366,7 @@ function renderSettings(message = ""): void {
     <div class="hint">What you're wearing, so answers fit it.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
+    <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
     <h2>AI answers (optional)</h2>
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
@@ -414,6 +415,9 @@ function renderSettings(message = ""): void {
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
+  };
+  $<HTMLInputElement>("companionIcon").onchange = async (e) => {
+    settings = (await window.panel.saveSettings({ showCompanionIcon: (e.target as HTMLInputElement).checked })).settings;
   };
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
@@ -679,7 +683,7 @@ window.panel.onFocusInput(() => {
 });
 window.panel.onReveal((origin, anchor) => {
   root.style.setProperty("--ox", `${origin.x}px`);
-  root.style.setProperty("--oy", `${origin.y}px`);
+  root.style.setProperty("--oy", anchor === "bottom" ? `calc(100% - ${origin.y}px)` : `${origin.y}px`);
   document.body.dataset.anchor = anchor;
   root.classList.add("open");
 });

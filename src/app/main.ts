@@ -45,6 +45,7 @@ import { scriptedAnswer, startTestControl, testAiOn, testPlatform } from "./test
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
+import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, wikiContextFor, wikiReady } from "./wiki";
 import { installCrashLogging, log, logDir } from "./log";
 
@@ -78,13 +79,14 @@ let registeredHotkey = "";
 /** The panel fades out over this long, then the window goes fully transparent (it stays shown). */
 const CLOSE_MS = 100;
 let closeTimer: NodeJS.Timeout | undefined;
-/** Where the panel opened from, in panel coordinates, and which edge stays put when it grows. */
+/** Where the panel opened from (y counts from the edge that stays put), and which edge that is. */
 let panelOrigin = { x: 0, y: 0 };
 let panelAnchor: "top" | "bottom" = "top";
 /** The panel may grow to this share of the screen's work area, then the conversation scrolls. */
 const MAX_HEIGHT_SHARE = 0.8;
 let busy = false;
 let panelVisible = false;
+let panelClickable = false;
 /** Recording mode ends after this long without a hotkey press. The timer only ends the mode; it never reads anything. */
 const RECORD_IDLE_MS = 2 * 60_000;
 let recordTimer: NodeJS.Timeout | undefined;
@@ -201,27 +203,26 @@ function panelOpen(): boolean {
   return panelVisible;
 }
 
-/**
- * Where the panel goes: on the opposite half of the screen from the cursor, so it doesn't cover the tooltip.
- * `origin` is the point of the panel nearest where it comes from (the middle of its nearest edge, until the
- * companion icon provides the real one). One small function, so the icon's placement can replace it.
- */
-function placePanel(): { x: number; y: number; origin: { x: number; y: number } } {
-  const cursor = platform.cursor();
-  const area = screen.getDisplayNearestPoint(cursor).workArea;
+/** Put the panel beside the companion icon, and tell the page which point and edge it opens from. */
+function placePanel(): void {
   const [width, height] = win!.getSize() as [number, number];
-  const onRight = cursor.x > area.x + area.width / 2;
-  const margin = Math.round(area.width * 0.04);
-  const x = onRight ? area.x + margin : area.x + area.width - width - margin;
-  const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
-  return { x: Math.round(x), y: Math.round(y), origin: { x: onRight ? width : 0, y: Math.round(height / 2) } };
+  const spot = panelSpot(width, height);
+  win!.setPosition(spot.x, spot.y);
+  setPanelOrigin(spot.origin, height);
+}
+
+/** `origin` is the panel's point nearest the icon. The page gets it from the edge that stays put, so it holds as the panel grows. */
+function setPanelOrigin(origin: { x: number; y: number }, height: number): void {
+  panelAnchor = panelGrowsUp() ? "bottom" : "top";
+  panelOrigin = { x: origin.x, y: panelAnchor === "bottom" ? height - origin.y : origin.y };
 }
 
 /**
  * Open the panel. Without focus by default, so the game keeps focus, sound and its tooltip.
+ * Placed beside the companion icon (see companionIcon.ts), however it was opened.
  * The window is always shown; the page fades and scales it in from `panelOrigin`.
  */
-function showPanel(focus: boolean): void {
+function showPanel(focus: boolean, clickable = true): void {
   if (!win) return;
   handingBack = false;
   const wasOpen = panelVisible;
@@ -229,15 +230,14 @@ function showPanel(focus: boolean): void {
   if (closeTimer) clearTimeout(closeTimer);
   closeTimer = undefined;
   if (!wasOpen) {
-    const placed = placePanel();
-    win.setPosition(placed.x, placed.y);
-    panelOrigin = placed.origin;
-    panelAnchor = placed.origin.y > win.getSize()[1]! / 2 ? "bottom" : "top";
+    placePanel();
   }
   autoHide = new AutoHide(platform.cursor());
   panelVisible = true;
   startReading();
-  win.setIgnoreMouseEvents(false);
+  // While an item is being copied the panel may sit right over it: it must not take the hover away from the game.
+  win.setIgnoreMouseEvents(!clickable);
+  panelClickable = clickable;
   win.setOpacity(1);
   if (!win.isVisible()) platform.present(win);
   if (!wasOpen) win.webContents.send("reveal", panelOrigin, panelAnchor);
@@ -361,7 +361,7 @@ function openFresh(): void {
   draftTyped = false;
   if (!panelVisible) win?.setSize(WIDTH, 140);
   sendState({ kind: "ask" });
-  showPanel(false);
+  showPanel(false, false);
 }
 
 /** The box takes focus: from here on, typing goes into it. */
@@ -430,6 +430,19 @@ async function onHotkey(): Promise<void> {
   } finally {
     busy = false;
   }
+}
+
+/** A click on the companion icon: close the panel, or open it on the unread answer, or on the question box. Never copies an item. */
+function toggleFromIcon(): void {
+  if (!win || busy) return;
+  log("iconClick", { open: panelOpen(), answer: answerState });
+  if (panelOpen()) {
+    hidePanel();
+    return;
+  }
+  platform.rememberGameWindow();
+  if (answerState === "none") openFresh();
+  showPanel(true);
 }
 
 // ---------- gear recording ----------
@@ -534,10 +547,8 @@ ipcMain.on("resize", (_e, height: number) => {
   const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * MAX_HEIGHT_SHARE)));
   const b = win.getBounds();
   if (Math.abs(b.height - h) < 2) return;
-  // Grow away from the edge nearest the icon, and move only as far as needed to stay on screen.
-  const wanted = panelAnchor === "bottom" ? b.y + b.height - h : b.y;
-  const y = Math.min(Math.max(wanted, area.y + 8), area.y + area.height - h - 8);
-  win.setBounds({ x: b.x, y: Math.round(y), width: b.width, height: h });
+  const y = panelTop(b, h);
+  win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
 });
 ipcMain.on("removeItem", () => {
   log("removeItem", { item: currentItemName ?? null });
@@ -664,6 +675,7 @@ ipcMain.on("ask", async (event, question: string) => {
   const threadId = currentThreadId;
   const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
     if (id !== askId) return;
+    noteAnswer(payload.type);
     if (payload.type === "start") answerState = "waiting";
     else if (payload.type === "done" || payload.type === "error") {
       answerState = "unread";
@@ -789,6 +801,10 @@ app.whenReady().then(async () => {
       if (inUse()) void endRecording();
     },
   );
+  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ recording: isRecording(), answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
+    setPanelOrigin(origin, height);
+    win?.webContents.send("reveal", panelOrigin, panelAnchor);
+  } });
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
@@ -798,7 +814,7 @@ app.whenReady().then(async () => {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
-  if (platform.simulated) startTestControl(win, () => ({ open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity() }));
+  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity() }));
   else startAutoUpdate();
   log("started");
   if (process.argv.includes("--demo")) {
