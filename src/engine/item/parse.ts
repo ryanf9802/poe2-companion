@@ -42,8 +42,11 @@ export function parseItem(raw: string): ParsedItem {
 
   parseHeader(header, item);
 
+  // Gems have their own parser (src/engine/gem). Here only what every item has; the rest is kept, not read as mods.
+  const isGem = /^Item Class:\s*.*\bGems?\s*$/m.test(text) || /^Rarity:\s*Gem\s*$/m.test(text);
   for (const section of sections) {
-    parseSection(section, item);
+    if (isGem && !/^(Requires?:|Requirements:|Sockets:)/.test(section[0]!)) item.unknownLines.push(...section);
+    else parseSection(section, item);
   }
 
   return item;
