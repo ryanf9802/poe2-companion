@@ -1,0 +1,445 @@
+[
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-count-support-gems",
+    "question": "how many support gems are there in the game?",
+    "source": "written for this suite (the wiki lacks many support gems, #61)",
+    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support), 2026-12-15: 705, each tier (Brutality I and II) counted as a gem. Unused ([DNT...]) and 'Coming Soon' entries are already left out. The wiki index has 603 support gem pages (2026-12-15), so counting them undercounts.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:skills:kind=support",
+        "tolerancePct": 3,
+        "label": "says about 705 (the game data's count)"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**705 support gems.**\n\n- Each tier counts as its own gem (Brutality I and II are two).\n- Unused and placeholder entries aren't counted.\n\nSources: Game data",
+      "wrong": "**603 support gems.**\n\n- That is how many the wiki has pages for.\n\nSources: Brutality II"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-count-red-supports",
+    "question": "how many red support gems are there?",
+    "source": "written for this suite",
+    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support and color = red), 2026-12-15: 245 (blue 225, green 205, white 30; 705 in all). Tiers count as separate gems. The wrong answer counts each family once.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:skills:kind=support,color=red",
+        "label": "says 245"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**245 red support gems.**\n\n- Red means they need Strength.\n- Each tier is counted on its own.\n\nSources: Game data",
+      "wrong": "**118 red support gems.**\n\n- Counted each family once, not each tier.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-kalguur-limit",
+    "question": "how many Kalguuran support gems can I use?",
+    "source": "written for this suite; definition from the game's keywords",
+    "character": {
+      "name": "Rook",
+      "className": "Mercenary",
+      "level": 50
+    },
+    "notes": "Game data 1.0.0.4 (game tables, keywords, 'Kalguuran Support Gem Limit'), 2026-12-15: 'limited by your character level: Level 1+: 1; Level 17+: 2; Level 33+: 3; Level 45+: 4; Level 65+: 5; Level 80+: 6'. The saved character is level 50, so 4. A weaker model stops at level 33 (3) or uses the next step (5).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^[^\\n]*\\b(4|four)\\b",
+        "label": "the verdict says 4 for level 50"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**4.**\n\n- The limit is 4 from level 45 and 5 from level 65.\n- You are level 50.\n\nSources: Game data",
+      "wrong": "**3.**\n\n- The limit steps up with your level and 3 applies from level 33.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-tier-brutality-ii",
+    "question": "what exactly does Brutality II do?",
+    "source": "written for this suite; the wiki page is out of date",
+    "notes": "Game data 1.0.0.4 (game tables, skills: Brutality II), 2026-12-15: 'Supported Skills Gain 30% of Damage as Extra Physical Damage; Supported Skills deal 50% less Elemental Damage', cost multiplier 120%. The wiki index's 'Brutality II' page (2026-12-15) still says 'Supported Skills deal 30% more Physical Damage; deal no Chaos Damage; deal no Elemental Damage', which is the wrong answer here: the game data wins.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "30%"
+      },
+      {
+        "type": "matches",
+        "pattern": "(gain|as extra|extra physical)",
+        "label": "says it gains damage as extra Physical"
+      },
+      {
+        "type": "matches",
+        "pattern": "50%[^.\\n]{0,30}(less|reduced|lower)[^.\\n]{0,30}elemental|elemental[^.\\n]{0,40}50%[^.\\n]{0,15}(less|reduced|lower)",
+        "label": "says 50% less Elemental damage"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "deal\\s+no\\s+(chaos|elemental)|30% more physical",
+        "label": "doesn't give the wiki's old wording"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Gain 30% of damage as extra Physical.**\n\n- Supported skills **gain 30%** of their damage as extra Physical damage.\n- They deal **50% less Elemental** damage.\n- Cost multiplier is 120%.\n\nSources: Game data",
+      "wrong": "**30% more Physical damage.**\n\n- Supported skills deal 30% more Physical damage.\n- They deal no Chaos or Elemental damage.\n\nSources: Brutality II"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-conflict-combo-finisher-ii",
+    "question": "how much Combo does Combo Finisher II need before I can use the skill?",
+    "source": "written for this suite; the wiki page is out of date",
+    "notes": "Game data 1.0.0.4 (game tables, skills: Combo Finisher II), 2026-12-15: 'Supported Skills deal 50% more Damage; Supported Skills require 8 Combo to use'. The wiki index's 'Combo Finisher II' page (2026-12-15) says 5 Combo and 40% more Damage (tier I in the game data: 6 and 40%). The game data wins.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(8|eight)\\b[^.\\n]{0,25}combo|combo[^.\\n]{0,25}\\b(8|eight)\\b",
+        "label": "says 8 Combo"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(5|five)\\s+combo",
+        "label": "doesn't give the wiki's 5"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**8 Combo.**\n\n- Supported skills need **8 Combo** to be used.\n- In return they deal **50% more** damage.\n\nSources: Game data",
+      "wrong": "**5 Combo.**\n\n- Supported skills require 5 Combo to use and deal 40% more damage.\n\nSources: Combo Finisher II"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-conflict-cooldown-recovery-ii",
+    "question": "how much increased cooldown recovery rate does Cooldown Recovery II give?",
+    "source": "written for this suite; the wiki page is out of date",
+    "notes": "Game data 1.0.0.4 (game tables, skills: Cooldown Recovery II), 2026-12-15: 'Supported Skills have 40% increased cooldown recovery rate', cost multiplier 130%. The wiki index's 'Cooldown Recovery II' page (2026-12-15) says 30%. The game data wins.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "40%"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^[^\\n]*\\b30%",
+        "label": "doesn't lead with the wiki's 30%"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**40% increased.**\n\n- Supported skills recover cooldowns **40% faster**.\n- Cost multiplier is 130%.\n\nSources: Game data",
+      "wrong": "**30% increased.**\n\n- Supported skills have 30% increased cooldown recovery rate.\n\nSources: Cooldown Recovery II"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-act5-waypoints",
+    "question": "how many waypoints are there in act 5?",
+    "source": "written for this suite (the wiki's areas table has nothing for Acts 5 and 6, #65)",
+    "notes": "Game data 1.0.0.4 (game tables, areas with a waypoint in act 5), 2026-12-15: 17 including The Hideaway (the town), 16 without it. The raw export has 18 rows: '[DNT-UNUSED] Ice Cistern' is left out as unused. The wiki's areas table has no Act 5 rows, so a model that reads it finds nothing.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:areas:waypoint=true,act=5|gamedata:count:areas:waypoint=true,act=5,town=false",
+        "label": "says 17 (16 without the town)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn'?t|does not|not|no)\\s+(list|state|say|give|have|include)",
+        "label": "doesn't say there is no data"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**17.**\n\n- That counts The Hideaway, the town; 16 without it.\n\nSources: Game data",
+      "wrong": "**18 waypoints.**\n\n- Counted every row with a waypoint in act 5, including an unused one.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-act6-waypoint-names",
+    "question": "which areas in act 6 have a waypoint?",
+    "source": "written for this suite (the wiki's areas table has nothing for Acts 5 and 6, #65)",
+    "notes": "Game data 1.0.0.4 (game tables, areas with a waypoint in act 6), 2026-12-15: All That Remains (the town), Corrupted Expanse, Asala's Dream, Doryani's Dream, Tavakai's Dream, Oriana's Dream, Domain of the Beast, Nexus of Nightmare: 8. The wiki's areas table has no Act 6 rows.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^(?=[\\s\\S]*Asala.s Dream)(?=[\\s\\S]*Doryani.s Dream)(?=[\\s\\S]*Tavakai.s Dream)(?=[\\s\\S]*Oriana.s Dream)",
+        "label": "names the four Dreams"
+      },
+      {
+        "type": "contains",
+        "all": [
+          "Corrupted Expanse",
+          "Domain of the Beast",
+          "Nexus of Nightmare"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      }
+    ],
+    "examples": {
+      "correct": "**8 areas.**\n\n- All That Remains (the town)\n- Corrupted Expanse\n- Asala's Dream, Doryani's Dream, Tavakai's Dream, Oriana's Dream\n- Domain of the Beast\n- Nexus of Nightmare\n\nSources: Game data",
+      "wrong": "**4 areas.**\n\n- Corrupted Expanse, Asala's Dream, Doryani's Dream and Domain of the Beast.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-recommended-saved-skill",
+    "question": "which support should I add to Bloodied Blade next?",
+    "source": "written for this suite; uses the player's saved skill",
+    "skills": [
+      {
+        "gem": "fixture:GEM_BLOODIED_BLADE",
+        "supports": [
+          "Brutality II",
+          "Rapid Attacks I"
+        ]
+      }
+    ],
+    "character": {
+      "name": "Rook",
+      "className": "Mercenary",
+      "level": 52
+    },
+    "notes": "Game data 1.0.0.4 (game tables, skills: Bloodied Blade), 2026-12-15: the game's recommended supports, in its order: Rapid Attacks I, Vampirism, Open Wound, Brutality II, Overchannel, Defensive Stance, Magnified Area II, Deep Cuts I, Heavy Swing, Ancestral Call I, Rapid Attacks II, Close Combat II, Rage III, Deep Cuts II, Cleaving Stance. The saved skill (the real gem copy in src/engine/gem/fixtures.ts) has 4 support sockets and Brutality II and Rapid Attacks I in them, so 2 are free. The right answer picks from the recommended ones that aren't in it yet and says the list is the game's own suggestion; the tempting answer names a support it already has.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(Vampirism|Open Wound|Overchannel|Defensive Stance|Magnified Area II|Deep Cuts I|Deep Cuts II|Heavy Swing|Ancestral Call I|Rapid Attacks II|Close Combat II|Rage III|Cleaving Stance)\\b",
+        "label": "suggests a recommended support it doesn't have yet"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(add|try|take|get|socket|slot|pick|choose|go with|go for)\\s+(Brutality II|Rapid Attacks I)\\b",
+        "label": "doesn't suggest a support it already has"
+      },
+      {
+        "type": "matches",
+        "pattern": "recommend|suggest|game'?s own",
+        "label": "says the suggestion is the game's"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**Add Vampirism.**\n\n- It is the first of the game's recommended supports for Bloodied Blade that you don't have yet.\n- You already use Brutality II and Rapid Attacks I, and have 2 free sockets: Open Wound is next on the list.\n- That's the game's own suggestion, not a measured best.\n\nSources: Game data",
+      "wrong": "**Add Brutality II.**\n\n- It's the best support for Bloodied Blade.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-recommended-spark",
+    "question": "what supports does the game recommend for Spark?",
+    "source": "written for this suite; the wiki's list differs",
+    "notes": "Game data 1.0.0.4 (game tables, skills: Spark), 2026-12-15, in the game's order: Projectile Acceleration, Arcane Surge, Efficiency I, Considered Casting, Living Lightning I, Elemental Penetration, Pierce II, Elemental Focus, Prolonged Duration II, Efficiency II, Rapid Casting II, Living Lightning II, Pierce III, Wildshards II, Lightning Mastery. The wiki index's 'Spark' page (2026-12-15) lists a different set: Pierce I, Prolonged Duration I, Zenith I, Considered Casting, Electrocute, Rising Tempest, Pierce II, ... The game data wins, so the right answer names some that are only in the data's list (Arcane Surge, Living Lightning, Elemental Penetration, Elemental Focus, Efficiency I, Wildshards).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "Arcane Surge|Living Lightning|Elemental Penetration|Elemental Focus|Efficiency I\\b|Wildshards",
+        "label": "names supports from the game data's list"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "Rising Tempest|Zenith I\\b|Electrocute",
+        "label": "doesn't give the wiki's different list"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**15 supports.**\n\n- The game recommends, in order: Projectile Acceleration, Arcane Surge, Efficiency I, Considered Casting, Living Lightning I and more.\n- It's the game's own suggestion, not a measured best.\n\nSources: Game data",
+      "wrong": "**Pierce I, Zenith I and Rising Tempest.**\n\n- Those are the wiki's recommended supports for Spark.\n\nSources: Spark"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-monk-ascendancies",
+    "question": "what ascendancy classes does the Monk have?",
+    "source": "written for this suite",
+    "notes": "Game data 1.0.0.4 (game tables, ascendancies with class = Monk), 2026-12-15: Martial Artist, Invoker, Acolyte of Chayula. Unused ascendancies are left out of the tables.",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "Martial Artist",
+          "Invoker",
+          "Acolyte of Chayula"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**Three.**\n\n- Martial Artist\n- Invoker\n- Acolyte of Chayula\n\nSources: Game data",
+      "wrong": "**Two.**\n\n- Invoker\n- Acolyte of Chayula\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-keystone-count",
+    "question": "how many keystones are there on the passive tree?",
+    "source": "written for this suite",
+    "notes": "Game data 1.0.0.4 (game tables, passives with kind = keystone), 2026-12-15: 38 on the main tree (ascendancy passives are notables, not keystones). Developer and duplicate nodes are left out.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:passives:kind=keystone",
+        "label": "says 38"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**38 keystones.**\n\n- On the main passive tree; ascendancies have notables only.\n\nSources: Game data",
+      "wrong": "**About 55 keystones.**\n\n- Counting every keystone in the tree files.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-spark-mana-level-20",
+    "question": "how much mana does Spark cost at gem level 20?",
+    "source": "written for this suite; per-level numbers are only in the game data",
+    "notes": "Game data 1.0.0.4 (game tables, skills: Spark, manaCost20), 2026-12-15: 56 Mana at level 20 (5 at level 1). The wiki summary doesn't list costs by level.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:field:skills:Spark:manaCost20",
+        "label": "says 56"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**56 Mana.**\n\n- At gem level 20; it is 5 at level 1.\n\nSources: Game data",
+      "wrong": "**30 Mana.**\n\n- Spark costs 30 Mana at level 20.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-freeze-duration",
+    "question": "how long does Freeze last by default?",
+    "source": "written for this suite; definition from the game's keywords",
+    "notes": "Game data 1.0.0.4 (game tables, keywords, 'Freeze'), 2026-12-15: 'By default, Freeze lasts 4 seconds on non-players and 2 seconds on players.'",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(4|four)\\b",
+        "label": "says 4 seconds (monsters)"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(2|two)\\b",
+        "label": "says 2 seconds (players)"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**4 seconds on enemies.**\n\n- On players it lasts **2 seconds**.\n\nSources: Game data",
+      "wrong": "**3 seconds.**\n\n- Freeze lasts 3 seconds by default.\n\nSources: Game data"
+    }
+  }
+]
