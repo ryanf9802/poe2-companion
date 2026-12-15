@@ -567,9 +567,9 @@ export function passiveText(stats: Record<string, number>, templates: Map<string
 const isReleasedAscendancy = (a: RawAscendancy): boolean => !!a.name && !isDeveloperName(a.name) && !a.disabled;
 
 /** How a passive can be taken: from Path of Building's unlock rule where it has one, else the id's prefix (`oracle_`, `DeliriumAnoint_`). */
-export function passiveAccess(id: string | undefined, oracleByTree: boolean): "normal" | "oracle only" | "instil only" {
+export function passiveAccess(id: string | undefined, oracleByTree: boolean): "normal" | "oracle only" | "off the tree" {
   if (oracleByTree || /^oracle[_\d]/i.test(id ?? "")) return "oracle only";
-  if (/^DeliriumAnoint_/i.test(id ?? "")) return "instil only";
+  if (/^DeliriumAnoint_/i.test(id ?? "")) return "off the tree";
   return "normal";
 }
 

@@ -4,7 +4,7 @@ import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../e
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
-import { lookupKindOf } from "./lookupKind";
+import { lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -128,6 +128,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: !!lookup,
+      webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
       tools: o.tools ?? TOOLS,
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,

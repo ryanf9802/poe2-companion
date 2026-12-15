@@ -29,7 +29,7 @@ const index = new GameDataIndex(mini as GameData);
 const tables = new GameTables(miniTables as unknown as GameTablesFile);
 // The small test file holds every area but only a few skills and passives. The counts the cases expect come from the full data
 // (npm run data), which CI doesn't have, so for those the tests are given the real numbers: they check the cases' checks, not the data.
-const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=instil only": 17 };
+const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=off the tree": 17 };
 const countWhere = tables.countWhere.bind(tables);
 tables.countWhere = (table, where) => FULL_COUNTS[`${table}|${where.map((w) => `${w.field}=${String(w.value)}`).join(",")}`] ?? countWhere(table, where);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -78,6 +78,14 @@ describe("case files", () => {
 });
 
 describe("checks", () => {
+  it("notablesBeyond: passes only when a named notable isn't of the given access", async () => {
+    const spec = { type: "notablesBeyond", access: "off the tree" } as const;
+    expect((await check(spec, subject({ text: "**Battle Fever.**" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(true);
+    expect((await check(spec, subject({ text: "**Growing Peril.**" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(false);
+    expect((await check(spec, subject({ text: "**Growing Peril or Battle Fever.**" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(true);
+    expect((await check(spec, subject({ text: "none named" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(false);
+  });
+
   it("contains, notContains, matches", async () => {
     expect((await check({ type: "contains", all: ["yes", "FINE"] }, subject())).ok).toBe(true);
     expect((await check({ type: "contains", all: ["yes", "zzz"] }, subject())).detail).toMatch(/missing/);

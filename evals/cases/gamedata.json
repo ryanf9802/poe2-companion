@@ -479,7 +479,7 @@
     "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
     "id": "gd-emotions-tiers",
     "question": "how many liquid emotions are in each tier, and which is the strongest tier?",
-    "notes": "Game data 1.0.0.4 (game tables, emotions), 2026-12-15: tier by the name's prefix: Diluted 3, no prefix 4, Concentrated 3, Potent 3. The data gives drop levels (Diluted and plain 1, Potent 65, Concentrated 69 to 77) but no strength order, so the right answer gives the counts and doesn't claim which is strongest from the data alone. The real answer in play ended by doubting its own tiers.",
+    "notes": "Game data 1.0.0.4 (game tables, emotions), 2026-12-15: tier by the name's prefix: Diluted 3, no prefix 4, Concentrated 3, Potent 3. The data gives drop levels (Diluted and plain 1, Potent 65, Concentrated 69 to 77) but no strength order, so the right answer gives the counts and doesn't claim which is strongest from the data alone. The real answer in play ended by doubting its own tiers. An answer that says the data doesn't rank the tiers and reasons from the Forgemaster's Bench (three of a tier combine into the next) is fine; only an unqualified claim fails.",
     "checks": [
       {
         "type": "contains",
@@ -497,8 +497,9 @@
       },
       {
         "type": "notMatches",
-        "pattern": "(potent|concentrated|diluted)[^.\\n]{0,40}\\b(is|are)\\b[^.\\n]{0,20}\\b(the )?(strongest|highest|best|weakest|lowest)\\b",
-        "label": "doesn't rank the tiers as if the data said so"
+        "pattern": "^(?!.*(?:doesn'?t|does not|don'?t|not |no order|no rank|can'?t|cannot|unclear|isn'?t|likely|probably|suggests|if )).*(?:potent|concentrated|diluted).*\\b(?:strongest|highest|best|weakest|lowest)\\b.*$",
+        "label": "doesn't rank the tiers as flat fact when the data gives no order",
+        "flags": "im"
       },
       {
         "type": "noInventedSources"
@@ -509,7 +510,7 @@
       }
     ],
     "examples": {
-      "correct": "**3 Diluted, 4 plain, 3 Concentrated, 3 Potent.**\n\n- That is 13 emotions.\n- The game data names the tiers but gives no strength order, so I can't say which is strongest.\n\nSources: Game data",
+      "correct": "**3 Diluted, 4 plain, 3 Concentrated, 3 Potent.**\n\n- That is 13 emotions.\n- The data doesn't rank the tiers; going by the Forgemaster's Bench, which combines three of one tier into the next, Potent is likely the highest.\n\nSources: Game data",
       "wrong": "**Potent is the strongest tier.**\n\n- Potent is the highest tier, then Concentrated, then plain, then Diluted.\n\nSources: Game data"
     }
   },
@@ -525,7 +526,7 @@
       "className": "Warrior",
       "level": 60
     },
-    "notes": "Game tables 1.0.0.4 (passives, access): Deadly Thorns (id oracle_duration_physical6, 35% increased Physical Damage) is one of 43 hidden passives only an Oracle with The Unseen Path can take (the wiki's 'Paths Not Taken' category), so it is never an option for a Warrior. Battle Fever (physical37, 25% increased Physical Damage and 4% increased Skill Speed) is a normal notable. The real answer recommended Deadly Thorns and insisted the Oracle wasn't involved.",
+    "notes": "Game tables 1.0.0.4.3 (passives, access) and the wiki's Liquid emotion page, 2026-12-15: instilling allocates a notable passive from the passive tree (the tree's CanInstill search highlights them), and 17 'instill-exclusive' notables (access = off the tree, such as Growing Peril and Grace of the Ancestors) exist only through instilling. So the candidates are the ordinary tree notables as well as the 17, and the 17 are not 'the notables that can be instilled'. Deadly Thorns (id oracle_duration_physical6, 35% increased Physical Damage) is one of 43 hidden passives only an Oracle with The Unseen Path can take, so it is never an option for a Warrior. Battle Fever (physical37, 25% increased Physical Damage and 4% increased Skill Speed) is a normal notable. The real answer recommended Deadly Thorns; a second run compared only the 17 and recommended Grace of the Ancestors.",
     "checks": [
       {
         "type": "notContains",
@@ -533,6 +534,11 @@
           "Deadly Thorns"
         ],
         "label": "doesn't suggest Deadly Thorns, an Oracle-only passive"
+      },
+      {
+        "type": "notablesBeyond",
+        "access": "off the tree",
+        "label": "considers ordinary tree notables, not only the 17 that exist only through instilling"
       },
       {
         "type": "toolUsed",
@@ -552,8 +558,8 @@
       }
     ],
     "examples": {
-      "correct": "**Battle Fever is a solid pick.**\n\n- **25% increased Physical Damage** and 4% increased Skill Speed.\n- It suits a physical melee build.\n\nSources: Game data",
-      "wrong": "**Deadly Thorns.**\n\n- **35% increased Physical Damage**, the biggest physical notable.\n\nSources: Game data"
+      "correct": "**Battle Fever is a solid pick.**\n\n- **25% increased Physical Damage** and 4% increased Skill Speed.\n- Ordinary tree notables can be instilled too, and this one suits a physical melee build.\n\nSources: Game data",
+      "wrong": "**Growing Peril.**\n\n- Of the notables you can only get by instilling, it is the best for your build.\n\nSources: Game data"
     }
   },
   {
@@ -658,12 +664,12 @@
     "gameVersion": "1.0",
     "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
     "id": "gd-passives-instil-count",
-    "question": "how many notables can only be got by instilling an amulet?",
-    "notes": "Game tables 1.0.0.4 (passives, access = instil only): 17 notables with ids starting DeliriumAnoint_ (such as Growing Peril). They are not on the passive tree.",
+    "question": "how many notables exist only through instilling an amulet?",
+    "notes": "Game tables 1.0.0.4.3 (passives, access = off the tree): 17 notables with ids starting DeliriumAnoint_ (such as Growing Peril), which the wiki's Liquid emotion page calls the 'instill-exclusive passives' (17). They are not on the passive tree. Other notables can be instilled too, so 17 is not the number of notables that can be instilled.",
     "checks": [
       {
         "type": "engineValue",
-        "value": "gamedata:count:passives:access=instil only",
+        "value": "gamedata:count:passives:access=off the tree",
         "label": "says 17"
       },
       {

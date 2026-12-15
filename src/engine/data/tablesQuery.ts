@@ -96,9 +96,9 @@ function cellText(v: Cell | undefined, cap = CELL_CAP): string {
 /** What each non-normal access of a passive says, in words a reader can't take for the normal tree (decision 0022). */
 const ACCESS_TEXT: Record<string, string> = {
   "oracle only": "ORACLE ONLY (a hidden passive: only an Oracle with The Unseen Path can take it; no other class can)",
-  "instil only": "INSTIL ONLY (not on the passive tree: obtainable only by instilling an amulet with a liquid emotion)",
+  "off the tree": "NOT ON THE TREE (an instil-exclusive notable: obtainable only by instilling an amulet. Ordinary tree notables can be instilled too)",
 };
-const ACCESS_SHORT: Record<string, string> = { "oracle only": "ORACLE ONLY (hidden, Oracle's Unseen Path)", "instil only": "INSTIL ONLY (amulet instilling, not on the tree)" };
+const ACCESS_SHORT: Record<string, string> = { "oracle only": "ORACLE ONLY (hidden, Oracle's Unseen Path)", "off the tree": "NOT ON THE TREE (instil-exclusive)" };
 
 function show(table: TableName, field: string, v: Cell | undefined, cap: number): string {
   if (table === "passives" && field === "access" && typeof v === "string" && ACCESS_SHORT[v]) return ACCESS_SHORT[v]!;
@@ -149,7 +149,7 @@ export class GameTables {
   private readonly byName = new Map<string, Entry[]>();
   private readonly byBase = new Map<string, Entry[]>();
   /** First word of a name -> the names (as words) that start with it, longest first. For finding names in a sentence. */
-  private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean }>>();
+  private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean; qualified?: boolean }>>();
 
   constructor(file: GameTablesFile) {
     this.gameVersion = file.gameVersion;
@@ -173,6 +173,21 @@ export class GameTables {
     };
     for (const [key, entries] of this.byName) add(key, entries, false);
     for (const [key, entries] of this.byBase) if (!this.byName.has(key)) add(key, entries, true);
+    // A keyword with a leading qualifier ("Player Stun Threshold", "Enemy Stun Threshold") is also found by the term alone, which is how
+    // players say it ("my stun threshold"). Only two or more words remain, so a single everyday word never triggers it.
+    const qualified = new Map<string, Entry[]>();
+    for (const [key, entries] of this.byName) {
+      const [first, ...rest] = key.split(" ");
+      if (!QUALIFIERS.has(first!) || rest.length < 2) continue;
+      const kws = entries.filter((e) => e.table === "keywords");
+      if (kws.length && !this.byName.has(rest.join(" "))) qualified.set(rest.join(" "), [...(qualified.get(rest.join(" ")) ?? []), ...kws]);
+    }
+    for (const [key, entries] of qualified) {
+      const words = key.split(" ");
+      const list = this.starts.get(words[0]!) ?? [];
+      list.push({ words, entries, alias: true, qualified: true });
+      this.starts.set(words[0]!, list);
+    }
     for (const list of this.starts.values()) list.sort((a, b) => b.words.length - a.words.length);
   }
 
@@ -316,6 +331,11 @@ export class GameTables {
           `Left out: ${left} Oracle-only passive${left === 1 ? "" : "s"} that match${left === 1 ? "es" : ""} (hidden passives only an Oracle with The Unseen Path can take, so they aren't options for ${ctx.playerClasses?.length ? `this ${ctx.playerClasses.join("/")}` : "a player whose class isn't known to be Oracle"}). To see them, filter access equals "oracle only".`,
         );
       }
+    }
+    if (conditions.some((c) => c.field === "access" && c.op === "equals" && nameKey(String(c.value)) === nameKey("off the tree"))) {
+      notes.push(
+        "Note: these are only the notables that exist nowhere but through instilling. Most ordinary passive-tree notables can be instilled onto an amulet as well (the wiki: instilling allocates a notable passive from the passive skill tree; the tree's CanInstill search highlights them). For a question about the best notable to instil, search the normal notables too (access normal), not just these.",
+      );
     }
     if (conditions.some((c) => c.field === "text")) {
       const scope = this.tables.passives.filter((row) => conditions.filter((c) => c.field !== "text").every((c) => this.matches("passives", row, c)) && (asked || isOracle || row.access !== "oracle only"));
@@ -464,11 +484,20 @@ export class GameTables {
     const words = nameTokens(question);
     const asksWhat = /\b(what('s| is| are| does| do)|whats|define|meaning of|explain|how (does|do)|tell me about)\b/i.test(question);
     type Hit = { start: number; end: number; entries: Entry[]; alias: boolean; strong: boolean };
+    // "my stun threshold" is the player's; "enemy stun threshold" is the monster's; with neither, both are shown.
+    const mine = /\b(my|me|mine|i|i'm|im|our)\b/i.test(question);
+    const theirs = /\b(enemy|enemies|monster|monsters|boss|bosses|mob|mobs)\b/i.test(question);
     const hits: Hit[] = [];
     for (let i = 0; i < words.length; i++) {
       for (const cand of this.starts.get(words[i]!) ?? []) {
         if (!cand.words.every((w, k) => words[i + k] === w)) continue;
-        hits.push({ start: i, end: i + cand.words.length, entries: cand.entries, alias: cand.alias, strong: !isEveryday(cand.words) });
+        let entries = cand.entries;
+        if (cand.qualified && (mine || theirs)) {
+          // Enemy words win over "I": "how do I lower a boss's stun threshold" is about the boss.
+          const wanted = entries.filter((e) => QUALIFIERS_PLAYER.has(nameTokens(String(e.row.name))[0]!) === !theirs);
+          if (wanted.length) entries = wanted;
+        }
+        hits.push({ start: i, end: i + cand.words.length, entries, alias: cand.alias, strong: !isEveryday(cand.words) });
       }
     }
     // The longest name wins where names overlap ("War Banner" over "banner"; "Brutality II" over "brutality").
@@ -524,6 +553,10 @@ export class GameTables {
   }
 }
 
+/** Leading words of keyword names that players leave out. */
+const QUALIFIERS = new Set(["player", "monster", "enemy"]);
+const QUALIFIERS_PLAYER = new Set(["player"]);
+
 export interface GameContext {
   text: string;
   entries: Array<{ table: TableName; name: string }>;
@@ -561,7 +594,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "emotions":
       return `- ${name} (liquid emotion, ${row.tier} tier, drops from level ${row.dropLevel ?? "?"}${row.ancientName ? `; Time-Lost version: ${row.ancientName}` : ""}): ${clip(String(row.effect ?? ""), 200)}`;
     case "passives":
-      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "instil only" ? ", INSTIL ONLY: not on the tree, obtained by instilling an amulet" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
+      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "off the tree" ? ", NOT ON THE TREE: an instil-exclusive notable (ordinary tree notables can be instilled too)" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
     case "ascendancies":
       return `- ${name} (${row.class} ascendancy; notables: ${clip(list(row.notables), 260)})`;
     case "classes":

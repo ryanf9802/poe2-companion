@@ -6,7 +6,7 @@
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 2;
+export const TABLE_SCHEMA = 3;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -122,7 +122,7 @@ export const TABLE_DEFS = {
     fields: {
       name: s("Passive name"),
       kind: s('"keystone" or "notable"'),
-      access: s('"normal" (on the passive tree for anyone who can reach it), "oracle only" (a hidden passive that only an Oracle with the Oracle\'s The Unseen Path can take; no other class can) or "instil only" (obtainable only by instilling an amulet, never on the tree)'),
+      access: s('"normal" (on the passive tree for anyone who can reach it), "oracle only" (a hidden passive that only an Oracle with the Oracle\'s The Unseen Path can take; no other class can) or "off the tree" (one of the notables that are not on the passive tree at all and can be had only by instilling an amulet. Ordinary tree notables can be instilled too, so this is NOT the list of notables that can be instilled)'),
       ascendancy: s("The ascendancy it belongs to, empty for the main tree"),
       class: s("The class of that ascendancy"),
       text: s("What it does"),

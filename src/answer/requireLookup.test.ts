@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ExchangeRates } from "../engine/exchange";
 import type { WikiLookup } from "../engine/wiki/lookup";
-import { LOOKUP_NUDGE } from "./lookupKind";
+import { LOOKUP_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { runLoop } from "./loop";
 import { answer } from "./pipeline";
 import { ScriptedProvider } from "./providers/scripted";
@@ -38,6 +38,46 @@ describe("requiring a lookup before the answer", () => {
 
     const plain = new ScriptedProvider([{ text: "answer" }]);
     expect((await runLoop({ ...base, provider: plain })).rounds).toBe(1);
+  });
+});
+
+describe("asking for the web search when a screen location can't be confirmed", () => {
+  const web = { maxUses: 2, blockedDomains: [] };
+  const wiki1 = { toolCalls: [{ name: "search_wiki", input: { query: "stun threshold" } }] };
+
+  it("asks once to search the web, when it is offered and wasn't used", async () => {
+    const provider = new ScriptedProvider([wiki1, { text: "**I couldn't confirm where the game shows it.**" }, { text: "**Still couldn't confirm it (a 2023 forum post says otherwise for an old version).**", usage: { searches: 1 } }]);
+    const r = await runLoop({ ...base, provider, requireLookup: true, webIfUnconfirmed: true, webSearch: web });
+    expect(r.rounds).toBe(3);
+    expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: WEB_NUDGE });
+    expect(r.warnings.join()).toContain("asked again");
+  });
+
+  it("asks only once, and not when the web was used, isn't offered, or the answer states a source's location", async () => {
+    const stubborn = new ScriptedProvider([wiki1, { text: "I couldn't confirm it." }]);
+    expect((await runLoop({ ...base, provider: stubborn, requireLookup: true, webIfUnconfirmed: true, webSearch: web })).rounds).toBe(3);
+
+    const searched = new ScriptedProvider([wiki1, { text: "I couldn't confirm it.", usage: { searches: 1 } }]);
+    expect((await runLoop({ ...base, provider: searched, requireLookup: true, webIfUnconfirmed: true, webSearch: web })).rounds).toBe(2);
+
+    const noWeb = new ScriptedProvider([wiki1, { text: "I couldn't confirm it." }]);
+    expect((await runLoop({ ...base, provider: noWeb, requireLookup: true, webIfUnconfirmed: true })).rounds).toBe(2);
+
+    const found = new ScriptedProvider([wiki1, { text: "**The Character panel shows it** (Stun, wiki)." }]);
+    expect((await runLoop({ ...base, provider: found, requireLookup: true, webIfUnconfirmed: true, webSearch: web })).rounds).toBe(2);
+  });
+
+  it("is switched on by answer() for a screen question and for a pushback in a screen thread, not otherwise", async () => {
+    const run1 = async (question: string, history: Array<{ role: "user" | "assistant"; content: string }>) => {
+      const p = new ScriptedProvider([wiki1, { text: "I couldn't confirm it." }, { text: "ok", usage: { searches: 1 } }]);
+      await answer({ provider: p, run: run(), history, question, webSearch: web });
+      return p.requests.length;
+    };
+    expect(await run1("Where do I see my current stun threshold?", [])).toBe(3);
+    const screenThread = [{ role: "user" as const, content: "where do I check my resistances" }, { role: "assistant" as const, content: "Open the panel." }];
+    expect(await run1("I don't see it", screenThread)).toBe(3);
+    const otherThread = [{ role: "user" as const, content: "how many waypoints are in act 2" }, { role: "assistant" as const, content: "22." }];
+    expect(await run1("are you sure?", otherThread)).toBe(2);
   });
 });
 

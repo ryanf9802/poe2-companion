@@ -50,6 +50,14 @@ export function isPushback(question: string, history: readonly Pick<Turn, "role"
   return PUSHBACK.some((re) => re.test(q));
 }
 
+/** An answer that says it couldn't find or confirm something. */
+export const COULDNT_CONFIRM = /\b(?:couldn'?t|could not|can'?t|cannot|can not|unable to|not able to|didn'?t|did not|don'?t|do not|no source|no page|nothing)\b[^.\n]{0,80}\b(?:confirm|find|verify|locate|say|know|show|list|state|mention)|\b(?:isn'?t|not|un)\s?(?:confirmed|documented|verified)\b/i;
+
+/** True when an earlier question of the thread asked where something is shown on screen: a pushback is then about that. */
+export function threadIsAboutScreen(history: readonly Pick<Turn, "role" | "content">[]): boolean {
+  return history.some((t) => t.role === "user" && isScreenLocationQuestion(t.content));
+}
+
 export type LookupKind = "screen" | "pushback";
 
 export function lookupKindOf(question: string, history: readonly Pick<Turn, "role">[]): LookupKind | undefined {
@@ -67,6 +75,9 @@ const PUSHBACK_NOTE = `The player is doubting or disputing your last answer. Don
 export function lookupNote(kind: LookupKind): string {
   return `<lookup_required>\n${kind === "screen" ? SCREEN_NOTE : PUSHBACK_NOTE}\n</lookup_required>`;
 }
+
+/** Asked once, when a screen-location answer says it couldn't confirm and the web search that was offered wasn't used. */
+export const WEB_NUDGE = "You haven't searched the web yet, and the web search is available. Search it now for where the game shows this. Then answer from what you read: state a screen location only if a source says so, and a forum or guide post about an older version of the game must be marked with its date or version in your answer. If nothing confirms it, keep saying that you couldn't confirm it, and give no steps through the interface.";
 
 /** Asked once more when the model answered without looking anything up, for the kinds above. */
 export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note. Do not repeat the earlier answer.";

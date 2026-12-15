@@ -37,6 +37,8 @@ export type CheckSpec = Base &
     | { type: "toolUsed"; any: string[] }
     | { type: "toolNotUsed"; any: string[] }
     | { type: "maxLookups"; n: number }
+    /** The answer names at least one notable passive whose `access` isn't this (so an answer that names only the passives of one access fails). */
+    | { type: "notablesBeyond"; access: string }
     /** The model's own web search ran at least `min` times (default 1). Only meaningful in cases that offer it. */
     | { type: "webSearchUsed"; min?: number }
     | { type: "webSearchNotUsed" }

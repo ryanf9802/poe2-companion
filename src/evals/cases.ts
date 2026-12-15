@@ -22,6 +22,7 @@ const REQUIRED: Record<CheckType, string[]> = {
   toolUsed: ["any"],
   toolNotUsed: ["any"],
   maxLookups: ["n"],
+  notablesBeyond: ["access"],
   webSearchUsed: [],
   webSearchNotUsed: [],
   maxSearches: ["n"],

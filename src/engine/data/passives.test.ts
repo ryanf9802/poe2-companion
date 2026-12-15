@@ -41,13 +41,13 @@ const tree = (): PobTree => ({
 const drops = () => ({ ascendancies: {}, passives: {}, classes: {} });
 
 describe("passive access", () => {
-  it("is Oracle only by the tree's unlock rule or the id, instil only by the id, else normal", () => {
+  it("is Oracle only by the tree's unlock rule or the id, off the tree by the id, else normal", () => {
     expect(passiveAccess("oracle_bleed1", false)).toBe("oracle only");
     expect(passiveAccess("anything", true)).toBe("oracle only");
     // Dimensional Weakspot's id has no underscore, and the tree has no Oracle rule for it.
     expect(passiveAccess("oracle12", false)).toBe("oracle only");
     expect(passiveAccess("oraclefoo", false)).toBe("normal");
-    expect(passiveAccess("DeliriumAnoint_GrowingPeril", false)).toBe("instil only");
+    expect(passiveAccess("DeliriumAnoint_GrowingPeril", false)).toBe("off the tree");
     expect(passiveAccess("physical37", false)).toBe("normal");
     expect(passiveAccess(undefined, false)).toBe("normal");
   });
@@ -60,7 +60,7 @@ describe("passive text from Path of Building's tree", () => {
   it("takes the effect text from the tree and marks how each passive can be taken", () => {
     expect(by["Battle Fever"]).toMatchObject({ access: "normal", text: "4% increased Skill Speed; 25% increased Physical Damage" });
     expect(by["Deadly Thorns"]).toMatchObject({ access: "oracle only", text: "35% increased Physical Damage" });
-    expect(by["Growing Peril"]).toMatchObject({ access: "instil only", text: "Gain Peril as you take hits" });
+    expect(by["Growing Peril"]).toMatchObject({ access: "off the tree", text: "Gain Peril as you take hits" });
     expect(by["Hidden By Tree Rule"]!.access).toBe("oracle only");
   });
 
@@ -81,7 +81,7 @@ describe("passive text from Path of Building's tree", () => {
     expect(names["Battle Fever"]!.text).toBeNull();
     // The id prefixes still mark access without the tree.
     expect(names["Deadly Thorns"]!.access).toBe("oracle only");
-    expect(names["Growing Peril"]!.access).toBe("instil only");
+    expect(names["Growing Peril"]!.access).toBe("off the tree");
   });
 });
 
@@ -134,7 +134,7 @@ describe("querying passives", () => {
     expect(r).not.toContain("Deadly Thorns");
     expect(r).toContain("Battle Fever");
     expect(r).toMatch(/Left out: 1 Oracle-only passive.*only an Oracle with The Unseen Path/);
-    expect(r).toContain("Growing Peril | notable | INSTIL ONLY");
+    expect(r).toContain("Growing Peril | notable | NOT ON THE TREE");
   });
 
   it("counts the same way, with the note", () => {
@@ -175,6 +175,15 @@ describe("querying passives", () => {
     expect(tables.query({ table: "passives", where: [{ field: "text", op: "isEmpty" }], count: true })).toMatch(/: 5 rows/);
   });
 
+  it("says plainly that ordinary notables can be instilled when a query filters on the off-the-tree ones", () => {
+    const r = tables.query({ table: "passives", where: [{ field: "access", op: "equals", value: "off the tree" }] });
+    expect(r).toContain("Growing Peril");
+    expect(r).toMatch(/Most ordinary passive-tree notables can be instilled onto an amulet as well/);
+    expect(r).toContain("search the normal notables too");
+    expect(tables.query({ table: "passives", name: "Growing Peril" })).toContain("Ordinary tree notables can be instilled too");
+    expect(tables.query({ table: "passives", where: [{ field: "access", op: "equals", value: "normal" }] })).not.toContain("Most ordinary");
+  });
+
   it("counts liquid emotions from the data: 13, with their tiers", () => {
     expect(tables.query({ table: "emotions", count: true })).toMatch(/: 13 rows/);
     const by = tables.query({ table: "emotions", group_by: "tier" });
@@ -203,5 +212,29 @@ describe("the player's Stun Threshold definition", () => {
   it("leaves the definition alone when the data doesn't have both kinds", () => {
     expect(withStunThresholdModifiers(keywords, mods("+(8-13) to [StunThreshold|Stun Threshold]"))).toEqual(keywords);
     expect(withStunThresholdModifiers(keywords, mods())).toEqual(keywords);
+  });
+});
+
+describe("the first search finds a keyword by its term without the qualifier", () => {
+  const file = structuredClone(mini) as unknown as GameTablesFile;
+  file.tables.keywords.push(
+    { name: "Player Stun Threshold", definition: "Your base Stun Threshold is equal to your maximum Life." },
+    { name: "Enemy Stun Threshold", definition: "The lower an enemy's Stun Threshold, the less Stun buildup is needed." },
+    { name: "Player Heavy Stun", definition: "Players usually cannot be Heavily Stunned." },
+  );
+  const tables = new GameTables(file);
+  const names = (q: string) => tables.contextFor(q)?.entries.map((e) => e.name) ?? [];
+
+  it("prefers the player's for 'my' and 'I', the enemy's for enemies, and shows both otherwise", () => {
+    expect(names("how is my stun threshold worked out?")).toEqual(["Player Stun Threshold"]);
+    expect(names("what stun threshold do I have")).toEqual(["Player Stun Threshold"]);
+    expect(names("how do I lower a boss's stun threshold")).toEqual(["Enemy Stun Threshold"]);
+    expect(names("what is stun threshold").sort()).toEqual(["Enemy Stun Threshold", "Player Stun Threshold"]);
+  });
+
+  it("still finds a keyword by its full name, and doesn't trigger on a single everyday word", () => {
+    expect(names("what is the player stun threshold")).toContain("Player Stun Threshold");
+    expect(names("is my heavy attack good")).toEqual([]);
+    expect(names("my stun is annoying")).toEqual([]);
   });
 });
