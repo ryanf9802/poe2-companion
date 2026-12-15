@@ -27,19 +27,20 @@
 
 The usual way to get an answer is: take a screenshot, open a chatbot, explain your character, wait. poe2c cuts that to one key press and a few seconds. It already knows the item under your cursor, your gear, your level and the area you are in, and it looks the rest up before it answers.
 
-Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by the app from the game's own data. The AI explains them. It does not guess them. Every answer lists its sources and the game version they came from.
+Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by the app from the game's own data. The AI explains them. It does not guess them. Answers name the sources they used, and the game data carries the game version it was built for.
 
 ## What it does
 
 - **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. If you were hovering an item, it is already attached. Type, press Enter, read.
 - **Item cards and compare.** See each mod's tier, its roll and the best single upgrade. Compare a drop with the gear you saved (DPS, attack speed, armour, evasion, energy shield and every mod stat), with green and red only where more is clearly better. Works without an AI key: press Enter on an empty box.
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level and gear, and says what to loosen if nothing turns up. It does not show prices for gear.
+- **Price check.** Hover an item, click **Price check** (Ctrl+P) and get the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search. It shows no price for gear; for currency it shows the live exchange rate. Works without an AI key.
 - **Live currency rates.** "How many Exalted is a Divine?" is answered from the Currency Exchange totals GGG publishes, with the age of the figure.
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
 - **Gear and gem recording.** Switch on Record, then press the hotkey over each piece of gear and skill gem. Supports are read from the screen or picked from a list. Answers then fit your build and your free sockets.
-- **History and threads.** Every question is saved. Open old answers with their numbers intact, or continue a thread.
+- **History and threads.** Every question is saved. Open old answers with their numbers intact, or continue a thread. Text you typed but didn't send is kept when the panel closes.
 - **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, when an answer is ready and when it is recording. Click it to open the panel. Drag it where you like.
 
 <p align="center">
@@ -86,20 +87,20 @@ Without a key you get item cards, comparisons, the best upgrade and your saved g
 
 ### Recording your gear
 
-Answers get better when the app knows what you wear. Press **Record gear** under an item card (or **Update gear and gems** in the Gear and gems view), then hover each item or skill gem and press the hotkey once. Rings, weapons and flasks go to the next free slot. Gem supports can't be copied in game, so the app reads their name from the screen near the cursor, or you pick them from a list (**+ support**). Recording ends on Esc, on **Done**, or after 2 minutes without a press. To save just one item, click **Wearing this?** on its card.
+Answers get better when the app knows what you wear. Press **Record gear** under an item card (or **Update gear and gems** in the Gear and gems view), then hover each item or skill gem and press the hotkey once. Rings, weapons and flasks go to the next free slot. Gem supports can't be copied in game, so the app reads their name from the screen near the cursor, or you pick them from a list (**+ support**); the hotkey is free again as soon as the screen is read. Attacks and ascendancy skills that have no gem (such as Sword Slash) can be recorded too. Recording ends on Esc, on **Done**, or after 2 minutes without a press. To save just one item, click **Wearing this?** on its card.
 
 ## Safety and privacy
 
 poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). It only:
 
-- reads the **clipboard** after sending **one** copy keypress (Ctrl+C or Ctrl+Alt+C) for each press of the hotkey,
+- reads the **clipboard** after sending **one** copy keypress (Ctrl+C) for each press of the hotkey,
 - reads the game's **log file** (`Client.txt`) for your character, level, area and game version,
 - takes a **screenshot of your screen in memory** only while you are recording gems, to read a support's name. It is never saved or sent anywhere,
 - draws its own windows.
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
 
-What leaves your PC: when you ask an AI question, your question, the hovered item's text, your character's name, class, level, saved gear, skills and build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. The app also downloads public game data and wiki pages, and GGG's public exchange totals.
+What leaves your PC: when you ask an AI question, your question, the hovered item's text, your character's name, class, level, saved gear, skills and build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
 
 What stays on your PC, in the app's data folder (under `%APPDATA%`): your settings, saved gear and gems, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 
@@ -109,9 +110,7 @@ What stays on your PC, in the app's data folder (under `%APPDATA%`): your settin
 
 **It doesn't know my character.** The name, class and level come from level-up lines in `Client.txt`. Level up once, or use "Not your character?" in Gear and gems. If your log is in an unusual place, set the `POE2_CLIENT_LOG` environment variable to its path.
 
-**The numbers look out of date after a patch.** Answers show the game version of their data. The app checks for newer data when it starts.
-
-**Windows SmartScreen warns about the installer.** (Once there is one.) It won't be code-signed at first. Choose **More info**, then **Run anyway**.
+**The numbers look out of date after a patch.** Game data carries the version it was built for. The app checks for newer data when it starts.
 
 ## Contributing
 

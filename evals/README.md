@@ -4,7 +4,6 @@ Real and hand-written questions with checks, run through the same answer pipelin
 
 ## Cases
 
-`cases/*.json`: arrays of cases. A case has a question, optional hovered `item`, saved `gear`, a `build`, a `character`, earlier turns in `history`, the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from. `playerVersion` sets the version the player runs when it isn't the data's (a hotfix whose notes don't exist yet).
 `cases/*.json`: arrays of cases. A case has a question, optional hovered `item`, saved `gear` and `skills` (a skill gem copy and the supports in its sockets), a `build`, a `character`, earlier turns in `history`, the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
 
 | File | What it is |
@@ -44,11 +43,13 @@ npm run eval:app -- <options>                   # same, with the key saved in th
 npm run eval -- --fake                          # scripted model: free, tests the runner
 ```
 
-Patch notes only, all three models (the tool's estimate is about $1.5; in practice well under that, and about $0.5 on Sonnet alone):
+Patch notes only, both models (about $0.5 on Sonnet alone):
 
 ```
-npm run eval:app -- --models claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5 --cases "patch-*" --judge --max-cost 2.00
-The affected cases after the game data change (the `gd-*` cases and the three recomputed counts), on Sonnet, lookups recorded (the tool's estimate is about $0.63; Haiku about $0.03, Opus about $1.26 so it needs `--max-cost 1.50`):
+npm run eval:app -- --models claude-haiku-5-5,claude-sonnet-5-5 --cases "patch-*" --judge --max-cost 2.00
+```
+
+The affected cases after the game data change (the `gd-*` cases and the three recomputed counts), on Sonnet, lookups recorded (the tool's estimate is about $0.63; Haiku about $0.03):
 
 ```
 npm run eval:app -- --models claude-sonnet-5-5 --cases "gd-*,data-waypoint-count,trap-towns-count,trap-act4-waypoints" --tools record --max-cost 1.00
@@ -60,10 +61,10 @@ Small run, the 26 harder cases on the two cheaper models, lookups recorded so la
 npm run eval:app -- --models claude-haiku-5-5,claude-sonnet-5-5 --cases "trap-*,multi-*,reason-*,profile-*,honest-*,follow-*" --tools record --judge --max-cost 1.00
 ```
 
-Full run, everything on all three models, three runs each, to see how often each case passes (roughly $9 to $10, mostly Opus and the nine searching meta answers per model; web searches are billed separately on top and their price isn't confirmed):
+Full run, everything on both models, three runs each, to see how often each case passes (a few dollars, mostly the nine searching meta answers per model; web searches are billed separately on top and their price isn't confirmed):
 
 ```
-npm run eval:app -- --models claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5 --runs 3 --tools record --judge --max-cost 12
+npm run eval:app -- --models claude-sonnet-5-5,claude-haiku-5-5 --runs 3 --tools record --judge --max-cost 5
 ```
 
 `--tools record` reuses lookups already in `evals/recordings/tools.json` and adds the new ones, so every model and run sees the same facts; `replay` refuses any it doesn't have. Add `--web off` to run the meta cases without the search, or `--web on` to offer it on every case.
