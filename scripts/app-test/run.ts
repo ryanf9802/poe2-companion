@@ -476,6 +476,9 @@ async function tradeChecks(): Promise<void> {
   l = await scenario("expensive", "price-estimate-expensive");
   check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
 
+  l = await scenario("glut", "price-estimate-glut");
+  check("a pile of old listings at the floor says it may not sell", /Worth 1 Exalted at most, and it may not sell\./.test(l.text) && /1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day\./.test(l.text) && !/List it for/.test(l.text), l.text.slice(0, 300));
+
   l = await scenario("none", "price-estimate-none");
   check("with no listings it says why and shows the filters straight away", /No price: no similar listings found/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/Show filters/.test(l.text), l.text.slice(0, 400));
 

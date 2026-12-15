@@ -191,4 +191,19 @@ describe("PriceService for items searched by type or name", () => {
     const noAlch = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25 }).check(HELM_CARD());
     expect(noAlch).toMatchObject({ headline: "List it for less than 1 Regal Orb." });
   });
+
+  it("passes listing ages through, and says so when the cheapest listings are an old pile at the floor", async () => {
+    const now = Date.parse("2026-12-15T12:00:00Z");
+    const hours = [57, 29, 1, 37, 41, 27, 54, 38, 10, 81];
+    const listings = ex(Array(10).fill(1)).map((l, i) => ({ ...l, indexed: new Date(now - hours[i]! * 3_600_000).toISOString() }));
+    const o = await service(new FakeApi([1162], listings), { now: () => now }).check(HELM_CARD());
+    expect(o.kind === "estimate" && o.headline).toBe("Worth 1 Exalted at most, and it may not sell.");
+    expect(o.kind === "estimate" && o.detail).toBe("1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day.");
+    const facts = estimateFacts(o).join("\n");
+    expect(estimateInResult(facts)).toMatchObject({ headline: "Worth 1 Exalted at most, and it may not sell." });
+    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162"]));
+    // The same listings with no age are priced as before.
+    const plain = await service(new FakeApi([1162], ex(Array(10).fill(1))), { now: () => now }).check(HELM_CARD());
+    expect(plain.kind === "estimate" && plain.headline).toBe("List it for about 1 Exalted.");
+  });
 });

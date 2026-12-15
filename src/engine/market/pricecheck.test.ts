@@ -182,6 +182,13 @@ describe("withoutValueJudgements with a real estimate", () => {
   });
 });
 
+describe("withoutValueJudgements with a glut at the floor", () => {
+  it("keeps the two sentences of the estimate", () => {
+    const text = "**Worth 1 Exalted at most, and it may not sell.**\n\n1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day.";
+    expect(withoutValueJudgements(text, "Worth 1 Exalted at most, and it may not sell.", { numbers: ["1", "1162"] })).toBe(text);
+  });
+});
+
 describe("the item's own numbers for the trade search", () => {
   it("come from the displayed lines, and the card's facts line shows the same ones", () => {
     const bow = card(PRICE_BOW.replace("Physical Damage: 10-20", "Physical Damage: 125-260 (augmented)\nAttacks per Second: 1.45 (augmented)"));

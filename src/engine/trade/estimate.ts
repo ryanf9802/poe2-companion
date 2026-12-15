@@ -18,6 +18,27 @@ export const RANGE_TOP = 0.75;
 /** A spread (upper end over the suggestion) above this makes it a rough guess. */
 export const WIDE_SPREAD = 3;
 
+/** A glut at the floor (decision 0027): at least this many similar listings on the site... */
+export const GLUT_MIN_TOTAL = 100;
+/** ...the cheapest ones at or below this price (Exalted: the customary lowest price, with a little room for conversion)... */
+export const GLUT_FLOOR = 1.1;
+/** ...at least this share of the fetched listings at the floor... */
+export const GLUT_AT_FLOOR = 0.8;
+/** ...and at least this share of those, whose age is known, listed longer ago than this many hours... */
+export const GLUT_OLD_HOURS = 24;
+export const GLUT_OLD_SHARE = 0.5;
+/** ...with at least this many such listings on a known age, or a few lucky ones could decide it. */
+export const GLUT_MIN_AGED = 4;
+
+/** Items dumped at the lowest price and left unsold: what the floor listings look like. */
+export interface Glut {
+  /** The most the floor listings ask, and the least, Exalted. */
+  top: number;
+  cheapest: number;
+  /** The site's count of similar listings. */
+  total: number;
+}
+
 export interface Estimate {
   /** Suggested listing price, Exalted, rounded to a sensible figure. */
   price: number;
@@ -38,9 +59,13 @@ export interface Estimate {
   /** The search was loosened (worse items included) or ignored corruption. */
   loosened: boolean;
   ignoredCorruption: boolean;
+  /** Set when the cheapest listings are a pile at the floor that has been sitting unsold. */
+  glut?: Glut;
 }
 
 export interface EstimateContext {
+  /** Hours since each listing was listed, one entry per entry of `prices` (undefined when unknown). Nothing about the seller. */
+  ages?: Array<number | undefined>;
   total?: number;
   loosened?: boolean;
   ignoredCorruption?: boolean;
@@ -63,6 +88,19 @@ export function roundPrice(x: number): number {
   return Number(Math.max(step, Math.round(x / step) * step).toFixed(2));
 }
 
+/** A glut at the floor, from what a price check already fetched. Pure. See the GLUT_ constants. */
+export function findGlut(prices: Array<number | undefined>, ages: Array<number | undefined> | undefined, total: number | undefined): Glut | undefined {
+  if (!ages || total === undefined || total < GLUT_MIN_TOTAL) return undefined;
+  const rows = prices.map((p, i) => ({ p, age: ages[i] })).filter((r): r is { p: number; age: number | undefined } => r.p !== undefined && Number.isFinite(r.p) && r.p > 0);
+  if (!rows.length) return undefined;
+  const floor = rows.filter((r) => r.p <= GLUT_FLOOR);
+  if (floor.length / rows.length < GLUT_AT_FLOOR) return undefined;
+  const aged = floor.filter((r) => r.age !== undefined);
+  if (aged.length < GLUT_MIN_AGED || aged.filter((r) => r.age! > GLUT_OLD_HOURS).length / aged.length < GLUT_OLD_SHARE) return undefined;
+  const ps = floor.map((r) => r.p);
+  return { top: Math.max(...ps), cheapest: Math.min(...ps), total };
+}
+
 /** `prices`: one entry per fetched listing, in Exalted, or undefined when it had no price or no rate. */
 export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateContext = {}): EstimateResult {
   const seen = prices.length;
@@ -82,6 +120,7 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
   const high = at(kept, RANGE_TOP);
   if (high / suggested > SCATTERED) return { ok: false, reason: `the ${kept.length} listings are priced too far apart (${trim(low)} to ${trim(high)} Exalted) to price from` };
   const wide = high / suggested > WIDE_SPREAD;
+  const glut = findGlut(prices, ctx.ages, ctx.total);
   return {
     ok: true,
     estimate: {
@@ -96,6 +135,7 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
       ...(ctx.total !== undefined ? { total: ctx.total } : {}),
       loosened: !!ctx.loosened,
       ignoredCorruption: !!ctx.ignoredCorruption,
+      ...(glut ? { glut } : {}),
     },
   };
 }
@@ -161,7 +201,29 @@ function unitFor(exalted: number, u: Units): { unit: Unit; below: boolean } {
 
 const inUnit = (exalted: number, unit: Unit): number => (unit.per === 1 ? (exalted < 1 ? Math.round(exalted * 100) / 100 : roundPrice(exalted)) : roundPrice(exalted / unit.per));
 
+/** A glut at the floor: "Worth 1 Exalted at most, and it may not sell." and how many are listed. */
+function showGlut(g: Glut, u: Units): Shown {
+  const { unit, below } = unitFor(g.top, u);
+  const numbers: string[] = [];
+  const n = inUnit(g.top, unit);
+  const c = inUnit(g.cheapest, unit);
+  let headline: string;
+  let cheapest: string;
+  if (below) {
+    headline = `Worth less than 1 ${unit.one}, and it may not sell.`;
+    cheapest = `under 1 ${unit.one}`;
+    numbers.push("1");
+  } else {
+    headline = `Worth ${trim(n)} ${name(unit, n)} at most, and it may not sell.`;
+    cheapest = `${trim(c)} ${name(unit, c)}`;
+    numbers.push(trim(n), trim(c));
+  }
+  numbers.push(String(g.total));
+  return { headline, detail: `${g.total} similar ones are listed, the cheapest at ${cheapest}, many for over a day.`, numbers };
+}
+
 export function showEstimate(e: Estimate, u: Units): Shown {
+  if (e.glut) return showGlut(e.glut, u);
   const { unit, below } = unitFor(e.price, u);
   const numbers: string[] = [];
   let headline: string;
