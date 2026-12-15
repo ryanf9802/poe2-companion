@@ -88,6 +88,22 @@ describe("the tracker", () => {
     expect(t.sessionAt).toBe(at(3, 0, 0));
   });
 
+  it("quitting the game clears the area, and lines typed in chat are not the game's", () => {
+    const closing = L("02:04:19", "[INFO Client 59020] Closing game gracefully");
+    expect(run(START, gen("02:00:00", 61, "G6_1"), closing).current).toBeUndefined();
+    const t = run(
+      START,
+      gen("02:00:00", 61, "G6_1"),
+      L("02:01:00", '[INFO Client 59020] #Friend: Generating level 1 area "G1_1" with seed 1'),
+      L("02:01:01", "[INFO Client 59020] $Friend: [SCENE] Set Source [Nowhere]"),
+      L("02:01:02", "[INFO Client 59020] #Friend: Closing game gracefully"),
+      L("02:01:03", "[INFO Client 59020] @From Friend: [HTTP2] User agent: PoE poe2_production/tags/1.0.0b Windows x64"),
+    );
+    expect(t.visits).toHaveLength(1);
+    expect(t.current).toMatchObject({ id: "G6_1", level: 61 });
+    expect(t.current?.name).toBeUndefined();
+  });
+
   it("only the last session in a log counts", () => {
     const t = run(START, gen("02:00:00", 61, "G6_1"), START, gen("04:00:00", 1, "G1_1"), scene("04:00:01", "The Riverbank"));
     expect(t.visits.map((v) => v.id)).toEqual(["G1_1"]);

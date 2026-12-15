@@ -60,6 +60,10 @@ export class PlaceTracker {
         this.sawSessionStart = true;
         this.sessionAt = e.at;
         return;
+      case "closed":
+        this.visits = [];
+        this.nameWanted = false;
+        return;
       case "area":
         if (isNotAPlace(e.id)) {
           // Character select: the player is nowhere until the next area is generated.
