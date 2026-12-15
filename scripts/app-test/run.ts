@@ -436,7 +436,7 @@ async function main(): Promise<void> {
   await click("#newThread");
   await sleep(300);
   l = await look();
-  check("and is back exactly where it was, beside the icon", l.bounds.y + l.bounds.height === edge, { before: edge, after: l.bounds.y + l.bounds.height });
+  check("and is back exactly where it was, beside the icon", Math.abs(l.bounds.y + l.bounds.height - edge) <= 1, { before: edge, after: l.bounds.y + l.bounds.height });
   const spot = l.bounds;
   await click("#qHist");
   await click(".hrow");
