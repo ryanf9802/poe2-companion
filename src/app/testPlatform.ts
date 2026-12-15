@@ -1,6 +1,8 @@
 import { screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
+import type { ScreenLine } from "../engine/gem/screenName";
 import type { Platform } from "./platform";
+import type { ReadRequest, ScreenRead } from "./screenReader";
 
 /**
  * The simulated desktop for the app test (scripts/app-test), used only with POE2C_APP_TEST set.
@@ -24,6 +26,13 @@ const replies: string[] = [];
 let lastPrompt = "";
 let panel: BrowserWindow | undefined;
 let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
+
+/** What the simulated recogniser reads: one set for a whole-screen read, and one for a second, enlarged look. */
+let screenLines: ScreenLine[] = [];
+let zoomLines: ScreenLine[] | undefined;
+let readerOn = true;
+const reads: Array<{ zoomed: boolean }> = [];
+const DISPLAY = { x: 0, y: 0, w: 1920, h: 1080 };
 
 export const testAiOn = (): boolean => scriptedAi;
 
@@ -73,6 +82,15 @@ export const testPlatform: Platform = {
     }
     return hovered;
   },
+  screenReader: {
+    start: async () => readerOn,
+    stop: () => undefined,
+    read: async (req: ReadRequest): Promise<ScreenRead | undefined> => {
+      reads.push({ zoomed: !!req.region });
+      if (!readerOn) return undefined;
+      return { lines: req.region ? (zoomLines ?? screenLines) : screenLines, display: DISPLAY };
+    },
+  },
   startInput: (shouldFire, onHotkey, onEscape) => {
     input = { shouldFire, onHotkey, onEscape };
   },
@@ -92,6 +110,17 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         cursor = { x: c.x ?? cursor.x, y: c.y ?? cursor.y };
         hovered = c.arg;
         return true;
+      case "screen": // what the recogniser will read: JSON {lines: [{text,x,y,w,h}], zoom?: [...]} (an array alone is the lines)
+        {
+          const v = JSON.parse(c.arg ?? "[]") as ScreenLine[] | { lines: ScreenLine[]; zoom?: ScreenLine[]; off?: boolean };
+          screenLines = Array.isArray(v) ? v : v.lines;
+          zoomLines = Array.isArray(v) ? undefined : v.zoom;
+          readerOn = Array.isArray(v) ? true : !v.off;
+          reads.length = 0;
+        }
+        return true;
+      case "reads": // how many times the screen was read, and how many of those were the enlarged second look
+        return { count: reads.length, zoomed: reads.filter((r) => r.zoomed).length };
       case "copyDelay":
         copyDelay = Number(c.arg ?? 0);
         return true;

@@ -1,6 +1,8 @@
+import { levelText } from "../gem/describe";
 import type { ParsedItem } from "../item/types";
 import { deriveDefenceTags, formatAge, isStale, SLOT_LABELS } from "./profile";
-import { SLOTS, type Profile } from "./types";
+import { skillAge, skillStale } from "./skills";
+import { SLOTS, type Profile, type SkillEntry } from "./types";
 
 function itemLine(item: ParsedItem): string {
   const head = [item.name, item.baseType].filter(Boolean).join(", ");
@@ -23,21 +25,33 @@ export function profileSummary(profile: Profile, now: number = Date.now()): stri
   const build = [
     profile.damageTags.length ? `damage: ${profile.damageTags.join(", ")}` : "",
     defence.length ? `defence: ${defence.join(", ")}` : "",
-    profile.skills.length ? `skills: ${profile.skills.join(", ")}` : "",
   ].filter(Boolean);
   if (build.length) out.push(`Build tags: ${build.join("; ")}`);
 
   const worn = SLOTS.filter((s) => profile.gear[s]);
-  if (!worn.length) {
-    if (!out.length) return "";
-    out.push("Equipped gear: none recorded.");
-    return out.join("\n");
+  if (!out.length && !worn.length && !profile.skills.length) return "";
+  if (!worn.length) out.push("Equipped gear: none recorded.");
+  else {
+    out.push("Equipped gear (as the player last recorded it; may be out of date where marked):");
+    for (const slot of worn) {
+      const e = profile.gear[slot]!;
+      const stale = isStale(profile, e, now) ? ", POSSIBLY STALE" : "";
+      out.push(`- ${SLOT_LABELS[slot]} [synced ${formatAge(e.syncedAt, now)}${stale}]: ${itemLine(e.item)}`);
+    }
   }
-  out.push("Equipped gear (as the player last recorded it; may be out of date where marked):");
-  for (const slot of worn) {
-    const e = profile.gear[slot]!;
-    const stale = isStale(profile, e, now) ? ", POSSIBLY STALE" : "";
-    out.push(`- ${SLOT_LABELS[slot]} [synced ${formatAge(e.syncedAt, now)}${stale}]: ${itemLine(e.item)}`);
+  if (profile.skills.length) {
+    out.push("Skills the player recorded, in the order saved (supports are the gems in its sockets; free sockets are unfilled):");
+    for (const skill of profile.skills) out.push(`- ${skillLine(profile, skill, now)}`);
   }
   return out.join("\n");
+}
+
+function skillLine(profile: Profile, skill: SkillEntry, now: number): string {
+  const g = skill.gem.gem;
+  const facts = [levelText(g), g.quality ? `quality ${g.quality}%` : "", g.cost ? `cost ${g.cost}` : "", g.reservation ? `reserves ${g.reservation}` : ""].filter(Boolean).join(", ");
+  const free = g.supportSockets - skill.supports.length;
+  const supports = skill.supports.length ? skill.supports.map((s) => s.name).join(", ") : "none";
+  const sockets = g.supportSockets ? `, ${free > 0 ? `${free} free support socket${free === 1 ? "" : "s"}` : "no free support sockets"}` : "";
+  const stale = skillStale(profile, skill, now) ? `; POSSIBLY STALE, saved ${skillAge(skill, now)}` : "";
+  return `${g.name}${facts ? ` (${facts})` : ""}: supports ${supports}${sockets}${stale}`;
 }

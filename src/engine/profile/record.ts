@@ -1,5 +1,7 @@
+import { gemProblemLog, looksLikeGem, parseGem } from "../gem/parse";
 import { parseItem } from "../item/parse";
 import { blocksOffhand, setSlot, SLOT_LABELS, slotChoices } from "./profile";
+import { addSupport, findSkill, hasSupport, saveSkill, skillKey } from "./skills";
 import { SLOTS, type Profile, type SlotId } from "./types";
 
 /**
@@ -13,17 +15,28 @@ import { SLOTS, type Profile, type SlotId } from "./types";
 export interface RecordSession {
   /** Slots saved during this session. */
   filled: SlotId[];
+  /** Skills saved or updated this session, by key. */
+  skills: string[];
+  /** The skill the next supports go to: the one recorded most recently this session. */
+  target?: string;
+  /** Skills whose old supports were already replaced this session. The first support recorded for a skill clears them. */
+  supported: string[];
+  /** Supports saved this session. */
+  supportCount: number;
   /** The most recent save, so it can be undone. */
-  last?: { slot: SlotId; name: string; before: Profile; filledBefore: SlotId[] };
+  last?: { label: string; name: string; slot?: SlotId; before: Profile; sessionBefore: SessionState };
 }
+type SessionState = Omit<RecordSession, "last">;
 
 export function newRecordSession(): RecordSession {
-  return { filled: [] };
+  return { filled: [], skills: [], supported: [], supportCount: 0 };
 }
 
 export type RecordResult =
-  | { ok: true; profile: Profile; session: RecordSession; slot: SlotId; name: string }
-  | { ok: false; message: string };
+  | { ok: true; profile: Profile; session: RecordSession; slot?: SlotId; name: string; label: string; note?: string }
+  | { ok: false; message: string; unreadable?: ReturnType<typeof gemProblemLog> };
+
+const state = (s: RecordSession): SessionState => ({ filled: s.filled, skills: s.skills, ...(s.target ? { target: s.target } : {}), supported: s.supported, supportCount: s.supportCount });
 
 const RINGS: SlotId[] = ["ring1", "ring2"];
 
@@ -77,13 +90,55 @@ export function recordItem(profile: Profile, session: RecordSession, raw: string
   // A two-hander empties its set's off-hand, so that slot no longer counts as filled either.
   const filled = [...session.filled.filter((s) => s === slot || next.gear[s]), slot].filter((s, i, all) => all.indexOf(s) === i);
   const name = item.name ?? item.baseType;
-  return { ok: true, profile: next, session: { filled, last: { slot, name, before: profile, filledBefore: session.filled } }, slot, name };
+  return { ok: true, profile: next, session: { ...state(session), filled, last: { label: SLOT_LABELS[slot], name, slot, before: profile, sessionBefore: state(session) } }, slot, name, label: SLOT_LABELS[slot] };
+}
+
+/** One press while recording: a copied gem goes to the skills, anything else is gear. */
+export function recordCopy(profile: Profile, session: RecordSession, raw: string, now: number): RecordResult {
+  return looksLikeGem(raw) ? recordGem(profile, session, raw, now) : recordItem(profile, session, raw, now);
+}
+
+const NO_SKILL = "Press on the skill first, then its supports.";
+
+/** Save a copied gem: a skill is added or updated, a support goes to the skill recorded most recently this session. */
+export function recordGem(profile: Profile, session: RecordSession, raw: string, now: number): RecordResult {
+  const gem = parseGem(raw);
+  if (gem.kind === "unknown" || !gem.name) {
+    return { ok: false, message: "Couldn't tell whether that gem is a skill or a support.", unreadable: gemProblemLog(gem) };
+  }
+  if (gem.kind === "skill") {
+    const saved = saveSkill(profile, raw, now, gem);
+    const key = skillKey(gem.name);
+    const next: SessionState = { ...state(session), skills: session.skills.includes(key) ? session.skills : [...session.skills, key], target: key };
+    const label = saved.updated ? "a skill (updated)" : "a skill";
+    return { ok: true, profile: saved.profile, session: { ...next, last: { label, name: gem.name, before: profile, sessionBefore: state(session) } }, name: gem.name, label };
+  }
+  return recordSupportName(profile, session, gem.name, now, raw);
+}
+
+/**
+ * A support, by name (read off the screen, picked, or copied from a loose gem), goes to the skill recorded most recently
+ * this session. The first support recorded for a skill replaces its old ones, so recording again leaves nothing stale.
+ */
+export function recordSupportName(profile: Profile, session: RecordSession, name: string, now: number, raw?: string): RecordResult {
+  const skill = session.target ? findSkill(profile, session.target) : undefined;
+  if (!skill) return { ok: false, message: NO_SKILL };
+  const key = skillKey(skill.gem.gem.name);
+  const fresh = !session.supported.includes(key);
+  if (!fresh && hasSupport(skill, name)) return { ok: false, message: `${name} is already saved on ${skill.gem.gem.name}.` };
+  const next = addSupport(profile, skill.gem.gem.name, name, now, { ...(raw ? { raw } : {}), replaceAll: fresh });
+  const after = findSkill(next, skill.gem.gem.name)!;
+  const sockets = skill.gem.gem.supportSockets;
+  const note = after.supports.length > sockets ? `${skill.gem.gem.name} has ${sockets} support socket${sockets === 1 ? "" : "s"}, and ${after.supports.length} supports are saved on it.` : undefined;
+  const label = `a support for ${skill.gem.gem.name}`;
+  const sessionNext: SessionState = { ...state(session), supported: fresh ? [...session.supported, key] : session.supported, supportCount: session.supportCount + 1 };
+  return { ok: true, profile: next, session: { ...sessionNext, last: { label, name, before: profile, sessionBefore: state(session) } }, name, label, ...(note ? { note } : {}) };
 }
 
 /** Revert the last save. Undefined when there is nothing to undo. */
 export function undoRecord(session: RecordSession): { profile: Profile; session: RecordSession } | undefined {
   if (!session.last) return undefined;
-  return { profile: session.last.before, session: { filled: session.last.filledBefore } };
+  return { profile: session.last.before, session: { ...session.last.sessionBefore } };
 }
 
 export interface GearRow {
@@ -105,8 +160,13 @@ export function gearRows(profile: Profile, session?: RecordSession): GearRow[] {
   });
 }
 
-/** "Saved 9 items", or a nudge when nothing was saved. */
+/** "Saved 9 items, 2 skills, 7 supports", or a nudge when nothing was saved. */
 export function recordingSummary(session: RecordSession): string {
-  const n = session.filled.length;
-  return n ? `Saved ${n} item${n === 1 ? "" : "s"}` : "Nothing saved";
+  const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const parts = [
+    session.filled.length ? count(session.filled.length, "item") : "",
+    session.skills.length ? count(session.skills.length, "skill") : "",
+    session.supportCount ? count(session.supportCount, "support") : "",
+  ].filter(Boolean);
+  return parts.length ? `Saved ${parts.join(", ")}` : "Nothing saved";
 }

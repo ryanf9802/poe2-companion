@@ -4,6 +4,7 @@ import path from "node:path";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
 import { ExchangeRates } from "../engine/exchange";
+import { supportNamesFromIndex } from "../engine/gem/supports";
 import { WikiLookup } from "../engine/wiki/lookup";
 import { WikiSearch } from "../engine/wiki/search";
 import type { WikiIndexFile } from "../engine/wiki/types";
@@ -12,17 +13,25 @@ import { paths } from "./paths";
 // Optional wiki index (data/wiki-index.json, built by `npm run wiki`). Without it everything else still works.
 
 let search: WikiSearch | undefined;
+let supports: string[] = [];
 
 export async function loadWikiIndex(): Promise<void> {
   try {
     const data = JSON.parse(await readFile(path.join(paths.dataDir, "wiki-index.json"), "utf8")) as WikiIndexFile;
     if (data.schema !== 1) throw new Error("unsupported wiki index version");
     search = new WikiSearch(data);
+    supports = supportNamesFromIndex(data.pages);
     console.log(`Wiki index: ${search.pageCount} pages (${search.meta.latestVersion ? `wiki at ${search.meta.latestVersion}, ` : ""}built ${search.meta.builtAt.slice(0, 10)})`);
   } catch {
     search = undefined;
+    supports = [];
     console.log("No wiki index (run `npm run wiki` to build one). Answers won't cite the wiki.");
   }
+}
+
+/** Every support gem the wiki index knows, tiers included. Empty without the index. */
+export function supportNames(): string[] {
+  return supports;
 }
 
 export function wikiReady(): boolean {

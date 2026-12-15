@@ -15,6 +15,7 @@
         --magic: #8888ff;
         --rare: #ffff77;
         --unique: #af6025;
+        --gem: #4fc4b8;
         --good: #6fcf7f;
         --mid: #d9c56a;
         --low: #9c917f;
@@ -50,6 +51,7 @@
       .rarity-Rare .name { color: var(--rare); }
       .rarity-Magic .name { color: var(--magic); }
       .rarity-Unique .name { color: var(--unique); }
+      .rarity-Gem .name { color: var(--gem); }
       #compat { padding: 4px 14px; font-size: 11.5px; color: var(--mid); background: rgba(217, 197, 106, 0.08); border-bottom: 1px solid var(--line); }
       main { overflow-y: auto; padding: 6px 14px 10px; flex: 1 1 auto; min-height: 0; }
       /* The question view: the box and quick row stay put; only the conversation under them scrolls. */
@@ -70,7 +72,7 @@
       #chipSlot:empty { display: none; }
       .chip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; background: rgba(255,255,255,0.07); border-radius: 4px; padding: 1px 2px 1px 7px; font-size: 12px; font-weight: 600; color: var(--text); }
       .chip .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .chip.rarity-Rare .cname { color: var(--rare); } .chip.rarity-Magic .cname { color: var(--magic); } .chip.rarity-Unique .cname { color: var(--unique); }
+      .chip.rarity-Rare .cname { color: var(--rare); } .chip.rarity-Magic .cname { color: var(--magic); } .chip.rarity-Unique .cname { color: var(--unique); } .chip.rarity-Gem .cname { color: var(--gem); }
       .chip button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
       .chip button:hover { color: var(--text); }
       .quick { display: flex; gap: 14px; margin: 5px 0 0; }
@@ -171,6 +173,32 @@
       .slot b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .slot.new b { color: var(--good); }
       .slot.empty b, .slot.unused b { color: var(--muted); opacity: 0.6; }
+      .skhead { margin: 10px 0 2px; font-size: 11.5px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+      .skill { padding: 3px 0; border-bottom: 1px solid rgba(160,130,90,0.12); font-size: 12px; line-height: 1.5; }
+      .skill .sname { font-weight: 600; color: var(--gem); }
+      .skill .smeta { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+      .skill .smeta .over { color: var(--bad); }
+      .skill .sups { color: var(--muted); }
+      .skill .sup { white-space: nowrap; }
+      .skill .x:empty::before { content: "\00d7"; }
+      .skill.new .sname::before { content: "\2713"; margin-right: 4px; color: var(--good); }
+      .skill.target { background: rgba(79,196,184,0.08); box-shadow: -3px 0 0 var(--gem); padding-left: 5px; }
+      .skill.stale .smeta::after { content: " \00b7 may be outdated"; color: var(--bad); }
+      .skill .act { float: right; display: flex; gap: 6px; align-items: center; margin-left: 6px; }
+      .skill .x { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; padding: 0 2px; opacity: 0.55; line-height: 1; }
+      .skill .x:hover { opacity: 1; color: var(--bad); }
+      .skill .sup .x { font-size: 11px; padding: 0 1px; opacity: 0; }
+      .skill:hover .sup .x, .skill .sup .x:focus-visible { opacity: 0.6; }
+      .skill .addsup { font-size: 11px; opacity: 0.7; }
+      .skill .addsup:hover { opacity: 1; }
+      .picker { margin: 2px 0 6px; }
+      .picker input { width: 100%; box-sizing: border-box; }
+      .picklist { display: flex; flex-direction: column; margin-top: 2px; }
+      .pickitem { text-align: left; background: none; border: none; color: var(--text); font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 3px; cursor: pointer; }
+      .pickitem.on, .pickitem:hover { background: rgba(217,178,106,0.16); color: var(--gold); }
+      .choose { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .gemacts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+      .gemcard .sub b { color: var(--text); font-weight: 600; }
       .gearactions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
       .rechint { margin-bottom: 8px; }
       .yes { color: var(--good); }

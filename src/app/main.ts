@@ -7,6 +7,7 @@ import { findMarkers } from "../engine/markers";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
+import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
 import { parseItem } from "../engine/item/parse";
 import { summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
@@ -19,7 +20,10 @@ import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
 import {
+  addGemFromCard,
+  addSupportByName,
   currentRecording,
+  factsForGem,
   finishRecording,
   gearCount,
   getBuild,
@@ -27,11 +31,16 @@ import {
   isRecording,
   loadProfile,
   notMe,
-  noteRecording,
   panelInfo,
+  peekGem,
+  pickRecordedSupport,
   recordCapture,
+  recordFromScreen,
   refreshFromLog,
+  removeSkillByName,
+  removeSupportByName,
   saveBuild,
+  skillCount,
   startRecording,
   SLOT_COUNT,
   undoLastRecord,
@@ -47,7 +56,7 @@ import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
 import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, wikiContextFor, wikiReady } from "./wiki";
+import { loadWikiIndex, supportNames, wikiContextFor, wikiReady } from "./wiki";
 import { installCrashLogging, log, logDir } from "./log";
 
 installCrashLogging();
@@ -64,6 +73,8 @@ let currentFacts: string | undefined;
 let currentItemText: string | undefined;
 /** The engine's analysis of the item in the question box, for components and the Enter-with-no-text view. */
 let currentReport: ItemReport | undefined;
+/** The item in the box is a skill or support gem: no analysis, a small gem card on Enter. */
+let currentGem = false;
 /** The question box has text in it. A late item doesn't attach then. */
 let draftTyped = false;
 /** The conversation new questions continue; undefined until the first question of a thread. */
@@ -300,7 +311,7 @@ function sendState(state: { kind: string } & Record<string, unknown>): void {
   if (summaryTimer) clearTimeout(summaryTimer);
   summaryTimer = undefined;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, skills: skillCount(), who: whoLabel() }, compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -329,6 +340,7 @@ function dropAnswer(): void {
 }
 
 function clearItem(): void {
+  currentGem = false;
   currentItemText = undefined;
   currentReport = undefined;
   currentFacts = undefined;
@@ -340,6 +352,15 @@ function attachItem(text: string): void {
   clearItem();
   currentItemText = text;
   void saveCapture(text);
+  if (looksLikeGem(text)) {
+    const gem = parseGem(text);
+    if (gem.kind === "unknown" || !gem.name) log("gemUnreadable", gemProblemLog(gem));
+    currentGem = true;
+    currentFacts = factsForGem(text);
+    currentItemName = gem.name || "Gem";
+    win?.webContents.send("chip", { name: currentItemName, rarity: "Gem" });
+    return;
+  }
   try {
     if (!index) throw new Error("Game data is still loading. Try again in a moment.");
     const report = analyzeItem(parseItem(text), index);
@@ -484,6 +505,7 @@ async function endRecording(onlyIfOpen = false): Promise<void> {
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = undefined;
   const info = finishRecording();
+  platform.screenReader.stop();
   updateTray();
   if (!onlyIfOpen || panelOpen()) showRecording(info);
   else sendState({ kind: "recording", info });
@@ -494,12 +516,9 @@ async function onRecordingHotkey(): Promise<void> {
   const text = await platform.copyItem();
   log("recordCapture", { item: itemLabel(text) ?? null });
   armRecordTimer();
-  if (!text) {
-    showRecording(noteRecording("No item under the cursor."));
-    return;
-  }
   await refreshFromLog();
-  const info = await recordCapture(text);
+  // Nothing copied: a support sitting in a skill can't be copied, so its name is read off the screen (once, only here).
+  const info = text ? await recordCapture(text) : await recordFromScreen(platform);
   if (!info.active) {
     if (recordTimer) clearTimeout(recordTimer);
     recordTimer = undefined;
@@ -528,7 +547,7 @@ function updateTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
-      ...(isRecording() ? [{ label: "Stop recording gear", click: () => void endRecording() }] : []),
+      ...(isRecording() ? [{ label: "Stop recording", click: () => void endRecording() }] : []),
       { label: "Settings", click: openSettings },
       { label: "Open logs folder", click: () => void shell.openPath(logDir()) },
       { type: "separator" },
@@ -566,6 +585,10 @@ function wornComparisons(): Array<{ slot: SlotId; entry: GearEntry }> {
 }
 
 ipcMain.handle("peek", () => {
+  if (currentGem && currentItemText) {
+    log("peek", { gem: currentItemName ?? null });
+    return { blocks: [], profile: panelInfo(undefined), gameVersion: index?.data.gameVersion ?? "", gem: peekGem(currentItemText) };
+  }
   if (!currentReport || !currentItemText || !index) return null;
   const blocks: ComponentData[] = [itemCard(currentReport, { withBest: true })];
   for (const { slot, entry } of wornComparisons().slice(0, 2)) {
@@ -614,6 +637,7 @@ ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await
 ipcMain.on("recordStart", () => {
   log("recordStart");
   startRecording();
+  void platform.screenReader.start();
   updateTray();
   armRecordTimer();
   // Hand focus back to the game and keep the checklist on screen, without focus, while the player records.
@@ -634,6 +658,23 @@ ipcMain.handle("recordUndo", async () => {
   return info;
 });
 ipcMain.on("recordDone", () => void endRecording());
+// Skills and supports: remove, pick, and the gem card's "Add to my skills".
+ipcMain.handle("removeSkill", (_e, name: string) => removeSkillByName(String(name)));
+ipcMain.handle("removeSupport", (_e, skill: string, support: string) => removeSupportByName(String(skill), String(support)));
+ipcMain.handle("addSupport", (_e, skill: string, support: string) => addSupportByName(String(skill), String(support)));
+ipcMain.handle("supportNames", () => supportNames());
+ipcMain.handle("recordPick", async (_e, name: string) => {
+  log("recordPick", { name: String(name) });
+  const info = await pickRecordedSupport(String(name));
+  armRecordTimer();
+  if (platform.panelFocused(win)) platform.focusGame();
+  return info;
+});
+ipcMain.handle("addGem", async (_e, skill?: string) => {
+  if (!currentGem || !currentItemText) return { ok: false, message: "No gem to save." };
+  log("addGem", { gem: currentItemName ?? null, skill: skill ?? null });
+  return addGemFromCard(currentItemText, skill ? String(skill) : undefined);
+});
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
@@ -826,6 +867,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   log("quit");
+  platform.screenReader.stop();
   platform.stopInput();
 });
 app.on("window-all-closed", () => {
