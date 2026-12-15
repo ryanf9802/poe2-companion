@@ -9,7 +9,8 @@ import {
   type HistoryTurn,
   type Thread,
 } from "../history";
-import type { ProfilePanelInfo } from "../profile";
+import type { ProfilePanelInfo, RecordingInfo } from "../profile";
+import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import type { AnswerEvent, PanelApi, PanelSettings, PanelState } from "../preload";
 
 declare global {
@@ -27,6 +28,9 @@ const footer = $<HTMLElement>("footer");
 
 let state: PanelState | undefined;
 let settings: PanelSettings = { hotkey: "`", showDetails: false };
+let build = "";
+let gearCount = 0;
+let recordingActive = false;
 let aiReady = false;
 let wikiReady = false;
 let suggestions: string[] = [];
@@ -164,8 +168,14 @@ function renderItem(report: ItemReport): void {
 /** One compact line: what you wear in the matching slot(s), and a "Wearing this" action. */
 function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
   const box = document.getElementById("wear");
-  if (!box || !info || !info.choices.length) {
-    if (box) box.innerHTML = "";
+  if (!box) return;
+  const recordLink = `<button class="linkbtn" id="recordGear" title="Hover each piece and press ${esc(settings.hotkey)}">Record gear</button>`;
+  const wireRecord = (): void => {
+    document.getElementById("recordGear")?.addEventListener("click", () => window.panel.recordStart());
+  };
+  if (!info || !info.choices.length) {
+    box.innerHTML = info ? `<div>${recordLink}</div>` : "";
+    wireRecord();
     return;
   }
   const lines = info.equipped.map((e) => {
@@ -180,7 +190,8 @@ function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
     : `<span class="hint">Wearing this?</span> ${info.choices
         .map((c) => `<button class="linkbtn wearbtn" data-slot="${c.slot}">${info.choices.length > 1 ? esc(c.label) : "Yes, save"}</button>`)
         .join(" · ")}`;
-  box.innerHTML = `${lines.join("")}<div>${buttons}${message ? ` <span class="no">${esc(message)}</span>` : ""}</div>`;
+  box.innerHTML = `${lines.join("")}<div>${buttons}${buttons ? " · " : ""}${recordLink}${message ? ` <span class="no">${esc(message)}</span>` : ""}</div>`;
+  wireRecord();
   box.querySelectorAll<HTMLButtonElement>(".wearbtn").forEach(
     (b) =>
       (b.onclick = async () => {
@@ -208,7 +219,8 @@ function renderFooter(focused: boolean): void {
   // Without an AI key the box searches the wiki and shows the best excerpt.
   const shown = aiReady ? suggestions : [];
   footer.innerHTML = `${shown.length ? `<div class="suggestions">${shown.map((s, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(s)}</button>`).join("")}</div>` : ""}
-    <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" /><div class="answer" id="thread"></div>`;
+    <input type="text" id="question" placeholder="${aiReady ? "Ask a question…" : "Search the wiki…"} (Esc to close)" autocomplete="off" />${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}<div class="answer" id="thread"></div>`;
+  document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
   initThreadUI($<HTMLInputElement>("question"));
   const input = $<HTMLInputElement>("question");
@@ -217,6 +229,44 @@ function renderFooter(focused: boolean): void {
   });
   footer.querySelectorAll<HTMLButtonElement>(".suggestions button").forEach((b) => (b.onclick = () => submit(suggestions[Number(b.dataset.i)]!)));
   setTimeout(() => input.focus(), 20);
+}
+
+/** Replace `hostId`'s content with a tiny build input. Enter or leaving the field saves; Esc cancels. */
+function openBuildInput(hostId: string, prefill: string): void {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.innerHTML = `<input type="text" id="buildInput" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" />`;
+  const input = $<HTMLInputElement>("buildInput");
+  input.value = prefill;
+  let done = false;
+  const finish = async (save: boolean): Promise<void> => {
+    if (done) return;
+    done = true;
+    if (save && input.value.trim()) {
+      build = (await window.panel.setBuild(input.value)).build;
+      host.innerHTML = `<span class="ok">Build saved.</span>`;
+    } else host.innerHTML = "";
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") void finish(true);
+    else if (e.key === "Escape") {
+      e.stopPropagation();
+      void finish(false);
+    }
+  });
+  input.addEventListener("blur", () => void finish(true));
+  input.focus();
+}
+
+/** After an answer: if the question described the player's build and none is saved, offer to save it. */
+function offerBuild(question: string): void {
+  if (build || !looksLikeBuildStatement(question) || !streamingEl?.parentElement) return;
+  const box = document.createElement("div");
+  box.className = "buildline hint";
+  box.id = "buildOffer";
+  box.innerHTML = `<button class="linkbtn" id="saveAsBuild">Save as my build?</button>`;
+  streamingEl.parentElement.appendChild(box);
+  $("saveAsBuild").onclick = () => openBuildInput("buildOffer", question);
 }
 
 function submit(question: string): void {
@@ -289,6 +339,12 @@ function renderSettings(message = ""): void {
     <div class="hint">The app's only hotkey. Over an item it shows the item; press again to ask; press again to close.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
+    <h2>Your build</h2>
+    <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
+    <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
+    <h2>Gear</h2>
+    <div class="row"><button class="btn" id="recordGear">Record gear</button><span class="hint">${gearCount ? `${gearCount} of 12 slots saved` : "None saved yet"}</span></div>
+    <div class="hint">Hover each piece and press ${esc(settings.hotkey)}. It goes straight to its slot.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show ranges and all upgrades without clicking</label>
     <h2>AI answers (optional)</h2>
@@ -323,6 +379,20 @@ function renderSettings(message = ""): void {
     };
     document.addEventListener("keydown", onKey, true);
   };
+  const buildField = $<HTMLInputElement>("buildField");
+  const saveBuildField = async (): Promise<void> => {
+    if (buildField.value.trim() === build) return;
+    build = (await window.panel.setBuild(buildField.value)).build;
+    buildField.title = build;
+  };
+  buildField.addEventListener("blur", () => void saveBuildField());
+  buildField.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      void saveBuildField();
+      buildField.blur();
+    }
+  });
+  $("recordGear").onclick = () => window.panel.recordStart();
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -343,6 +413,30 @@ function renderSettings(message = ""): void {
   $("back").onclick = () => (returnTo ? render(returnTo, true) : window.panel.hide());
 }
 
+
+// ---------- gear recording ----------
+
+function renderRecording(info: RecordingInfo): void {
+  const filled = info.slots.filter((s) => s.state === "filled").length;
+  setHeader(info.active ? "Recording gear" : "Gear recorded", info.summary ?? `${filled} of ${info.slots.length} slots`);
+  const chips = info.slots
+    .map((s) => `<span class="chip ${s.state}">${s.state === "filled" ? "\u2713 " : ""}${esc(s.label)}</span>`)
+    .join("");
+  const saved = info.active && info.lastSaved
+    ? `<div>Saved <b>${esc(info.lastSaved.name)}</b> to ${esc(info.lastSaved.label)}${info.canUndo ? ` · <button class="linkbtn" id="undoRec">Undo</button>` : ""}</div>`
+    : "";
+  const note = info.message ? `<div class="no">${esc(info.message)}</div>` : "";
+  const hint = info.active
+    ? `<div class="hint" style="margin-top:4px">Hover an item and press ${esc(settings.hotkey)}. <button class="linkbtn" id="doneRec">Done</button> (or Esc)</div>`
+    : "";
+  content.className = "";
+  content.innerHTML = `<div class="chips">${chips}</div>${saved}${note}${hint}`;
+  footer.innerHTML = "";
+  document.getElementById("doneRec")?.addEventListener("click", () => window.panel.recordDone());
+  document.getElementById("undoRec")?.addEventListener("click", async () => {
+    renderRecording(await window.panel.recordUndo());
+  });
+}
 
 // ---------- history: arrow-key recall, thread display, history view ----------
 
@@ -493,7 +587,7 @@ function renderHistoryDetail(t: Thread): void {
     convo = resumed.turns.map((x) => ({ ...x }));
     resumedItem = resumed.item ?? "Conversation";
     histFrom = undefined;
-    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
+    render({ kind: "empty", message: "Ask a follow-up below.", aiReady, wikiReady, settings, build, gearCount, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined }, true);
   });
 }
 // ---------- wiring ----------
@@ -502,6 +596,8 @@ function render(next: PanelState, focused = false): void {
   state = next;
   histView = undefined;
   settings = next.settings;
+  build = next.build;
+  gearCount = next.gearCount;
   aiReady = next.aiReady;
   wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
@@ -512,6 +608,12 @@ function render(next: PanelState, focused = false): void {
     renderSettings();
     return;
   }
+  if (next.kind === "recording") {
+    recordingActive = next.info.active;
+    renderRecording(next.info);
+    return;
+  }
+  recordingActive = false;
   if (next.kind === "item") {
     renderItem(next.report as ItemReport);
   } else {
@@ -533,7 +635,7 @@ window.panel.onState((s) => {
   render(s, false);
 });
 window.panel.onFocusInput(() => {
-  if (state && state.kind !== "settings") renderFooter(true);
+  if (state && state.kind !== "settings" && state.kind !== "recording") renderFooter(true);
 });
 function renderSources(e: AnswerEvent): void {
   if (!streamingEl?.parentElement || !e.sources?.length) return;
@@ -548,7 +650,10 @@ function renderSources(e: AnswerEvent): void {
 
 window.panel.onAnswer((e) => {
   if (!streamingEl) return;
-  if (e.type === "done") finishTurn();
+  if (e.type === "done") {
+    finishTurn();
+    offerBuild(convo[convo.length - 1]?.q ?? "");
+  }
   else if (e.type === "error") convo.pop();
   if (e.type === "sources") {
     renderSources(e);
@@ -567,6 +672,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && histView) {
     e.preventDefault();
     historyEscape();
+    return;
+  }
+  if (e.key === "Escape" && recordingActive) {
+    window.panel.recordDone();
     return;
   }
   if (e.key === "Escape" && !document.querySelector(".key.recording")) window.panel.hide();

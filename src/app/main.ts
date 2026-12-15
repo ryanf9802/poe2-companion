@@ -13,8 +13,25 @@ import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refr
 import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
 import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
-import { pauseHotkey, setHotkey, startHotkey, stopHotkey } from "./hotkey";
-import { getProfile, loadProfile, panelInfo, refreshFromLog, wearItem } from "./profile";
+import { pauseHotkey, setHotkey, startHotkey, stopHotkey, watchEscape } from "./hotkey";
+import {
+  currentRecording,
+  finishRecording,
+  gearCount,
+  getBuild,
+  getProfile,
+  isRecording,
+  loadProfile,
+  noteRecording,
+  panelInfo,
+  recordCapture,
+  refreshFromLog,
+  saveBuild,
+  startRecording,
+  undoLastRecord,
+  wearItem,
+  type RecordingInfo,
+} from "./profile";
 import { profileSummary, type SlotId } from "../engine/profile";
 import { paths } from "./paths";
 import { seedData } from "./seed";
@@ -41,6 +58,9 @@ let watchTimer: NodeJS.Timeout | undefined;
 let registeredHotkey = "";
 let busy = false;
 let panelVisible = false;
+/** Recording mode ends after this long without a hotkey press. The timer only ends the mode; it never reads anything. */
+const RECORD_IDLE_MS = 2 * 60_000;
+let recordTimer: NodeJS.Timeout | undefined;
 
 const appDir = paths.appDir;
 const dataFile = path.join(paths.dataDir, "game-data.json");
@@ -192,7 +212,7 @@ function stopCursorWatch(): void {
 }
 
 function sendState(state: object): void {
-  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiConfigured(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gearCount: gearCount(), compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -237,6 +257,10 @@ async function onHotkey(): Promise<void> {
   }
   busy = true;
   try {
+    if (isRecording()) {
+      await onRecordingHotkey();
+      return;
+    }
     const text = await copyHoveredItem();
     if (text) await Promise.all([refreshFromLog(), checkGameVersion()]);
     const visible = panelOpen();
@@ -257,6 +281,46 @@ async function onHotkey(): Promise<void> {
   } finally {
     busy = false;
   }
+}
+
+// ---------- gear recording ----------
+
+function armRecordTimer(): void {
+  if (recordTimer) clearTimeout(recordTimer);
+  recordTimer = setTimeout(() => void endRecording(true), RECORD_IDLE_MS);
+}
+
+/** Show the checklist or summary without taking focus from the game. */
+function showRecording(info: RecordingInfo): void {
+  sendState({ kind: "recording", info });
+  showPanel(false);
+}
+
+/** Leave recording mode and show the summary. `onlyIfOpen` keeps a timed-out session from popping the panel up. */
+async function endRecording(onlyIfOpen = false): Promise<void> {
+  if (!isRecording()) return;
+  if (recordTimer) clearTimeout(recordTimer);
+  recordTimer = undefined;
+  const info = await finishRecording();
+  if (!onlyIfOpen || panelOpen()) showRecording(info);
+  else sendState({ kind: "recording", info });
+}
+
+/** One press while recording: one copy keypress, then straight to the slot. The panel never takes focus. */
+async function onRecordingHotkey(): Promise<void> {
+  const text = await copyHoveredItem();
+  armRecordTimer();
+  if (!text) {
+    showRecording(noteRecording("No item under the cursor."));
+    return;
+  }
+  await refreshFromLog();
+  const info = await recordCapture(text);
+  if (!info.active && recordTimer) {
+    clearTimeout(recordTimer);
+    recordTimer = undefined;
+  }
+  showRecording(info);
 }
 
 function openSettings(): void {
@@ -310,6 +374,20 @@ ipcMain.handle("wear", async (_e, slot: SlotId) => {
   const result = await wearItem(slot, currentItemText);
   return { ...result, profile: panelInfo(currentItemText) };
 });
+ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
+ipcMain.on("recordStart", () => {
+  startRecording();
+  armRecordTimer();
+  // Hand focus back to the game; the checklist appears with the first item you press the hotkey over.
+  hidePanel();
+  sendState({ kind: "recording", info: currentRecording() });
+});
+ipcMain.handle("recordUndo", async () => {
+  const info = await undoLastRecord();
+  armRecordTimer();
+  return info;
+});
+ipcMain.on("recordDone", () => void endRecording());
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
 // Source links under answers open in the default browser; only wiki pages are allowed.
 ipcMain.on("openLink", (_e, url: string) => {
@@ -442,6 +520,10 @@ app.whenReady().then(async () => {
   createTray();
   // Fires only while the game or the panel is the active window; the key works normally everywhere else.
   startHotkey(() => gameIsForeground() || !!win?.isFocused(), () => void onHotkey());
+  // Esc ends gear recording (the only thing it does). The game still receives the key.
+  watchEscape(() => {
+    if (isRecording() && (gameIsForeground() || win?.isFocused())) void endRecording();
+  });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();

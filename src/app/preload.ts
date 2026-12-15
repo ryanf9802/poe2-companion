@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { ProfilePanelInfo } from "./profile";
+import type { ProfilePanelInfo, RecordingInfo } from "./profile";
 
 import type { Thread } from "./history";
 
@@ -21,13 +21,18 @@ interface Common {
   settings: PanelSettings;
   /** One line shown under the header when the app and the game are out of step; absent otherwise. */
   compatNotice?: string;
+  /** The player's one-line build description; empty when not set. */
+  build: string;
+  /** How many gear slots are recorded. */
+  gearCount: number;
 }
 
 export type PanelState =
   | (Common & { kind: "item"; report: unknown; facts: string; profile?: ProfilePanelInfo })
   | (Common & { kind: "empty"; message: string })
   | (Common & { kind: "error"; message: string })
-  | (Common & { kind: "settings" });
+  | (Common & { kind: "settings" })
+  | (Common & { kind: "recording"; info: RecordingInfo });
 
 type Result = { ok: boolean; message?: string };
 
@@ -57,6 +62,10 @@ const api = {
   historyNewThread: () => ipcRenderer.send("history:newThread"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
+  setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
+  recordStart: () => ipcRenderer.send("recordStart"),
+  recordDone: () => ipcRenderer.send("recordDone"),
+  recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };

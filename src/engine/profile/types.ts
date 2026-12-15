@@ -1,7 +1,7 @@
 import type { ParsedItem } from "../item/types";
 
 /** Bump when the stored shape changes, and add a step to `migrate` in profile.ts. */
-export const PROFILE_SCHEMA_VERSION = 1;
+export const PROFILE_SCHEMA_VERSION = 2;
 
 /** Equipment slots we track. Weapon sets 1 and 2 are separate; rings are two slots. */
 export const SLOTS = [
@@ -32,7 +32,10 @@ export interface GearEntry {
 
 export interface Profile {
   schemaVersion: typeof PROFILE_SCHEMA_VERSION;
-  character: {
+  /** One line the player wrote about their build, e.g. "Armour/evasion Duelist, physical melee". Sent to the AI first. */
+  build?: string;
+  /** Absent until the game log shows a level-up line. Gear and the build can be recorded before that. */
+  character?: {
     name: string;
     /** Class or ascendancy exactly as the game log prints it, e.g. "Mercenary" or "Witchhunter". */
     className: string;

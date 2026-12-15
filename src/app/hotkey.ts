@@ -82,6 +82,16 @@ export function startHotkey(shouldFire: () => boolean, onPress: () => void): voi
   uIOhook.start();
 }
 
+/**
+ * Call `onEscape` when Esc is pressed (without modifiers). Like the hotkey, this never consumes the key.
+ * Only gear recording uses it, to end the mode while the game has focus; the callback checks that itself.
+ */
+export function watchEscape(onEscape: () => void): void {
+  uIOhook.on("keydown", (e) => {
+    if (e.keycode === UiohookKey.Escape && !e.ctrlKey && !e.altKey && !e.shiftKey) onEscape();
+  });
+}
+
 export function stopHotkey(): void {
   if (started) uIOhook.stop();
   started = false;
