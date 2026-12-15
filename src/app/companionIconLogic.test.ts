@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { clampToArea, DEFAULT_POSITION, DragTracker, iconState, isSavedPosition, resolvePosition, toSaved, VisibilityGate, type DisplayInfo, type IconInputs } from "./companionIconLogic";
 
@@ -134,5 +135,14 @@ describe("VisibilityGate", () => {
     g.update(false);
     expect(g.update(false)).toBe(false);
     expect(g.update(true)).toBe(true);
+  });
+});
+
+describe("icon page", () => {
+  it("has no native tooltip, which could stay up over the game", () => {
+    const html = readFileSync(new URL("./renderer/icon.html", import.meta.url), "utf8");
+    const body = html.slice(html.indexOf("<body"));
+    expect(body).toContain('id="icon"');
+    expect(body).not.toMatch(/<title|\stitle=/);
   });
 });
