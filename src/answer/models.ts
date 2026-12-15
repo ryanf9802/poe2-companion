@@ -7,6 +7,8 @@ import type { ModelInfo, ProviderId } from "./types";
 interface ModelsFile {
   default: string;
   judge: string;
+  /** Web searches allowed in one question unless the player's settings say otherwise (decision 0021). */
+  webSearchMaxUses: number;
   models: ModelInfo[];
 }
 
@@ -16,6 +18,7 @@ export const MODELS: readonly ModelInfo[] = file.models;
 export const DEFAULT_MODEL_ID = file.default;
 /** The fixed model that grades answers in evals. */
 export const JUDGE_MODEL_ID = file.judge;
+export const WEB_SEARCH_MAX_USES = file.webSearchMaxUses;
 
 const PROVIDERS: ProviderId[] = ["anthropic", "openai"];
 export const PROVIDER_NAMES: Record<ProviderId, string> = { anthropic: "Anthropic", openai: "OpenAI" };

@@ -10,6 +10,8 @@ export interface HistoryTurn {
   at: number;
   /** Data for the components the answer placed, by marker key (see engine/markers.ts). Absent in older files. */
   components?: Record<string, ComponentData>;
+  /** The pages the answer named, with their links. Web links open only if they are in here or on the answer on screen (decision 0021). */
+  sources?: { title: string; url: string }[];
 }
 
 /** One conversation about one item (or about nothing). */
@@ -148,11 +150,15 @@ export function normalizeThreads(saved: unknown): Thread[] {
       const components = isObject(t.components)
         ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare")))
         : undefined;
+      const sources = Array.isArray(t.sources)
+        ? t.sources.filter((x): x is { title: string; url: string } => isObject(x) && typeof x.title === "string" && typeof x.url === "string" && x.url.startsWith("https://"))
+        : [];
       turns.push({
         q: t.q,
         a: typeof t.a === "string" ? t.a : "",
         at: typeof t.at === "number" ? t.at : 0,
         ...(components && Object.keys(components).length ? { components: components as Record<string, ComponentData> } : {}),
+        ...(sources.length ? { sources: sources.map((x) => ({ title: x.title, url: x.url })) } : {}),
       });
     }
     const at = typeof raw.updated === "number" ? raw.updated : (turns.at(-1)?.at ?? 0);

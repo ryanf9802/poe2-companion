@@ -15,6 +15,10 @@ export interface Settings {
   showCompanionIcon: boolean;
   /** Where the icon was left, relative to a display's work area (see companionIconLogic). Unset means the default spot. */
   companionIconPos?: { display: number; fx: number; fy: number };
+  /** Let the model search the web for meta questions (decision 0021). Searches are billed to the player's own key. */
+  webSearch: boolean;
+  /** Searches allowed per question. No setting in the panel: edit settings.json. Unset means the default in models.json. */
+  webSearchMaxUses?: number;
   /** The model that answers: an id from src/answer/models.json. */
   model: string;
   /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */
@@ -25,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hotkey: "`",
   showDetails: false,
   showCompanionIcon: true,
+  webSearch: true,
   model: DEFAULT_MODEL_ID,
 };
 

@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { AssistantMessage, Capabilities, ChatRequest, ChatResult, Message, Provider, StopReason, ToolCall, Usage } from "../types";
+import type { AssistantMessage, Capabilities, ChatRequest, ChatResult, Message, Provider, StopReason, ToolCall, Usage, WebResult } from "../types";
 
 type Params = Anthropic.Beta.MessageCreateParamsStreaming;
 type Reply = Anthropic.Beta.BetaMessage;
@@ -9,7 +9,11 @@ type Block = Reply["content"][number];
 export interface AnthropicClientLike {
   beta: {
     messages: {
-      stream(params: Params): { on(event: "text", listener: (delta: string) => void): unknown; finalMessage(): Promise<Reply> };
+      stream(params: Params): {
+        on(event: "text", listener: (delta: string) => void): unknown;
+        on(event: "contentBlock", listener: (block: Block) => void): unknown;
+        finalMessage(): Promise<Reply>;
+      };
     };
   };
 }
@@ -23,6 +27,12 @@ export interface AnthropicOptions {
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /** A request the API refuses because of an optional feature: leave the feature out and try again. */
 const OPTIONAL_FEATURE_ERROR = /effort|output_config|fallback|beta/i;
+/** A refusal that names the web search (not enabled for the account, a site it can't use, ...). The answer carries on without it. */
+const WEB_SEARCH_ERROR = /web[_ ]search|allowed_domains|blocked_domains|search tool|domain/i;
+/** Told to the model when the search had to be dropped, so it says so instead of guessing. */
+const SEARCH_DOWN_NOTE = "Web search is unavailable right now. If the question needed it, say that you couldn't search and answer only from the wiki and the tables.";
+/** Blocks the provider ran on its side. They go back unchanged, and they aren't the answer. */
+const SERVER_BLOCKS = new Set(["server_tool_use", "web_search_tool_result", "code_execution_tool_result", "bash_code_execution_tool_result", "text_editor_code_execution_tool_result"]);
 
 function toParams(m: Message): Anthropic.Beta.BetaMessageParam {
   if (m.role === "user") return { role: "user", content: m.text };
@@ -39,6 +49,7 @@ function toParams(m: Message): Anthropic.Beta.BetaMessageParam {
 
 const STOPS: Record<string, StopReason> = {
   tool_use: "wants_tools",
+  pause_turn: "paused",
   refusal: "refused",
   max_tokens: "cut_off",
   model_context_window_exceeded: "cut_off",
@@ -55,6 +66,19 @@ function usageOf(reply: Reply): Usage {
   };
 }
 
+/** The pages a reply's web searches returned, and any error a search reported. */
+function searchOutcome(content: Block[]): { results: WebResult[]; warnings: string[] } {
+  const results: WebResult[] = [];
+  const warnings: string[] = [];
+  for (const b of content) {
+    if (b.type !== "web_search_tool_result") continue;
+    const c = b.content;
+    if (Array.isArray(c)) for (const r of c) results.push({ title: r.title, url: r.url, ...(r.page_age ? { age: r.page_age } : {}) });
+    else if (c && typeof c === "object") warnings.push(`web search error: ${(c as { error_code?: string }).error_code ?? "unknown"}`);
+  }
+  return { results, warnings };
+}
+
 /** Turn the finished reply into our message. Tool calls made before a server-side fallback are void and aren't sent back. */
 export function fromReply(reply: Reply): ChatResult {
   const lastFallback = reply.content.findLastIndex((b: Block) => b.type === "fallback");
@@ -62,37 +86,59 @@ export function fromReply(reply: Reply): ChatResult {
   const toolCalls: ToolCall[] = kept
     .filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use")
     .map((b) => ({ id: b.id, name: b.name, input: (b.input ?? {}) as Record<string, unknown> }));
-  const text = kept
-    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
+  // Text written before a server-side search ("let me look that up") isn't the answer: keep what follows the last one.
+  const lastServer = kept.findLastIndex((b: Block) => SERVER_BLOCKS.has(b.type));
+  const textOf = (from: number): string =>
+    kept
+      .filter((b, i): b is Anthropic.Beta.BetaTextBlock => b.type === "text" && i > from)
+      .map((b) => b.text)
+      .join("");
+  const text = textOf(lastServer) || textOf(-1);
+  const { results: webResults, warnings } = searchOutcome(kept);
   const message: AssistantMessage = { role: "assistant", text, toolCalls, state: { provider: "anthropic", data: kept } };
   let stop: StopReason = STOPS[reply.stop_reason ?? ""] ?? "answered";
   if (stop === "wants_tools" && !toolCalls.length) stop = "answered";
-  return { message, usage: usageOf(reply), stop };
+  return { message, usage: usageOf(reply), stop, webResults, warnings };
+}
+
+/** Our webSearch request as the provider's tool. "direct" only: no code-execution blocks, which made it slower and needed a bigger model. */
+function webSearchTool(w: NonNullable<ChatRequest["webSearch"]>): Anthropic.Beta.BetaToolUnion {
+  return { type: "web_search_20260318", name: "web_search", max_uses: w.maxUses, allowed_callers: ["direct"], ...(w.blockedDomains.length ? { blocked_domains: w.blockedDomains } : {}) };
+}
+
+/** Messages without the blocks of server-side search, for asking again once the search has had to be dropped. */
+function withoutSearch(messages: Anthropic.Beta.BetaMessageParam[]): Anthropic.Beta.BetaMessageParam[] {
+  return messages.map((m) => (m.role === "assistant" && Array.isArray(m.content) ? { ...m, content: m.content.filter((b) => !SERVER_BLOCKS.has(b.type)) } : m));
 }
 
 export class AnthropicProvider implements Provider {
   readonly id = "anthropic" as const;
   private effort: boolean;
   private fallbacks: boolean;
+  private webSearch: boolean;
+  /** Why the search was dropped, kept so the log can say. */
+  private searchDropped: string | undefined;
 
   constructor(private readonly o: AnthropicOptions) {
     this.effort = o.capabilities.effort;
     this.fallbacks = o.capabilities.fallbacks;
+    this.webSearch = o.capabilities.webSearch;
   }
 
   private params(req: ChatRequest): Params {
     const { capabilities } = this.o;
+    const search = this.webSearch && req.webSearch ? req.webSearch : undefined;
+    const system = this.searchDropped && req.webSearch ? `${req.system}\n\n${SEARCH_DOWN_NOTE}` : req.system;
+    const messages = req.messages.map(toParams);
     return {
       model: this.o.model,
       max_tokens: req.maxTokens,
-      system: [{ type: "text", text: req.system, ...(capabilities.caching ? { cache_control: { type: "ephemeral" } } : {}) }],
-      tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+      system: [{ type: "text", text: system, ...(capabilities.caching ? { cache_control: { type: "ephemeral" } } : {}) }],
+      tools: [...req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })), ...(search ? [webSearchTool(search)] : [])],
       tool_choice: { type: req.allowTools ? "auto" : "none" },
       ...(this.effort && req.effort ? { output_config: { effort: req.effort } } : {}),
       ...(this.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
-      messages: req.messages.map(toParams),
+      messages: search || !req.webSearch ? messages : withoutSearch(messages),
     } as Params;
   }
 
@@ -101,12 +147,25 @@ export class AnthropicProvider implements Provider {
       try {
         const stream = this.o.client.beta.messages.stream(this.params(req));
         if (req.onText) stream.on("text", req.onText);
-        return fromReply(await stream.finalMessage());
+        if (req.onWebSearch) {
+          const onSearch = req.onWebSearch;
+          stream.on("contentBlock", (b) => {
+            if (b.type === "server_tool_use" && b.name === "web_search") onSearch(String((b.input as { query?: unknown } | null)?.query ?? ""));
+          });
+        }
+        const result = fromReply(await stream.finalMessage());
+        return this.searchDropped ? { ...result, warnings: [...(result.warnings ?? []), `web search dropped: ${this.searchDropped}`] } : result;
       } catch (err) {
         // A model that doesn't take the effort or fallback setting: drop it (for good) and ask again.
         const status = (err as { status?: number }).status;
         const message = err instanceof Error ? err.message : "";
-        if (attempt === 0 && status === 400 && OPTIONAL_FEATURE_ERROR.test(message) && (this.effort || this.fallbacks)) {
+        // A search that can't be used (not enabled for the account, a site it can't read): leave it out and say so.
+        if (attempt < 2 && this.webSearch && req.webSearch && (status === 400 || status === 403) && WEB_SEARCH_ERROR.test(message)) {
+          this.webSearch = false;
+          this.searchDropped = `${status} ${message.slice(0, 160)}`;
+          continue;
+        }
+        if (attempt < 2 && status === 400 && OPTIONAL_FEATURE_ERROR.test(message) && (this.effort || this.fallbacks)) {
           this.effort = false;
           this.fallbacks = false;
           continue;

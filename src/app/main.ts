@@ -15,7 +15,8 @@ import { parseItem } from "../engine/item/parse";
 import { isProvider } from "../answer/models";
 import { summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
-import { EXCHANGE_DOCS } from "../engine/exchange";
+import { WIKI_BASE } from "../engine/wiki/types";
+import { attachedUrls, linkAllowed } from "./links";
 import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
@@ -73,6 +74,8 @@ let currentReport: ItemReport | undefined;
 let draftTyped = false;
 /** The conversation new questions continue; undefined until the first question of a thread. */
 let currentThreadId: string | undefined;
+/** The sources shown under the answer on screen. A web link opens only if it is one of these or one in a saved answer. */
+let currentSources: { title: string; url: string }[] = [];
 let currentItemName: string | undefined;
 let askId = 0;
 let autoHide: AutoHide | undefined;
@@ -623,9 +626,12 @@ ipcMain.on("recordDone", () => void endRecording());
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 ipcMain.on("copy", (_e, text: string) => void clipboard.writeText(text));
-// Source links under answers open in the default browser; only wiki pages are allowed.
-ipcMain.on("openLink", (_e, url: string) => {
-  if (/^https:\/\/www\.poe2wiki\.net\/wiki\//.test(url) || url === EXCHANGE_DOCS) void shell.openExternal(url);
+// Source links under answers open in the default browser. Wiki pages and the exchange docs always; a web page only if its
+// URL is exactly one attached to the answer on screen or to a saved answer (decision 0021).
+ipcMain.on("openLink", (_e, url: unknown) => {
+  const attached = attachedUrls(currentSources, ...listThreads().flatMap((t) => t.turns.map((x) => x.sources)));
+  if (linkAllowed(url, attached)) void shell.openExternal(url);
+  else log("linkRefused", { url: typeof url === "string" ? url.slice(0, 200) : typeof url });
 });
 ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
 ipcMain.handle("setKey", async (_e, key: string, provider?: string) => {
@@ -675,6 +681,7 @@ ipcMain.on("ask", async (event, question: string) => {
     event.sender.send("answer", payload);
   };
   send({ type: "start" });
+  currentSources = [];
   const started = Date.now();
   log("ask", { question: question.slice(0, 120), thread: threadId, item: currentItemName });
   try {
@@ -699,6 +706,7 @@ ipcMain.on("ask", async (event, question: string) => {
       comparison: comparisonFacts(),
       slotIds: gearSlotIds(getProfile()),
       compatNote: compatPromptNote(),
+      gameVersion: detectedGameVersion() ?? index?.data.gameVersion,
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
       refLookup,
@@ -711,9 +719,11 @@ ipcMain.on("ask", async (event, question: string) => {
         : await ask(options);
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
-    if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url !== EXCHANGE_DOCS) ? WIKI_ATTRIBUTION : "" });
+    currentSources = sources;
+    // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
+    if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
-    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
+    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

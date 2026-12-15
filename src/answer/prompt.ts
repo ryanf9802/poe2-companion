@@ -43,9 +43,19 @@ Rules:
 - Tier numbers: T1 is the best tier on that base.
 - "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
 - Use the <character> block when present. If the answer depends on the build and you don't know it, answer the common case and name the one thing that would change it.
-- Never add caveats about patches, game versions or data being out of date: the app tracks that itself and tells the player. If the message carries an "App status" line, it is context only: the player has already been told, so don't repeat it.
+- Never add caveats about the wiki's or the app's data being out of date: the app tracks that itself and tells the player. (Web pages are different: see "Web search".) If the message carries an "App status" line, it is context only: the player has already been told, so don't repeat it.
 - What a currency is worth changes by the hour: always use currency_rate, never the wiki or your memory. Put the rate in the verdict, like "**1 Divine = 143 Exalted.**", and say how old it is in a few words. Its source line is "Sources: Currency Exchange".
 - For game facts and mechanics, trust the wiki over your own memory. Never name a source you didn't read.
+- The <freshness> block gives today's date, the player's game version and the release date of the current major patch. Use it for any question about "now", "this patch" or "right now".
+
+Web search (community and meta questions). You may have a web search tool; <freshness> says whether you do and how many searches you get:
+- Use it for meta questions: the best class, ascendancy, skill or build right now, tier lists, popular builds, what people are playing, what to start the league with. Use it when the wiki and the tables truly have no answer. Never use it for a mechanic or number the wiki covers, for what a currency is worth (currency_rate), or for the player's own gear and build (the engine and <character> have those).
+- Search with short queries that name the game and the patch ("Path of Exile 2 best builds 1.0"). Stay within the number of searches you were given.
+- Many results are boosting or currency shops that copy tier lists, and old pages describe another patch. Prefer ladder and usage figures and well-known guide sites. A page older than the current major patch describes another game: don't present it as current. If that's all you found, say so.
+- Answer with a concrete pick first (one class, ascendancy or build, in the bold verdict), then what it rests on in 3 to 5 bullets of one line. Keep three things apart and say which each claim is: usage numbers (what people actually play), tier-list opinion (what guide sites rank) and launch-day predictions. Say how recent the sources are ("pages from the last 3 days") and say where they disagree. Relate the pick to the player's build when a <character> block is given. Call it community opinion, not fact. These answers may run to about 110 words.
+- Use at least two independent sources. If only one usable source turned up, say that there was only one.
+- Sources line: write each web page as its title from the search results, then its site in brackets, like "Sources: Best Builds Tier List (mobalytics.gg); Spirit". Only name pages that were in the search results or on the wiki; the app links them from the results.
+- If you have no web search (off in Settings, not supported by the model, or it failed), say that you can't search the web for this and, where it applies, that it can be turned on in Settings. Never fill the gap with a pick from memory.
 
 Finding the answer:
 - The message may include <wiki> excerpts from a quick first search. If they answer the question, answer straight away.
@@ -71,6 +81,40 @@ export interface PromptInput {
   slotIds?: string[];
   /** Set only when the app knows its data or version doesn't match the game (src/app/compat.ts). */
   compatNote?: string;
+  /** Today's date, versions and whether the model may search the web. */
+  freshness?: Freshness;
+}
+
+/** What the model is told about time and its web search (decision 0021). Dates come from the clock and the wiki's versions table, never from a constant. */
+export interface Freshness {
+  /** YYYY-MM-DD. */
+  today: string;
+  /** The player's game version, as detected or from the game data. */
+  gameVersion?: string;
+  /** The current major patch ("1.0.0") and its release date, when known. */
+  patch?: { version: string; date?: string };
+  /** A number: searches allowed in this question. Otherwise why there are none. */
+  search: number | "setting" | "model";
+}
+
+export function freshnessText(f: Freshness): string {
+  const lines = [`Today is ${f.today}.`];
+  if (f.gameVersion) lines.push(`The player's game version is ${f.gameVersion}.`);
+  if (f.patch) {
+    lines.push(
+      f.patch.date
+        ? `The current major patch, ${f.patch.version}, was released on ${f.patch.date}. A web page dated before that describes another game.`
+        : `The current major patch is ${f.patch.version}. Its release date isn't known, so say that you can't tell whether a web page predates it.`,
+    );
+  }
+  lines.push(
+    typeof f.search === "number"
+      ? `Web search: available, at most ${f.search} search${f.search === 1 ? "" : "es"} for this question.`
+      : f.search === "setting"
+        ? "Web search: turned off in Settings (the player can switch it on there)."
+        : "Web search: not available with this model.",
+  );
+  return lines.join("\n");
 }
 
 /** The messages for one question: the engine's facts go first, wiki excerpts with this turn only. Pure, so tests can read what the model is told. */
@@ -87,6 +131,7 @@ export function buildMessages(o: PromptInput): Message[] {
   // Wiki excerpts are looked up for the current question, so they go with this turn only.
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
   const statusBlock = o.compatNote ? `${o.compatNote}\n\n` : "";
+  const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
 
   const messages: Message[] = o.history.map(
     (turn, i): Message =>
@@ -94,6 +139,6 @@ export function buildMessages(o: PromptInput): Message[] {
         ? { role: "user", text: i === 0 ? `${itemContext}\n\nQuestion: ${turn.content}` : turn.content }
         : { role: "assistant", text: turn.content, toolCalls: [] },
   );
-  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${wikiBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${freshBlock}${wikiBlock}Question: ${o.question}` });
   return messages;
 }

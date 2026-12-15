@@ -1,8 +1,10 @@
 import { describeLookup, type ToolRunner } from "./tools";
-import { addUsage, NO_USAGE, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage } from "./types";
+import { addUsage, NO_USAGE, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
 
 /** Model calls that may use tools. The call after these has to answer with what it found. */
 export const MAX_LOOKUP_ROUNDS = 6;
+/** Times a provider may pause a long turn (a web search running long) before we stop carrying it on. */
+export const MAX_PAUSES = 5;
 
 export interface LookupTrace {
   name: string;
@@ -21,6 +23,10 @@ export interface LoopOptions {
   run: ToolRunner;
   maxTokens: number;
   effort?: Effort;
+  /** Offer the provider's web search (decision 0021). */
+  webSearch?: WebSearchRequest;
+  /** A web search is starting (its query, when known). */
+  onWebSearch?: (query: string) => void;
   onText?: (delta: string) => void;
   /** A lookup is starting: anything streamed so far was thinking aloud, not the answer. */
   onLookup?: (label: string) => void;
@@ -35,6 +41,10 @@ export interface LoopResult {
   rounds: number;
   lookups: LookupTrace[];
   stop: StopReason;
+  /** Every page the web searches returned, once each. Sources may link only to these. */
+  webResults: WebResult[];
+  /** Optional features that failed and were worked around, for the log. */
+  warnings: string[];
 }
 
 /** An error that carries what was spent before it happened, so the cost can still be recorded. */
@@ -53,7 +63,10 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   const messages = [...o.messages];
   let usage = NO_USAGE;
   const lookups: LookupTrace[] = [];
+  const webResults = new Map<string, WebResult>();
+  const warnings: string[] = [];
   let rounds = 0;
+  let pauses = 0;
   try {
     for (let round = 0; ; round++) {
       const reply = await o.provider.chat({
@@ -63,14 +76,25 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         allowTools: round < MAX_LOOKUP_ROUNDS,
         maxTokens: o.maxTokens,
         effort: o.effort,
+        webSearch: o.webSearch,
+        onWebSearch: o.onWebSearch,
         onText: o.onText,
       });
       rounds++;
       usage = addUsage(usage, reply.usage);
+      for (const r of reply.webResults ?? []) if (!webResults.has(r.url)) webResults.set(r.url, r);
+      warnings.push(...(reply.warnings ?? []));
       if (reply.stop === "refused") throw new Error("The model declined to answer this one. Try rephrasing.");
       const { message } = reply;
-      if (reply.stop !== "wants_tools" || !message.toolCalls.length || round >= MAX_LOOKUP_ROUNDS) {
-        return { text: message.text, usage, rounds, lookups, stop: reply.stop };
+      // A turn the provider paused (a search taking long): send it back as it is and carry on. It isn't a lookup round.
+      if (reply.stop === "paused" && !message.toolCalls.length && pauses < MAX_PAUSES) {
+        pauses++;
+        messages.push(message);
+        round--;
+        continue;
+      }
+      if (!message.toolCalls.length || (reply.stop !== "wants_tools" && reply.stop !== "paused") || round >= MAX_LOOKUP_ROUNDS) {
+        return { text: message.text, usage, rounds, lookups, stop: reply.stop, webResults: [...webResults.values()], warnings };
       }
       const first = message.toolCalls[0]!;
       o.onLookup?.(describeLookup(first.name, first.input));

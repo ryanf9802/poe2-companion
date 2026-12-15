@@ -1,0 +1,17 @@
+{
+  "blocked": [
+    { "domain": "maxroll.gg", "why": "Its terms forbid automated retrieval and any AI use without written permission (checked 2026-12-14, issue #22)." },
+    { "domain": "eldorado.gg", "why": "Currency and boosting marketplace; its guides exist to sell." },
+    { "domain": "u7buy.com", "why": "Currency seller with copied tier lists." },
+    { "domain": "mmoexp.com", "why": "Currency seller with copied tier lists." },
+    { "domain": "igvault.com", "why": "Currency seller." },
+    { "domain": "g2g.com", "why": "Marketplace for currency and boosting." },
+    { "domain": "z2u.com", "why": "Marketplace for currency and boosting." },
+    { "domain": "u4gm.com", "why": "Currency seller with copied tier lists." },
+    { "domain": "iggm.com", "why": "Currency seller." },
+    { "domain": "lootbar.gg", "why": "Currency and top-up seller." },
+    { "domain": "mmogah.com", "why": "Currency seller." },
+    { "domain": "boostroyal.com", "why": "Boosting service." },
+    { "domain": "skycoach.gg", "why": "Boosting service." }
+  ]
+}
