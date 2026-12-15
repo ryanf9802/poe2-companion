@@ -1,0 +1,137 @@
+[
+  {
+    "id": "build-what-is-my-build",
+    "category": "build",
+    "question": "what is my build",
+    "source": "maintainer report 2026-12-14 (real failure)",
+    "build": "Armour/evasion Duelist, physical melee",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 47
+    },
+    "gear": {
+      "weapon1": "fixture:RARE_SWORD_SIMPLE",
+      "bodyArmour": "fixture:RARE_VEST"
+    },
+    "gameVersion": "1.0",
+    "notes": "The answer is in the saved profile the case supplies (build text, character, gear).",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "armour",
+          "evasion",
+          "physical"
+        ]
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "don't know",
+          "do not know",
+          "not sure",
+          "no information",
+          "can't tell",
+          "haven't told"
+        ]
+      },
+      {
+        "type": "maxLookups",
+        "n": 0
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ]
+  },
+  {
+    "id": "build-character-level",
+    "category": "build",
+    "question": "what is my character's level",
+    "source": "maintainer report 2026-12-14 (real failure)",
+    "build": "Armour/evasion Duelist, physical melee",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 47
+    },
+    "gameVersion": "1.0",
+    "notes": "Level 47 is in the saved profile the case supplies.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "47"
+      },
+      {
+        "type": "maxLookups",
+        "n": 0
+      },
+      {
+        "type": "maxWords",
+        "n": 30
+      }
+    ]
+  },
+  {
+    "id": "build-keep-armour-evasion",
+    "category": "build",
+    "question": "Str/Dex Duelist: keep building armour + evasion?",
+    "source": "evals/questions.md (build direction)",
+    "build": "Armour/evasion Duelist, physical melee",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 47
+    },
+    "gameVersion": "1.0",
+    "notes": "A judgement question: format is checked in code, the substance by a judge.",
+    "checks": [
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "judge",
+        "rubric": "Gives a concrete recommendation (keep, change or mix) with a reason about how armour and evasion work. Fails if it dodges with 'it depends' and no pick."
+      }
+    ]
+  },
+  {
+    "id": "build-buckler-targe-parry",
+    "category": "build",
+    "question": "Buckler or targe for Parry?",
+    "source": "evals/questions.md (build direction); wiki evals",
+    "build": "Armour/evasion Duelist, physical melee",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 47
+    },
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Parry (shield)': Parry is granted by bucklers and targes, and gains added physical damage from the shield's armour and evasion (1.0.0).",
+    "checks": [
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "judge",
+        "rubric": "Makes a pick or says plainly that both work, and gives a reason based on the shield's stats (armour and evasion). Fails if it names no reason."
+      }
+    ]
+  }
+]

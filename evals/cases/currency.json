@@ -1,0 +1,96 @@
+[
+  {
+    "id": "currency-divine-exalted",
+    "category": "currency",
+    "question": "how many exalteds is a divine worth",
+    "source": "maintainer report 2026-12-14 (real failure)",
+    "gameVersion": "1.0",
+    "notes": "Expected number: the rate from the exchange tool, read at run time (the recording when replaying).",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "rate:Divine Orb:Exalted Orb"
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "currency_rate"
+        ]
+      },
+      {
+        "type": "toolNotUsed",
+        "any": [
+          "search_wiki",
+          "read_wiki_page",
+          "query_wiki_table"
+        ]
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Currency Exchange"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(min|minutes?|hours?|ago)\\b",
+        "label": "says how old the rate is"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "currency-five-divines",
+    "category": "currency",
+    "question": "how many exalted orbs is 5 divine orbs",
+    "source": "written for this suite",
+    "gameVersion": "1.0",
+    "notes": "Expected: 5 times the exchange rate, computed at run time. The model must not do the sum itself.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "rate:Divine Orb:Exalted Orb:5"
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "currency_rate"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
+    "id": "currency-divine-chaos",
+    "category": "currency",
+    "question": "what's a divine worth in chaos orbs?",
+    "source": "written for this suite",
+    "gameVersion": "1.0",
+    "notes": "Expected number from the exchange tool at run time.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "rate:Divine Orb:Chaos Orb"
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "currency_rate"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  }
+]

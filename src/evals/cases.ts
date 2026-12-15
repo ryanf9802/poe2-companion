@@ -1,0 +1,115 @@
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import * as fixtures from "../engine/item/fixtures";
+import { SLOTS } from "../engine/profile";
+import { CATEGORIES, type CheckSpec, type CheckType, type EvalCase } from "./types";
+
+// Cases live in evals/cases/*.json: each file is an array of cases.
+
+/** What each check type needs. Used to catch typos when cases are loaded, not halfway through a paid run. */
+const REQUIRED: Record<CheckType, string[]> = {
+  contains: [],
+  notContains: ["any"],
+  matches: ["pattern"],
+  notMatches: ["pattern"],
+  verdict: ["startsWith"],
+  boldVerdict: [],
+  numberInRange: ["min", "max"],
+  engineValue: ["value"],
+  engineText: ["value"],
+  verdictDirection: ["value"],
+  toolUsed: ["any"],
+  toolNotUsed: ["any"],
+  maxLookups: ["n"],
+  component: ["name"],
+  noComponent: [],
+  maxWords: ["n"],
+  sourceNamed: ["any"],
+  noInventedSources: [],
+  judge: ["rubric"],
+};
+
+export class CaseError extends Error {}
+
+function fail(where: string, message: string): never {
+  throw new CaseError(`${where}: ${message}`);
+}
+
+/** Resolve "fixture:NAME" to the sample item text; anything else is returned as is. */
+export function resolveItem(text: string, where = "item"): string {
+  if (!text.startsWith("fixture:")) return text;
+  const name = text.slice("fixture:".length);
+  const value = (fixtures as Record<string, unknown>)[name];
+  if (typeof value !== "string") fail(where, `unknown fixture "${name}"`);
+  return value;
+}
+
+export function validateCase(raw: unknown, file: string): EvalCase {
+  const c = raw as Partial<EvalCase> & Record<string, unknown>;
+  const where = `${file}: case "${String(c?.id ?? "?")}"`;
+  if (!c || typeof c !== "object") fail(file, "a case must be an object");
+  for (const key of ["id", "question", "source", "gameVersion"] as const) {
+    if (typeof c[key] !== "string" || !c[key]) fail(where, `"${key}" is required`);
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(c.id!)) fail(where, "id must be lowercase letters, digits and dashes");
+  if (!CATEGORIES.includes(c.category as never)) fail(where, `category must be one of ${CATEGORIES.join(", ")}`);
+  if (!Array.isArray(c.checks) || !c.checks.length) fail(where, "at least one check is required");
+  for (const spec of c.checks as CheckSpec[]) {
+    const required = REQUIRED[spec?.type];
+    if (!required) fail(where, `unknown check type "${String((spec as { type?: unknown })?.type)}"`);
+    for (const key of required) if ((spec as unknown as Record<string, unknown>)[key] === undefined) fail(where, `check "${spec.type}" needs "${key}"`);
+    if (spec.type === "contains" && spec.text === undefined && !spec.any?.length && !spec.all?.length) fail(where, 'check "contains" needs "text", "any" or "all"');
+    if (spec.type === "matches" || spec.type === "notMatches") {
+      try {
+        new RegExp(spec.pattern, spec.flags);
+      } catch {
+        fail(where, `bad pattern ${spec.pattern}`);
+      }
+    }
+  }
+  if (c.item !== undefined) resolveItem(c.item, where);
+  for (const [slot, text] of Object.entries(c.gear ?? {})) {
+    if (!(SLOTS as readonly string[]).includes(slot)) fail(where, `unknown gear slot "${slot}"`);
+    resolveItem(text, where);
+  }
+  return c as unknown as EvalCase;
+}
+
+export async function loadCases(dir: string): Promise<EvalCase[]> {
+  const files = (await readdir(dir)).filter((f) => f.endsWith(".json")).sort();
+  const cases: EvalCase[] = [];
+  const seen = new Map<string, string>();
+  for (const file of files) {
+    let list: unknown;
+    try {
+      list = JSON.parse(await readFile(path.join(dir, file), "utf8"));
+    } catch (err) {
+      fail(file, `not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+    }
+    if (!Array.isArray(list)) fail(file, "must hold an array of cases");
+    for (const raw of list) {
+      const c = validateCase(raw, file);
+      if (seen.has(c.id)) fail(file, `case id "${c.id}" is also in ${seen.get(c.id)}`);
+      seen.set(c.id, file);
+      cases.push(c);
+    }
+  }
+  return cases;
+}
+
+/** `--cases` values: case ids, category names, or a prefix ending in * ("data-*"). Empty means all. */
+export function selectCases(all: EvalCase[], selectors: string[]): EvalCase[] {
+  if (!selectors.length) return all;
+  const picked = new Set<EvalCase>();
+  for (const sel of selectors) {
+    const matches = all.filter((c) => c.id === sel || c.category === sel || (sel.endsWith("*") && c.id.startsWith(sel.slice(0, -1))));
+    if (!matches.length) throw new CaseError(`No case matches "${sel}". Use an id, a category (${CATEGORIES.join(", ")}) or a prefix like "data-*".`);
+    for (const m of matches) picked.add(m);
+  }
+  return all.filter((c) => picked.has(c));
+}
+
+/** Does the case's pinned version fit the data's? Prefix match on dotted versions: "1.0" fits "1.0.0.4". */
+export function versionFits(pinned: string, actual: string): boolean {
+  return actual === pinned || actual.startsWith(`${pinned}.`);
+}

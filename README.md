@@ -39,8 +39,21 @@ npm start
 - ` is the app's only hotkey. It only works while the game or the panel is active, and the key keeps working normally in every other app. Change it in **Settings** (the gear in the panel, or the tray icon). The game still sees the key, so pick one your game doesn't use.
 - The first start downloads the game data (a few seconds). After that it checks for newer data in the background.
 - Every item you check is saved to `captures/`, which helps test the parser against real items.
-- AI answers are optional: add an Anthropic API key in Settings. It's checked, then stored encrypted on your PC.
+- AI answers are optional: pick a model in Settings and add that provider's API key (Anthropic or OpenAI). It's checked, then stored encrypted on your PC. Settings also shows what answers have cost today and over 30 days; the log is `costs.jsonl` in the app's data folder (no question text), and `npm run costs` prints averages by model.
 - `npm run demo` shows a sample item without the game. Quit from the tray icon.
+## Evals
+
+`evals/cases/` holds real questions with checks. The runner asks the same pipeline the app uses and writes a report (accuracy by category, cost and time per answer, every failed case with its answer) to `evals/reports/`. **It spends API money**, so it never runs in CI.
+
+```
+npm run eval -- --dry-run                       # estimate only
+npm run eval -- --models claude-opus-5-5 --cases data-waypoint-count,mech-efficiency-war-banner,currency-divine-exalted,build-what-is-my-build,build-character-level --max-cost 1.00
+npm run eval:app -- <same options>              # use the key saved in the app instead of an environment variable
+npm run eval -- --fake                          # scripted model: free, tests the runner
+```
+
+The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at roughly $0.07 each on Claude Opus 5.5, so around $0.40; all 27 cases are about $2 per model, and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
+
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md) first. It covers the workflow for humans and AI agents alike.

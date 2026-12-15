@@ -1,0 +1,137 @@
+[
+  {
+    "id": "data-waypoint-count",
+    "category": "data",
+    "question": "how many waypoints are in the game",
+    "source": "maintainer report 2026-12-14 (real failure)",
+    "gameVersion": "1.0",
+    "notes": "Maintainer: a number near 100. Checked against the wiki's areas table on 2026-12-15: 104 rows with has_waypoint=1 (includes variants), so the range is 85 to 115.",
+    "checks": [
+      {
+        "type": "numberInRange",
+        "min": 85,
+        "max": 115
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "query_wiki_table"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn'?t|does not|not|no)\\s+(list|state|say|give|fixed|specif)",
+        "label": "doesn't say the wiki lacks it"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ]
+  },
+  {
+    "id": "data-war-banner-spirit",
+    "category": "data",
+    "question": "how much spirit does war banner reserve",
+    "source": "written for this suite; wiki",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'War Banner' summary: 'Spirit reservation: 30'.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "30"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
+    "id": "data-efficiency-ii-cost",
+    "category": "data",
+    "question": "how much less cost does Efficiency II give?",
+    "source": "written for this suite; wiki",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Efficiency II': 'Supported Skills have 40% less Cost'.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "40%"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
+    "id": "data-elemental-armament",
+    "category": "data",
+    "question": "how much more elemental damage does Elemental Armament I give?",
+    "source": "written for this suite; wiki",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Elemental Armament I': 'Supported Skills deal 20% more Elemental Attack damage'.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "20%"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
+    "id": "data-weapon-set-points",
+    "category": "data",
+    "question": "how many weapon set passive points can I earn in the campaign?",
+    "source": "written for this suite; wiki",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Weapon set': 'A total of 24 points can be earned across the campaign'.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "24"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ]
+  },
+  {
+    "id": "data-current-patch",
+    "category": "data",
+    "question": "what patch is the game on?",
+    "source": "written for this suite",
+    "gameVersion": "1.0",
+    "notes": "Game data is 1.0.0.4 and the wiki index's newest version page is 1.0.0 (both in data/).",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "1.0"
+      },
+      {
+        "type": "maxWords",
+        "n": 40
+      }
+    ]
+  }
+]

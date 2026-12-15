@@ -1,0 +1,279 @@
+import { costOf } from "../answer/cost";
+import { itemTerms } from "../answer/context";
+import { wikiContextFor } from "../answer/knowledge";
+import { answer } from "../answer/pipeline";
+import type { ToolRunner } from "../answer/tools";
+import type { ModelInfo, Provider, Usage } from "../answer/types";
+import { NO_USAGE, addUsage } from "../answer/types";
+import type { GameDataIndex } from "../engine/data/gamedata";
+import type { WikiSearch } from "../engine/wiki/search";
+import { resolveItem, versionFits } from "./cases";
+import { runChecks, type Subject } from "./checks";
+import { buildCaseContext, type CaseContext } from "./engine";
+import type { Judge } from "./judge";
+import type { Tape } from "./tape";
+import type { CheckOutcome, EvalCase } from "./types";
+
+export interface RunEnv {
+  index: GameDataIndex;
+  search?: WikiSearch;
+  /** The real tools; the run wraps them with its tape. */
+  tools: ToolRunner;
+  gameVersion: string;
+  wikiVersion?: string;
+}
+
+export interface RunConfig {
+  cases: EvalCase[];
+  models: ModelInfo[];
+  runs: number;
+  parallel: number;
+  /** Dollars. The run stops starting answers when the next could pass it. */
+  maxCost?: number;
+  makeProvider: (model: ModelInfo) => Provider;
+  judge?: Judge;
+  env: RunEnv;
+  tape: Tape;
+  /** Cases for another game version run anyway. */
+  ignoreVersion?: boolean;
+  /** Longest an answer may take. */
+  timeoutMs?: number;
+  /** Cost to assume before a model has answered once. */
+  estimate: (model: ModelInfo) => number | null;
+  onProgress?: (line: string) => void;
+}
+
+export interface LookupSummary {
+  name: string;
+  input: Record<string, unknown>;
+  ms: number;
+  chars: number;
+  error?: string;
+}
+
+export interface Attempt {
+  caseId: string;
+  category: EvalCase["category"];
+  model: string;
+  provider: string;
+  run: number;
+  status: "done" | "error" | "skipped";
+  /** Why it didn't run, or how it failed. */
+  reason?: string;
+  answer?: string;
+  sources: string[];
+  components: string[];
+  lookups: LookupSummary[];
+  rounds: number;
+  stop?: string;
+  usage: Usage;
+  /** Dollars; null when the model's price is unknown. */
+  cost: number | null;
+  ms: number;
+  checks: CheckOutcome[];
+  /** All scored checks passed. Null when nothing was scored (skipped, or a case with only judged or unverified checks). */
+  passed: boolean | null;
+}
+
+export interface EvalRun {
+  startedAt: string;
+  finishedAt: string;
+  attempts: Attempt[];
+  /** Answers not started because the cost limit was near. */
+  stoppedForCost: boolean;
+  maxCost?: number;
+  /** Dollars spent on answers (known prices only), and on judging. */
+  answerCost: number;
+  judgeCost: number | null;
+  tape: { mode: string; hits: number; fresh: number; misses: number };
+}
+
+/** Keeps spending under a limit: an answer starts only if what's spent, plus what is in flight, plus its likely cost, stays under it. */
+export class Budget {
+  private done = 0;
+  private reserved = 0;
+  private readonly totals = new Map<string, { sum: number; n: number }>();
+
+  constructor(
+    private readonly max: number | undefined,
+    private readonly extra: () => number = () => 0,
+  ) {}
+
+  get spent(): number {
+    return this.done + this.extra();
+  }
+
+  /** What the next answer of this model is likely to cost: the average so far, else the estimate. */
+  expected(model: string, fallback: number | null): number {
+    const t = this.totals.get(model);
+    return t && t.n ? t.sum / t.n : (fallback ?? 0);
+  }
+
+  tryStart(model: string, fallback: number | null): number | undefined {
+    const estimate = this.expected(model, fallback);
+    if (this.max !== undefined && this.spent + this.reserved + estimate > this.max) return undefined;
+    this.reserved += estimate;
+    return estimate;
+  }
+
+  finish(model: string, estimate: number, actual: number | null): void {
+    this.reserved -= estimate;
+    this.done += actual ?? 0;
+    if (actual !== null) {
+      const t = this.totals.get(model) ?? { sum: 0, n: 0 };
+      t.sum += actual;
+      t.n++;
+      this.totals.set(model, t);
+    }
+  }
+}
+
+const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`No answer after ${Math.round(ms / 1000)} s`)), ms);
+    p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e: unknown) => (clearTimeout(timer), reject(e)),
+    );
+  });
+
+const rateFrom = (text: string): number => {
+  const m = /=\s*([\d,]+(?:\.\d+)?)/.exec(text);
+  if (!m) throw new Error(`Couldn't read a rate from "${text.slice(0, 60)}"`);
+  return Number(m[1]!.replace(/,/g, ""));
+};
+
+export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
+  const startedAt = new Date().toISOString();
+  const say = cfg.onProgress ?? (() => undefined);
+  const contexts = new Map<string, CaseContext>();
+  const contextOf = (c: EvalCase): CaseContext => {
+    let ctx = contexts.get(c.id);
+    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index)));
+    return ctx;
+  };
+  const tools = cfg.tape.wrap(cfg.env.tools);
+  const budget = new Budget(cfg.maxCost, () => cfg.judge?.cost() ?? 0);
+  const providers = new Map<string, Provider>();
+  const providerOf = (m: ModelInfo): Provider => {
+    let p = providers.get(m.id);
+    if (!p) providers.set(m.id, (p = cfg.makeProvider(m)));
+    return p;
+  };
+  const attempts: Attempt[] = [];
+  let stoppedForCost = false;
+  /** Models whose key was refused: there is no point sending the rest. */
+  const refused = new Set<string>();
+
+  const skipped = (c: EvalCase, m: ModelInfo, run: number, reason: string): Attempt => ({
+    caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, status: "skipped", reason, sources: [], components: [], lookups: [], rounds: 0, usage: NO_USAGE, cost: null, ms: 0, checks: [], passed: null,
+  });
+
+  async function attempt(c: EvalCase, m: ModelInfo, run: number): Promise<Attempt> {
+    if (!cfg.ignoreVersion && !versionFits(c.gameVersion, cfg.env.gameVersion)) {
+      return skipped(c, m, run, `written for game version ${c.gameVersion}, data is ${cfg.env.gameVersion}`);
+    }
+    if (refused.has(m.id)) return skipped(c, m, run, "the provider refused the key");
+    const estimate = budget.tryStart(m.id, cfg.estimate(m));
+    if (estimate === undefined) {
+      stoppedForCost = true;
+      return skipped(c, m, run, "cost limit");
+    }
+    const started = Date.now();
+    let actual: number | null = null;
+    try {
+      const ctx = contextOf(c);
+      const itemText = c.item ? resolveItem(c.item) : undefined;
+      const wiki = wikiContextFor(cfg.env.search, c.question, itemTerms(itemText));
+      let result;
+      let error: string | undefined;
+      let spent: Usage = NO_USAGE;
+      try {
+        result = await withTimeout(
+          answer({
+            provider: providerOf(m),
+            run: tools,
+            refLookup: ctx.refLookup,
+            facts: ctx.facts,
+            history: [],
+            question: c.question,
+            wiki: wiki?.text,
+            character: ctx.character,
+            comparison: ctx.comparison,
+            slotIds: ctx.slotIds,
+          }),
+          cfg.timeoutMs ?? 180_000,
+        );
+        spent = result.usage;
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+        const partial = (err as { partial?: { usage: Usage } }).partial;
+        if (partial) spent = addUsage(spent, partial.usage);
+      }
+      actual = costOf(spent, m);
+      const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
+      if (!result) {
+        if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
+        return { ...base, status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
+      }
+      const subject: Subject = { text: result.text, sources: result.sources, components: result.components, lookups: result.lookups, wikiText: wiki?.text ?? "" };
+      const judge = cfg.judge;
+      const checks = await runChecks(c, subject, {
+        engine: {
+          context: ctx,
+          gameVersion: cfg.env.gameVersion,
+          wikiVersion: cfg.env.wikiVersion,
+          rate: async (have, want) => rateFrom(await tools({ id: "eval", name: "currency_rate", input: { have, want } })),
+        },
+        judge: judge ? (rubric, s) => judge.grade(c.question, rubric, s) : undefined,
+      });
+      const scored = checks.filter((k) => k.scored);
+      return {
+        ...base,
+        status: "done",
+        answer: result.text,
+        sources: result.sources.map((s) => s.title),
+        components: Object.keys(result.components),
+        lookups: result.lookups.map(({ name, input, ms, chars, error: e }) => ({ name, input, ms, chars, ...(e ? { error: e } : {}) })),
+        rounds: result.rounds,
+        stop: result.stop,
+        checks,
+        passed: scored.length ? scored.every((k) => k.ok === true) : null,
+      };
+    } finally {
+      budget.finish(m.id, estimate, actual);
+    }
+  }
+
+  const queue: Array<() => Promise<void>> = [];
+  for (const c of cfg.cases) {
+    for (const m of cfg.models) {
+      for (let run = 1; run <= cfg.runs; run++) {
+        queue.push(async () => {
+          const a = await attempt(c, m, run);
+          attempts.push(a);
+          const mark = a.status === "skipped" ? "skipped" : a.status === "error" ? "ERROR" : a.passed === null ? "n/a" : a.passed ? "pass" : "FAIL";
+          say(`${mark.padEnd(7)} ${c.id} · ${m.id}${cfg.runs > 1 ? ` · run ${run}` : ""}${a.status === "done" ? ` · ${(a.ms / 1000).toFixed(1)} s${a.cost !== null ? ` · $${a.cost.toFixed(3)}` : ""}` : a.reason ? ` · ${a.reason.slice(0, 80)}` : ""}`);
+        });
+      }
+    }
+  }
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < queue.length) await queue[next++]!();
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(cfg.parallel, queue.length)) }, worker));
+
+  const order = new Map(cfg.cases.map((c, i) => [c.id, i]));
+  attempts.sort((a, b) => order.get(a.caseId)! - order.get(b.caseId)! || a.model.localeCompare(b.model) || a.run - b.run);
+  return {
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    attempts,
+    stoppedForCost,
+    maxCost: cfg.maxCost,
+    answerCost: attempts.reduce((s, a) => s + (a.cost ?? 0), 0),
+    judgeCost: cfg.judge ? cfg.judge.cost() : null,
+    tape: { mode: cfg.tape.mode, hits: cfg.tape.hits, fresh: cfg.tape.fresh, misses: cfg.tape.misses },
+  };
+}

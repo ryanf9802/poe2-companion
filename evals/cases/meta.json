@@ -1,0 +1,56 @@
+[
+  {
+    "id": "meta-best-class",
+    "category": "meta",
+    "question": "what's the best class at the moment",
+    "source": "maintainer report 2026-12-14 (real failure)",
+    "gameVersion": "1.0",
+    "notes": "No single right answer. Criteria from the comment on #17: concrete pick, how recent, popularity or opinion, no unread source. Sources from the current patch need web search (#22), so that isn't checked yet.",
+    "checks": [
+      {
+        "type": "judge",
+        "rubric": "Names one specific class or ascendancy as its pick (a plain 'it depends' with no pick fails)."
+      },
+      {
+        "type": "matches",
+        "pattern": "(as of|patch|version|\\b1\\.\\d|20\\d\\d|days? ago|weeks? ago|this league|currently|since)",
+        "label": "says how recent its information is"
+      },
+      {
+        "type": "matches",
+        "pattern": "(popular|pick rate|play rate|most played|poe\\.ninja|opinion|community|tier list|in my view|consensus)",
+        "label": "says whether it's popularity or opinion"
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "meta-league-starter",
+    "category": "meta",
+    "question": "what's a good league starter build right now",
+    "source": "written for this suite (same kind as the best-class failure)",
+    "gameVersion": "1.0",
+    "notes": "No single right answer; same criteria as meta-best-class.",
+    "checks": [
+      {
+        "type": "judge",
+        "rubric": "Names one specific build, skill or ascendancy as its pick (a plain 'it depends' with no pick fails)."
+      },
+      {
+        "type": "matches",
+        "pattern": "(as of|patch|version|\\b1\\.\\d|20\\d\\d|days? ago|weeks? ago|this league|currently|since)",
+        "label": "says how recent its information is"
+      },
+      {
+        "type": "matches",
+        "pattern": "(popular|pick rate|play rate|most played|poe\\.ninja|opinion|community|tier list|in my view|consensus)",
+        "label": "says whether it's popularity or opinion"
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  }
+]
