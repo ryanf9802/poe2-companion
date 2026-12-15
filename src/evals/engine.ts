@@ -3,6 +3,7 @@ import { compareItems, itemCard } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { parseItem } from "../engine/item/parse";
 import { createProfile, emptyProfile, setBuild, setSlot, type Profile, type SlotId } from "../engine/profile";
+import { placeLine, placeView, type PlaceView, type Visit } from "../engine/place";
 import { analyzeText, characterText, comparisonFacts, factsOf, gearSlotIds, makeRefLookup, wornComparisons } from "../answer/context";
 import type { RefLookup } from "../engine/components";
 import { resolveItem } from "./cases";
@@ -19,6 +20,18 @@ export interface CaseContext {
   refLookup: RefLookup;
   /** The saved gear the item would be compared with. */
   worn: ItemReport[];
+  /** Where the player is, as the app tells the model, and the area behind it (for the search hint). */
+  place?: string;
+  placeView?: PlaceView;
+}
+
+/** The case's area as the tracker would hold it: the areas before, oldest first, then the current one. */
+function caseArea(c: EvalCase, now: number): PlaceView | undefined {
+  if (!c.area) return undefined;
+  const who = c.character?.name ?? "Player";
+  const visits: Visit[] = [...(c.area.before ?? [])].reverse().map((b) => ({ id: b.id, level: 1, ...(b.name ? { name: b.name } : {}), deaths: {} }));
+  visits.push({ id: c.area.id, level: c.area.level, ...(c.area.name ? { name: c.area.name } : {}), ...(c.area.minutesAgo !== undefined ? { at: now - c.area.minutesAgo * 60_000 } : {}), deaths: c.area.deaths ? { [who]: c.area.deaths } : {} });
+  return placeView(visits, { playerName: who });
 }
 
 export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.now()): CaseContext {
@@ -35,7 +48,10 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
   const itemText = c.item ? resolveItem(c.item) : undefined;
   const report = itemText ? analyzeText(itemText, index) : undefined;
   const worn = wornComparisons(profile, report, itemText).slice(0, 2).map(({ entry }) => analyzeItem(entry.item, index));
+  const area = caseArea(c, now);
   return {
+    place: area && placeLine(area, now),
+    placeView: area,
     profile,
     report,
     facts: report ? factsOf(report) : undefined,

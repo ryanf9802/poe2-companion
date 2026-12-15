@@ -69,6 +69,8 @@ export interface EvalCase {
   build?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
+  /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */
+  area?: { id: string; level: number; name?: string; minutesAgo?: number; before?: { id: string; name?: string }[]; deaths?: number };
   /** Earlier turns of the conversation, oldest first. The question is a follow-up to them. */
   history?: { q: string; a: string }[];
   /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */

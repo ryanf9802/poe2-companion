@@ -4,6 +4,7 @@ import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { comparisonFacts as comparisonFactsFor, gearSlotIds, itemTerms, makeRefLookup, wornComparisons as wornComparisonsFor } from "../answer/context";
 import { finishAnswer } from "../answer/pipeline";
+import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
@@ -25,6 +26,7 @@ import { AutoHide, distanceTo } from "./autoHide";
 import { contextTurns } from "./history";
 import { getThread, listThreads, loadHistory, newThreadId, questionRecall, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
+import { currentPlace } from "./place";
 import {
   addGemFromCard,
   addSupportByName,
@@ -729,9 +731,14 @@ ipcMain.on("ask", async (event, question: string) => {
   const started = Date.now();
   log("ask", { question: question.slice(0, 120), thread: threadId, item: currentItemName });
   try {
+    // Where the player is, from the log as it is now (decision 0023).
+    await refreshFromLog();
+    const place = currentPlace(getProfile()?.character?.name);
+    log("place", { id: place?.id ?? null, level: place?.level ?? null });
     // The item's name and base type are weaker search hints beside the question itself.
     let terms = itemTerms(currentItemText);
     if (!terms.length && currentItemName) terms = [currentItemName];
+    terms = [...terms, ...placeHint(question, place)];
     const wiki = wikiContextFor(question, terms);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
     if (!aiOn()) {
@@ -750,6 +757,7 @@ ipcMain.on("ask", async (event, question: string) => {
       comparison: comparisonFacts(),
       slotIds: gearSlotIds(getProfile()),
       compatNote: compatPromptNote(),
+      place: place && placeLine(place, Date.now()),
       gameVersion: detectedGameVersion() ?? index?.data.gameVersion,
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
@@ -767,7 +775,7 @@ ipcMain.on("ask", async (event, question: string) => {
     // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
-    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    if (id === askId) recordTurn({ id: threadId, item: currentItemName, facts: currentFacts }, { q: question, a: answer, at: Date.now(), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

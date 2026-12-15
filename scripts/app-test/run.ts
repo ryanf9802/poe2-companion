@@ -648,6 +648,93 @@ async function main(): Promise<void> {
   await click("#qGear");
   check("and after another restart", /Morbid Saw/.test((await look()).text));
 
+  console.log("\nWhere the player is");
+  // The simulated log, with the real clock so "entered 4 min ago" can be checked. Decision 0023.
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = (minAgo: number) => {
+    const d = new Date(Date.now() - minAgo * 60_000);
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  const row = (minAgo: number, rest: string) => `${stamp(minAgo)} 1234567 abc ${rest}\n`;
+  const sessionStart = (minAgo: number) => row(minAgo, "[INFO Client 1] [HTTP2] User agent: PoE poe2_production/tags/1.0.0b Windows x64");
+  const move = (minAgo: number, level: number, id: string, name: string) =>
+    row(minAgo, `[DEBUG Client 1] Generating level ${level} area "${id}" with seed 1`) + row(minAgo, "[INFO Client 1] [SCENE] Set Source [(null)]") + row(minAgo, `[INFO Client 1] [SCENE] Set Source [${name}]`);
+  const slain = (minAgo: number, name: string) => row(minAgo, `[INFO Client 1] : ${name} has been slain.`);
+  const logFile = env.POE2_CLIENT_LOG!;
+  const promptAfter = async (question: string): Promise<string> => {
+    await askScripted(question, "**OK.**");
+    return send<string>("prompt");
+  };
+  const reopen = async (): Promise<void> => {
+    await send("ai", { arg: "on" });
+    await send("clickGame");
+    await sleep(300);
+    await press();
+  };
+
+  await stop();
+  appendFileSync(logFile, sessionStart(30) + move(20, 64, "G6_town", "All That Remains") + move(4, 61, "G6_1", "Corrupted Expanse") + slain(3, "Nadoros") + slain(2, "Friend") + slain(1, "Nadoros"));
+  await start();
+  await reopen();
+  let placePrompt = await promptAfter("who is the boss here");
+  check(
+    "after a restart the model is told the area, how long ago, where they were before and their own deaths",
+    placePrompt.includes("<place>\nThe player is in Corrupted Expanse (Act 6, area level 61), entered 4 min ago. Before that: All That Remains (town). The player has died 2 times here this session.\n"),
+    placePrompt.slice(0, 500),
+  );
+  check("with the rule for using it", /Never open an answer with where the player is/.test(placePrompt) && /ignore it for everything else/.test(placePrompt));
+  check("and the log says which area it found", /"event":"place"[^\n]*"id":"G6_1"/.test(output), output.slice(-400));
+
+  appendFileSync(logFile, move(0, 3, "G1_3", "Mud Burrow"));
+  placePrompt = await promptAfter("and now who is the boss here");
+  check("moving while the app runs: the next question has the new area and the old ones behind it", /The player is in Mud Burrow \(Act 1, area level 3\), entered less than a minute ago\. Before that: Corrupted Expanse, and earlier All That Remains \(town\)\./.test(placePrompt), placePrompt.slice(0, 500));
+  await sleep(300);
+  const placeHistory = JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: Array<{ turns: Array<{ q: string; area?: string }> }> };
+  const placeTurns = placeHistory.threads.flatMap((t) => t.turns).filter((t) => /who is the boss here/.test(t.q));
+  check("each question is saved with the area it was asked in", placeTurns.map((t) => t.area).sort().join() === "Corrupted Expanse,Mud Burrow", placeTurns);
+  await send("escape");
+  await sleep(300);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await click("#qHist");
+  l = await look();
+  check("the history list shows the area where there is no item", /Mud Burrow \u00b7 2 questions/.test(l.text), l.text.slice(0, 300));
+  await send("escape");
+  await send("escape");
+
+  await stop();
+  await start();
+  await reopen();
+  placePrompt = await promptAfter("where do I go next");
+  check("a second restart still has the right area", /The player is in Mud Burrow \(Act 1, area level 3\)/.test(placePrompt), placePrompt.slice(0, 400));
+
+  appendFileSync(logFile, sessionStart(0));
+  placePrompt = await promptAfter("who is the boss here");
+  check("a new game session clears it while the app runs: nothing is said about an area", !placePrompt.includes("<place>") && !placePrompt.includes("Mud Burrow"), placePrompt.slice(0, 400));
+  await stop();
+  await start();
+  await reopen();
+  placePrompt = await promptAfter("who is the boss here");
+  check("and after a restart the older session's area is not presented as current", !placePrompt.includes("<place>") && !placePrompt.includes("Mud Burrow"), placePrompt.slice(0, 400));
+
+  appendFileSync(logFile, move(0, 1, "G1_1", "The Riverbank"));
+  placePrompt = await promptAfter("who is the boss here");
+  check("the first area of the new session is picked up", /The player is in The Riverbank \(Act 1, area level 1\)/.test(placePrompt) && !/Before that/.test(placePrompt), placePrompt.slice(0, 400));
+
+  // A log that is replaced by a longer one while the app runs (rotated), then truncated.
+  writeFileSync(logFile, sessionStart(0) + "x".repeat(20000) + "\n" + move(0, 13, "G2_4_1", "Valley of the Titans") + move(0, 1, "G1_1", "The Riverbank") + move(0, 2, "G1_2", "Clearfell"));
+  placePrompt = await promptAfter("where do I go next");
+  check("a rotated log is read again from its start", /The player is in Clearfell \(Act 1, area level 2\)[^\n]*Before that: The Riverbank, and earlier Valley of the Titans\./.test(placePrompt), placePrompt.slice(0, 500));
+  writeFileSync(logFile, sessionStart(0) + move(0, 15, "G1_town", "Clearfell Encampment"));
+  placePrompt = await promptAfter("where do I go next");
+  check("a truncated log is read again too", /The player is in Clearfell Encampment \(Act 1, town, area level 15\)/.test(placePrompt) && !/Valley/.test(placePrompt), placePrompt.slice(0, 500));
+  // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
+  await stop();
+  await start();
+  await press();
+  await click("#qGear");
+
   await iconChecks({ send, sleep, check, look, press, click, out, restart: async () => { await stop(); await start(); } });
 
   console.log("\nEval runner (Electron entry, fake model)");

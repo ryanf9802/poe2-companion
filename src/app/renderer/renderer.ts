@@ -8,6 +8,7 @@ import {
   recallNewer,
   recallOlder,
   relativeTime,
+  threadArea,
   type HistoryTurn,
   type Thread,
 } from "../history";
@@ -755,7 +756,7 @@ function renderHistoryRows(): void {
   rows.innerHTML = list.length
     ? list
         .map((t) => {
-          const meta = [t.item, `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
+          const meta = [t.item ?? threadArea(t), `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
           return `<div class="hrow" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div></div>`;
         })
         .join("")

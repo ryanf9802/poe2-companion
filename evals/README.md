@@ -11,6 +11,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | `item`, `mechanics`, `build`, `currency`, `data` | The first 25: real failures and common questions. |
 | `meta` | No single right answer. Offered the web search; scored per criterion, not as a pass rate (decision [0021](../docs/decisions/0021-web-search-for-meta.md)). |
 | `traps`, `multistep`, `reasoning`, `profile`, `honesty`, `following` | Harder cases, where a weaker model plausibly goes wrong. Ids start `trap-`, `multi-`, `reason-`, `profile-`, `honest-`, `follow-`. |
+| `place` | Where the player is (decision [0023](../docs/decisions/0023-player-location.md)). A case gives `area`: the id and level from the log, the name, minutes since entering and the areas before. Ids start `place-`. |
 
 The harder cases:
 
@@ -20,6 +21,7 @@ The harder cases:
 - **Profile:** advice that must respect the saved level or weapon (`profile-*`).
 - **Honesty:** nothing in any source, so the right answer says so (`honest-*`).
 - **Following instructions:** a one-word question and follow-ups that need the earlier turn (`follow-*`).
+- **Place:** the way on, the boss and the level of the area the player is in (`place-where-next-campaign`, `place-boss-here`, `place-area-level`), an area named that isn't the current one (`place-other-area-named`), a follow-up after moving (`place-follow-after-moving`), an id the table doesn't know (`place-unknown-id`), no area known (`place-no-area-known`), and unrelated questions in which the area must not appear (`place-ignored-mechanic`, `place-ignored-item`). Their facts come from the wiki's Cruel page and the area table (`world_areas.json` of the repoe-fork export), which the wiki index has no pages for: until the area table is a tool the model can query (#65), a model answers the boss and way-on questions from the line and its own memory.
 
 Every one has its proof in `notes` (engine output on a named game version, or a wiki page or table with the date it was read), and `examples`: one correct and one plausible wrong answer. `npm test` checks that the case's code checks pass the correct one and fail the wrong one, and that differently worded correct answers still pass. When you add a case, add its examples; when a check rejects a fair answer in a live run, fix the check and add that wording to the test.
 

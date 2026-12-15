@@ -1,6 +1,7 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
 import { wikiContextFor } from "../answer/knowledge";
+import { placeHint } from "../engine/place";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
 import type { ToolRunner } from "../answer/tools";
@@ -202,7 +203,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     try {
       const ctx = contextOf(c);
       const itemText = c.item ? resolveItem(c.item) : undefined;
-      const wiki = wikiContextFor(cfg.env.search, c.question, itemTerms(itemText));
+      const wiki = wikiContextFor(cfg.env.search, c.question, [...itemTerms(itemText), ...placeHint(c.question, ctx.placeView)]);
       let result;
       const dropped: string[] = [];
       let error: string | undefined;
@@ -222,6 +223,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             wiki: wiki?.text,
             character: ctx.character,
             comparison: ctx.comparison,
+            place: ctx.place,
             slotIds: ctx.slotIds,
             freshness: { today, gameVersion: cfg.env.gameVersion, patch: cfg.env.patch, ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,

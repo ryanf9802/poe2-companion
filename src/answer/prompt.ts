@@ -1,3 +1,4 @@
+import { placeBlock } from "../engine/place";
 import type { Message } from "./types";
 
 // Decision 0004/0007: the engine computes facts, the model explains and decides.
@@ -83,6 +84,8 @@ export interface PromptInput {
   compatNote?: string;
   /** Today's date, versions and whether the model may search the web. */
   freshness?: Freshness;
+  /** Where the player is, as one line (src/engine/place). Left out when unknown. */
+  place?: string;
 }
 
 /** What the model is told about time and its web search (decision 0021). Dates come from the clock and the wiki's versions table, never from a constant. */
@@ -134,6 +137,7 @@ export function buildMessages(o: PromptInput): Message[] {
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
   const statusBlock = o.compatNote ? `${o.compatNote}\n\n` : "";
   const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
+  const areaBlock = o.place ? `${placeBlock(o.place)}\n\n` : "";
 
   const messages: Message[] = o.history.map(
     (turn, i): Message =>
@@ -141,6 +145,6 @@ export function buildMessages(o: PromptInput): Message[] {
         ? { role: "user", text: i === 0 ? `${itemContext}\n\nQuestion: ${turn.content}` : turn.content }
         : { role: "assistant", text: turn.content, toolCalls: [] },
   );
-  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${freshBlock}${wikiBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${o.history.length ? "" : `${itemContext}\n\n`}${statusBlock}${freshBlock}${areaBlock}${wikiBlock}Question: ${o.question}` });
   return messages;
 }

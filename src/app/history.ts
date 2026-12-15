@@ -12,6 +12,8 @@ export interface HistoryTurn {
   components?: Record<string, ComponentData>;
   /** The pages the answer named, with their links. Web links open only if they are in here or on the answer on screen (decision 0021). */
   sources?: { title: string; url: string }[];
+  /** The area the player was in when they asked (decision 0023). Absent when unknown and in older files. */
+  area?: string;
 }
 
 /** One conversation about one item (or about nothing). */
@@ -64,6 +66,9 @@ export function contextTurns(thread: Thread | undefined, max = CONTEXT_TURNS): {
     { role: "assistant" as const, content: t.a },
   ]);
 }
+
+/** Where the player was at the thread's latest question, for the history list when there is no item. */
+export const threadArea = (t: Thread): string | undefined => t.turns.at(-1)?.area;
 
 /** Every question ever asked, newest first, each distinct question once (like shell history). */
 export function recentQuestions(threads: readonly Thread[], max = MAX_THREADS): string[] {
@@ -159,6 +164,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
         at: typeof t.at === "number" ? t.at : 0,
         ...(components && Object.keys(components).length ? { components: components as Record<string, ComponentData> } : {}),
         ...(sources.length ? { sources: sources.map((x) => ({ title: x.title, url: x.url })) } : {}),
+        ...(typeof t.area === "string" && t.area ? { area: t.area.slice(0, 80) } : {}),
       });
     }
     const at = typeof raw.updated === "number" ? raw.updated : (turns.at(-1)?.at ?? 0);
