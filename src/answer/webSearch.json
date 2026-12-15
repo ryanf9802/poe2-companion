@@ -12,6 +12,15 @@
     { "domain": "lootbar.gg", "why": "Currency and top-up seller." },
     { "domain": "mmogah.com", "why": "Currency seller." },
     { "domain": "boostroyal.com", "why": "Boosting service." },
-    { "domain": "skycoach.gg", "why": "Boosting service." }
+    { "domain": "skycoach.gg", "why": "Boosting service." },
+    { "domain": "cfnboost.com", "why": "Boosting service, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "conquestcapped.com", "why": "Boosting service, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "frostyboost.com", "why": "Boosting service, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "gamsgo.com", "why": "Account and currency seller, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "kingboost.net", "why": "Boosting service, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "lfcarry.com", "why": "Boosting service, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "mmopixel.com", "why": "Currency seller, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "overgear.com", "why": "Boosting service, seen with a copied tier list in the live test of 2026-12-14." },
+    { "domain": "poecurrency.com", "why": "Currency seller, seen with a copied tier list in the live test of 2026-12-14." }
   ]
 }
