@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import shapes from "./testdata/fetch-shapes.json";
 import { MAX_LISTINGS, TradeClient, TradeError, tradeUserAgent, type StatsCache } from "./client";
 
 interface Call {
@@ -58,6 +59,18 @@ describe("TradeClient", () => {
   it("reads asking prices and drops listings with none", async () => {
     const h = harness([{ body: { result: [{ id: "a", listing: { price: { amount: 3, currency: "exalted" } } }, { id: "b", listing: {} }, null] } }]);
     expect(await h.client.begin().fetch("L", "q", ["a", "b"])).toEqual([{ id: "a", price: { amount: 3, currency: "exalted" } }, { id: "b" }]);
+  });
+
+  it("reads the site's own dps and defence numbers and the modifiers from a fetch response, never a seller", async () => {
+    const h = harness([{ body: shapes.weapon }, { body: shapes.armour }]);
+    const weapon = await h.client.begin().fetch("L", "q", ["a"]);
+    expect(weapon.map((l) => l.price?.amount)).toEqual([1, 2, 3]);
+    expect(weapon[0]!.details).toEqual({ numbers: { dps: 330.2, pdps: 261.5, edps: 68.7 }, mods: ["+25% to Critical Damage Bonus", "18% increased Attack Speed"] });
+    expect(weapon.every((l) => (l.details?.numbers.pdps ?? 0) >= 228)).toBe(true);
+    const armour = await h.client.begin().fetch("L", "q", ["a"]);
+    expect(armour[0]!.details?.numbers).toEqual({ ar: 190, ev: 170 });
+    expect(armour[2]!.price).toBeUndefined();
+    expect(JSON.stringify([weapon, armour])).not.toMatch(/account|seller/i);
   });
 
   it("on 429 honours Retry-After, tells how long, and sends nothing more of that kind until then", async () => {

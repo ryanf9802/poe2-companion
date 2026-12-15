@@ -101,30 +101,82 @@ function weightOf(text: string): number {
 
 const FACT_NUMBER = (n: number): string => String(Math.round(n * 10) / 10);
 
+const RANGE = /(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g;
+const avgRanges = (text: string | undefined): number | undefined => {
+  const all = [...(text ?? "").matchAll(RANGE)];
+  return all.length ? all.reduce((sum, m) => sum + (Number(m[1]) + Number(m[2])) / 2, 0) : undefined;
+};
+const shownNumber = (text: string | undefined): number | undefined => {
+  const n = Number(/\d+(?:\.\d+)?/.exec(text ?? "")?.[0]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+const tenth = (n: number): number => Math.round(n * 10) / 10;
+
+interface Own {
+  dps?: number;
+  pdps?: number;
+  edps?: number;
+  aps?: number;
+  ar?: number;
+  ev?: number;
+  es?: number;
+  /** Read from the item's displayed lines (quality, runes and unmatched modifiers included), not from the model. */
+  shown: boolean;
+}
+
+/**
+ * The item's own DPS and defences, as the trade site's filters take them (decision 0027): from the lines the copy displays
+ * (Physical Damage, Elemental Damage, Attacks per Second, Armour, Evasion Rating, Energy Shield), because the site uses the
+ * displayed values. Our model is the fallback only when a line is missing: it leaves out runes and unique modifiers.
+ */
+function ownNumbers(report: ItemReport): Own {
+  const props = report.item.properties;
+  const own: Own = { shown: false };
+  const w = report.weapon?.modeled;
+  const aps = shownNumber(props["Attacks per Second"]);
+  const phys = avgRanges(props["Physical Damage"]);
+  const ele = avgRanges(props["Elemental Damage"]);
+  if (aps && (phys !== undefined || ele !== undefined)) {
+    const pdps = (phys ?? 0) * aps;
+    const edps = (ele ?? 0) * aps;
+    Object.assign(own, { dps: tenth(pdps + edps), pdps: tenth(pdps), edps: tenth(edps), aps, shown: true });
+  } else if (w && w.totalDps > 0) Object.assign(own, { dps: tenth(w.totalDps), pdps: tenth(w.physicalDps), edps: tenth(w.elementalDps), aps: w.attacksPerSecond });
+  const d = report.defence?.modeled;
+  const ar = shownNumber(props["Armour"]);
+  const ev = shownNumber(props["Evasion Rating"]);
+  const es = shownNumber(props["Energy Shield"]);
+  if (ar || ev || es) {
+    Object.assign(own, { ...(ar ? { ar } : {}), ...(ev ? { ev } : {}), ...(es ? { es } : {}), shown: true });
+  } else if (d) {
+    if (d.armour) own.ar = Math.round(d.armour);
+    if (d.evasion) own.ev = Math.round(d.evasion);
+    if (d.energyShield) own.es = Math.round(d.energyShield);
+  }
+  return own;
+}
+
 function factsOf(report: ItemReport): string[] {
   const facts: string[] = [];
-  const w = report.weapon?.modeled;
-  if (w) {
-    const split = w.elementalDps > 0 ? `physical ${FACT_NUMBER(w.physicalDps)} and elemental ${FACT_NUMBER(w.elementalDps)}` : "all physical";
-    facts.push(`${FACT_NUMBER(w.totalDps)} DPS (${split}), ${w.attacksPerSecond} attacks per second`);
+  const o = ownNumbers(report);
+  const note = o.shown ? " (as shown on the item)" : "";
+  if (o.dps) {
+    const split = o.edps ? `physical ${FACT_NUMBER(o.pdps ?? 0)} and elemental ${FACT_NUMBER(o.edps)}` : "all physical";
+    facts.push(`${FACT_NUMBER(o.dps)} DPS (${split}), ${o.aps} attacks per second${note}`);
   }
-  const d = report.defence?.modeled;
-  if (d) {
-    const parts = [d.armour && `${d.armour} armour`, d.evasion && `${d.evasion} evasion`, d.energyShield && `${d.energyShield} energy shield`].filter(Boolean);
-    if (parts.length) facts.push(parts.join(", "));
-  }
+  const parts = [o.ar && `${o.ar} armour`, o.ev && `${o.ev} evasion`, o.es && `${o.es} energy shield`].filter(Boolean);
+  if (parts.length) facts.push(parts.join(", ") + note);
   return facts;
 }
 
-/** The item's own DPS and defences, for the trade search's equipment filters (decision 0027). */
+/** The numbers the trade search compares on: the same ones the card's facts line shows. */
 function metricsOf(report: ItemReport): MarketCardData["metrics"] | undefined {
-  const w = report.weapon?.modeled;
-  const d = report.defence?.modeled;
-  const m: NonNullable<MarketCardData["metrics"]> = {};
-  if (w && w.totalDps > 0) Object.assign(m, { dps: Math.round(w.totalDps * 10) / 10, pdps: Math.round(w.physicalDps * 10) / 10, edps: Math.round(w.elementalDps * 10) / 10 });
-  if (d?.armour) m.ar = Math.round(d.armour);
-  if (d?.evasion) m.ev = Math.round(d.evasion);
-  if (d?.energyShield) m.es = Math.round(d.energyShield);
+  const { dps, pdps, edps, ar, ev, es } = ownNumbers(report);
+  const m: NonNullable<MarketCardData["metrics"]> = {
+    ...(dps ? { dps, pdps: pdps ?? 0, edps: edps ?? 0 } : {}),
+    ...(ar ? { ar } : {}),
+    ...(ev ? { ev } : {}),
+    ...(es ? { es } : {}),
+  };
   return Object.keys(m).length ? m : undefined;
 }
 

@@ -10,7 +10,7 @@ const steps = (r: ReturnType<typeof planSearches>): SearchStep[] => {
 const filters = (s: SearchStep) => (s.query as { query: { stats: Array<{ filters: Array<{ id: string; value: { min: number } }> }> } }).query.stats[0]!.filters.map((f) => [f.id, f.value.min]);
 
 describe("planSearches", () => {
-  const card = HELM_CARD();
+  const card = { ...HELM_CARD(), metrics: undefined };
 
   const q = (s: SearchStep) => (s.query as { query: { status: { option: string }; filters: Record<string, { filters: Record<string, { option?: string; min?: number }> }> } }).query;
 

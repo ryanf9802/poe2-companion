@@ -44,13 +44,14 @@ Each search asks for items **at least as good as this one**, in the item's categ
 
 What is compared:
 
-- **Weapons:** DPS (`equipment_filters.dps`, or `pdps`/`edps` when that kind is at least 80% of the item's DPS), at 90% of the item's own, plus only the card's starting modifiers that DPS doesn't capture (skill levels, critical chance...), never physical or elemental damage, attack speed or added damage. Modelled DPS comes from our own calculator.
+- **The item's own numbers** are read from the lines the copy displays (Physical Damage, Elemental Damage, Attacks per Second, Armour, Evasion Rating, Energy Shield), not from our model, because the site uses displayed values: quality, runes and a unique's own modifiers are in them. The model is the fallback only when a line is missing. The card's facts line shows the same numbers and says "(as shown on the item)" when they come from the displayed lines.
+- **Weapons:** DPS (`equipment_filters.dps`, or `pdps`/`edps` when that kind is at least 80% of the item's DPS), at 90% of the item's own, plus only the card's starting modifiers that DPS doesn't capture (skill levels, critical chance...), never physical or elemental damage, attack speed or added damage. 
 - **Armour pieces:** the card's starting filters, plus each defence that is at least half of the item's best one (`ar`, `ev`, `es`) at 80% of the item's own.
 - **Jewellery, belts:** the card's starting filters.
 - **Uniques:** by name plus the important rolls, then by name alone.
 - Normal and magic items say plainly there is nothing to compare ([0026](0026-price-check.md)). The player's own listing can't be excluded without logging in, so it isn't. A modifier whose text isn't in the site's stat list is left out; if no starting filter can be matched and there is no DPS or defence, there is no price.
 
-Unverified: how the site normalises quality in its `dps`, `pdps` and `ar` figures (whether they include it), against our modelled numbers, so the 90% and 80% shares absorb that for now.
+How the site normalises quality in its `dps`, `pdps` and `ar` figures is unverified; the second check suggests it uses the displayed values, which is what is compared now.
 
 ### The estimate (pure, `src/engine/trade/estimate.ts`)
 
@@ -83,9 +84,14 @@ Unit tests for the limiter, the client (User-Agent, no cookies, 3+1 request budg
 The maintainer's first live check (a corrupted level 45 rare two-hand sword) confirmed the endpoints, the `poe2` realm segment, the response shapes, the league name, the category ids, the stat ids and the rate-limit headers. The Ip rule for search was `5:10:60,15:60:300,30:300:1800,600:21600:3600` and for fetch `12:4:10,16:12:300,50:300:300,1000:21600:1800`, which the limiter follows from the headers rather than from these numbers. That check also showed the first estimate rule was unusable, hence the changes above. Still to confirm:
 
 - The filter ids and values added since (`equipment_filters` `dps`/`pdps`/`edps`/`ar`/`ev`/`es`, `status` `securable`/`available`, `trade_filters.collapse`, `rarity` `nonunique`) come from the site's own filter list (`/data/filters`, read once by the maintainer), not from a response to our queries.
-- Where a listing's DPS and defences are in the fetch response (`item.extended`), used by the hand-run check only.
-- How the site's DPS and defence figures treat quality, against ours.
 - Whether the 90%/80% shares find comparable items in practice, and whether the cheapest ten is a fair sample.
+
+### Second live check
+
+With the searches and the estimate as above, the maintainer checked two items again: a rare two-hand sword (Bramble Needle) was estimated at about 2 Exalted, range 1 to 3, from the cheapest 10 of 2,934 similar listings, every listing's pdps at 228 or more; a unique helmet (The Vile Knight) at about 1 Exalted, from the cheapest 10 of 2,785. Both were judged sensible. Two things came out of it:
+
+- The fetch response's `item.extended` holds `dps`, `pdps`, `edps`, `ar` and `ev` (and presumably `es`).
+- The item's own numbers had come from our model, not the item as displayed: the sword shows 125-260 physical at 1.45 attacks per second (279 pdps) but was compared at 250.9, and the helmet shows 190 armour and 170 evasion (the site's listings of it show 190-229 and 170-206) where the model said 110 and 98. They now come from the displayed lines (see above). Trimmed fetch shapes, with no seller, account or listing ids, are kept as test fixtures (`src/engine/trade/testdata/fetch-shapes.json`).
 
 ## Consequences
 

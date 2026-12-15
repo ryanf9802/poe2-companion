@@ -174,3 +174,22 @@ describe("withoutValueJudgements with a real estimate", () => {
     expect(out).toBe("**List it for about 3 Exalted.**\n\nLife is the key stat.");
   });
 });
+
+describe("the item's own numbers for the trade search", () => {
+  it("come from the displayed lines, and the card's facts line shows the same ones", () => {
+    const bow = card(PRICE_BOW.replace("Physical Damage: 10-20", "Physical Damage: 125-260 (augmented)\nAttacks per Second: 1.45 (augmented)"));
+    expect(bow.metrics).toEqual({ dps: 279.1, pdps: 279.1, edps: 0 });
+    expect(bow.facts).toEqual(["279.1 DPS (all physical), 1.45 attacks per second (as shown on the item)"]);
+    const withElemental = card(PRICE_BOW.replace("Physical Damage: 10-20", "Physical Damage: 100-200 (augmented)\nElemental Damage: 10-20 (augmented), 30-50 (augmented)\nAttacks per Second: 1.5"));
+    expect(withElemental.metrics).toEqual({ dps: 307.5, pdps: 225, edps: 82.5 });
+    const helm = card(PRICE_HELM.replace("Armour: 100", "Armour: 190 (augmented)\nEvasion Rating: 170 (augmented)"));
+    expect(helm.metrics).toEqual({ ar: 190, ev: 170 });
+    expect(helm.facts).toEqual(["190 armour, 170 evasion (as shown on the item)"]);
+  });
+
+  it("fall back to the model only when a line is missing, and the facts line doesn't claim otherwise", () => {
+    const bow = card(PRICE_BOW);
+    expect(bow.metrics?.dps).toBeGreaterThan(0);
+    expect(bow.facts?.[0]).not.toMatch(/as shown/);
+  });
+});
