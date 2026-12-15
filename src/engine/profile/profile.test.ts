@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_VEST, UNIQUE_BOOTS } from "../item/fixtures";
 import {
   applyLogEvents,
+  blocksOffhand,
   clearSlot,
   createProfile,
   deriveDefenceTags,
@@ -309,5 +310,16 @@ describe("gear recording", () => {
     expect(isRecordingComplete(done.p, done.s)).toBe(true);
     expect(recordingSummary(done.s)).toBe("Saved 11 slots");
     expect(recordingSummary(newRecordSession())).toBe("Nothing saved");
+  });
+});
+
+describe("blocksOffhand", () => {
+  it("lets a bow keep its quiver but blocks other off-hands", () => {
+    expect(blocksOffhand("Bows", "Quivers")).toBe(false);
+    expect(blocksOffhand("Bows", "Shields")).toBe(true);
+    expect(blocksOffhand("Bows")).toBe(false);
+    expect(blocksOffhand("Two Hand Swords", "Quivers")).toBe(true);
+    expect(blocksOffhand("Two Hand Swords")).toBe(true);
+    expect(blocksOffhand("One Hand Swords", "Shields")).toBe(false);
   });
 });

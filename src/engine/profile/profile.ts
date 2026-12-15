@@ -58,6 +58,16 @@ export function isTwoHanded(itemClass: string): boolean {
   return TWO_HANDED.test(itemClass);
 }
 
+/**
+ * Does a weapon of this class leave no room for this off-hand? Two-handers take both hands, except that a
+ * bow is used with a quiver. With no off-hand class given, asks about off-hands in general (a quiver for bows).
+ */
+export function blocksOffhand(weaponClass: string, offhandClass?: string): boolean {
+  if (!isTwoHanded(weaponClass)) return false;
+  if (/^Bows?$/.test(weaponClass)) return offhandClass !== undefined && !/^Quivers?$/.test(offhandClass);
+  return true;
+}
+
 /** A profile with no character yet: the player can describe their build and record gear before the log shows a level-up. */
 export function emptyProfile(): Profile {
   return { schemaVersion: PROFILE_SCHEMA_VERSION, damageTags: [], defenceTags: [], skills: [], gear: {} };
@@ -116,7 +126,7 @@ export function applyLogEvents(profile: Profile | undefined, events: LogEvent[])
   return p;
 }
 
-/** Record that the player wears this item in this slot. A two-hander empties that weapon set's off-hand. */
+/** Record that the player wears this item in this slot. A two-hander empties that weapon set's off-hand (a bow keeps its quiver). */
 export function setSlot(profile: Profile, slot: SlotId, raw: string, now: number, item?: ParsedItem): Profile {
   const parsed = item ?? parseItem(raw);
   if (!slotChoices(parsed.itemClass).includes(slot)) {
@@ -124,8 +134,10 @@ export function setSlot(profile: Profile, slot: SlotId, raw: string, now: number
   }
   const entry: GearEntry = { raw, item: parsed, syncedAt: now, syncedLevel: profile.character?.level };
   const gear = { ...profile.gear, [slot]: entry };
-  if ((slot === "weapon1" || slot === "weapon2") && isTwoHanded(parsed.itemClass)) {
-    delete gear[slot === "weapon1" ? "offhand1" : "offhand2"];
+  if (slot === "weapon1" || slot === "weapon2") {
+    const offhand = slot === "weapon1" ? "offhand1" : "offhand2";
+    const current = gear[offhand];
+    if (current && blocksOffhand(parsed.itemClass, current.item.itemClass)) delete gear[offhand];
   }
   return { ...profile, gear };
 }

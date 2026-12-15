@@ -1,5 +1,5 @@
 import { parseItem } from "../item/parse";
-import { isTwoHanded, setSlot, SLOT_LABELS, slotChoices } from "./profile";
+import { blocksOffhand, setSlot, SLOT_LABELS, slotChoices } from "./profile";
 import { SLOTS, type Profile, type SlotId } from "./types";
 
 /**
@@ -27,11 +27,14 @@ export type RecordResult =
 
 const RINGS: SlotId[] = ["ring1", "ring2"];
 
-/** Does this session's weapon for set 1 or 2 (the number) use both hands? Only this session's saves count. */
-function twoHandedSet(profile: Profile, session: RecordSession, set: 1 | 2): boolean {
+/**
+ * Does this session's weapon for set 1 or 2 (the number) leave no room for an off-hand (of this class, if given)?
+ * A bow still takes a quiver. Only this session's saves count.
+ */
+function twoHandedSet(profile: Profile, session: RecordSession, set: 1 | 2, offhandClass?: string): boolean {
   const slot: SlotId = set === 1 ? "weapon1" : "weapon2";
   const entry = profile.gear[slot];
-  return session.filled.includes(slot) && !!entry && isTwoHanded(entry.item.itemClass);
+  return session.filled.includes(slot) && !!entry && blocksOffhand(entry.item.itemClass, offhandClass);
 }
 
 /**
@@ -43,7 +46,7 @@ export function pickSlot(profile: Profile, session: RecordSession, itemClass: st
   const choices = slotChoices(itemClass);
   if (choices.length === 1) return choices[0];
   const free = choices.filter((s) => !session.filled.includes(s));
-  if (choices[0] === "offhand1") return free.find((s) => !twoHandedSet(profile, session, s === "offhand1" ? 1 : 2));
+  if (choices[0] === "offhand1") return free.find((s) => !twoHandedSet(profile, session, s === "offhand1" ? 1 : 2, itemClass));
   return free[0];
 }
 
