@@ -1,0 +1,483 @@
+import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
+
+// Asking the game tables questions in code (decision 0022): counting, listing, filtering and looking up by name, so the model
+// never counts rows or reads a long list to find one. Every answer says which game version it comes from.
+
+// ---------------------------------------------------------------- names
+
+const ROMAN: Record<string, string> = { i: "1", ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10" };
+
+/** "ies" and a plain "s" off the end, so "stuns", "Zealot's" and "supports" meet "stun", "zealot" and "support". */
+function stem(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+}
+
+/**
+ * A name as words that compare equal in the ways players differ: case, apostrophes and punctuation, plural, and roman against
+ * arabic tier numbers ("Brutality II", "brutality 2" and "Brutalities ii" all become brutality 2... or close enough to meet).
+ */
+export function nameTokens(text: string): string[] {
+  const words = text
+    .toLowerCase()
+    .replace(/[‘’ʼ`']/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+  return words.map((w, i) => (ROMAN[w] && (i > 0 || w.length > 1) ? ROMAN[w]! : stem(w)));
+}
+
+export const nameKey = (text: string): string => nameTokens(text).join(" ");
+
+/** A tier number off the end of a name: "Brutality II" -> "brutality". Undefined when the name has no tier. */
+function untiered(key: string): string | undefined {
+  const parts = key.split(" ");
+  return parts.length > 1 && /^\d{1,2}$/.test(parts[parts.length - 1]!) ? parts.slice(0, -1).join(" ") : undefined;
+}
+
+// ---------------------------------------------------------------- query input
+
+export type Op = "equals" | "contains" | "atLeast" | "atMost" | "isTrue";
+export const OPS: readonly Op[] = ["equals", "contains", "atLeast", "atMost", "isTrue"];
+
+export interface Condition {
+  field: string;
+  op: Op;
+  value?: string | number | boolean;
+}
+
+export interface QueryInput {
+  table: string;
+  /** Exact lookup by name: returns one full entry and ignores the other settings. */
+  name?: string;
+  where?: Condition[];
+  fields?: string[];
+  /** A field name, "-field" for descending. */
+  sort?: string;
+  limit?: number;
+  /** Only the number of matching rows. */
+  count?: boolean;
+  /** Count the rows per value of this field. */
+  group_by?: string;
+}
+
+/** What the caller knows about the player's saved version of a skill, for the lookup of a skill gem. */
+export interface SavedSkill {
+  name: string;
+  sockets: number;
+  supports: string[];
+}
+
+export interface QueryContext {
+  /** The player's saved skill of this name, if they have one. */
+  savedSkill?: (name: string) => SavedSkill | undefined;
+}
+
+export const DEFAULT_LIMIT = 25;
+export const MAX_LIMIT = 100;
+export const MAX_CHARS = 6000;
+
+const CELL_CAP = 220;
+
+// ---------------------------------------------------------------- rendering
+
+const isEmpty = (v: Cell | undefined): boolean => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+
+function cellText(v: Cell | undefined, cap = CELL_CAP): string {
+  if (isEmpty(v)) return "-";
+  const text = Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : String(v);
+  return text.length > cap ? `${text.slice(0, cap).replace(/\s+\S*$/, "")}... (cut)` : text;
+}
+
+/** Every filled field of a row, one per line. */
+export function fullEntry(table: TableName, row: Row): string {
+  const out: string[] = [`${row.name} (${table})`];
+  for (const key of Object.keys(TABLE_DEFS[table].fields)) {
+    if (key === "name" || isEmpty(row[key])) continue;
+    const v = row[key]!;
+    out.push(`${key}: ${Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
+  }
+  return out.join("\n");
+}
+
+function describeCondition(c: Condition): string {
+  switch (c.op) {
+    case "isTrue":
+      return `${c.field} is true`;
+    case "equals":
+      return `${c.field} = ${String(c.value)}`;
+    case "contains":
+      return `${c.field} contains "${String(c.value)}"`;
+    case "atLeast":
+      return `${c.field} >= ${String(c.value)}`;
+    case "atMost":
+      return `${c.field} <= ${String(c.value)}`;
+  }
+}
+
+// ---------------------------------------------------------------- the index
+
+interface Entry {
+  table: TableName;
+  row: Row;
+}
+
+export class GameTables {
+  readonly gameVersion: string;
+  readonly builtAt: string;
+  private readonly tables: Record<TableName, Row[]>;
+  private readonly byName = new Map<string, Entry[]>();
+  private readonly byBase = new Map<string, Entry[]>();
+  /** First word of a name -> the names (as words) that start with it, longest first. For finding names in a sentence. */
+  private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean }>>();
+
+  constructor(file: GameTablesFile) {
+    this.gameVersion = file.gameVersion;
+    this.builtAt = file.builtAt;
+    this.tables = file.tables;
+    for (const table of TABLE_NAMES) {
+      for (const row of file.tables[table] ?? []) {
+        const key = nameKey(String(row.name));
+        if (!key) continue;
+        const entry: Entry = { table, row };
+        this.byName.set(key, [...(this.byName.get(key) ?? []), entry]);
+        const base = untiered(key);
+        if (base) this.byBase.set(base, [...(this.byBase.get(base) ?? []), entry]);
+      }
+    }
+    const add = (key: string, entries: Entry[], alias: boolean): void => {
+      const words = key.split(" ");
+      const list = this.starts.get(words[0]!) ?? [];
+      list.push({ words, entries, alias });
+      this.starts.set(words[0]!, list);
+    };
+    for (const [key, entries] of this.byName) add(key, entries, false);
+    for (const [key, entries] of this.byBase) if (!this.byName.has(key)) add(key, entries, true);
+    for (const list of this.starts.values()) list.sort((a, b) => b.words.length - a.words.length);
+  }
+
+  count(table: TableName): number {
+    return this.tables[table]?.length ?? 0;
+  }
+
+  rows(table: TableName): readonly Row[] {
+    return this.tables[table] ?? [];
+  }
+
+  /** Row counts, for the log. */
+  sizes(): Record<string, number> {
+    return Object.fromEntries(TABLE_NAMES.map((t) => [t, this.count(t)]));
+  }
+
+  // ------------------------------------------------------------ lookup by name
+
+  /** The entries with exactly this name (forgiving about case, apostrophes, plural and tier numbers). */
+  find(name: string, table?: TableName): Entry[] {
+    const key = nameKey(name);
+    return (this.byName.get(key) ?? []).filter((e) => !table || e.table === table);
+  }
+
+  /** The tiers of a gem when the name has none: "Brutality" finds Brutality I, II and III. */
+  findTiers(name: string, table?: TableName): Entry[] {
+    return (this.byBase.get(nameKey(name)) ?? []).filter((e) => !table || e.table === table);
+  }
+
+  /** Names close to what was asked, for an error message. */
+  suggest(name: string, table?: TableName, limit = 6): string[] {
+    const want = nameTokens(name);
+    if (!want.length) return [];
+    const scored: Array<{ name: string; score: number }> = [];
+    for (const t of table ? [table] : TABLE_NAMES) {
+      for (const row of this.tables[t] ?? []) {
+        const have = nameTokens(String(row.name));
+        const shared = want.filter((w) => have.some((h) => h === w || (w.length > 3 && (h.startsWith(w) || w.startsWith(h))))).length;
+        if (shared) scored.push({ name: String(row.name), score: shared / Math.max(have.length, want.length) });
+      }
+    }
+    return [...new Set(scored.sort((a, b) => b.score - a.score || a.name.length - b.name.length).map((s) => s.name))].slice(0, limit);
+  }
+
+  // ------------------------------------------------------------ the tool
+
+  header(): string {
+    return `Game data ${this.gameVersion}`;
+  }
+
+  /** Run a query and say the result in text. Throws a message the model can act on when the input is wrong. */
+  query(input: QueryInput, ctx: QueryContext = {}): string {
+    const table = this.checkTable(input.table);
+    if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name), ctx);
+    const def = TABLE_DEFS[table];
+    const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
+    const matched = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const filterText = conditions.length ? ` where ${conditions.map(describeCondition).join(" and ")}` : "";
+    const head = `${this.header()} - ${table}${filterText}`;
+
+    if (input.group_by !== undefined && input.group_by !== "") {
+      const field = this.checkField(table, input.group_by);
+      const groups = new Map<string, number>();
+      for (const row of matched) {
+        const v = row[field];
+        const values = Array.isArray(v) ? (v.length ? v : ["(none)"]) : [isEmpty(v) && typeof v !== "boolean" && v !== 0 ? "(none)" : cellText(v, 80)];
+        for (const value of new Set(values)) groups.set(value, (groups.get(value) ?? 0) + 1);
+      }
+      const numeric = def.fields[field as keyof typeof def.fields].type === "number";
+      const sorted = [...groups].sort(([a, x], [b, y]) => (numeric ? Number(a) - Number(b) || a.localeCompare(b) : y - x || a.localeCompare(b)));
+      const shown = sorted.slice(0, MAX_LIMIT);
+      return `${head}, counted by ${field}: ${matched.length} rows in ${sorted.length} groups\n${shown.map(([k, n]) => `${k}: ${n}`).join("\n")}${sorted.length > shown.length ? `\n(${sorted.length - shown.length} more groups not shown)` : ""}`;
+    }
+    if (input.count) return `${head}: ${matched.length} rows (of ${this.tables[table].length} in the table)`;
+
+    const fields = input.fields?.length ? input.fields.map((f) => this.checkField(table, f)) : ["name", ...def.summary];
+    const explicit = !!input.fields?.length;
+    let sorted = matched;
+    if (input.sort) {
+      const desc = input.sort.startsWith("-") || /\sdesc$/i.test(input.sort);
+      const field = this.checkField(table, input.sort.replace(/^-/, "").replace(/\s+(asc|desc)$/i, "").trim());
+      sorted = [...matched].sort((a, b) => {
+        const x = a[field];
+        const y = b[field];
+        if (isEmpty(x) && isEmpty(y)) return 0;
+        if (isEmpty(x)) return 1;
+        if (isEmpty(y)) return -1;
+        const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+        return desc ? -c : c;
+      });
+    }
+    const limit = Math.min(Math.max(1, Math.round(Number(input.limit ?? DEFAULT_LIMIT)) || DEFAULT_LIMIT), MAX_LIMIT);
+    const lines: string[] = [];
+    let used = 0;
+    let shown = 0;
+    for (const row of sorted.slice(0, limit)) {
+      const line = fields.map((f) => cellText(row[f], explicit ? 600 : 120)).join(" | ");
+      if (used + line.length > MAX_CHARS && shown > 0) break;
+      lines.push(line);
+      used += line.length + 1;
+      shown++;
+    }
+    const why = shown < Math.min(limit, sorted.length) ? "output size" : shown < sorted.length ? `limit ${limit}` : "";
+    return [
+      `${head}: ${matched.length} rows${shown < matched.length ? `, showing the first ${shown} (cut by ${why})` : ""}`,
+      fields.join(" | "),
+      ...lines,
+      ...(shown < matched.length ? ["(There are more rows. Add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.)"] : []),
+    ].join("\n");
+  }
+
+  private lookup(table: TableName, name: string, ctx: QueryContext): string {
+    const exact = this.find(name, table);
+    if (exact.length) {
+      const entry = exact[0]!;
+      const note = table === "skills" ? this.savedNote(entry.row, ctx) : "";
+      const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
+      return `${this.header()}\n${fullEntry(table, entry.row)}${note}${more}`;
+    }
+    const tiers = this.findTiers(name, table);
+    if (tiers.length) {
+      const names = tiers.map((e) => String(e.row.name));
+      return `${this.header()}\n"${name}" has tiers: ${names.join(", ")}. All of them:\n\n${tiers
+        .slice(0, 5)
+        .map((e) => fullEntry(table, e.row))
+        .join("\n\n")}`;
+    }
+    const near = this.suggest(name, table);
+    throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.`);
+  }
+
+  /** What the player's saved skill adds to a lookup: the sockets, what is in them, and the game's recommendations not yet used. */
+  private savedNote(row: Row, ctx: QueryContext): string {
+    const saved = ctx.savedSkill?.(String(row.name));
+    const recommended = Array.isArray(row.recommendedSupports) ? row.recommendedSupports : [];
+    if (!saved) return "";
+    const inUse = new Set(saved.supports.map(nameKey));
+    const notYet = recommended.filter((r) => !inUse.has(nameKey(r)));
+    const used = recommended.filter((r) => inUse.has(nameKey(r)));
+    const other = saved.supports.filter((s) => !recommended.some((r) => nameKey(r) === nameKey(s)));
+    const free = Math.max(0, saved.sockets - saved.supports.length);
+    return [
+      "",
+      `The player's saved ${saved.name}: ${saved.sockets} support socket${saved.sockets === 1 ? "" : "s"}, ${saved.supports.length} used (${saved.supports.join(", ") || "none"}), ${free} free.`,
+      `Of the game's recommended supports, already in it: ${used.join(", ") || "none"}.`,
+      `Recommended and not in it yet: ${notYet.join(", ") || "none"}.`,
+      other.length ? `In it but not in the game's list: ${other.join(", ")}.` : "",
+      "(The recommendation is the game's own suggestion for this skill, in its order, not a measured best.)",
+    ]
+      .filter((l, i) => l || i === 0)
+      .join("\n");
+  }
+
+  // ------------------------------------------------------------ checks
+
+  private checkTable(name: string): TableName {
+    const key = String(name ?? "").toLowerCase();
+    const table = TABLE_NAMES.find((t) => t === key);
+    if (!table) throw new Error(`Unknown table "${name}". Tables: ${TABLE_NAMES.join(", ")}.`);
+    return table;
+  }
+
+  private checkField(table: TableName, field: string): string {
+    const fields = TABLE_DEFS[table].fields;
+    const key = String(field ?? "");
+    const found = Object.keys(fields).find((f) => f.toLowerCase() === key.toLowerCase());
+    if (!found) throw new Error(`Table ${table} has no field "${field}". Fields: ${Object.keys(fields).join(", ")}.`);
+    return found;
+  }
+
+  private checkCondition(table: TableName, c: Condition): Condition {
+    if (!c || typeof c !== "object") throw new Error("Each where entry needs field, op and value.");
+    const op = OPS.find((o) => o.toLowerCase() === String(c.op ?? "").toLowerCase());
+    if (!op) throw new Error(`Unknown op "${String(c.op)}". Ops: ${OPS.join(", ")}.`);
+    const field = this.checkField(table, c.field);
+    const def: FieldDef = (TABLE_DEFS[table].fields as Record<string, FieldDef>)[field]!;
+    if (op === "isTrue") {
+      if (def.type !== "boolean") throw new Error(`isTrue needs a yes/no field, and ${field} is ${def.type}. Use equals or contains.`);
+      return { field, op };
+    }
+    if (c.value === undefined || c.value === null || c.value === "") throw new Error(`The condition on ${field} needs a value.`);
+    if ((op === "atLeast" || op === "atMost") && (def.type !== "number" || Number.isNaN(Number(c.value)))) {
+      throw new Error(`${op} needs a number field and a number: ${field} is ${def.type}${def.type === "number" ? ` and ${String(c.value)} isn't a number` : ""}.`);
+    }
+    if (op === "contains" && (def.type === "number" || def.type === "boolean")) throw new Error(`contains works on text and list fields; ${field} is ${def.type}. Use equals.`);
+    return { field, op, value: c.value };
+  }
+
+  private matches(table: TableName, row: Row, c: Condition): boolean {
+    const def = (TABLE_DEFS[table].fields as Record<string, FieldDef>)[c.field]!;
+    const v = row[c.field];
+    switch (c.op) {
+      case "isTrue":
+        return v === true;
+      case "atLeast":
+        return typeof v === "number" && v >= Number(c.value);
+      case "atMost":
+        return typeof v === "number" && v <= Number(c.value);
+      case "equals": {
+        if (def.type === "boolean") return v === (c.value === true || String(c.value).toLowerCase() === "true" || String(c.value).toLowerCase() === "yes");
+        if (def.type === "number") return typeof v === "number" && v === Number(c.value);
+        if (Array.isArray(v)) return v.some((x) => nameKey(x) === nameKey(String(c.value)));
+        return typeof v === "string" && nameKey(v) === nameKey(String(c.value));
+      }
+      case "contains": {
+        const want = String(c.value).toLowerCase();
+        const wantKey = nameKey(String(c.value));
+        const has = (s: string): boolean => s.toLowerCase().includes(want) || (wantKey !== "" && nameKey(s).includes(wantKey));
+        return Array.isArray(v) ? v.some(has) : typeof v === "string" && has(v);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ the first search
+
+  /**
+   * Entries whose names appear in the question, as short text for the model's first message (decision 0022).
+   * A name made only of everyday words ("Pin", "Deep Cuts", "Spirit") counts only when the question asks what it is.
+   */
+  contextFor(question: string, o: { maxEntries?: number; maxChars?: number } = {}): GameContext | undefined {
+    const words = nameTokens(question);
+    const asksWhat = /\b(what('s| is| are| does| do)|whats|define|meaning of|explain|how (does|do)|tell me about)\b/i.test(question);
+    type Hit = { start: number; end: number; entries: Entry[]; alias: boolean; strong: boolean };
+    const hits: Hit[] = [];
+    for (let i = 0; i < words.length; i++) {
+      for (const cand of this.starts.get(words[i]!) ?? []) {
+        if (!cand.words.every((w, k) => words[i + k] === w)) continue;
+        hits.push({ start: i, end: i + cand.words.length, entries: cand.entries, alias: cand.alias, strong: !isEveryday(cand.words) });
+      }
+    }
+    // The longest name wins where names overlap ("War Banner" over "banner"; "Brutality II" over "brutality").
+    hits.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
+    const taken: Hit[] = [];
+    for (const h of hits) {
+      if (taken.some((t) => h.start < t.end && t.start < h.end)) continue;
+      if (!h.strong && !asksWhat) continue;
+      taken.push(h);
+    }
+    taken.sort((a, b) => Number(b.strong) - Number(a.strong) || a.start - b.start);
+    const maxEntries = o.maxEntries ?? 4;
+    const maxChars = o.maxChars ?? 1800;
+    const parts: string[] = [];
+    const names: Array<{ table: TableName; name: string }> = [];
+    let used = 0;
+    for (const h of taken) {
+      for (const e of h.entries.slice(0, h.alias ? 3 : 2)) {
+        if (names.length >= maxEntries) break;
+        const text = compactEntry(e.table, e.row);
+        if (used + text.length > maxChars && parts.length) continue;
+        parts.push(text);
+        names.push({ table: e.table, name: String(e.row.name) });
+        used += text.length;
+      }
+    }
+    return parts.length ? { text: parts.join("\n"), entries: names, version: this.gameVersion } : undefined;
+  }
+}
+
+export interface GameContext {
+  text: string;
+  entries: Array<{ table: TableName; name: string }>;
+  version: string;
+}
+
+// ---------------------------------------------------------------- compact entries for the first search
+
+const clip = (text: string, n: number): string => (text.length > n ? `${text.slice(0, n).replace(/\s+\S*$/, "")}...` : text);
+
+/** One short line or two about a row: what the model most likely needs to answer a question that names it. */
+export function compactEntry(table: TableName, row: Row): string {
+  const name = String(row.name);
+  const list = (v: Cell | undefined): string => (Array.isArray(v) ? v.join(", ") : "");
+  switch (table) {
+    case "skills": {
+      const kind = row.kind === "support" ? "support gem" : row.kind === "spirit" ? "spirit gem" : "skill gem";
+      const head = `- ${name} (${kind}, ${row.color}, needs ${String(row.attribute)}${list(row.tags) ? `; ${list(row.tags)}` : ""}): ${clip(String(row.description ?? ""), 200)}`;
+      const facts = [
+        row.stats ? `Effect: ${clip(String(row.stats), 260)}` : "",
+        row.cost ? `Cost: ${row.cost}` : "",
+        row.reservation ? `Reserves: ${row.reservation}` : "",
+        row.costMultiplier ? `Cost multiplier ${row.costMultiplier}%` : "",
+        list(row.appliesTo) ? `Supports: ${list(row.appliesTo)}` : "",
+        list(row.recommendedSupports) ? `Recommended supports: ${(row.recommendedSupports as string[]).slice(0, 8).join(", ")}${(row.recommendedSupports as string[]).length > 8 ? ", ..." : ""}` : "",
+      ].filter(Boolean);
+      return facts.length ? `${head} ${facts.join(". ")}.` : head;
+    }
+    case "areas":
+      return `- ${name} (${row.kind} area${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
+    case "keywords":
+      return `- ${name} (game keyword): ${clip(String(row.definition), 420)}`;
+    case "uniques":
+      return `- ${name} (unique ${String(row.class)}; the game data has no mods for uniques)`;
+    case "passives":
+      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
+    case "ascendancies":
+      return `- ${name} (${row.class} ascendancy; notables: ${clip(list(row.notables), 260)})`;
+    case "classes":
+      return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;
+    case "augments":
+      return `- ${name} (${String(row.type)}${row.requiredLevel ? `, level ${row.requiredLevel}` : ""}): ${clip(String(row.effects ?? ""), 260)}`;
+  }
+}
+
+/**
+ * Everyday English words and the game's most common ones. A name made only of these ("Pin", "Deep Cuts", "Armour Break") is
+ * mentioned by accident often enough that it is shown only when the question asks what the thing is.
+ */
+const EVERYDAY = new Set(
+  (
+    "a about above across add after again against all also always am an and any are around as at away back bad base be because been before being below best better big bit both break burn but by call can cast chance charge " +
+    "chaos check class clear close cold come cost could count cut damage dark deep did do does done down drop each early easy end enough even ever every evasion fast few find fire first fix for found free from full gain game gem get give go good got " +
+    "great ground had has have he heal heavy her here high hit hits hold how i if in into is it its jump just keep kill know large last late less let life light like little long look lose lot love low made make man many mana may me " +
+    "mean might mind more most move much must my near need never new next no not now of off often old on once one only open or other our out over own pack pass perfect pick pin place play point power pull push put quick rage rapid rare " +
+    "ready real right rise run said same save say see set she should show side since skill slow small so some soul spell spirit stack start stay step still stone stop storm strike strong such support sure swing take tell than that the their " +
+    "them then there these they thing think this those through time to too top total touch try turn two under until up us use used very want was water way we well were what when where which while who why will wind with without work would " +
+    "year yes yet you your stun freeze shock ignite armour ward shield flask charm ring amulet belt boots gloves helmet sword bow staff axe mace dagger spear wand flame frost bolt orb nova blast wave arrow shot trap totem mark curse aura buff herald " +
+    "banner link guard mastery blessing ancestor ancestral sacrifice grace rush surge empower infuse infusion barrier ward rune core idol"
+  )
+    .split(/\s+/)
+    .map(stem),
+);
+
+function isEveryday(words: string[]): boolean {
+  if (words.length === 1 && words[0]!.length < 4) return true;
+  return words.every((w) => EVERYDAY.has(w) || /^\d+$/.test(w));
+}
