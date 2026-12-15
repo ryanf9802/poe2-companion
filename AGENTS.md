@@ -32,7 +32,7 @@ An in-game overlay for Path of Exile 2 that answers questions in a few seconds. 
 2. **Claim it:** assign yourself, swap the label to `status:in-progress`, and comment with a short plan.
 3. **Branch** from `main` as `<issue-number>-<short-slug>`, e.g. `12-weapon-dps-calc`. One issue per branch and per PR.
 4. **Work in small steps.** At meaningful points (a decision made, a dead end, a surprise), add a short checkpoint comment to the issue. If your session ends unexpectedly, the next contributor continues from the thread.
-5. **Verify** with `npm run check` (lint, typecheck, tests) before opening a PR. CI runs the same command. Changes to prompts, tools or the answer pipeline should also be tried with `npm run eval` (it costs real money: start with `--dry-run`, see the README and [decision 0019](docs/decisions/0019-answer-pipeline-and-evals.md)).
+5. **Verify** with `npm run check` (lint, typecheck, tests) before opening a PR. CI runs the same command. Changes to prompts, tools or the answer pipeline should also be tried with `npm run eval` (it costs real money: start with `--dry-run`, see [docs/development.md](docs/development.md) and [decision 0019](docs/decisions/0019-answer-pipeline-and-evals.md)).
 6. **Open a PR** whose body includes `Closes #<number>`, and fill in the template. If behaviour or a design decision changed, update or add a decision record in the same PR.
 7. **Hand off.** End with a comment on the issue: what's done, what isn't, and anything the next person should know.
 
@@ -43,6 +43,8 @@ An in-game overlay for Path of Exile 2 that answers questions in a few seconds. 
 1. Install Node.js LTS (22 or newer).
 2. `npm ci`
 3. `npm run check`
+
+Scripts, running the app, data building, evals and costs: [`docs/development.md`](docs/development.md).
 
 ## Testing the app
 
@@ -72,8 +74,12 @@ Records stay short, about a page. They hold *what was decided and why*, not plan
 ## Repo map
 
 ```
+README.md            for players: what it does, set-up, safety and privacy
 AGENTS.md            this file
 CLAUDE.md            points Claude Code to this file
+docs/development.md  scripts, running, data, testing, evals, costs
+docs/releasing.md    cutting a release
+docs/images/         screenshots used by the README (from npm run test:app)
 docs/decisions/      accepted decision records
 evals/               eval cases (evals/cases/*.json) and the seed questions; reports are gitignored
 src/answer/          the answer pipeline, providers and models.json (no Electron imports)
