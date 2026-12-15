@@ -36,8 +36,11 @@ export function panelPlacement(icon: Rect, size: Size, area: Rect): { x: number;
   return { x, y, origin: { x: originX, y: originY } };
 }
 
-/** The panel's new top edge after its height changed, so the edge nearest the icon stays where it was. */
-export function resizedTop(panel: Rect, height: number, icon: Rect, area: Rect, margin = 8): number {
-  const y = growsUp(icon, area) ? panel.y + panel.height - height : panel.y;
+/**
+ * The panel's top edge at a given height. Always worked out from the icon, never from where the panel was: a tall view
+ * that had to shift to fit on screen must not leave the panel shifted when it shrinks again.
+ */
+export function panelTopFor(height: number, icon: Rect, area: Rect, margin = 8): number {
+  const y = growsUp(icon, area) ? icon.y + icon.height - height : icon.y;
   return clamp(y, area.y, area.y + area.height - height - margin);
 }

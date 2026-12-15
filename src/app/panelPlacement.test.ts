@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { growsUp, PANEL_GAP, panelOnRight, panelPlacement, resizedTop } from "./panelPlacement";
+import { growsUp, PANEL_GAP, panelOnRight, panelPlacement, panelTopFor } from "./panelPlacement";
 
 const area = { x: 0, y: 0, width: 1920, height: 1040 };
 const size = { width: 440, height: 560 };
@@ -62,20 +62,19 @@ describe("growing", () => {
   it("grows down for an icon in the upper half, keeping the top", () => {
     const i = icon(0, 200);
     expect(growsUp(i, area)).toBe(false);
-    const panel = { x: 66, y: 200, width: 440, height: 200 };
-    expect(resizedTop(panel, 500, i, area)).toBe(200);
+    expect(panelTopFor(200, i, area)).toBe(i.y);
+    expect(panelTopFor(500, i, area)).toBe(i.y);
   });
 
   it("grows up for an icon in the lower half, keeping the bottom", () => {
     const i = icon(0, 800);
     expect(growsUp(i, area)).toBe(true);
-    const panel = { x: 66, y: 656, width: 440, height: 200 };
-    expect(resizedTop(panel, 500, i, area) + 500).toBe(856);
+    expect(panelTopFor(200, i, area) + 200).toBe(856);
+    expect(panelTopFor(500, i, area) + 500).toBe(856);
   });
 
   it("stays on screen when the answer is very tall", () => {
-    const panel = { x: 66, y: 656, width: 440, height: 200 };
-    expect(resizedTop(panel, 1000, icon(0, 800), area)).toBe(0);
-    expect(resizedTop({ ...panel, y: 900 }, 600, icon(0, 100), area)).toBe(432);
+    expect(panelTopFor(1000, icon(0, 800), area)).toBe(0);
+    expect(panelTopFor(960, icon(0, 100), area)).toBe(72);
   });
 });
