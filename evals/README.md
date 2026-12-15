@@ -43,10 +43,10 @@ npm run eval:app -- --models claude-haiku-5-5,claude-sonnet-5-5 --cases "trap-*,
 Full run, everything on all three models, three runs each, to see how often each case passes (roughly $9 to $10, mostly Opus and the nine searching meta answers per model; web searches are billed separately on top and their price isn't confirmed):
 
 ```
-npm run eval:app -- --models claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5 --runs 3 --tools replay --recording evals/recordings/tools.json --judge --max-cost 12
+npm run eval:app -- --models claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5 --runs 3 --tools record --judge --max-cost 12
 ```
 
-(Run the small one first with `--tools record` so the recording exists; `replay` refuses lookups it doesn't have.) Add `--web off` to run the meta cases without the search, or `--web on` to offer it on every case.
+`--tools record` reuses lookups already in `evals/recordings/tools.json` and adds the new ones, so every model and run sees the same facts; `replay` refuses any it doesn't have. Add `--web off` to run the meta cases without the search, or `--web on` to offer it on every case.
 
 ## Reading a report
 
