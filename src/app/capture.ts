@@ -5,8 +5,9 @@ import { looksLikeItem } from "../engine/item/parse";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Copy the item under the cursor with one Ctrl+Alt+C (decision 0005) and read it
- * from the clipboard. The previous clipboard text is restored afterwards.
+ * Copy the item under the cursor with one Ctrl+C (decision 0005) and read it from the clipboard.
+ * Not Ctrl+Alt+C: pressing Alt over an item makes PoE2 pin its tooltip. The engine works out tiers
+ * from roll ranges, so the plain copy is enough. The previous clipboard text is restored afterwards.
  * Returns undefined when nothing item-like was copied (cursor over nothing).
  */
 export async function copyHoveredItem(timeoutMs = 400): Promise<string | undefined> {
@@ -14,7 +15,7 @@ export async function copyHoveredItem(timeoutMs = 400): Promise<string | undefin
   await clipboard.writeText("");
   // Let the hotkey's own keys settle before sending ours.
   await sleep(30);
-  uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl, UiohookKey.Alt]);
+  uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]);
 
   let text = "";
   const started = Date.now();

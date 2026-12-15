@@ -668,7 +668,20 @@ window.panel.onAnswer((e) => {
   }
 });
 
+// Debug log (userData/logs): clicks on controls, Esc, and any panel error.
+document.addEventListener(
+  "click",
+  (e) => {
+    const el = (e.target as HTMLElement | null)?.closest("button, a, [id]");
+    if (el) window.panel.log("click", { id: el.id || undefined, text: el.textContent?.trim().slice(0, 40) });
+  },
+  true,
+);
+window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}` }));
+window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection", { reason: String(e.reason) }));
+
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") window.panel.log("escape", { history: !!histView, recording: recordingActive });
   if (e.key === "Escape" && histView) {
     e.preventDefault();
     historyEscape();

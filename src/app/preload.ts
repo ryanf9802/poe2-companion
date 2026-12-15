@@ -48,6 +48,7 @@ const api = {
   },
   ask: (question: string) => ipcRenderer.send("ask", question),
   hide: () => ipcRenderer.send("hide"),
+  log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),
   copy: (text: string) => ipcRenderer.send("copy", text),
   openLink: (url: string) => ipcRenderer.send("openLink", url),
