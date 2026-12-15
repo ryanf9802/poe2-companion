@@ -29,11 +29,27 @@ if (!card || card.type !== "market") {
   process.exit(0);
 }
 console.log(`Item: ${card.name}  (${card.category}, game data ${card.gameVersion})`);
+if (card.metrics) console.log(`Its own numbers: ${JSON.stringify(card.metrics)}`);
 console.log(`User-Agent: ${tradeUserAgent(version)}\n`);
 
 const client = new TradeClient({
   userAgent: tradeUserAgent(version),
   enabled: () => flags.includes("--yes"),
+  onSearch: (query, total) => {
+    console.log(`  query: ${JSON.stringify(query)}`);
+    console.log(`  site total: ${total}`);
+  },
+  onListings: (listings) => {
+    console.log(`  ${listings.length} listings fetched (cheapest first; no seller details are read or kept):`);
+    const now = Date.now();
+    for (const l of listings) {
+      const age = l.indexed ? `${Math.max(0, Math.round((now - Date.parse(l.indexed)) / 3_600_000))} h old` : "age unknown";
+      const price = l.price ? `${l.price.amount} ${l.price.currency}` : "no price";
+      const nums = Object.entries(l.details?.numbers ?? {}).map(([k, v]) => `${k} ${Math.round(v)}`).join(", ");
+      console.log(`    ${price.padEnd(16)} ${age.padEnd(12)} ${nums}`);
+      for (const m of (l.details?.mods ?? []).slice(0, 4)) console.log(`        ${m}`);
+    }
+  },
   onRequest: (i) => {
     console.log(`${i.method} ${i.url} -> ${i.status ?? "no response"}`);
     for (const [k, v] of Object.entries(i.limits ?? {})) console.log(`    ${k}: ${v}`);
@@ -48,9 +64,10 @@ const service = new PriceService({
 });
 
 if (!flags.includes("--yes")) {
-  const plan = planSearches(card, !!card.corrupted, new StatIndex([{ id: "explicit.stat_example", text: card.rows[0]?.text ?? "", type: "explicit" }]));
-  console.log("Dry run (no requests). The first search would look like this, with stat ids filled in from the site's stat list:");
-  console.log(JSON.stringify(Array.isArray(plan) ? plan[0]?.query : plan, null, 1));
+  const plan = planSearches(card, !!card.corrupted, new StatIndex(card.rows.map((r, i) => ({ id: `explicit.stat_${i}`, text: r.text, type: "explicit" }))));
+  console.log("Dry run (no requests). The searches it would make, in order (stat ids are placeholders until the site's stat list is read):");
+  if (Array.isArray(plan)) plan.forEach((p, i) => console.log(`\n${i + 1}. ${p.label}\n${JSON.stringify(p.query)}`));
+  else console.log(plan.reason);
   console.log("\nRun again with --yes to make the real requests (at most 3 searches and 1 fetch).");
   process.exit(0);
 }

@@ -70,7 +70,7 @@ describe("PriceService", () => {
     if (o.kind === "estimate") {
       expect(o.loosened).toBe(true);
       expect(o.estimate.confidence).toBe("low");
-      expect(o.detail).toMatch(/looser match.*rough guess/);
+      expect(o.detail).toMatch(/worse items.*rough guess/);
     }
   });
 

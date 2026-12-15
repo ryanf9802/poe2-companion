@@ -116,6 +116,18 @@ function factsOf(report: ItemReport): string[] {
   return facts;
 }
 
+/** The item's own DPS and defences, for the trade search's equipment filters (decision 0027). */
+function metricsOf(report: ItemReport): MarketCardData["metrics"] | undefined {
+  const w = report.weapon?.modeled;
+  const d = report.defence?.modeled;
+  const m: NonNullable<MarketCardData["metrics"]> = {};
+  if (w && w.totalDps > 0) Object.assign(m, { dps: Math.round(w.totalDps * 10) / 10, pdps: Math.round(w.physicalDps * 10) / 10, edps: Math.round(w.elementalDps * 10) / 10 });
+  if (d?.armour) m.ar = Math.round(d.armour);
+  if (d?.evasion) m.ev = Math.round(d.evasion);
+  if (d?.energyShield) m.es = Math.round(d.energyShield);
+  return Object.keys(m).length ? m : undefined;
+}
+
 const label = (item: ItemReport["item"]): string => item.name ?? item.baseType;
 
 /**
@@ -142,7 +154,8 @@ export function priceCheck(report: ItemReport): PriceCheck {
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
   if (item.mods.some((m) => m.unrevealed)) notes.push("A hidden (unrevealed) modifier isn't searched.");
 
-  const base = { type: "market" as const, name, gameVersion: report.gameVersion, notes, loosen: [] as string[], corrupted: !!item.corrupted };
+  const metrics = metricsOf(report);
+  const base = { type: "market" as const, name, gameVersion: report.gameVersion, notes, loosen: [] as string[], corrupted: !!item.corrupted, ...(metrics ? { metrics } : {}) };
   const facts = factsOf(report);
 
   if (item.rarity === "Unique") return uniqueCard(report, base, facts);
@@ -232,7 +245,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
   };
 }
 
-type CardBase = Pick<MarketCardData, "type" | "name" | "gameVersion" | "notes" | "loosen" | "corrupted">;
+type CardBase = Pick<MarketCardData, "type" | "name" | "gameVersion" | "notes" | "loosen" | "corrupted" | "metrics">;
 
 /** A unique is searched by name. Only a roll that is well up its range, with its range known, is worth a filter. */
 function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceCheck {

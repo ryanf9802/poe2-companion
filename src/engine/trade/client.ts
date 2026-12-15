@@ -37,6 +37,10 @@ export interface Listing {
   id: string;
   /** The asking price as the site gives it: an amount and a currency id such as "exalted". Absent when the listing has none. */
   price?: { amount: number; currency: string };
+  /** When it was listed (the site's timestamp), for the hand-run check. */
+  indexed?: string;
+  /** The site's own numbers for the item (dps, pdps, edps, ar, ev, es) and its explicit modifiers, for the hand-run check. Never the seller. */
+  details?: { numbers: Record<string, number>; mods: string[] };
 }
 
 export interface StatEntry {
@@ -78,6 +82,10 @@ export interface TradeClientOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Called with a line for every request made, for the log and the hand-run check. */
   onRequest?: (info: { method: string; url: string; status?: number; limits?: Record<string, string> }) => void;
+  /** Called with each search's query and the site's total, for the hand-run check. */
+  onSearch?: (query: unknown, total: number) => void;
+  /** Called with the fetched listings (no seller details are ever read), for the hand-run check. */
+  onListings?: (listings: Listing[]) => void;
 }
 
 export class TradeClient implements TradeApi {
@@ -117,6 +125,7 @@ export class TradeClient implements TradeApi {
       search: async (league, query) => {
         if (++searches > MAX_SEARCHES) throw new TradeError("limit", "A price check makes at most 3 searches.");
         const body = (await this.request("search", "POST", `${TRADE_BASE}/search/${REALM}/${encodeURIComponent(league)}`, query)) as { id?: string; total?: number; result?: string[] };
+        this.o.onSearch?.(query, Number(body.total ?? body.result?.length ?? 0));
         return { id: String(body.id ?? ""), total: Number(body.total ?? body.result?.length ?? 0), result: body.result ?? [] };
       },
       fetch: async (league, queryId, ids) => {
@@ -125,14 +134,22 @@ export class TradeClient implements TradeApi {
         if (!wanted.length) return [];
         void league;
         const url = `${TRADE_BASE}/fetch/${wanted.map(encodeURIComponent).join(",")}?query=${encodeURIComponent(queryId)}&realm=${REALM}`;
-        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { price?: { amount?: number; currency?: string } } } | null> };
-        return (body.result ?? [])
+        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; explicitMods?: string[] } } | null> };
+        const listings = (body.result ?? [])
           .filter((r): r is NonNullable<typeof r> => !!r)
           .map((r) => {
             const p = r.listing?.price;
             const price = p && typeof p.amount === "number" && p.amount > 0 && typeof p.currency === "string" ? { amount: p.amount, currency: p.currency } : undefined;
-            return { id: String(r.id ?? ""), ...(price ? { price } : {}) };
+            const numbers: Record<string, number> = {};
+            for (const k of ["dps", "pdps", "edps", "ar", "ev", "es"]) {
+              const v = r.item?.extended?.[k];
+              if (typeof v === "number") numbers[k] = v;
+            }
+            const mods = (r.item?.explicitMods ?? []).filter((m): m is string => typeof m === "string");
+            return { id: String(r.id ?? ""), ...(price ? { price } : {}), ...(r.listing?.indexed ? { indexed: r.listing.indexed } : {}), ...(Object.keys(numbers).length || mods.length ? { details: { numbers, mods } } : {}) };
           });
+        this.o.onListings?.(listings);
+        return listings;
       },
     };
   }

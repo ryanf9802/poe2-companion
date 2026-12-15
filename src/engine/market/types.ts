@@ -64,6 +64,8 @@ export interface MarketCardData {
   gameVersion: string;
   /** A price check (decision 0027): whether the item is corrupted, so the trade search can match it. */
   corrupted?: boolean;
+  /** A price check (decision 0027): the item's own damage per second and defences, as the trade site's filters take them. */
+  metrics?: { dps?: number; pdps?: number; edps?: number; ar?: number; ev?: number; es?: number };
   /** The card sits behind a "Show filters" control because the answer above it is a price. */
   collapsed?: boolean;
 }

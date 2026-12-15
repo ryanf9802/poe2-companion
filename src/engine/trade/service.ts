@@ -75,12 +75,12 @@ export class PriceService {
     const steps = planSearches(card, !!card.corrupted, stats);
     if (!Array.isArray(steps)) return { kind: "none", reason: steps.reason };
     const check = this.d.api.begin();
-    let best: { id: string; total: number; result: string[]; loosened: boolean } | undefined;
+    let best: { id: string; total: number; result: string[]; loosened: boolean; ignoredCorruption: boolean } | undefined;
     let searches = 0;
     for (const step of steps) {
       const r = await check.search(league, step.query);
       searches++;
-      if (!best || r.total > best.total) best = { ...r, loosened: step.loosened };
+      if (!best || r.total > best.total) best = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption };
       if (r.total >= ENOUGH) break;
     }
     if (!best || best.total === 0 || !best.result.length) return { kind: "none", reason: "no similar listings found", settled: true };
@@ -95,13 +95,13 @@ export class PriceService {
       const per = name ? rates.get(name) : undefined;
       return l.price && per !== undefined ? l.price.amount * per : undefined;
     });
-    const r = estimatePrice(prices);
+    const r = estimatePrice(prices, { total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
     const units: Units = {
       regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
       divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
     };
-    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...showEstimate(r.estimate, units, best.loosened) };
+    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...showEstimate(r.estimate, units) };
   }
 }
 
@@ -125,7 +125,7 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
   if (outcome.kind === "estimate") {
     const e = outcome.estimate;
     return [
-      `Estimate from ${e.used} similar listings on the trade site (${outcome.league}${outcome.loosened ? ", a looser search than the item's own filters" : ""}): ${outcome.headline}`,
+      `Estimate from ${e.used} similar listings on the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}${outcome.estimate.ignoredCorruption ? ", ignoring corruption" : ""}): ${outcome.headline}`,
       `${outcome.detail}${e.bait ? ` ${e.bait} suspiciously cheap listing${e.bait === 1 ? " was" : "s were"} ignored.` : ""}`,
       `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];

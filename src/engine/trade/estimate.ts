@@ -5,8 +5,12 @@
 export const MIN_LISTINGS = 3;
 /** Fewer usable listings than this, or a wide spread, makes it a rough guess. */
 export const SOLID_LISTINGS = 5;
-/** A listing under this share of the median is treated as bait or a mistake (price fixing) and ignored. */
+/** The cheapest listing is bait or a mistake (price fixing) only when it is isolated: under this share of the next one up. */
 export const BAIT_SHARE = 0.4;
+/** At most one listing in this many is dropped as bait: two or more cheap listings close together are the market. */
+export const BAIT_ONE_IN = 5;
+/** Prices this scattered (upper quartile over the suggestion) give no price at all. */
+export const SCATTERED = 10;
 /** The suggested price is this point of the sorted prices: the lower quartile, since asking prices run above what items sell for. */
 export const SUGGEST_AT = 0.25;
 /** The range runs from the cheapest kept listing to this point. */
@@ -29,6 +33,17 @@ export interface Estimate {
   /** Dropped as bait. */
   bait: number;
   confidence: "ok" | "low";
+  /** The site's count of similar listings, when it is known. */
+  total?: number;
+  /** The search was loosened (worse items included) or ignored corruption. */
+  loosened: boolean;
+  ignoredCorruption: boolean;
+}
+
+export interface EstimateContext {
+  total?: number;
+  loosened?: boolean;
+  ignoredCorruption?: boolean;
 }
 
 export type EstimateResult = { ok: true; estimate: Estimate } | { ok: false; reason: string };
@@ -49,20 +64,23 @@ export function roundPrice(x: number): number {
 }
 
 /** `prices`: one entry per fetched listing, in Exalted, or undefined when it had no price or no rate. */
-export function estimatePrice(prices: Array<number | undefined>): EstimateResult {
+export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateContext = {}): EstimateResult {
   const seen = prices.length;
   const priced = prices.filter((p): p is number => p !== undefined && Number.isFinite(p) && p > 0).sort((a, b) => a - b);
   const unpriced = seen - priced.length;
   if (priced.length < MIN_LISTINGS) {
     return { ok: false, reason: priced.length ? `only ${priced.length} similar listing${priced.length === 1 ? "" : "s"} with a price, too few to price from` : "no similar listings with a price" };
   }
-  const median = at(priced, 0.5);
-  const kept = priced.filter((p) => p >= median * BAIT_SHARE);
-  const bait = priced.length - kept.length;
+  // The searches ask for items at least as good as this one, cheapest first: the cheapest are the ceiling a buyer would pay.
+  // Only an isolated listing far below the next one up is dropped, and at most one in five.
+  let bait = 0;
+  while (bait < Math.floor(priced.length / BAIT_ONE_IN) && priced[bait]! < priced[bait + 1]! * BAIT_SHARE) bait++;
+  const kept = priced.slice(bait);
   if (kept.length < MIN_LISTINGS) return { ok: false, reason: `only ${kept.length} similar listing${kept.length === 1 ? "" : "s"} left once cheap bait was ignored, too few to price from` };
   const suggested = at(kept, SUGGEST_AT);
   const low = kept[0]!;
   const high = at(kept, RANGE_TOP);
+  if (high / suggested > SCATTERED) return { ok: false, reason: `the ${kept.length} listings are priced too far apart (${trim(low)} to ${trim(high)} Exalted) to price from` };
   const wide = high / suggested > WIDE_SPREAD;
   return {
     ok: true,
@@ -74,7 +92,10 @@ export function estimatePrice(prices: Array<number | undefined>): EstimateResult
       seen,
       unpriced,
       bait,
-      confidence: kept.length < SOLID_LISTINGS || wide ? "low" : "ok",
+      confidence: kept.length < SOLID_LISTINGS || wide || !!ctx.loosened || !!ctx.ignoredCorruption ? "low" : "ok",
+      ...(ctx.total !== undefined ? { total: ctx.total } : {}),
+      loosened: !!ctx.loosened,
+      ignoredCorruption: !!ctx.ignoredCorruption,
     },
   };
 }
@@ -109,7 +130,7 @@ function amount(exalted: number, u: Units): { n: number; unit: string; text: str
   return { n, unit: "Exalted", text: `${trim(n)} Exalted` };
 }
 
-export function showEstimate(e: Estimate, u: Units, loosened = false): Shown {
+export function showEstimate(e: Estimate, u: Units): Shown {
   const main = amount(e.price, u);
   const numbers = [trim(main.n)];
   let headline = `List it for about ${main.text}`;
@@ -127,6 +148,8 @@ export function showEstimate(e: Estimate, u: Units, loosened = false): Shown {
   const hi = fmt(e.high);
   numbers.push(lo, hi);
   const range = lo === hi ? `${lo} ${unit === "Regal Orb" ? "Regal Orbs" : unit}` : `${lo} to ${hi} ${unit === "Regal Orb" ? "Regal Orbs" : unit}`;
-  const detail = `${range} across ${e.used} similar listing${e.used === 1 ? "" : "s"}${loosened ? " (a looser match)" : ""}${e.confidence === "low" ? ", rough guess" : ""}.`;
+  const sample = e.total !== undefined && e.total > e.seen ? `from the cheapest ${e.seen} of ${e.total} similar listings` : `across ${e.used} similar listing${e.used === 1 ? "" : "s"}`;
+  const extra = [e.loosened ? "including some worse items" : "", e.ignoredCorruption ? "including uncorrupted ones" : "", e.confidence === "low" ? "rough guess" : ""].filter(Boolean);
+  const detail = `${range} ${sample}${extra.length ? `, ${extra.join(", ")}` : ""}.`;
   return { headline, detail, numbers };
 }

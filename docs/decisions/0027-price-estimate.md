@@ -36,19 +36,35 @@ The only source of listings is the trade site's search and fetch endpoints (`/ap
 
 ### The search
 
-From the filters `priceCheck()` already chose ([0026](0026-price-check.md)): the starting filters at their minimums, in the item's category, with the item's corrupted state, status "online", sorted by price ascending. If there are fewer than 5 results, it loosens in the order the card already gives (lower the last starting filter to the next tier down, then drop it if another starting filter remains), up to 3 searches. Uniques: by name plus the important rolls, then by name alone. A search with 5 or more results stops the loosening; with none good, the one with most results is used. The fetch takes the 10 cheapest of it. Normal and magic items say plainly there is nothing to compare ([0026](0026-price-check.md)). The player's own listing can't be excluded without logging in, so it isn't. A modifier whose text isn't in the site's stat list is left out of the search; if no starting filter can be matched there is no price.
+Each search asks for items **at least as good as this one**, in the item's category, non-unique for rares (`type_filters.rarity: nonunique`), with the item's corrupted state, one listing per seller (`trade_filters.collapse: true`), sorted by price ascending. So the cheapest results are the ceiling a buyer would pay for the item. At most three searches, in this order, stopping at the first with 5 or more results (else the one with the most results is used):
+
+1. **Instant buyout only** (`status: securable`; "online" would mean in person only).
+2. **Instant buyout or in person** (`available`), the same stats, only when there are too few.
+3. **A looser match**, `available`: weapons ask for 80% of the item's DPS instead of 90%; armour pieces for 70% of the main defence instead of 80%; other items lower the last starting filter to the next tier (or drop it if another remains). A minimum is lowered, never dropped. For a **corrupted** item this last search also ignores corruption, and the answer says "including uncorrupted ones".
+
+What is compared:
+
+- **Weapons:** DPS (`equipment_filters.dps`, or `pdps`/`edps` when that kind is at least 80% of the item's DPS), at 90% of the item's own, plus only the card's starting modifiers that DPS doesn't capture (skill levels, critical chance...), never physical or elemental damage, attack speed or added damage. Modelled DPS comes from our own calculator.
+- **Armour pieces:** the card's starting filters, plus each defence that is at least half of the item's best one (`ar`, `ev`, `es`) at 80% of the item's own.
+- **Jewellery, belts:** the card's starting filters.
+- **Uniques:** by name plus the important rolls, then by name alone.
+- Normal and magic items say plainly there is nothing to compare ([0026](0026-price-check.md)). The player's own listing can't be excluded without logging in, so it isn't. A modifier whose text isn't in the site's stat list is left out; if no starting filter can be matched and there is no DPS or defence, there is no price.
+
+Unverified: how the site normalises quality in its `dps`, `pdps` and `ar` figures (whether they include it), against our modelled numbers, so the 90% and 80% shares absorb that for now.
 
 ### The estimate (pure, `src/engine/trade/estimate.ts`)
 
-Every listing is converted to Exalted with the exchange rates of [0018](0018-currency-rates.md); a listing with no price, or in a currency with no rate, is ignored (and counted). Then:
+The fetch takes the 10 cheapest of the best search. Every listing is converted to Exalted with the exchange rates of [0018](0018-currency-rates.md); a listing with no price, or in a currency with no rate, is ignored (and counted). Then:
 
-1. **Resist price fixing.** Listings priced under 40% of the median are ignored as bait or mistakes, so a lone very cheap listing can't set the price. Why the median: it doesn't move with a single outlier, and 40% leaves real spread (a 2 to 5 range) untouched.
-2. **Take the lower quartile (25th percentile) of what remains** as the suggested price. Asking prices run above sale prices, and a player who wants to sell lists near the low end of the comparable listings, not at their average. The range shown is the cheapest kept listing to the 75th percentile (not the most expensive, which is often a hopeful outlier).
-3. **Round** to a sensible figure (0.1 under 1, 0.5 under 5, then 1, 5, 10, 100 as the price grows).
-4. **Fewer than 3 usable listings: no price**, with the reason. Never a made-up number.
-5. **Low confidence ("rough guess")** with fewer than 5 usable listings, or when the 75th percentile is more than 3 times the suggested price. A looser search is said too ("a looser match").
+1. **Isolated bait only.** The cheapest listing is dropped only when it is far below the next one up (under 40% of it), and at most one listing in five (none under 5 listings) is dropped this way. Two or more cheap listings close together are the market, and being under the median is never a reason. This replaces an earlier rule (anything under 40% of the median) that threw away real cheap listings on the first live check.
+2. **Suggest the low end of the cheapest ten**: the 25th percentile of what remains. The searches ask for items at least as good as this one, so the cheapest results are the ceiling a buyer would pay, and asking prices run above sale prices. The range is the cheapest kept listing to the 75th percentile.
+3. **Too scattered, no price.** If the 75th percentile is more than 10 times the suggestion (for example 5, 8, 200, 300, 600), the answer is "no price: priced too far apart" rather than a number in the middle of nowhere.
+4. **Round** to a sensible figure (0.1 under 1, 0.5 under 5, then 1, 5, 10, 100).
+5. **Fewer than 3 usable listings: no price**, with the reason. Never a made-up number.
+6. **Rough guess** with fewer than 5 usable listings, a spread above 3 times (75th percentile over the suggestion), a looser search (results then include worse items, and the line says so) or ignored corruption.
+7. **The site's total** is shown when larger than the sample: "from the cheapest 10 of 84 similar listings".
 
-This rule is our judgement, not measured against real sales; it is a starting point to tune after the first live checks.
+This rule is our judgement, not measured against real sales; tune it with more live checks.
 
 ### What the player sees
 
@@ -62,17 +78,14 @@ One bold line: "**List it for about 3 Exalted.**" Under 1 Exalted, Regal Orbs at
 
 Unit tests for the limiter, the client (User-Agent, no cookies, 3+1 request budget, 429, 403, off, stat cache on disk), the searches, the estimate and the service (cache, loosening). The hidden app test uses a fake trade client for: normal, cheap (Regal Orbs), expensive (Divine), no listings, rate limited and setting off, with no request leaving the test. Eval cases use recorded listings (`evals/trade/`), never live ones. `scripts/trade-try.ts` is a by-hand live check: it prints the requests, the rate-limit headers and the estimate.
 
-## Not verified live
+## Confirmed by the first live check, and still open
 
-The first live check has to confirm these (the endpoint shapes come from public tool code and PoB, not from GGG or from a request made by us):
+The maintainer's first live check (a corrupted level 45 rare two-hand sword) confirmed the endpoints, the `poe2` realm segment, the response shapes, the league name, the category ids, the stat ids and the rate-limit headers. The Ip rule for search was `5:10:60,15:60:300,30:300:1800,600:21600:3600` and for fetch `12:4:10,16:12:300,50:300:300,1000:21600:1800`, which the limiter follows from the headers rather than from these numbers. That check also showed the first estimate rule was unusable, hence the changes above. Still to confirm:
 
-- Search is `POST /api/trade2/search/poe2/<league>`, fetch is `GET /api/trade2/fetch/<ids>?query=<id>&realm=poe2`, and the stat list is `GET /api/trade2/data/stats`, with the response shapes used here (`id`, `result`, `total`; `listing.price.amount` and `.currency`; `result[].entries[].id/text/type`).
-- That the exchange's league name is the trade site's league name for PoE2.
-- Category ids (`armour.helmet` and so on), the `rarity`/`corrupted` option values, `status.option: "online"` and `sort: {price: "asc"}`.
-- The wording of the stat texts against ours (`+# to maximum Life`), and how local ("(Local)") and global stats are told apart.
-- The currency ids in listings (`exalted`, `divine`, `regal`, `chaos`...); any other id is left unpriced.
-- The rate-limit header names and the numbers for search and fetch.
-- That `sort price asc` on the fetched 10 gives a fair "lower part" when there are hundreds of results.
+- The filter ids and values added since (`equipment_filters` `dps`/`pdps`/`edps`/`ar`/`ev`/`es`, `status` `securable`/`available`, `trade_filters.collapse`, `rarity` `nonunique`) come from the site's own filter list (`/data/filters`, read once by the maintainer), not from a response to our queries.
+- Where a listing's DPS and defences are in the fetch response (`item.extended`), used by the hand-run check only.
+- How the site's DPS and defence figures treat quality, against ours.
+- Whether the 90%/80% shares find comparable items in practice, and whether the cheapest ten is a fair sample.
 
 ## Consequences
 

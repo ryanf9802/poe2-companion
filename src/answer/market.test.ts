@@ -107,7 +107,7 @@ describe("the price_check tool", () => {
   });
 
   it("with an estimate the model gets it as the only price it may state, and the card sits behind the price", async () => {
-    const est = { kind: "estimate" as const, estimate: { price: 3, low: 2, high: 6, used: 9, seen: 10, unpriced: 1, bait: 0, confidence: "ok" as const }, units: {}, league: "L", searches: 1, loosened: false, headline: "List it for about 3 Exalted.", detail: "2 to 6 Exalted across 9 similar listings.", numbers: ["3", "2", "6"] };
+    const est = { kind: "estimate" as const, estimate: { price: 3, low: 2, high: 6, used: 9, seen: 10, unpriced: 1, bait: 0, confidence: "ok" as const, loosened: false, ignoredCorruption: false }, units: {}, league: "L", searches: 1, loosened: false, headline: "List it for about 3 Exalted.", detail: "2 to 6 Exalted across 9 similar listings.", numbers: ["3", "2", "6"] };
     const b = { ...pb(PRICE_HELM), estimate: async () => est };
     const text = await runPriceCheck(b);
     expect(text).toContain("Estimate from 9 similar listings");

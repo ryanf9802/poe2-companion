@@ -80,12 +80,18 @@ export class StatIndex {
 }
 
 export interface SearchStep {
-  /** What this search is, for the log and the line under the price. */
+  /** What this search is, for the log and the hand-run check. */
   label: string;
   query: unknown;
-  /** True for every step after the first. */
+  /** The item's stats were relaxed (a lower DPS or defence minimum, a lowered or dropped modifier): results can include worse items. */
   loosened: boolean;
+  /** Corrupted items only: this search ignores corruption. */
+  ignoredCorruption: boolean;
+  /** Instant buyout only ("securable") or also in-person listings ("available"). */
+  status: Status;
 }
+
+export type Status = "securable" | "available";
 
 export interface PlanFailure {
   reason: string;
@@ -96,18 +102,65 @@ interface Filter {
   min: number;
 }
 
-function body(card: MarketCardData, filters: Filter[], category: string | undefined, corrupted: boolean): unknown {
+/** Share of the item's own DPS the first search asks for, and the looser one. Defences: see DEFENCE_SHARE. */
+export const DPS_SHARE = [0.9, 0.8];
+export const DEFENCE_SHARE = [0.8, 0.7];
+/** One kind of damage counts alone when it is at least this share of the item's DPS. */
+export const DOMINANT = 0.8;
+/** A defence counts when it is at least this share of the item's best defence. */
+const DEFENCE_COUNTS = 0.5;
+/** What DPS already captures: modifiers on damage and speed are not searched on top of it. */
+const CAPTURED_BY_DPS = /physical damage|attack speed|cast speed|elemental damage|fire damage|cold damage|lightning damage|adds # to #/i;
+
+type Equipment = Record<string, { min: number }>;
+
+/** The equipment filters for one level of looseness (0 = first search). Undefined when the item has no DPS or defence to compare. */
+function equipmentFor(card: MarketCardData, category: string | undefined, level: number): { filters: Equipment; label: string } | undefined {
+  const m = card.metrics;
+  if (!m || !category) return undefined;
+  if (category.startsWith("weapon.") && m.dps) {
+    const share = DPS_SHARE[Math.min(level, DPS_SHARE.length - 1)]!;
+    const key = (m.pdps ?? 0) >= m.dps * DOMINANT ? "pdps" : (m.edps ?? 0) >= m.dps * DOMINANT ? "edps" : "dps";
+    const own = key === "pdps" ? m.pdps! : key === "edps" ? m.edps! : m.dps;
+    return { filters: { [key]: { min: Math.floor(own * share) } }, label: `${key} at least ${Math.round(share * 100)}% of its own` };
+  }
+  if (category.startsWith("armour.") && !/quiver/.test(category)) {
+    const share = DEFENCE_SHARE[Math.min(level, DEFENCE_SHARE.length - 1)]!;
+    const own: Array<[string, number | undefined]> = [["ar", m.ar], ["ev", m.ev], ["es", m.es]];
+    const best = Math.max(...own.map(([, v]) => v ?? 0));
+    if (!best) return undefined;
+    const filters: Equipment = {};
+    for (const [k, v] of own) if (v && v >= best * DEFENCE_COUNTS) filters[k] = { min: Math.floor(v * share) };
+    return { filters, label: `its main defence at least ${Math.round(share * 100)}% of its own` };
+  }
+  return undefined;
+}
+
+interface Variant {
+  status: Status;
+  filters: Filter[];
+  equipment?: Equipment;
+  ignoreCorruption: boolean;
+}
+
+function body(card: MarketCardData, v: Variant, category: string | undefined, corrupted: boolean): unknown {
   const unique = !!card.searchName;
   const typeFilters: Record<string, unknown> = {};
   if (category && !unique) typeFilters.category = { option: category };
+  // A rare is compared with other non-unique items of its category.
+  if (!unique) typeFilters.rarity = { option: "nonunique" };
+  const misc: Record<string, unknown> = v.ignoreCorruption ? {} : { corrupted: { option: String(corrupted) } };
   return {
     query: {
-      status: { option: "online" },
+      status: { option: v.status },
       ...(unique ? { name: card.searchName } : {}),
-      stats: [{ type: "and", filters: filters.map((f) => ({ id: f.id, value: { min: f.min } })) }],
+      stats: [{ type: "and", filters: v.filters.map((f) => ({ id: f.id, value: { min: f.min } })) }],
       filters: {
         ...(Object.keys(typeFilters).length ? { type_filters: { filters: typeFilters } } : {}),
-        misc_filters: { filters: { corrupted: { option: String(corrupted) } } },
+        ...(v.equipment ? { equipment_filters: { filters: v.equipment } } : {}),
+        ...(Object.keys(misc).length ? { misc_filters: { filters: misc } } : {}),
+        // One seller can't fill the sample.
+        trade_filters: { filters: { collapse: { option: "true" } } },
       },
     },
     sort: { price: "asc" },
@@ -115,34 +168,64 @@ function body(card: MarketCardData, filters: Filter[], category: string | undefi
 }
 
 /**
- * The searches for a card, in the order the card already says to loosen: the starting filters at their minimums, then the
- * last starting filter lowered to the next tier down, then dropped (only if another starting filter remains).
- * Uniques: by name with the important rolls, then by name alone. The corrupted state always matches the item's.
+ * The searches for a card, at most three, each asking for items at least as good as this one:
+ * 1. instant buyout only ("securable"), the item's own stats;
+ * 2. instant buyout or in person ("available"), the same stats, when there are too few;
+ * 3. "available" with the stats relaxed: weapons ask for 80% of the DPS instead of 90%, armour 70% of the defence instead of 80%
+ *    (a minimum is lowered, never dropped); other items lower the last starting filter, or drop it if another remains.
+ *    For a corrupted item this last search also ignores corruption.
+ * A weapon is compared on DPS and only the modifiers DPS doesn't capture; armour on its main defence plus the card's filters.
+ * Uniques: by name with the important rolls, then by name alone.
  */
 export function planSearches(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
   const category = categoryFor(card.category);
   const unique = !!card.searchName;
   if (!unique && !category) return { reason: `the trade site's category for ${card.category} isn't known here` };
+  const hasEquipment = !unique && !!equipmentFor(card, category, 0);
   const musts: Array<{ row: MarketRow; id: string }> = [];
   let unmatched = 0;
   for (const row of card.rows) {
     if (row.need !== "must") continue;
+    if (hasEquipment && category!.startsWith("weapon.") && CAPTURED_BY_DPS.test(row.text)) continue;
     const id = stats.idFor(row.text, category ?? "");
     if (id) musts.push({ row, id });
     else unmatched++;
   }
-  if (!unique && !musts.length) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier stands out to compare on" };
-  const make = (list: Array<{ id: string; min: number }>, label: string, loosened: boolean): SearchStep => ({ label, query: body(card, list, category, corrupted), loosened });
-  const full = musts.map((m) => ({ id: m.id, min: m.row.min }));
-  const steps: SearchStep[] = [make(full, unique ? "by name and its best rolls" : "all starting filters", false)];
+  if (!unique && !hasEquipment && !musts.length) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier stands out to compare on" };
+
+  const full: Filter[] = musts.map((m) => ({ id: m.id, min: m.row.min }));
+  // The looser stats: for items with DPS or defence the minimum drops; others lower the last filter or drop it.
+  let looserFilters = full;
+  const looserEquipment = hasEquipment ? equipmentFor(card, category, 1) : undefined;
+  let looserLabel = looserEquipment?.label ?? "";
   if (unique) {
-    if (full.length) steps.push(make([], "by name alone", true));
-    return steps;
+    looserFilters = [];
+    looserLabel = "by name alone";
+  } else if (!hasEquipment && musts.length) {
+    const last = musts[musts.length - 1]!;
+    if (last.row.lowerMin !== undefined && last.row.lowerMin < last.row.min) {
+      looserFilters = full.map((f) => (f.id === last.id ? { ...f, min: last.row.lowerMin! } : f));
+      looserLabel = `${last.row.text} lowered to the next tier`;
+    } else if (musts.length > 1) {
+      looserFilters = full.slice(0, -1);
+      looserLabel = `without ${last.row.text}`;
+    }
   }
-  const last = musts[musts.length - 1]!;
-  if (last.row.lowerMin !== undefined && last.row.lowerMin < last.row.min) {
-    steps.push(make(full.map((f) => (f.id === last.id ? { ...f, min: last.row.lowerMin! } : f)), `${last.row.text} lowered to the next tier`, true));
-  }
-  if (musts.length > 1) steps.push(make(full.slice(0, -1), `without ${last.row.text}`, true));
+  const looser = looserLabel !== "" && (hasEquipment || unique || looserFilters !== full);
+  const first = hasEquipment ? equipmentFor(card, category, 0) : undefined;
+  const make = (status: Status, loose: boolean, ignoreCorruption: boolean, label: string): SearchStep => {
+    const v: Variant = {
+      status,
+      filters: loose ? looserFilters : full,
+      ...(loose ? (looserEquipment ? { equipment: looserEquipment.filters } : {}) : first ? { equipment: first.filters } : {}),
+      ignoreCorruption,
+    };
+    return { label, query: body(card, v, category, corrupted), loosened: loose, ignoredCorruption: ignoreCorruption, status };
+  };
+  const what = unique ? "by name and its best rolls" : first ? first.label : "the starting filters";
+  const steps: SearchStep[] = [make("securable", false, false, `instant buyout, ${what}`), make("available", false, false, `buyout or in person, ${what}`)];
+  const ignore = corrupted;
+  if (looser) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));
+  else if (ignore) steps.push(make("available", false, true, "buyout or in person, corruption ignored"));
   return steps;
 }
