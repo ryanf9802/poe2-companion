@@ -614,7 +614,7 @@ function render(next: PanelState, focused = false): void {
     content.className = "";
     // No item is the usual case: the panel is just the question box.
     content.innerHTML = next.kind === "error" ? `<div class="empty">${esc(next.message)}</div>` : "";
-    suggestions = resuming ? [] : ["How does armour work against big hits?", "What should I prioritise on gear at my level?"];
+    suggestions = [];
   }
   renderFooter(focused);
 }
