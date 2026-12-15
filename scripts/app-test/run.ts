@@ -474,6 +474,9 @@ async function tradeChecks(): Promise<void> {
   l = await scenario("expensive", "price-estimate-expensive");
   check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
 
+  l = await scenario("glut", "price-estimate-glut");
+  check("a pile of old listings at the floor says it may not sell", /Worth 1 Exalted at most, and it may not sell\./.test(l.text) && /1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day\./.test(l.text) && !/List it for/.test(l.text), l.text.slice(0, 300));
+
   l = await scenario("none", "price-estimate-none");
   check("with no listings it says why and shows the filters straight away", /No price: no similar listings found/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/Show filters/.test(l.text), l.text.slice(0, 400));
 
@@ -665,7 +668,7 @@ async function leftOffChecks(): Promise<void> {
   await click("#qSettings");
   await sleep(300);
   await click("#back");
-  l = await until((x) => /and again/.test(x.text) && /Point number 500/.test(x.text.slice(x.text.indexOf("and again"))));
+  l = await until((x) => /and again/.test(x.text) && /Point number 500/.test(x.text.slice(x.text.indexOf("and again"))), 40_000);
   check("an answer that arrives while Settings is up is there when the box returns", /and again/.test(l.text) && /Point number 500/.test(l.text.slice(l.text.indexOf("and again"))), l.text.slice(-200));
   check("and the conversation has all its questions", /Thread · 3 questions/.test(l.text), l.text.slice(0, 200));
 
@@ -1513,7 +1516,8 @@ async function main(): Promise<void> {
   check("scrolled up, a hint says there is more below", l.moreHint, l);
   await shot("answer-very-long");
   await askScripted("and now something short", "**OK.**");
-  l = await look();
+  // The window resizes after the answer lands: wait for it rather than a fixed delay (a loaded machine is slower).
+  l = await until((x) => x.bounds.height < limit - 300 && /OK\./.test(x.text), 30_000);
   check("the window shrinks again after a short answer", l.bounds.height < limit - 300 && l.bounds.height > 150, { h: l.bounds.height, limit });
   await click("#newThread");
   await sleep(300);

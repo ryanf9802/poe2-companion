@@ -98,7 +98,13 @@ export class PriceService {
       if (!l.price || per === undefined) return undefined;
       return held ? (l.price.amount * per * held) / (l.stackSize ?? 1) : l.price.amount * per;
     });
-    const r = estimatePrice(prices, { total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
+    // Ages in hours, from the listing time only: nothing about the seller is read or kept.
+    const at = this.now();
+    const ages = listings.map((l) => {
+      const t = l.indexed ? Date.parse(l.indexed) : NaN;
+      return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
+    });
+    const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
     const units: Units = {
       regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
@@ -133,7 +139,7 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
     return [
       `Estimate from ${e.used} similar listings on the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}${outcome.estimate.ignoredCorruption ? ", ignoring corruption" : ""}): ${outcome.headline}`,
       `${outcome.detail}${e.bait ? ` ${e.bait} suspiciously cheap listing${e.bait === 1 ? " was" : "s were"} ignored.` : ""}`,
-      `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
+      `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];
   }
   if (outcome.kind === "none") return [`No price: ${outcome.reason}. Say that there is no price and why, in one short line; never state or guess one.`];
@@ -145,7 +151,7 @@ export function estimateInResult(output: string): { headline: string; numbers: s
   const lines = output.split("\n");
   const i = lines.findIndex((l) => l.startsWith("Estimate from "));
   if (i < 0) return undefined;
-  const headline = /: (List it for .*)$/.exec(lines[i]!)?.[1] ?? "";
+  const headline = /: ((?:List it for|Worth) .*)$/.exec(lines[i]!)?.[1] ?? "";
   const text = `${headline} ${lines[i + 1] ?? ""}`.replace(/\b\d+ (?:similar )?listings?\b/g, "");
   return { headline, numbers: [...text.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]) };
 }
