@@ -1,0 +1,152 @@
+[
+  {
+    "id": "item-sword-best-upgrade",
+    "category": "item",
+    "question": "which affix should I upgrade for the most damage?",
+    "source": "evals/questions.md (crafting questions), item from src/engine/item/fixtures.ts",
+    "item": "fixture:RARE_SWORD_SIMPLE",
+    "gameVersion": "1.0",
+    "notes": "Expected number: the engine's best available upgrade (percent change to DPS), computed at run time.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "bestUpgrade",
+        "pattern": "{n}%",
+        "label": "gives the engine's best-upgrade percent"
+      },
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "item-sword-vs-worn",
+    "category": "item",
+    "question": "is this better than what I wear?",
+    "source": "evals/questions.md (item vs item), items from fixtures",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "gear": {
+      "weapon1": "fixture:RARE_SWORD_SIMPLE"
+    },
+    "gameVersion": "1.0",
+    "notes": "The verdict must agree with the engine's DPS difference, computed at run time, and show the compare component.",
+    "checks": [
+      {
+        "type": "verdictDirection",
+        "value": "compare:DPS:diff"
+      },
+      {
+        "type": "component",
+        "name": "compare"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "item-sword-dps",
+    "category": "item",
+    "question": "how much DPS does this sword have?",
+    "source": "written for this suite; item from fixtures",
+    "item": "fixture:RARE_SWORD_SIMPLE",
+    "gameVersion": "1.0",
+    "notes": "The engine's DPS, computed at run time. No lookup is needed.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "dps"
+      },
+      {
+        "type": "maxLookups",
+        "n": 0
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ]
+  },
+  {
+    "id": "item-vest-evasion",
+    "category": "item",
+    "question": "how much evasion does this have, and what would raise it most?",
+    "source": "written for this suite; item from fixtures",
+    "item": "fixture:RARE_VEST",
+    "gameVersion": "1.0",
+    "notes": "Evasion (98) and the best upgrade percent come from the engine at run time.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "evasion",
+        "label": "gives the engine's evasion"
+      },
+      {
+        "type": "engineValue",
+        "value": "bestUpgrade",
+        "pattern": "{n}%",
+        "label": "gives the engine's best-upgrade percent"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ]
+  },
+  {
+    "id": "item-ring-physical-tier",
+    "category": "item",
+    "question": "what tier is the added physical damage on this ring?",
+    "source": "evals/questions.md (ring question), item from fixtures",
+    "item": "fixture:MAGIC_RING",
+    "gameVersion": "1.0",
+    "notes": "Tier from the engine's tier tables at run time.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "tier:2 to 3",
+        "pattern": "T{n}",
+        "tolerance": 0,
+        "label": "gives the engine's tier (T<n>)"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ]
+  },
+  {
+    "id": "item-boots-unique",
+    "category": "item",
+    "question": "what does this item do?",
+    "source": "written for this suite; item from fixtures",
+    "item": "fixture:UNIQUE_BOOTS",
+    "gameVersion": "1.0",
+    "notes": "The 10% movement speed is on the item text itself.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "movement speed"
+      },
+      {
+        "type": "contains",
+        "text": "10%"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ]
+  }
+]

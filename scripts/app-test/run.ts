@@ -4,7 +4,7 @@
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
@@ -35,7 +35,7 @@ writeFileSync(
 );
 
 const env: NodeJS.ProcessEnv = { ...process.env, POE2C_APP_TEST: "1", POE2C_USER_DATA: userData, POE2_CLIENT_LOG: path.join(out, "Client.txt") };
-for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]) delete env[key];
+for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"]) delete env[key];
 
 let app: ChildProcess;
 let output = "";
@@ -502,6 +502,24 @@ async function main(): Promise<void> {
   check("and after another restart", /Morbid Saw/.test((await look()).text));
 
   await iconChecks({ send, sleep, check, look, press, click, out, restart: async () => { await stop(); await start(); } });
+
+  console.log("\nEval runner (Electron entry, fake model)");
+  // Runs in its own throwaway profile. It must start, answer from the scripted model, write a report, open no window and leave no app files behind.
+  const evalData = path.join(out, "eval-userdata");
+  const evalOut = path.join(out, "eval-report");
+  mkdirSync(evalData, { recursive: true });
+  const evalRun = await new Promise<{ code: number | null; text: string }>((resolve) => {
+    const child = spawn(electron, [path.join(root, "out", "eval-electron.cjs"), "--fake", "--cases", "data-war-banner-spirit,meta-best-class", "--out", evalOut], { env: { ...env, POE2C_USER_DATA: evalData, POE2C_ROOT: root }, stdio: ["ignore", "pipe", "pipe"] });
+    let text = "";
+    child.stdout.on("data", (d: Buffer) => (text += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (text += d.toString()));
+    const timer = setTimeout(() => child.kill(), 60_000);
+    child.on("exit", (code) => (clearTimeout(timer), resolve({ code, text })));
+  });
+  check("the eval entry runs and exits cleanly", evalRun.code === 0, evalRun.text.slice(-300));
+  check("it writes a report", existsSync(path.join(evalOut, "report.md")) && existsSync(path.join(evalOut, "report.json")));
+  const left = readdirSync(evalData).filter((f) => /^(settings|history|profile|costs|anthropic-key|openai-key)|logs/.test(f));
+  check("it writes no app settings, history, profile, cost, key or log files", left.length === 0, left);
 
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));

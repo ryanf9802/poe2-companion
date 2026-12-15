@@ -1,0 +1,78 @@
+import type { SlotId } from "../engine/profile";
+
+export const CATEGORIES = ["item", "mechanics", "build", "currency", "data", "meta"] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** Every check can say why it isn't trustworthy yet. A check with `unverified` runs and is shown, but doesn't count in the score. */
+interface Base {
+  /** Shown in the report instead of the generated description. */
+  label?: string;
+  unverified?: string;
+}
+
+export type CheckSpec = Base &
+  (
+    | { type: "contains"; text?: string; any?: string[]; all?: string[] }
+    | { type: "notContains"; any: string[] }
+    | { type: "matches"; pattern: string; flags?: string }
+    | { type: "notMatches"; pattern: string; flags?: string }
+    /** The first line (the verdict) starts with one of these words, ignoring bold and punctuation. */
+    | { type: "verdict"; startsWith: string[] }
+    | { type: "boldVerdict" }
+    /** Some number in the answer is in the range. */
+    | { type: "numberInRange"; min: number; max: number }
+    /** A number matching a value the engine computes at run time ("dps", "bestUpgrade", "compare:DPS:pct", "tier:Physical", "rate:Divine Orb:Exalted Orb"). */
+    | { type: "engineValue"; value: string; tolerance?: number; abs?: boolean; pattern?: string }
+    /** The answer contains a text the engine gives at run time ("wikiVersion", "gameVersion"). */
+    | { type: "engineText"; value: string }
+    /** The verdict agrees with the sign of an engine number ("compare:DPS:diff"): better or worse. */
+    | { type: "verdictDirection"; value: string }
+    | { type: "toolUsed"; any: string[] }
+    | { type: "toolNotUsed"; any: string[] }
+    | { type: "maxLookups"; n: number }
+    | { type: "component"; name: "item" | "compare" }
+    | { type: "noComponent" }
+    | { type: "maxWords"; n: number }
+    /** The sources line names at least one of these pages (or tables, "Data: areas"). */
+    | { type: "sourceNamed"; any: string[] }
+    /** Every source named was read: in the first search, a lookup's input or output, or the data used. */
+    | { type: "noInventedSources" }
+    /** Graded by a model against a short rubric. Reported apart from code checks. */
+    | { type: "judge"; rubric: string }
+  );
+
+export type CheckType = CheckSpec["type"];
+
+export interface EvalCase {
+  id: string;
+  category: Category;
+  question: string;
+  /** Where the question comes from. */
+  source: string;
+  /** Item text in the game's copy format, or "fixture:NAME" for a sample from src/engine/item/fixtures.ts. */
+  item?: string;
+  /** Saved gear by slot, same formats. */
+  gear?: Partial<Record<SlotId, string>>;
+  /** The player's one-line build. */
+  build?: string;
+  /** The character the game log gave. */
+  character?: { name: string; className: string; ascendancy?: string; level: number };
+  /** The game data version the case was written for (a prefix, like "1.0"). Cases for another version are skipped. */
+  gameVersion: string;
+  checks: CheckSpec[];
+  /** Why the case is here, and where its expected facts come from. */
+  notes?: string;
+}
+
+export interface CheckOutcome {
+  label: string;
+  /** null: not run (a judge check without a judge). */
+  ok: boolean | null;
+  detail?: string;
+  /** Counts in the pass rate. False for unverified checks, judge checks and checks that didn't run. */
+  scored: boolean;
+  kind: "code" | "judge";
+  /** About how the answer is written (its length), not whether it is right. Never scored; reported as "kept short". */
+  style?: boolean;
+  unverified?: string;
+}

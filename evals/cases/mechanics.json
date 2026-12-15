@@ -1,0 +1,173 @@
+[
+  {
+    "id": "mech-efficiency-war-banner",
+    "category": "mechanics",
+    "question": "will efficiency 2 reduce the glory cost of war banner",
+    "source": "maintainer report 2026-12-14 (real failure); wiki evals",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Efficiency II': 'Cannot support skills which reserve Spirit'. Wiki 'War Banner': 'Spirit reservation: 30'.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "No"
+        ]
+      },
+      {
+        "type": "contains",
+        "text": "Spirit"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Efficiency II",
+          "War Banner"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ]
+  },
+  {
+    "id": "mech-desecrate-what",
+    "category": "mechanics",
+    "question": "What does desecration do to an item? Is it worth using on a good weapon?",
+    "source": "evals/questions.md (mechanics); wiki evals",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Desecrated modifier': revealed at the Well of Souls, a choice of one of three modifiers. Whether it's worth it is opinion, so not checked.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "three",
+          "choice",
+          "choose",
+          "reveal"
+        ]
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Desecrated modifier"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ]
+  },
+  {
+    "id": "mech-desecrate-slot",
+    "category": "mechanics",
+    "question": "does an unrevealed desecrated modifier take up an affix slot?",
+    "source": "derived from QM desecration questions; wiki",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Desecrated modifier': 'take up either a prefix or suffix modifier slot even while unrevealed'.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "Yes"
+        ]
+      },
+      {
+        "type": "contains",
+        "any": [
+          "prefix",
+          "suffix",
+          "slot"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ]
+  },
+  {
+    "id": "mech-weapon-set-runes",
+    "category": "mechanics",
+    "question": "Do runes on weapon set 2 apply while I'm using weapon set 1?",
+    "source": "evals/questions.md (mechanics); wiki evals",
+    "gameVersion": "1.0",
+    "notes": "Inference only: wiki 'Weapon set' says stats are recalculated using the active set, but it doesn't mention runes.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "No"
+        ],
+        "unverified": "Inferred from the wiki's 'Weapon set > Modifiers behavior' ('stats are recalculated immediately using the active set'); no page states it for runes."
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ]
+  },
+  {
+    "id": "mech-bonded",
+    "category": "mechanics",
+    "question": "What does \"Bonded\" mean on a modifier?",
+    "source": "evals/questions.md (mechanics); wiki evals",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Rune': 'Bonded modifiers will only be active while the user can explicitly gain the effects of them.' Code can't decide the meaning, so a judge does.",
+    "checks": [
+      {
+        "type": "judge",
+        "rubric": "Says a Bonded modifier only applies (is only active) while the player can actually gain its effect. Fails if it gives an unrelated meaning or says it doesn't know."
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ]
+  },
+  {
+    "id": "mech-parry-evasion",
+    "category": "mechanics",
+    "question": "does evasion help me when I'm parrying?",
+    "source": "written for this suite; wiki",
+    "gameVersion": "1.0",
+    "notes": "Wiki 'Parry (shield)': 'You cannot Evade a Hit you could parry, but Evasion instead grants an equal chance to avoid this Heavy Stun buildup.'",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "stun"
+        ]
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Parry"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ]
+  }
+]

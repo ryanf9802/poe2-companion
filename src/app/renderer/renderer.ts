@@ -13,7 +13,7 @@ import {
 } from "../history";
 import type { ProfilePanelInfo, RecordingInfo } from "../profile";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
-import type { AnswerEvent, Chip, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import type { AnswerEvent, Chip, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
   interface Window {
@@ -28,7 +28,8 @@ const compat = $<HTMLElement>("compat");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true };
+let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, model: "" };
+let models: ModelChoice[] = [];
 let build = "";
 let gear: PanelState["gear"] = { saved: 0, slots: 0 };
 let recordingActive = false;
@@ -347,6 +348,11 @@ function openSettingsView(): void {
   renderSettings();
 }
 
+/** The provider of the model chosen in Settings. */
+function modelProvider(): ModelChoice["provider"] {
+  return models.find((m) => m.id === settings.model)?.provider ?? "anthropic";
+}
+
 function renderSettings(message = ""): void {
   histView = undefined;
   view = "settings";
@@ -368,14 +374,26 @@ function renderSettings(message = ""): void {
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
     <h2>AI answers (optional)</h2>
+    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></div>` : ""}
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
-      : `<div class="hint" style="margin-bottom:6px">Paste an Anthropic API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
-         <div class="row"><input type="password" id="apiKey" placeholder="sk-ant-…" /><button class="btn" id="saveKey">Save</button></div>`}
+      : `<div class="hint" style="margin-bottom:6px">Paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
+         <div class="row"><input type="password" id="apiKey" placeholder="${modelProvider() === "openai" ? "sk-…" : "sk-ant-…"}" /><button class="btn" id="saveKey">Save</button></div>`}
+    <div class="hint" id="costLine" style="margin-top:6px"></div>
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
     <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
   </div>`;
 
+  void window.panel.costSummary().then((line) => {
+    const el = document.getElementById("costLine");
+    if (el) el.textContent = line;
+  });
+  document.getElementById("model")?.addEventListener("change", async (e) => {
+    const res = await window.panel.saveSettings({ model: (e.target as HTMLSelectElement).value });
+    settings = res.settings;
+    aiReady = res.aiReady;
+    renderSettings();
+  });
   const keyEl = $("key");
   $("record").onclick = () => {
     keyEl.textContent = "Press keys…";
@@ -423,12 +441,12 @@ function renderSettings(message = ""): void {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
     if (!value) return;
     $("msg").textContent = "Checking key…";
-    const res = await window.panel.setKey(value);
+    const res = await window.panel.setKey(value, modelProvider());
     if (res.ok) aiReady = true;
     renderSettings(res.ok ? "AI answers are on." : `That key didn't work: ${res.message ?? "unknown error"}`);
   });
   document.getElementById("removeKey")?.addEventListener("click", async () => {
-    await window.panel.clearKey();
+    await window.panel.clearKey(modelProvider());
     aiReady = false;
     renderSettings("Key removed.");
   });
@@ -617,7 +635,7 @@ function renderHistoryDetail(t: Thread): void {
     histFrom = undefined;
     chip = { name: resumedItem, rarity: "" };
     notice = "";
-    render({ kind: "ask", aiReady, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined });
+    render({ kind: "ask", aiReady, models, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined });
   });
 }
 // ---------- wiring ----------
@@ -629,6 +647,7 @@ function render(next: PanelState): void {
   build = next.build;
   gear = next.gear;
   aiReady = next.aiReady;
+  models = next.models;
   wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
   compat.hidden = !next.compatNotice;

@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { DEFAULT_MODEL_ID } from "../answer/models";
 
 export interface Settings {
   /**
@@ -14,12 +15,17 @@ export interface Settings {
   showCompanionIcon: boolean;
   /** Where the icon was left, relative to a display's work area (see companionIconLogic). Unset means the default spot. */
   companionIconPos?: { display: number; fx: number; fy: number };
+  /** The model that answers: an id from src/answer/models.json. */
+  model: string;
+  /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */
+  openaiBaseUrl?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   hotkey: "`",
   showDetails: false,
   showCompanionIcon: true,
+  model: DEFAULT_MODEL_ID,
 };
 
 const file = (): string => path.join(app.getPath("userData"), "settings.json");

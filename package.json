@@ -20,7 +20,10 @@
     "build:app": "node scripts/build-app.mjs",
     "start": "npm run build:app && electron .",
     "demo": "npm run build:app && electron . --demo",
-    "test:app": "npm run build:app && tsx scripts/app-test/run.ts",
+    "test:app": "npm run build:app && node scripts/build-eval.mjs && tsx scripts/app-test/run.ts",
+    "eval": "tsx scripts/eval.ts",
+    "eval:app": "node scripts/build-eval.mjs && electron out/eval-electron.cjs",
+    "costs": "tsx scripts/costs.ts",
     "dist": "npm run build:app && electron-builder --win --publish never",
     "dist:dir": "npm run build:app && electron-builder --win --dir --publish never"
   },
@@ -41,6 +44,7 @@
     "@anthropic-ai/sdk": "^1.21.0",
     "electron-updater": "^6.8.11",
     "koffi": "^3.5.0",
+    "openai": "^7.74.1",
     "uiohook-napi": "^1.5.5"
   }
 }

@@ -2,17 +2,22 @@ import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shel
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
-import { compareFacts, compareItems, itemCard, resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
-import { findMarkers } from "../engine/markers";
+import { comparisonFacts as comparisonFactsFor, gearSlotIds, itemTerms, makeRefLookup, wornComparisons as wornComparisonsFor } from "../answer/context";
+import { finishAnswer } from "../answer/pipeline";
+import { listModels } from "../answer/models";
+import { summarizeRecent, formatCostLine } from "../answer/cost";
+import { readCosts } from "../answer/costLog";
+import { compareItems, itemCard, type ComponentData, type RefLookup } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { parseItem } from "../engine/item/parse";
+import { isProvider } from "../answer/models";
 import { summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { EXCHANGE_DOCS } from "../engine/exchange";
-import { splitSources } from "../engine/wiki/lookup";
-import { ask, aiConfigured, buildMessages, clearApiKey, loadStoredKey, setApiKey } from "./ai";
+import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
+import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
 import { contextTurns } from "./history";
@@ -39,7 +44,7 @@ import {
   whoLabel,
   type RecordingInfo,
 } from "./profile";
-import { equippedFor, profileSummary, type GearEntry, SLOT_LABELS, SLOTS, type SlotId } from "../engine/profile";
+import { profileSummary, type GearEntry, SLOT_LABELS, type SlotId } from "../engine/profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { scriptedAnswer, startTestControl, testAiOn, testPlatform } from "./testPlatform";
@@ -300,7 +305,7 @@ function sendState(state: { kind: string } & Record<string, unknown>): void {
   if (summaryTimer) clearTimeout(summaryTimer);
   summaryTimer = undefined;
   log("state", { kind: state.kind, ...(state.kind === "recording" ? { recording: summarizeRecording(state.info as RecordingInfo) } : {}), ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), gear: { saved: gearCount(), slots: SLOT_COUNT, who: whoLabel() }, compatNotice: compatReport().notice });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -560,9 +565,7 @@ ipcMain.on("draft", (_e, typed: boolean) => {
 });
 /** Comparisons of the item in the box with what the player saved in its slot(s); the same item is skipped. */
 function wornComparisons(): Array<{ slot: SlotId; entry: GearEntry }> {
-  const profile = getProfile();
-  if (!profile || !currentReport || !currentItemText) return [];
-  return equippedFor(profile, currentReport.item.itemClass).filter((e) => e.entry.raw !== currentItemText);
+  return wornComparisonsFor(getProfile(), currentReport, currentItemText);
 }
 
 ipcMain.handle("peek", () => {
@@ -576,28 +579,11 @@ ipcMain.handle("peek", () => {
 });
 
 /** Reports for the refs a component may name: "hovered" or a gear slot id. */
-const refLookup: RefLookup = (ref) => {
-  if (ref === "hovered") return currentReport && { report: currentReport, label: "This" };
-  const slot = SLOTS.find((s) => s === ref);
-  const entry = slot && getProfile()?.gear[slot];
-  return entry && index && slot ? { report: analyzeItem(entry.item, index), label: SLOT_LABELS[slot] } : undefined;
-};
+const refLookup: RefLookup = (ref) => makeRefLookup({ report: currentReport, profile: getProfile(), index })(ref);
 
 /** The engine's comparison text for the model, so its verdict matches the component the player sees. */
 function comparisonFacts(): string | undefined {
-  if (!currentReport || !index) return undefined;
-  const parts = wornComparisons().slice(0, 2).map(({ slot, entry }) => compareFacts(compareItems(currentReport!, analyzeItem(entry.item, index!), { a: "This", b: "Worn", slot: SLOT_LABELS[slot] })));
-  return parts.length ? parts.join("\n\n") : undefined;
-}
-
-/** Data for each component marker in a finished answer. Anything unknown or unresolvable is dropped and logged. */
-function resolveComponents(answer: string): Record<string, ComponentData> {
-  const out: Record<string, ComponentData> = {};
-  for (const m of findMarkers(answer)) {
-    const data = resolveMarker(m.name, m.args, refLookup, (why) => log("componentDropped", { marker: m.key, why }));
-    if (data) out[m.key] = data;
-  }
-  return out;
+  return comparisonFactsFor(getProfile(), currentReport, currentItemText, index);
 }
 
 ipcMain.on("focus", () => {
@@ -642,26 +628,30 @@ ipcMain.on("openLink", (_e, url: string) => {
   if (/^https:\/\/www\.poe2wiki\.net\/wiki\//.test(url) || url === EXCHANGE_DOCS) void shell.openExternal(url);
 });
 ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
-ipcMain.handle("setKey", async (_e, key: string) => {
+ipcMain.handle("setKey", async (_e, key: string, provider?: string) => {
   try {
-    await setApiKey(key);
+    const id = provider && isProvider(provider) ? provider : currentModel().provider;
+    await setApiKey(id, key, getSettings().openaiBaseUrl);
     return { ok: true };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
 });
-ipcMain.handle("clearKey", async () => {
-  await clearApiKey();
+ipcMain.handle("clearKey", async (_e, provider?: string) => {
+  await clearApiKey(provider && isProvider(provider) ? provider : currentModel().provider);
   return { ok: true };
 });
 ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
   log("saveSettings", { keys: Object.keys(patch) });
   if (patch.hotkey !== undefined && patch.hotkey !== registeredHotkey) {
     const result = applyHotkey(patch.hotkey);
-    if (!result.ok) return { ok: false, message: result.message, settings: getSettings() };
+    if (!result.ok) return { ok: false, message: result.message, settings: getSettings(), aiReady: aiOn() };
   }
-  return { ok: true, settings: await saveSettings(patch) };
+  const settings = await saveSettings(patch);
+  return { ok: true, settings, aiReady: aiOn() };
 });
+// The quiet cost line in Settings: what answers cost today and over the last 30 days.
+ipcMain.handle("costSummary", async () => formatCostLine(summarizeRecent(await readCosts(costFile()))));
 // While recording a new hotkey in settings, the current one must not fire.
 ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 /** The player's character and recorded gear, so answers fit their build. */
@@ -689,15 +679,9 @@ ipcMain.on("ask", async (event, question: string) => {
   log("ask", { question: question.slice(0, 120), thread: threadId, item: currentItemName });
   try {
     // The item's name and base type are weaker search hints beside the question itself.
-    let itemTerms: string[] = [];
-    try {
-      const item = currentItemText ? parseItem(currentItemText) : undefined;
-      itemTerms = [item?.name, item?.baseType].filter((t): t is string => !!t);
-    } catch {
-      /* not a parseable item: search on the question alone */
-    }
-    if (!itemTerms.length && currentItemName) itemTerms = [currentItemName];
-    const wiki = wikiContextFor(question, itemTerms);
+    let terms = itemTerms(currentItemText);
+    if (!terms.length && currentItemName) terms = [currentItemName];
+    const wiki = wikiContextFor(question, terms);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [] });
     if (!aiOn()) {
       if (wiki) send({ type: "sources", sources: wiki.sources, attribution: wiki.attribution });
@@ -713,16 +697,19 @@ ipcMain.on("ask", async (event, question: string) => {
       wiki: wiki?.text,
       character: characterSummary(),
       comparison: comparisonFacts(),
-      slotIds: SLOTS.filter((s) => getProfile()?.gear[s]),
+      slotIds: gearSlotIds(getProfile()),
       compatNote: compatPromptNote(),
       onText: (delta: string) => send({ type: "delta", text: delta }),
       onLookup: (label: string) => send({ type: "lookup", text: label }),
+      refLookup,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
-    const raw = platform.simulated && testAiOn() ? await scriptedAnswer(buildMessages(options), options.onText) : await ask(options);
-    // The model names the pages it used on a last line; show them as links instead.
-    const { text: answer, sources } = splitSources(raw);
-    const components = resolveComponents(answer);
+    // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
+    const finished =
+      platform.simulated && testAiOn()
+        ? finishAnswer(await scriptedAnswer(buildMessages(options), options.onText), refLookup, (marker, why) => log("componentDropped", { marker, why }))
+        : await ask(options);
+    const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url !== EXCHANGE_DOCS) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
@@ -784,7 +771,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  await Promise.all([loadStoredKey(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex()]);
+  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex()]);
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
