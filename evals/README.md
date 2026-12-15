@@ -4,11 +4,12 @@ Real and hand-written questions with checks, run through the same answer pipelin
 
 ## Cases
 
-`cases/*.json`: arrays of cases. A case has a question, optional hovered `item`, saved `gear`, a `build`, a `character`, earlier turns in `history`, the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
+`cases/*.json`: arrays of cases. A case has a question, optional hovered `item`, saved `gear` and `skills` (a skill gem copy and the supports in its sockets), a `build`, a `character`, earlier turns in `history`, the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
 
 | File | What it is |
 |---|---|
 | `item`, `mechanics`, `build`, `currency`, `data` | The first 25: real failures and common questions. |
+| `gamedata` | Counts, lists, definitions and stats from the game's own tables (decision [0022](../docs/decisions/0022-game-data-tables.md)). Ids start `gd-`. |
 | `meta` | No single right answer. Offered the web search; scored per criterion, not as a pass rate (decision [0021](../docs/decisions/0021-web-search-for-meta.md)). |
 | `traps`, `multistep`, `reasoning`, `profile`, `honesty`, `following` | Harder cases, where a weaker model plausibly goes wrong. Ids start `trap-`, `multi-`, `reason-`, `profile-`, `honest-`, `follow-`. |
 
@@ -20,8 +21,11 @@ The harder cases:
 - **Profile:** advice that must respect the saved level or weapon (`profile-*`).
 - **Honesty:** nothing in any source, so the right answer says so (`honest-*`).
 - **Following instructions:** a one-word question and follow-ups that need the earlier turn (`follow-*`).
+- **Game data:** a filtered count (`gd-count-support-gems`, `gd-count-red-supports`, `gd-keystone-count`), a definition from the keywords with the player's level (`gd-kalguur-limit`, `gd-freeze-duration`), a support's exact effect at a tier (`gd-tier-brutality-ii`), areas the wiki's table lacks (`gd-act5-waypoints`, `gd-act6-waypoint-names`), a number per gem level (`gd-spark-mana-level-20`), a class's ascendancies (`gd-monk-ascendancies`), recommended supports with and without a saved skill (`gd-recommended-saved-skill`, `gd-recommended-spark`), and names that the wiki and the data give different facts for (`gd-tier-brutality-ii`, `gd-conflict-combo-finisher-ii`, `gd-conflict-cooldown-recovery-ii`, `gd-recommended-spark`). A case never names the tool to use: the game data and the wiki are both fair routes, and the check is on the answer.
 
-Every one has its proof in `notes` (engine output on a named game version, or a wiki page or table with the date it was read), and `examples`: one correct and one plausible wrong answer. `npm test` checks that the case's code checks pass the correct one and fail the wrong one, and that differently worded correct answers still pass. When you add a case, add its examples; when a check rejects a fair answer in a live run, fix the check and add that wording to the test.
+An expected number that comes from the game data isn't written down: the check says how to compute it from the tables when the case runs (`gamedata:count:areas:waypoint=true,act<=6`, `gamedata:field:skills:Spark:manaCost20`), so the case follows the data. Several values separated by `|` are alternatives, for a count that is fairly 96 or 101 depending on whether side areas are counted.
+
+Every one has its proof in `notes` (engine output or game data on a named game version, or a wiki page or table with the date it was read), and `examples`: one correct and one plausible wrong answer. `npm test` checks that the case's code checks pass the correct one and fail the wrong one, and that differently worded correct answers still pass. When you add a case, add its examples; when a check rejects a fair answer in a live run, fix the check and add that wording to the test.
 
 Checks that code can't decide are `judge` checks with a written rubric. They run only with `--judge`, use one fixed grader model and are reported apart from accuracy.
 
@@ -32,6 +36,12 @@ npm run eval -- --dry-run                       # estimate only, nothing sent
 npm run eval -- --list                          # the cases, with "web" on those that search
 npm run eval:app -- <options>                   # same, with the key saved in the app
 npm run eval -- --fake                          # scripted model: free, tests the runner
+```
+
+The affected cases after the game data change (the `gd-*` cases and the three recomputed counts), on Sonnet, lookups recorded (the tool's estimate is about $0.63; Haiku about $0.03, Opus about $1.26 so it needs `--max-cost 1.50`):
+
+```
+npm run eval:app -- --models claude-sonnet-5-5 --cases "gd-*,data-waypoint-count,trap-towns-count,trap-act4-waypoints" --tools record --max-cost 1.00
 ```
 
 Small run, the 26 harder cases on the two cheaper models, lookups recorded so later runs see the same facts (about $0.30 to $0.50; the tool's own estimate is higher because it is conservative):

@@ -50,7 +50,8 @@ jobs:
 
       # Seed data shipped inside the installer (decision 0014). The wiki builder waits between
       # requests and backs off on 429s; a full build takes a few minutes.
-      - name: Build game data seed
+      # `npm run data` builds game-data.json and game-tables.json (decision 0022: it downloads about 65 MB).
+      - name: Build game data seeds
         run: npm run data
 
       - name: Build wiki index seed

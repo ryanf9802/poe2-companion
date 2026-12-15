@@ -37,7 +37,7 @@ npm start
 4. History, Gear and gems, and Settings sit under the box (**Ctrl+H**, **Ctrl+G**, **Ctrl+,**). Press **`** again, **Esc**, or click back into the game to close.
 
 - ` is the app's only hotkey. It only works while the game or the panel is active, and the key keeps working normally in every other app. Change it in **Settings** (the gear in the panel, or the tray icon). The game still sees the key, so pick one your game doesn't use.
-- The first start downloads the game data (a few seconds). After that it checks for newer data in the background.
+- The first start downloads the game data (a few seconds), and builds the game's own lists of areas, gems, keywords and passives in the background (a few seconds of work on a separate thread; until then answers use the wiki's tables). After that it checks for newer data in the background. `npm run data` builds both files by hand.
 - Every item you check is saved to `captures/`, which helps test the parser against real items.
 - AI answers are optional: pick a model in Settings and add that provider's API key (Anthropic or OpenAI). It's checked, then stored encrypted on your PC. Settings also shows what answers have cost today and over 30 days; the log is `costs.jsonl` in the app's data folder (no question text), and `npm run costs` prints averages by model.
 - `npm run demo` shows a sample item without the game. Quit from the tray icon.
@@ -52,7 +52,7 @@ npm run eval:app -- <same options>              # use the key saved in the app i
 npm run eval -- --fake                          # scripted model: free, tests the runner
 ```
 
-The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at roughly $0.07 each on Claude Opus 5.5, so around $0.40; all 55 cases are roughly $2 on Opus, $0.90 on Sonnet and $0.15 on Haiku, estimated from the first run's averages (three cases search the web, which costs far more each; see [`evals/README.md`](evals/README.md)), and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
+The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at roughly $0.07 each on Claude Opus 5.5, so around $0.40; all 69 cases are roughly $2.50 on Opus, $1.10 on Sonnet and $0.15 on Haiku, estimated from the first run's averages (three cases search the web, which costs far more each; see [`evals/README.md`](evals/README.md)), and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
 
 ## Contributing
 
@@ -60,4 +60,4 @@ Read [AGENTS.md](AGENTS.md) first. It covers the workflow for humans and AI agen
 
 ## License and credits
 
-Not affiliated with or endorsed by Grinding Gear Games. Game data comes from community sources, including [poe2wiki.net](https://www.poe2wiki.net) (CC BY-NC-SA) and Path of Building.
+Not affiliated with or endorsed by Grinding Gear Games. Game data comes from community sources, including the [repoe-fork/poe2](https://github.com/repoe-fork/poe2) export of the game's data files, [poe2wiki.net](https://www.poe2wiki.net) (CC BY-NC-SA) and Path of Building.

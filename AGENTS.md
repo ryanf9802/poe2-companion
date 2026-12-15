@@ -10,7 +10,7 @@ An in-game overlay for Path of Exile 2 that answers questions in a few seconds. 
 
 1. **Simplicity is the main feature.** One installer, one hotkey, almost nothing to configure. If a change adds setup steps or settings, it needs a strong reason.
 2. **Exact over estimated.** Use real tier tables and calculators. The model explains numbers. It doesn't compute or guess them.
-3. **Game data is not code.** Game numbers live only in the versioned database. Patches change them all the time (see [decision 0003](docs/decisions/0003-versioned-game-data.md)).
+3. **Game data is not code.** Game numbers live only in the versioned database. Patches change them all the time (see [decision 0003](docs/decisions/0003-versioned-game-data.md); the lists a player asks about are in [0022](docs/decisions/0022-game-data-tables.md)).
 4. **Say when unsure or out of date.** Answers carry sources and the game version their data came from.
 5. **Stay within the game's rules.** Clipboard, log file and screen only (see [decision 0005](docs/decisions/0005-game-interaction-limits.md)).
 
