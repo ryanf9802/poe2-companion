@@ -33,6 +33,7 @@ import {
   removeSkill,
   removeSupport,
   saveSkill,
+  skillKey,
   skillRows,
   type GemPeek,
   type SkillRow,
@@ -41,6 +42,8 @@ import {
   type RecordSession,
   type SlotId,
 } from "../engine/profile";
+import { grantedByWeapons, grantedSkillText, matchGrantedSkill } from "../engine/gem/granted";
+import { grantedSkills } from "./gameTables";
 import { LogTail } from "./logTail";
 import { log } from "./log";
 import { feedPlace } from "./place";
@@ -69,6 +72,8 @@ export interface RecordingInfo {
   choose?: string[];
   /** Supports read before any skill was recorded this session: the panel asks which saved skill they are in. */
   whose?: { supports: string[]; skills: string[] };
+  /** While recording: skills the recorded weapons give that have no gem to press on, and aren't saved yet. */
+  granted?: string[];
   /** Presses whose screen picture is still being read. */
   reading?: number;
   /** A warning that goes with a successful save, e.g. more supports than sockets. */
@@ -247,6 +252,23 @@ export function startRecording(): void {
   homeless = [];
 }
 
+function suggested(): string[] {
+  const { weapon1, weapon2, offhand1, offhand2 } = profile?.gear ?? {};
+  const classes = [weapon1, weapon2, offhand1, offhand2].flatMap((e) => (e ? [e.item.itemClass] : []));
+  return grantedByWeapons(grantedSkills(), classes).map((g) => g.name).filter((n) => !findSkill(profile!, n) || !session?.skills.includes(skillKey(n)));
+}
+
+/** Record a skill that has no gem, from its button or its name on the screen. Its supports follow like any other skill's. */
+export async function recordGrantedSkill(name: string): Promise<RecordingInfo> {
+  const skill = grantedSkills().find((g) => g.name === name);
+  if (!session || !skill) return recordingInfo();
+  const waiting = homeless;
+  homeless = [];
+  let info = await applyRecorded(recordCopy(profile ?? emptyProfile(), session, grantedSkillText(skill), Date.now()));
+  for (const support of waiting) info = await saveSupport(support);
+  return info;
+}
+
 function recordingInfo(): RecordingInfo {
   const last = session?.last;
   return {
@@ -256,6 +278,7 @@ function recordingInfo(): RecordingInfo {
     ...(session?.target && profile && findSkill(profile, session.target) ? { target: findSkill(profile, session.target)!.gem.gem.name } : {}),
     ...(pendingChoice ? { choose: pendingChoice } : {}),
     ...(session && homeless.length ? { whose: { supports: homeless, skills: profile?.skills.map((s) => s.gem.gem.name) ?? [] } } : {}),
+    ...(session && suggested().length ? { granted: suggested() } : {}),
     ...(reading ? { reading } : {}),
     ...(lastWarning ? { note: lastWarning } : {}),
     who: whoLabel(),
@@ -327,9 +350,16 @@ export async function recordFromScreen(platform: Platform, shot: Shot | undefine
       if (again.kind !== "none") found = again;
     }
   }
+  if (found.kind === "none") {
+    const skill = matchGrantedSkill(first.lines, cursor, grantedSkills());
+    if (skill) {
+      log("recordScreen", { ms: Date.now() - started, result: "skill", name: skill.name });
+      return applyRecorded(recordCopy(profile ?? emptyProfile(), session, grantedSkillText(skill), Date.now()));
+    }
+  }
   log("recordScreen", { ms: Date.now() - started, result: found.kind, ...(found.kind === "match" ? { name: found.name } : found.kind === "none" ? {} : { options: found.options }) });
   if (found.kind === "none") {
-    lastNote = "No item under the cursor, and no support name found there.";
+    lastNote = "No item under the cursor, and no support or skill name found there.";
     return recordingInfo();
   }
   if (found.kind === "match") return saveSupport(found.name);

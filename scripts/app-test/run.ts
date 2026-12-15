@@ -415,7 +415,7 @@ async function main(): Promise<void> {
   await press();
   await send("screen", { arg: JSON.stringify({ lines: [{ text: "Nothing to see here", x: 10, y: 10, w: 100, h: 20 }] }) });
   await press();
-  check("nothing readable says so and saves nothing", /no support name found/.test(await seen()), await seen());
+  check("nothing readable says so and saves nothing", /no support or skill name found/.test(await seen()), await seen());
   await click("#undoRec");
   check("undo takes back the last support", !/Clarity II/.test(await seen()) && /Mysticism II/.test(await seen()), await seen());
   await shot("recording-skills");
@@ -434,6 +434,19 @@ async function main(): Promise<void> {
   await shot("recording-which-skill");
   await click('.pickskill[data-name="Herald of Blood"]');
   check("picking the skill saves it there, and the next ones go there too", /Saved Efficiency II as a support for Herald of Blood/.test(await seen()) && /Supports go to Herald of Blood/.test(await seen()), await seen());
+  await send("screen", { arg: JSON.stringify([{ text: "SWORD SLASH", x: 420, y: 250, w: 140, h: 20 }, { text: "Strike with your Sword. Fires a shockwave", x: 420, y: 290, w: 300, h: 16 }]) });
+  await press();
+  check("an attack without a gem is read from its tooltip and takes the supports", /Saved Sword Slash as a skill/.test(await seen()) && /Supports go to Sword Slash/.test(await seen()) && /Sword Slash no gem/.test(await seen()), await seen());
+  await click("#undoRec");
+  await click('.grant[data-name="Sword Slash"]');
+  await send("screen", { arg: JSON.stringify(support("BRUTALITY II", 395)) });
+  await press();
+  check("or added with its button, and a support goes into it", /Saved Brutality II as a support for Sword Slash/.test(await seen()), await seen());
+  await shot("recording-sword-slash");
+  await click("#undoRec");
+  await send("hover", { x: 300, y: 300, arg: GEM_HERALD_OF_BLOOD });
+  await press();
+  await send("hover", { x: 300, y: 400 });
   await send("readDelay", { arg: "900" });
   await send("screen", { arg: JSON.stringify(support("CLARITY II", 395)) });
   await press();
@@ -449,9 +462,11 @@ async function main(): Promise<void> {
   await send("escape");
   await sleep(1300);
   l = await look();
-  check("ending while a support is being read still saves it", !l.recording && /Saved 1 skill, 3 supports/.test(l.text), l.text);
+  check("ending while a support is being read still saves it", !l.recording && /Saved 3 skills, 3 supports/.test(l.text), l.text);
   await send("readDelay", { arg: "0" });
   for (const [skill, sup] of [["Herald of Blood", "Efficiency II"], ["Herald of Blood", "Clarity II"]]) await click(`.rmsup[data-skill="${skill}"][data-sup="${sup}"]`);
+  await click('.rmskill[data-skill="Sword Slash"]');
+  await click('.rmskill[data-skill="Sword Slash"]');
   await send("clickGame");
   await sleep(300);
 

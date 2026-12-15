@@ -136,7 +136,7 @@ export function recordSupportName(profile: Profile, session: RecordSession, name
   const next = addSupport(profile, skill.gem.gem.name, name, now, { ...(raw ? { raw } : {}), keep });
   const after = findSkill(next, skill.gem.gem.name)!;
   const sockets = skill.gem.gem.supportSockets;
-  const note = after.supports.length > sockets ? `${skill.gem.gem.name} has ${sockets} support socket${sockets === 1 ? "" : "s"}, and ${after.supports.length} supports are saved on it.` : undefined;
+  const note = sockets > 0 && after.supports.length > sockets ? `${skill.gem.gem.name} has ${sockets} support socket${sockets === 1 ? "" : "s"}, and ${after.supports.length} supports are saved on it.` : undefined;
   const label = `a support for ${skill.gem.gem.name}`;
   const sessionNext: SessionState = { ...state(session), supported: [...session.supported, supportedKey(skill.gem.gem.name, name)], supportCount: session.supportCount + 1 };
   return { ok: true, profile: next, session: { ...sessionNext, last: { label, name, before: profile, sessionBefore: state(session) } }, name, label, ...(note ? { note } : {}) };

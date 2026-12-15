@@ -122,6 +122,7 @@ const api = {
   supportNames: (): Promise<string[]> => ipcRenderer.invoke("supportNames"),
   /** While recording: the tier or name the player picked after a support was read unclearly. */
   recordPick: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPick", name),
+  recordGranted: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordGranted", name),
   recordPickSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPickSkill", name),
   /** The gem card's "Add to my skills" (a skill), or a support added to the named skill. */
   addGem: (skill?: string): Promise<{ ok: boolean; message?: string; peek?: GemPeek }> => ipcRenderer.invoke("addGem", skill),

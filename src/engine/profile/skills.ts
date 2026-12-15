@@ -45,7 +45,8 @@ export function addSupport(profile: Profile, skillName: string, supportName: str
   const entry = newSupport(profile, supportName, now, opts.raw);
   const same = skill.supports.findIndex((s) => skillKey(s.name) === skillKey(supportName));
   const i = same >= 0 ? same : skill.supports.findIndex((s) => familyKey(s.name) === familyKey(supportName));
-  const oldest = i < 0 && opts.keep && skill.supports.length >= skill.gem.gem.supportSockets ? skill.supports.findIndex((s) => !opts.keep!(s.name)) : -1;
+  const sockets = skill.gem.gem.supportSockets; // 0: not known (a skill without a gem), so nothing is swapped out
+  const oldest = i < 0 && opts.keep && sockets > 0 && skill.supports.length >= sockets ? skill.supports.findIndex((s) => !opts.keep!(s.name)) : -1;
   const kept = skill.supports.filter((_, j) => j !== oldest);
   const supports = i < 0 ? [...kept, entry] : kept.map((s, j) => (j === i ? entry : s));
   return { ...profile, skills: profile.skills.map((s) => (s === skill ? { ...s, supports } : s)) };

@@ -44,6 +44,7 @@ import {
   peekGem,
   noteReading,
   pickRecordedSkill,
+  recordGrantedSkill,
   pickRecordedSupport,
   recordCapture,
   recordFromScreen,
@@ -687,6 +688,13 @@ ipcMain.handle("supportNames", () => supportNames());
 ipcMain.handle("recordPick", async (_e, name: string) => {
   log("recordPick", { name: String(name) });
   const info = await pickRecordedSupport(String(name));
+  armRecordTimer();
+  if (platform.panelFocused(win)) platform.focusGame();
+  return info;
+});
+ipcMain.handle("recordGranted", async (_e, name: string) => {
+  log("recordGranted", { name: String(name) });
+  const info = await recordGrantedSkill(String(name));
   armRecordTimer();
   if (platform.panelFocused(win)) platform.focusGame();
   return info;

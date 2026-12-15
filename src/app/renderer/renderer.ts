@@ -514,7 +514,7 @@ function skillHtml(s: RecordingInfo["skills"][number], recording: boolean): stri
     .map((x, i) => `<span class="sup">${i ? "\u00b7 " : ""}${esc(x)}${recording ? "" : `<button class="x rmsup" data-skill="${esc(s.name)}" data-sup="${esc(x)}" title="Remove ${esc(x)}" aria-label="Remove ${esc(x)}"></button>`}</span>`)
     .join(" ");
   const over = s.sockets > 0 && s.supports.length > s.sockets;
-  const meta = `Lv ${s.level ?? "?"}${s.sockets ? ` \u00b7 <span${over ? ` class="over"` : ""}>${s.supports.length}/${s.sockets}</span>` : ""}`;
+  const meta = `${s.level === undefined && !s.sockets ? "no gem" : `Lv ${s.level ?? "?"}`}${s.sockets ? ` \u00b7 <span${over ? ` class="over"` : ""}>${s.supports.length}/${s.sockets}</span>` : ""}`;
   const act = recording
     ? ""
     : `<span class="act"><button class="linkbtn addsup" data-skill="${esc(s.name)}" title="Add a support to ${esc(s.name)}">+ support</button><button class="x rmskill" data-skill="${esc(s.name)}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}"></button></span>`;
@@ -553,17 +553,19 @@ function renderRecording(info: RecordingInfo): void {
   const whose = info.whose
     ? `<div class="yes">Read ${esc(info.whose.supports.join(", "))}</div><div class="hint">Which skill ${info.whose.supports.length > 1 ? "are they" : "is it"} in?</div><div class="choose">${info.whose.skills.map((n) => `<button class="btn pickskill" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`
     : "";
+  const granted = info.granted?.length ? `<div class="choose"><span class="hint">Skills without a gem:</span>${info.granted.map((n) => `<button class="btn grant" data-name="${esc(n)}">+ ${esc(n)}</button>`).join("")}</div>` : "";
   const actions = info.active
     ? `<button class="btn" id="doneRec">Done</button>${info.canUndo ? `<button class="btn" id="undoRec">Undo last</button>` : ""}<span class="hint">Esc also finishes</span>`
     : `<button class="btn" id="recordGear">${saved || info.skills.length ? "Update gear and gems" : "Record gear and gems"}</button>${info.who ? `<button class="linkbtn" id="notMe" title="Use this if the app picked up someone else's character">Not your character?</button>` : ""}`;
   content.className = "";
-  content.innerHTML = `${top}<div class="slots">${rows}</div>${skills}${note}${warn}${choose}${whose}<div class="gearactions">${actions}</div>`;
+  content.innerHTML = `${top}<div class="slots">${rows}</div>${skills}${note}${warn}${choose}${whose}${granted}<div class="gearactions">${actions}</div>`;
   const on = (id: string, run: () => void): void => document.getElementById(id)?.addEventListener("click", run);
   on("doneRec", () => window.panel.recordDone());
   on("recordGear", () => window.panel.recordStart());
   on("notMe", () => window.panel.notMe());
   on("undoRec", () => void window.panel.recordUndo().then(renderRecording));
   content.querySelectorAll<HTMLButtonElement>(".pick").forEach((b) => (b.onclick = () => void window.panel.recordPick(b.dataset.name!).then(renderRecording)));
+  content.querySelectorAll<HTMLButtonElement>(".grant").forEach((b) => (b.onclick = () => void window.panel.recordGranted(b.dataset.name!).then(renderRecording)));
   content.querySelectorAll<HTMLButtonElement>(".pickskill").forEach((b) => (b.onclick = () => void window.panel.recordPickSkill(b.dataset.name!).then(renderRecording)));
   content.querySelectorAll<HTMLButtonElement>(".rmsup").forEach((b) => (b.onclick = () => void window.panel.removeSupport(b.dataset.skill!, b.dataset.sup!).then(renderRecording)));
   content.querySelectorAll<HTMLButtonElement>(".addsup").forEach((b) => (b.onclick = () => openSupportPicker(b.dataset.skill!)));
