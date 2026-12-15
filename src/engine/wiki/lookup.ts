@@ -1,0 +1,147 @@
+import { makePage } from "./build";
+import type { WikiClient } from "./fetch";
+import type { WikiHit } from "./search";
+import { pageUrl, type WikiPage } from "./types";
+
+/**
+ * Wiki lookups the model can make while answering (decision 0015): search, read a page, and query the wiki's
+ * structured (Cargo) tables. The local index answers first; pages and tables it doesn't hold are read live.
+ * Only the search words, page titles and table queries leave the PC.
+ */
+
+/** Tables worth querying, with the fields that matter most. Every table also has _pageName, its wiki page. */
+export const WIKI_TABLES: Record<string, string> = {
+  areas: "zones: name, id, act, area_level, has_waypoint, is_town_area, is_map_area, is_hideout_area, is_unique_map_area, boss_monster_ids, connection_ids, release_version",
+  items: "every item, gem and currency: name, class_id, rarity_id, base_item, required_level, tags, description, stat_text, drop_level, removal_version",
+  weapons: "weapon stats by _pageName: damage_avg, dps_range_average, physical_dps_range_average, attack_speed",
+  armours: "armour stats by _pageName: armour_max, evasion_max, energy_shield_max, ward_max, movement_speed",
+  shields: "shield stats by _pageName: block",
+  skill_gems: "gems by _pageName: gem_tags, gem_tier, gem_description, primary_attribute",
+  skill: "skill details: active_skill_name, description, stat_text",
+  passive_skills: "passive tree: name, stat_text, is_notable, is_keystone, ascendancy_class",
+  ascendancy_classes: "ascendancies: name, character_id",
+  mods: "item modifiers: name, stat_text, required_level, generation_type, domain, mod_groups",
+  monsters: "monsters: name, rarity, is_boss, tags, skill_ids",
+  quest_rewards: "quest rewards by _pageName: quest, act, classes, rarity",
+  vendor_rewards: "vendor rewards by _pageName: quest, act, classes, npc",
+  acquisition_recipes: "recipes by _pageName: description, result_amount",
+  augments: "runes and soul cores by _pageName: type_name, stat_text, stat_text_bonded",
+  essences: "essences by _pageName: type, category, level",
+  liquid_emotions: "distilled emotions by _pageName: tier, modifier, stat_text",
+  versions: "patches: version, release_date",
+};
+
+const MAX_OUTPUT = 7000;
+const MAX_ROWS = 200;
+
+export interface LookupInput {
+  search: (query: string) => WikiHit[];
+  page: (title: string) => WikiPage | undefined;
+  client: WikiClient;
+}
+
+export interface TableQuery {
+  table: string;
+  fields: string;
+  where?: string;
+  group_by?: string;
+  order_by?: string;
+  limit?: number;
+}
+
+const clip = (text: string): string =>
+  text.length > MAX_OUTPUT ? `${text.slice(0, MAX_OUTPUT)}\n[cut off here: narrow the request to see the rest]` : text;
+
+const decode = (s: string): string =>
+  s.replace(/<[^>]+>/g, " ").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
+
+export class WikiLookup {
+  private readonly cache = new Map<string, string>();
+
+  constructor(private readonly input: LookupInput) {}
+
+  /** The local index's best sections, plus page titles from the wiki's own search (which covers every page). */
+  async search(query: string): Promise<string> {
+    return this.cached(`s:${query}`, async () => {
+      const local = this.input.search(query).map((h) => `[${h.title}${h.heading ? ` > ${h.heading}` : ""}]\n${h.text}`);
+      let live = "";
+      try {
+        const body = await this.input.client.query({ action: "query", list: "search", srsearch: query, srlimit: "8" });
+        const hits = ((body.query as { search?: { title: string; snippet: string }[] })?.search ?? []).map((h) => `- ${h.title}: ${decode(h.snippet)}`);
+        if (hits.length) live = `Pages from the wiki's own search (use read_wiki_page for the text):\n${hits.join("\n")}`;
+      } catch (err) {
+        if (!local.length) throw err;
+      }
+      return clip([live, ...local].filter(Boolean).join("\n\n")) || "Nothing found.";
+    });
+  }
+
+  async page(title: string): Promise<string> {
+    return this.cached(`p:${title.toLowerCase()}`, async () => {
+      let page = this.input.page(title);
+      if (!page) {
+        const [found] = await this.input.client.pageContents([title]);
+        page = found && makePage(found.title, found.timestamp, found.content);
+      }
+      if (!page) return `There is no page called "${title}". Use search_wiki to find the right title.`;
+      return clip(`${page.title}\n\n${page.sections.map((s) => (s.heading ? `## ${s.heading}\n${s.text}` : s.text)).join("\n\n")}`);
+    });
+  }
+
+  async tableFields(table: string): Promise<string> {
+    this.checkTable(table);
+    return this.cached(`f:${table}`, async () => {
+      const body = await this.input.client.query({ action: "cargofields", table });
+      return Object.entries((body.cargofields ?? {}) as Record<string, { type: string }>).map(([name, f]) => `${name} (${f.type})`).join(", ");
+    });
+  }
+
+  async table(q: TableQuery): Promise<string> {
+    this.checkTable(q.table);
+    const limit = Math.min(Math.max(1, Math.round(q.limit ?? 100)), MAX_ROWS);
+    return this.cached(`t:${JSON.stringify(q)}`, async () => {
+      const body = await this.input.client.query({
+        action: "cargoquery",
+        tables: q.table,
+        fields: q.fields,
+        limit: String(limit),
+        ...(q.where ? { where: q.where } : {}),
+        ...(q.group_by ? { group_by: q.group_by } : {}),
+        ...(q.order_by ? { order_by: q.order_by } : {}),
+      });
+      const rows = ((body.cargoquery ?? []) as { title: Record<string, string | number | null> }[]).map((r) => r.title);
+      if (!rows.length) return "No rows.";
+      const cols = Object.keys(rows[0]!).filter((c) => !c.endsWith("__precision"));
+      const lines = rows.map((r) => cols.map((c) => decode(String(r[c] ?? ""))).join(" | "));
+      const more = rows.length === limit ? " (the limit: there may be more)" : "";
+      return clip(`${rows.length} rows${more}\n${cols.join(" | ")}\n${lines.join("\n")}`);
+    });
+  }
+
+  private checkTable(table: string): void {
+    if (!Object.hasOwn(WIKI_TABLES, table)) throw new Error(`Unknown table "${table}". Tables: ${Object.keys(WIKI_TABLES).join(", ")}`);
+  }
+
+  private async cached(key: string, load: () => Promise<string>): Promise<string> {
+    const hit = this.cache.get(key);
+    if (hit !== undefined) return hit;
+    const value = await load();
+    this.cache.set(key, value);
+    return value;
+  }
+}
+
+/** Split a trailing "Sources: A; B" line off an answer. Titles starting "Data:" name a table. */
+export function splitSources(answer: string): { text: string; sources: { title: string; url: string }[] } {
+  const m = /\n*^[*_]*Sources?:[*_]*[ \t]*(.+?)[*_]*\s*$/im.exec(answer);
+  if (!m || m.index + m[0].length < answer.trimEnd().length) return { text: answer.trim(), sources: [] };
+  const sources = m[1]!
+    .split(";")
+    .map((t) => t.replace(/[*_[\]]/g, "").replace(/\.$/, "").trim())
+    .filter(Boolean)
+    .map((title) => {
+      const table = /^Data:\s*(\w+)$/i.exec(title)?.[1];
+      return { title, url: table ? pageUrl(`Special:CargoTables/${table}`) : pageUrl(title) };
+    });
+  return { text: answer.slice(0, m.index).trim(), sources };
+}

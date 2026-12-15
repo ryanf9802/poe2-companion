@@ -18,6 +18,8 @@ export interface FetchedPage {
 }
 
 export interface WikiClientOptions {
+  /** Retries after a 429 or server error, each with a long wait. 0 for lookups someone is waiting on. Default 3. */
+  retries?: number;
   userAgent: string;
   minIntervalMs?: number;
   fetchImpl?: typeof fetch;
@@ -33,6 +35,7 @@ export class WikiClient {
   private readonly doFetch: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
+  private readonly retries: number;
   private last = 0;
   requests = 0;
 
@@ -40,6 +43,7 @@ export class WikiClient {
     this.ua = opts.userAgent;
     // One request per second tripped the wiki's Cloudflare rate limit after about 25 requests; 2s has been fine.
     this.interval = opts.minIntervalMs ?? 2000;
+    this.retries = opts.retries ?? 3;
     this.doFetch = opts.fetchImpl ?? fetch;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.now = opts.now ?? Date.now;
@@ -58,7 +62,7 @@ export class WikiClient {
       if (res.status === 429 || res.status >= 500) {
         // The wiki sits behind Cloudflare, which answers a burst of requests with 429. Back off for a long time:
         // the limit is per source address and clears after a few minutes of quiet.
-        if (attempt >= 3) {
+        if (attempt >= this.retries) {
           throw new Error(`poe2wiki API failed: ${res.status} ${res.statusText}. The wiki is rate limiting us; wait a few minutes and run again (finished pages are not kept, but nothing is lost).`);
         }
         const base = res.status === 429 ? 90 : 5;
@@ -68,7 +72,7 @@ export class WikiClient {
       if (!res.ok) throw new Error(`poe2wiki API failed: ${res.status} ${res.statusText}`);
       const body = (await res.json()) as Json;
       const error = body.error as { code?: string; info?: string } | undefined;
-      if (error?.code === "maxlag" && attempt < 4) {
+      if (error?.code === "maxlag" && attempt <= this.retries) {
         await this.sleep(Math.max(retryAfter, 5) * 1000);
         continue;
       }

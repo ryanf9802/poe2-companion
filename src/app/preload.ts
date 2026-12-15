@@ -9,9 +9,10 @@ export interface PanelSettings {
 }
 
 export interface AnswerEvent {
-  type: "start" | "delta" | "done" | "error" | "sources";
+  /** "lookup": a wiki lookup is running (text says which). "final": the finished answer, replacing what was streamed. */
+  type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final";
   text?: string;
-  sources?: { title: string; url: string; lastEdited: string }[];
+  sources?: { title: string; url: string }[];
   attribution?: string;
 }
 

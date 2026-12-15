@@ -628,7 +628,7 @@ function renderSources(e: AnswerEvent): void {
   const box = document.createElement("div");
   box.className = "sources";
   box.innerHTML = `Wiki: ${e.sources
-    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(`${s.title}, last edited ${s.lastEdited}`)}">${esc(s.title)}</button>`)
+    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>`)
     .join(", ")}<div>${esc(e.attribution ?? "")}</div>`;
   box.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
   streamingEl.parentElement.appendChild(box);
@@ -643,6 +643,12 @@ window.panel.onAnswer((e) => {
   else if (e.type === "error") convo.pop();
   if (e.type === "sources") {
     renderSources(e);
+  } else if (e.type === "lookup") {
+    streamingText = "";
+    streamingEl.innerHTML = `<span class="hint">${esc(e.text ?? "")}\u2026</span>`;
+  } else if (e.type === "final") {
+    streamingText = e.text ?? "";
+    streamingEl.innerHTML = formatAnswer(streamingText);
   } else if (e.type === "delta" && e.text) {
     streamingText += e.text;
     streamingEl.innerHTML = formatAnswer(streamingText);

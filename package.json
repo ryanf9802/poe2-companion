@@ -20,7 +20,7 @@
     "build:app": "node scripts/build-app.mjs",
     "start": "npm run build:app && electron .",
     "demo": "npm run build:app && electron . --demo",
-    "e2e": "npm run build:app && tsx scripts/e2e/run.ts",
+    "test:app": "npm run build:app && tsx scripts/app-test/run.ts",
     "dist": "npm run build:app && electron-builder --win --publish never",
     "dist:dir": "npm run build:app && electron-builder --win --dir --publish never"
   },

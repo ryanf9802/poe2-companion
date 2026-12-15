@@ -12,4 +12,4 @@ Thumbs.db
 .claude/settings.local.json
 /data/
 /captures/
-/e2e-out/
+/app-test-out/

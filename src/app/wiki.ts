@@ -1,6 +1,9 @@
+import { app } from "electron";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
+import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
+import { WikiLookup } from "../engine/wiki/lookup";
 import { WikiSearch } from "../engine/wiki/search";
 import type { WikiIndexFile } from "../engine/wiki/types";
 import { paths } from "./paths";
@@ -35,4 +38,21 @@ export function wikiContextFor(question: string, itemTerms: (string | undefined)
   if (!search) return undefined;
   const hits = search.search(question, { extra: itemTerms.filter((t): t is string => !!t), limit: 6 });
   return hits.length ? buildWikiContext(hits) : undefined;
+}
+
+let lookup: WikiLookup | undefined;
+
+/** Lookups the model makes while answering. Someone is waiting, so no long retries and a short timeout. */
+export function wikiLookup(): WikiLookup {
+  lookup ??= new WikiLookup({
+    search: (query) => search?.search(query, { limit: 5 }) ?? [],
+    page: (title) => search?.page(title),
+    client: new WikiClient({
+      userAgent: wikiUserAgent(app.getVersion()),
+      minIntervalMs: 1000,
+      retries: 0,
+      fetchImpl: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) }),
+    }),
+  });
+  return lookup;
 }

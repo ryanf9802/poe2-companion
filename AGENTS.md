@@ -44,6 +44,10 @@ An in-game overlay for Path of Exile 2 that answers questions in a few seconds. 
 2. `npm ci`
 3. `npm run check`
 
+## Testing the app
+
+`npm run test:app` runs the real app and panel in a hidden window with a simulated cursor, hotkey, game focus and item copy ([`src/app/testPlatform.ts`](src/app/testPlatform.ts)). Run it after changing anything in `src/app/`, and look at the screenshots in `app-test-out/`. Never test by sending real mouse or keyboard input or by taking window focus: someone may be playing on the same machine. It can't cover how PoE2 itself reacts to the copy keypress, so ask for an in-game check of that.
+
 ## Labels
 
 - `type:` `feature`, `bug`, `task`, `design` (a proposal under discussion), `chore`

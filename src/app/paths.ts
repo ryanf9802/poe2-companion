@@ -3,7 +3,7 @@ import path from "node:path";
 
 const appDir = app.getAppPath();
 
-// End-to-end tests (scripts/e2e) run the app against a throwaway profile, so they never touch the player's
+// The app test (scripts/app-test) runs the app against a throwaway profile, so it never touches the player's
 // settings, key, history, gear or captures.
 const testUserData = process.env.POE2C_USER_DATA;
 if (testUserData) app.setPath("userData", testUserData);
