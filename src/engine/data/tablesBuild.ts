@@ -568,7 +568,7 @@ const isReleasedAscendancy = (a: RawAscendancy): boolean => !!a.name && !isDevel
 
 /** How a passive can be taken: from Path of Building's unlock rule where it has one, else the id's prefix (`oracle_`, `DeliriumAnoint_`). */
 export function passiveAccess(id: string | undefined, oracleByTree: boolean): "normal" | "oracle only" | "instil only" {
-  if (oracleByTree || /^oracle_/i.test(id ?? "")) return "oracle only";
+  if (oracleByTree || /^oracle[_\d]/i.test(id ?? "")) return "oracle only";
   if (/^DeliriumAnoint_/i.test(id ?? "")) return "instil only";
   return "normal";
 }
@@ -605,7 +605,8 @@ export function buildAscendancyTables(
       ascName = a.name;
       className = a.character[1];
     }
-    const key = `${p.name.toLowerCase()}|${ascName ?? ""}`;
+    // Two ids with one name are one passive only when their effects are the same ("Strike True" and "Devastation" each exist twice, with different effects).
+    const key = `${p.name.toLowerCase()}|${ascName ?? ""}|${JSON.stringify(p.stats)}`;
     if (seen.has(key)) {
       drop(dropsBy.passives!, "same passive twice");
       continue;

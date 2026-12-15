@@ -29,7 +29,7 @@ const index = new GameDataIndex(mini as GameData);
 const tables = new GameTables(miniTables as unknown as GameTablesFile);
 // The small test file holds every area but only a few skills and passives. The counts the cases expect come from the full data
 // (npm run data), which CI doesn't have, so for those the tests are given the real numbers: they check the cases' checks, not the data.
-const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 42, "passives|access=instil only": 17 };
+const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=instil only": 17 };
 const countWhere = tables.countWhere.bind(tables);
 tables.countWhere = (table, where) => FULL_COUNTS[`${table}|${where.map((w) => `${w.field}=${String(w.value)}`).join(",")}`] ?? countWhere(table, where);
 const root = path.resolve(import.meta.dirname, "../..");

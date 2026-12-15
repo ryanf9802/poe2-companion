@@ -332,6 +332,10 @@ export class GameTables {
     if (exact.length) {
       const entry = exact[0]!;
       const note = table === "skills" ? `${this.savedNote(entry.row, ctx)}${this.buffSupports(entry.row)}` : "";
+      // Passives that share a name but do different things are different passives: all of them are shown.
+      if (table === "passives" && exact.length > 1) {
+        return `${this.header()}\n${exact.length} passives are named "${name}", with different effects:\n\n${exact.slice(0, 4).map((e) => fullEntry(table, e.row)).join("\n\n")}`;
+      }
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
       return `${this.header()}\n${fullEntry(table, entry.row)}${note}${more}`;
     }

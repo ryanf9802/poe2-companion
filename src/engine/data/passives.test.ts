@@ -44,6 +44,9 @@ describe("passive access", () => {
   it("is Oracle only by the tree's unlock rule or the id, instil only by the id, else normal", () => {
     expect(passiveAccess("oracle_bleed1", false)).toBe("oracle only");
     expect(passiveAccess("anything", true)).toBe("oracle only");
+    // Dimensional Weakspot's id has no underscore, and the tree has no Oracle rule for it.
+    expect(passiveAccess("oracle12", false)).toBe("oracle only");
+    expect(passiveAccess("oraclefoo", false)).toBe("normal");
     expect(passiveAccess("DeliriumAnoint_GrowingPeril", false)).toBe("instil only");
     expect(passiveAccess("physical37", false)).toBe("normal");
     expect(passiveAccess(undefined, false)).toBe("normal");
@@ -79,6 +82,21 @@ describe("passive text from Path of Building's tree", () => {
     // The id prefixes still mark access without the tree.
     expect(names["Deadly Thorns"]!.access).toBe("oracle only");
     expect(names["Growing Peril"]!.access).toBe("instil only");
+  });
+});
+
+describe("passives that share a name", () => {
+  const pair = { ...raw(null).passives, x: passive("bleed53__", "Strike True", { a: 1 }), y: passive("accuracy48", "Strike True", { b: 2 }), z: passive("accuracy48b", "Strike True", { b: 2 }) };
+  const r = buildAscendancyTables({ ...raw(null), passives: pair } as RawExport, drops());
+
+  it("keeps both when their effects differ and drops a true duplicate", () => {
+    expect(r.passives.filter((p) => p.name === "Strike True")).toHaveLength(2);
+  });
+
+  it("returns both for a lookup by name", () => {
+    const out = new GameTables({ ...(mini as unknown as GameTablesFile), tables: { ...(mini as unknown as GameTablesFile).tables, passives: r.passives } }).query({ table: "passives", name: "Strike True" });
+    expect(out).toContain("2 passives are named");
+    expect(out.match(/Strike True \(passives\)/g)).toHaveLength(2);
   });
 });
 

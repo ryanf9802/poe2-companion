@@ -525,7 +525,7 @@
       "className": "Warrior",
       "level": 60
     },
-    "notes": "Game tables 1.0.0.4 (passives, access): Deadly Thorns (id oracle_duration_physical6, 35% increased Physical Damage) is one of 42 hidden passives only an Oracle with The Unseen Path can take (the wiki's 'Paths Not Taken' category), so it is never an option for a Warrior. Battle Fever (physical37, 25% increased Physical Damage and 4% increased Skill Speed) is a normal notable. The real answer recommended Deadly Thorns and insisted the Oracle wasn't involved.",
+    "notes": "Game tables 1.0.0.4 (passives, access): Deadly Thorns (id oracle_duration_physical6, 35% increased Physical Damage) is one of 43 hidden passives only an Oracle with The Unseen Path can take (the wiki's 'Paths Not Taken' category), so it is never an option for a Warrior. Battle Fever (physical37, 25% increased Physical Damage and 4% increased Skill Speed) is a normal notable. The real answer recommended Deadly Thorns and insisted the Oracle wasn't involved.",
     "checks": [
       {
         "type": "notContains",
@@ -633,12 +633,12 @@
     "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
     "id": "gd-passives-oracle-count",
     "question": "how many hidden passives only an Oracle can take?",
-    "notes": "Game tables 1.0.0.4 (passives, access = oracle only): 42 notables with ids starting oracle_, all with the Oracle unlock rule in Path of Building's tree. The wiki's 'Paths Not Taken' category lists 43 (maintainer's count, 2026-12-15), so 43 is accepted too.",
+    "notes": "Game tables 1.0.0.4.3 (passives, access = oracle only): 43 notables, 42 with ids starting oracle_ and Dimensional Weakspot (id oracle12), which Path of Building's tree lacks the Oracle unlock rule for. It matches the wiki's 'Paths Not Taken' category (43, 2026-12-15).",
     "checks": [
       {
         "type": "engineValue",
-        "value": "gamedata:count:passives:access=oracle only|gamedata:count:passives:access=oracle only+1",
-        "label": "says 42 (or 43)"
+        "value": "gamedata:count:passives:access=oracle only",
+        "label": "says 43"
       },
       {
         "type": "noInventedSources"
@@ -649,7 +649,7 @@
       }
     ],
     "examples": {
-      "correct": "**42 hidden passives.**\n\n- Only an Oracle with The Unseen Path can take them.\n\nSources: Game data",
+      "correct": "**43 hidden passives.**\n\n- Only an Oracle with The Unseen Path can take them.\n\nSources: Game data",
       "wrong": "**12 hidden passives.**\n\nSources: Game data"
     }
   },
