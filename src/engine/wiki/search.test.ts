@@ -25,6 +25,9 @@ describe("tokenizing", () => {
 
   it("drops stopwords and punctuation", () => {
     expect(tokenize("What does the Parry skill do?")).toEqual(["parry", "skill"]);
+    // "efficiency 2" and "Efficiency II" are the same gem.
+    expect(tokenize("efficiency 2")).toEqual(tokenize("Efficiency II", false));
+    expect(tokenize("efficiency 1")).toEqual(tokenize("Efficiency I", false));
   });
 });
 

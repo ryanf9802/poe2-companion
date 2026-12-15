@@ -37,8 +37,14 @@ export function stem(word: string): string {
 /** Lower-cased word tokens, stemmed. Keeps stopwords unless asked (titles need them: "Rise of the Abyssal"). */
 export function tokenize(text: string, dropStopwords = true): string[] {
   const words = text.toLowerCase().replace(/['’]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
-  return (dropStopwords ? words.filter((w) => !STOPWORDS.has(w)) : words).map(stem);
+  return (dropStopwords ? words.filter((w) => !STOPWORDS.has(w)) : words).map((w) => NUMERALS[w] ?? stem(w));
 }
+
+/**
+ * Players write "efficiency 2" for "Efficiency II": gem tiers match either way. Roman numerals become digits,
+ * except "i", which stays (it's also the pronoun) and "1" maps to it. Applied after stopwords are dropped.
+ */
+const NUMERALS: Record<string, string> = { "1": "i", ii: "2", iii: "3", iv: "4", v: "5" };
 
 export interface WikiHit {
   title: string;
