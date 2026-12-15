@@ -215,7 +215,8 @@ function hidePanel(returnFocus = true): void {
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    if (!win || !panelVisible || win.isFocused() || !anchor) return;
+    // While recording gear the player moves between slots, so the checklist stays put.
+    if (!win || !panelVisible || win.isFocused() || !anchor || isRecording()) return;
     const c = screen.getCursorScreenPoint();
     const b = win.getBounds();
     const overPanel = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
@@ -427,9 +428,9 @@ ipcMain.on("recordStart", () => {
   startRecording();
   updateTray();
   armRecordTimer();
-  // Hand focus back to the game; the checklist appears with the first item you press the hotkey over.
+  // Hand focus back to the game and keep the checklist on screen, without focus, while the player records.
   hidePanel();
-  sendState({ kind: "recording", info: currentRecording() });
+  showRecording(currentRecording());
 });
 ipcMain.handle("recordUndo", async () => {
   log("recordUndo");
@@ -585,6 +586,7 @@ app.whenReady().then(async () => {
     if (recording) log("escape", { recording, game: gameIsForeground(), focused: !!win?.isFocused() });
     if (recording && (gameIsForeground() || win?.isFocused())) void endRecording();
   });
+  if (process.env.POE2C_E2E) startTestControl();
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
@@ -600,6 +602,42 @@ app.whenReady().then(async () => {
     else void runDemo(win);
   }
 });
+
+/**
+ * End-to-end test control (scripts/e2e), only with POE2C_E2E set: one command per stdin line.
+ * `click <id>` clicks a panel element through the real DOM, `dump` logs the panel's visible text and window state.
+ */
+function startTestControl(): void {
+  let buffer = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    buffer += chunk;
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      void runTestCommand(line);
+    }
+  });
+}
+
+async function runTestCommand(line: string): Promise<void> {
+  if (!win) return;
+  const [cmd, arg] = line.split(/\s+/, 2);
+  try {
+    if (cmd === "click" && arg) {
+      const found = (await win.webContents.executeJavaScript(
+        `(() => { const el = document.getElementById(${JSON.stringify(arg)}); if (!el) return false; el.click(); return true; })()`,
+      )) as boolean;
+      log("test:click", { id: arg, found });
+    } else if (cmd === "dump") {
+      const text = (await win.webContents.executeJavaScript("document.body.innerText")) as string;
+      log("test:dump", { open: panelOpen(), focused: win.isFocused(), opacity: win.getOpacity(), bounds: win.getBounds(), recording: isRecording(), text: text.replace(/\s+/g, " ").slice(0, 600) });
+    }
+  } catch (err) {
+    log("test:error", err instanceof Error ? err : { error: String(err) });
+  }
+}
 
 app.on("will-quit", () => {
   log("quit");

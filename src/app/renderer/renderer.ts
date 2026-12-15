@@ -1,4 +1,5 @@
 import type { ItemReport, ModReport, UpgradeOption } from "../../engine/analyze";
+import { renderMarkdown } from "./markdown";
 import {
   arrowTakenByRecall,
   filterThreads,
@@ -285,24 +286,9 @@ function submit(question: string): void {
 }
 
 function formatAnswer(text: string): string {
-  const html = esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-  const out: string[] = [];
-  let inList = false;
-  for (const line of html.split("\n")) {
-    const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
-    if (bullet) {
-      if (!inList) out.push("<ul>");
-      inList = true;
-      out.push(`<li>${bullet[1]}</li>`);
-    } else {
-      if (inList) out.push("</ul>");
-      inList = false;
-      if (line.trim()) out.push(`<p>${line}</p>`);
-    }
-  }
-  if (inList) out.push("</ul>");
-  return out.join("");
+  return renderMarkdown(text);
 }
+
 
 // ---------- settings ----------
 

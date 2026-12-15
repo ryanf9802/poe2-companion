@@ -79,8 +79,16 @@
         color: var(--text); padding: 7px 10px; font: inherit; outline: none; user-select: text;
       }
       input:focus { border-color: var(--gold); }
-      .answer ul { margin: 4px 0; padding-left: 18px; }
-      .answer p { margin: 4px 0; }
+      .answer ul, .answer ol { margin: 6px 0; padding-left: 20px; }
+      .answer li { margin: 3px 0; }
+      .answer p { margin: 0 0 8px; }
+      .answer p:last-child { margin-bottom: 0; }
+      .answer h4 { margin: 10px 0 4px; font-size: 12px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.04em; }
+      .answer b { color: #f3e7cf; }
+      .answer code { background: rgba(255,255,255,0.06); padding: 0 4px; border-radius: 3px; font-size: 12px; }
+      .answer table { border-collapse: collapse; margin: 6px 0 8px; width: 100%; font-size: 12px; }
+      .answer th, .answer td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; }
+      .answer th { color: var(--gold); font-weight: 600; background: rgba(217,178,106,0.06); }
       .qa { padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--line); user-select: text; }
       .sources { margin-top: 5px; color: var(--muted); font-size: 11px; }
       .sources .linkbtn { font-size: 11px; text-decoration: underline; }

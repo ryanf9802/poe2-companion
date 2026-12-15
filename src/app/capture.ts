@@ -3,6 +3,8 @@ import { uIOhook, UiohookKey } from "uiohook-napi";
 import { looksLikeItem } from "../engine/item/parse";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long each key of the copy chord is held: a few frames even at low frame rates. */
+const KEY_HOLD_MS = 25;
 
 /**
  * Copy the item under the cursor with one Ctrl+C (decision 0005) and read it from the clipboard.
@@ -15,7 +17,14 @@ export async function copyHoveredItem(timeoutMs = 400): Promise<string | undefin
   await clipboard.writeText("");
   // Let the hotkey's own keys settle before sending ours.
   await sleep(30);
-  uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]);
+  // The game samples input per frame: a Ctrl+C sent in under a millisecond is missed, so hold each key briefly.
+  uIOhook.keyToggle(UiohookKey.Ctrl, "down");
+  await sleep(KEY_HOLD_MS);
+  uIOhook.keyToggle(UiohookKey.C, "down");
+  await sleep(KEY_HOLD_MS);
+  uIOhook.keyToggle(UiohookKey.C, "up");
+  await sleep(KEY_HOLD_MS);
+  uIOhook.keyToggle(UiohookKey.Ctrl, "up");
 
   let text = "";
   const started = Date.now();
