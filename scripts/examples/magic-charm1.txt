@@ -1,0 +1,22 @@
+Item Class: Charms
+Rarity: Magic
+Sunny Sapphire Charm of the Foliage
+--------
+Lasts 4 Seconds
+Consumes 20 of 40 Charges on use
+Currently has 40 Charges
++25% to Cold Resistance
+--------
+Requires: Level 8
+--------
+Item Level: 23
+--------
+{ Implicit Modifier }
+Used when you take Cold damage from a Hit
+--------
+{ Prefix Modifier "Sunny" (Tier: 6) — Charm }
+Also grants 52(44-66) Guard
+{ Suffix Modifier "of the Foliage" (Tier: 3) }
+Gains 0.15 Charges per Second
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill at Wells or by killing monsters.

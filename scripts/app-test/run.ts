@@ -497,7 +497,7 @@ async function tradeChecks(): Promise<void> {
   await click(".mkt-fold summary");
   await sleep(200);
   l = await look();
-  check("its filters are the base type and its modifiers", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Amount Recovered/.test(l.text), l.text.slice(0, 500));
+  check("its filters are the base type and its modifiers", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Recovery rate/.test(l.text), l.text.slice(0, 500));
   await shot("price-estimate-flask");
   await send("escape");
   await sleep(300);
@@ -546,7 +546,7 @@ async function tradeChecks(): Promise<void> {
   await click("#qPrice");
   await sleep(500);
   l = await look();
-  check("lookups off, a magic flask gets the card with its base type and modifiers to copy", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Amount Recovered/.test(l.text) && /#% increased Charges gained/.test(l.text) && !/too few modifiers|List it for/.test(l.text) && (await send<number>("evalJs", { arg: "document.querySelectorAll('.mkt .mcopy').length" })) >= 3 && (await none()), l.text.slice(0, 400));
+  check("lookups off, a magic flask gets the card with its base type and modifiers to copy", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Recovery rate/.test(l.text) && /#% increased Charges per use/.test(l.text) && !/too few modifiers|List it for/.test(l.text) && (await send<number>("evalJs", { arg: "document.querySelectorAll('.mkt .mcopy').length" })) >= 3 && (await none()), l.text.slice(0, 400));
   await shot("price-card-flask");
   await send("escape");
   await sleep(300);

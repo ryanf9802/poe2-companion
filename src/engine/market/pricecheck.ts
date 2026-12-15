@@ -376,7 +376,7 @@ export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome
   for (const f of c.facts ?? []) out.push(`Item: ${f}.`);
   for (const r of c.rows) {
     const range = r.range ? `, rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : "";
-    out.push(`- ${r.text}: search at least ${r.min}${r.tierCount ? ` (T${r.tier} of ${r.tierCount})` : ""}${range}; ${r.need === "must" ? "valuable, a starting filter" : "valuable, added only when there are too many results"}`);
+    out.push(`- ${r.text}: search ${r.negative ? "at most" : "at least"} ${r.min}${r.tierCount ? ` (T${r.tier} of ${r.tierCount})` : ""}${range}; ${r.need === "must" ? "valuable, a starting filter" : "valuable, added only when there are too many results"}`);
   }
   if (c.pseudo) out.push(`A total "${c.pseudo.text}" of at least ${c.pseudo.min} covers the resistances (wording not verified; the card says so).`);
   for (const t of c.twoNumber ?? []) out.push(`Rolls with two numbers, so no minimum: ${t}. Valuable if high; the card names it.`);

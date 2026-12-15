@@ -22,7 +22,7 @@ const api = (listings: Listing[]): TradeApi => ({
     fetch: async () => listings,
   }),
 });
-const service = (listings: Listing[]) => new PriceService({ api: api(listings), enabled: () => true, league: async () => "L", exaltedPer: async () => 1 });
+const service = (listings: Listing[]) => new PriceService({ api: api(listings), enabled: () => true, league: async () => "L", exaltedPer: async () => undefined });
 
 describe("priceCurrency", () => {
   it("is the exchange's rate when it lists the item", async () => {

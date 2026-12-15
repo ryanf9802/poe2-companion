@@ -102,7 +102,9 @@ export class StatIndex {
 
   /** The stat id for a modifier text with #, or undefined. When the site has a local and a global form, the item's category decides. */
   idFor(text: string, category: string): string | undefined {
-    const found = this.byText.get(norm(text));
+    // Flask and charm stats that exist for both are told apart in the site's list by a suffix: "#% increased Duration (Charm)".
+    const suffix = category === "flask.charm" ? " (charm)" : category.startsWith("flask.") ? " (flask)" : "";
+    const found = this.byText.get(norm(text)) ?? (suffix ? this.byText.get(norm(text) + suffix) : undefined);
     if (!found?.length) return undefined;
     if (found.length === 1) return found[0]!.id;
     const weapon = category.startsWith("weapon.");
@@ -132,8 +134,36 @@ export interface PlanFailure {
 
 interface Filter {
   id: string;
+  /** The bound: a minimum, or with `negative` a maximum (the roll of a "reduced" line, sign flipped). */
   min: number;
+  negative?: boolean;
 }
+
+interface Must {
+  row: MarketRow;
+  id: string;
+  min: number;
+  /** The looser bound, when it is looser than `min`. */
+  lower?: number;
+  negative: boolean;
+}
+
+/** A row matched on the site's list: in its wording if it has it, else in the copied (reduced) wording with the bounds flipped back. */
+function match(row: MarketRow, stats: StatIndex, category: string): Must | undefined {
+  let id = stats.idFor(row.text, category);
+  let sign = 1;
+  if (!id && row.negative && row.copiedText) {
+    id = stats.idFor(row.copiedText, category);
+    sign = -1;
+  }
+  if (!id) return undefined;
+  const negative = !!row.negative && sign === 1;
+  const min = sign * row.min;
+  const lower = row.lowerMin === undefined ? undefined : sign * row.lowerMin;
+  return { row, id, min, negative, ...(lower !== undefined && (negative ? lower > min : lower < min) ? { lower } : {}) };
+}
+
+const asFilter = (m: Must, lower = false): Filter => ({ id: m.id, min: lower && m.lower !== undefined ? m.lower : m.min, ...(m.negative ? { negative: true } : {}) });
 
 /** Share of the item's own DPS the first search asks for, and the looser one. Defences: see DEFENCE_SHARE. */
 export const DPS_SHARE = [0.9, 0.8];
@@ -201,7 +231,7 @@ function body(card: MarketCardData, v: Variant, category: string | undefined, co
       status: { option: v.status },
       ...(unique ? { name: card.searchName } : {}),
       ...(spec?.type ? { type: spec.type } : {}),
-      stats: [{ type: "and", filters: v.filters.map((f) => ({ id: f.id, value: { min: f.min } })) }],
+      stats: [{ type: "and", filters: v.filters.map((f) => ({ id: f.id, value: f.negative ? { max: f.min } : { min: f.min } })) }],
       filters: {
         ...(Object.keys(typeFilters).length ? { type_filters: { filters: typeFilters } } : {}),
         ...(Object.keys(equipment).length ? { equipment_filters: { filters: equipment } } : {}),
@@ -229,11 +259,11 @@ function relaxed(spec: TradeSpec): TradeSpec {
  *   then without it. With one modifier: the same, then lowered. Waystones and tablets keep their tier and drop all modifiers last.
  * - without: instant buyout; buyout or in person; then without the properties that were only a nicety (item level, quality, sockets).
  */
-function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, category: string | undefined, musts: Array<{ row: MarketRow; id: string }>): SearchStep[] {
-  const full: Filter[] = musts.map((m) => ({ id: m.id, min: m.row.min }));
+function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, category: string | undefined, musts: Must[]): SearchStep[] {
+  const full: Filter[] = musts.map((m) => asFilter(m));
   const last = musts[musts.length - 1];
-  const lowered = (): Filter[] => full.map((f) => (f.id === last!.id ? { ...f, min: last!.row.lowerMin! } : f));
-  const canLower = !!last && last.row.lowerMin !== undefined && last.row.lowerMin < last.row.min;
+  const lowered = (): Filter[] => musts.map((m) => asFilter(m, m === last));
+  const canLower = !!last && last.lower !== undefined;
   const make = (status: Status, filters: Filter[], v: TradeSpec, loose: boolean, ignore: boolean, label: string): SearchStep => ({
     label,
     query: body(card, { status, filters, ignoreCorruption: ignore, spec: v }, category, corrupted),
@@ -280,13 +310,13 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   const unique = !!card.searchName;
   if (!unique && !category && !spec?.type) return { reason: `the trade site's category for ${card.category} isn't known here` };
   const hasEquipment = !unique && !spec && !!equipmentFor(card, category, 0);
-  const musts: Array<{ row: MarketRow; id: string }> = [];
+  const musts: Must[] = [];
   let unmatched = 0;
   for (const row of card.rows) {
     if (row.need !== "must") continue;
     if (hasEquipment && category!.startsWith("weapon.") && CAPTURED_BY_DPS.test(row.text)) continue;
-    const id = stats.idFor(row.text, category ?? "");
-    if (id) musts.push({ row, id });
+    const m = match(row, stats, category ?? "");
+    if (m) musts.push(m);
     else unmatched++;
   }
   if (spec) {
@@ -296,10 +326,10 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   }
   // No modifier of its own to start from: the total elemental resistance, if the site's list has it.
   const total = !unique && !hasEquipment && !musts.length && card.pseudo ? stats.pseudoFor(card.pseudo.text) : undefined;
-  if (total) musts.push({ row: { text: card.pseudo!.text, min: card.pseudo!.min, need: "must", basis: "item", top: card.pseudo!.min, tier: 0, tierCount: 0 }, id: total });
+  if (total) musts.push({ row: { text: card.pseudo!.text, min: card.pseudo!.min, need: "must", basis: "item", top: card.pseudo!.min, tier: 0, tierCount: 0 }, id: total, min: card.pseudo!.min, negative: false });
   if (!unique && !hasEquipment && !musts.length) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier stands out to compare on" };
 
-  const full: Filter[] = musts.map((m) => ({ id: m.id, min: m.row.min }));
+  const full: Filter[] = musts.map((m) => asFilter(m));
   // The looser stats: for items with DPS or defence the minimum drops; others lower the last filter or drop it.
   let looserFilters = full;
   const looserEquipment = hasEquipment ? equipmentFor(card, category, 1) : undefined;
@@ -309,8 +339,8 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
     looserLabel = "by name alone";
   } else if (!hasEquipment && musts.length) {
     const last = musts[musts.length - 1]!;
-    if (last.row.lowerMin !== undefined && last.row.lowerMin < last.row.min) {
-      looserFilters = full.map((f) => (f.id === last.id ? { ...f, min: last.row.lowerMin! } : f));
+    if (last.lower !== undefined) {
+      looserFilters = musts.map((m) => asFilter(m, m === last));
       looserLabel = `${last.row.text} lowered to the next tier`;
     } else if (musts.length > 1) {
       looserFilters = full.slice(0, -1);

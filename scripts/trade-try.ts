@@ -1,6 +1,8 @@
 // A check of the experimental price estimate (decision 0027), run by hand.
 //   npx tsx scripts/trade-try.ts <item file> [--yes]   one item; with --yes it makes REAL requests to the trade site
 //   npx tsx scripts/trade-try.ts --all                 every example in scripts/examples (a dry run: no requests at all)
+//   add --stats=<file> to a dry run to match modifiers against a saved copy of the site's stat list ({"result":[{"entries":[...]}]}),
+//   so the searches show the real stat ids and which modifiers the site has no stat for.
 // <item file> holds an item as the game copies it (Ctrl+C or Ctrl+Alt+C). Needs data/game-data.json (npm run data).
 // Without --yes it prints the searches it would make and stops. With --yes it makes at most 3 searches and 1 fetch, like the app,
 // and needs the wiki index (for the exchange rates). The examples are listed with where each came from in scripts/examples/index.json.
@@ -18,7 +20,8 @@ import { planSearches, StatIndex } from "../src/engine/trade/query";
 import { PriceService } from "../src/engine/trade/service";
 import { createLookups, loadWikiSearch } from "../src/answer/knowledge";
 
-const [first, ...flags] = process.argv.slice(2);
+const [first, ...flags] = process.argv.slice(2).filter((a) => !a.startsWith("--stats="));
+const statsFile = process.argv.find((a) => a.startsWith("--stats="))?.slice("--stats=".length);
 if (!first) {
   console.error("usage: npx tsx scripts/trade-try.ts <item file> [--yes]   or   npx tsx scripts/trade-try.ts --all");
   process.exit(2);
@@ -31,6 +34,12 @@ if (all && live) {
 }
 const version = (JSON.parse(await readFile("package.json", "utf8")) as { version: string }).version;
 const index = new GameDataIndex(JSON.parse(await readFile("data/game-data.json", "utf8")) as GameData);
+
+const savedStats = statsFile
+  ? new StatIndex(
+      (JSON.parse(await readFile(statsFile, "utf8")) as { result: Array<{ entries: Array<{ id: string; text: string; type: string }> }> }).result.flatMap((g) => g.entries.map((e) => ({ id: e.id, text: e.text, type: e.type }))),
+    )
+  : undefined;
 
 /** What the price check would show with lookups off, for an item copy. */
 function answerFor(text: string): InstantPrice {
@@ -52,7 +61,7 @@ function dryRun(text: string): void {
   if (card.metrics) console.log(`Its own numbers: ${JSON.stringify(card.metrics)}`);
   if (card.trade) console.log(`Trade spec: ${JSON.stringify(card.trade)}`);
   for (const r of card.rows) console.log(`  ${r.need === "must" ? "must" : "nice"}: ${r.text} >= ${r.min}${r.lowerMin !== undefined ? ` (lowered: ${r.lowerMin})` : ""}`);
-  const stats = new StatIndex([
+  const stats = savedStats ?? new StatIndex([
     ...card.rows.map((r, i) => ({ id: `explicit.stat_${i}`, text: r.text, type: "explicit" })),
     ...(card.pseudo ? [{ id: "pseudo.total", text: `+#% ${card.pseudo.text}`, type: "pseudo" }] : []),
   ]);

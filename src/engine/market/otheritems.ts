@@ -29,20 +29,25 @@ const kindsSearched = new Set(["explicit", "fractured", "crafted", "desecrated"]
 const USE_LINE = /^(Recovers|Consumes|Currently has|Lasts|Used when|Used automatically|Right click|Place into)\b/i;
 
 /** The searchable lines of a copied item's modifiers, matched later against the site's own stat list by their text. */
-export function textRows(mods: ParsedItem["mods"]): { rows: MarketRow[]; leftOut: string[]; twoNumber: string[] } {
+export function textRows(mods: ParsedItem["mods"], advanced = false): { rows: MarketRow[]; leftOut: string[]; twoNumber: string[] } {
   const found: Array<{ row: MarketRow; weight: number }> = [];
   const leftOut: string[] = [];
   const twoNumber: string[] = [];
   const seen = new Set<string>();
   for (const m of mods) {
-    if (m.unrevealed || !kindsSearched.has(m.kind) || USE_LINE.test(m.text)) continue;
+    // Only real modifiers: not the base's own properties (above the requirements), not a flask's description, and in an advanced
+    // copy only lines under a Prefix or Suffix header (or crafted, fractured, desecrated).
+    if (m.unrevealed || m.property || !kindsSearched.has(m.kind) || USE_LINE.test(m.text) || (advanced && m.kind === "explicit" && !m.affix)) continue;
     [m.text, ...(m.extraLines ?? [])].forEach((line, i) => {
       const slots = textSlots(line);
       if (slots.length > 1) {
         twoNumber.push(words(line));
         return;
       }
-      const text = displayText(line);
+      const copied = displayText(line);
+      // "16% reduced Charges per use" is "-16% increased Charges per use" on the site: said in its wording, with the sign flipped.
+      const negative = /\b(reduced|less)\b/i.test(copied) && !/\b(increased|more)\b/i.test(copied);
+      const text = negative ? copied.replace(/\breduced\b/i, "increased").replace(/\bless\b/i, "more") : copied;
       if (slots.length === 0) {
         leftOut.push(`${words(line)} (no number to search by)`);
         return;
@@ -50,12 +55,25 @@ export function textRows(mods: ParsedItem["mods"]): { rows: MarketRow[]; leftOut
       const value = slots[0]![0];
       if (!(value > 0) || seen.has(text)) return;
       seen.add(text);
-      const range = i === 0 ? m.ranges[0] ?? undefined : undefined;
-      const min = below(value, NEAR);
-      const lowerMin = below(value, LOWER);
+      const range = i === 0 && !negative ? m.ranges[0] ?? undefined : undefined;
+      const near = below(value, NEAR);
+      const far = below(value, LOWER);
+      const sign = negative ? -1 : 1;
       found.push({
         weight: weightOf(text) || 1,
-        row: { text, min, need: "nice", current: value, basis: "item", top: range?.[1] ?? value, tier: 0, tierCount: 0, ...(range ? { range } : {}), ...(lowerMin < min ? { lowerMin } : {}) },
+        row: {
+          text,
+          min: sign * near,
+          need: "nice",
+          current: sign * value,
+          basis: "item",
+          top: sign * value,
+          tier: 0,
+          tierCount: 0,
+          ...(range ? { range } : {}),
+          ...(far < near ? { lowerMin: sign * far } : {}),
+          ...(negative ? { negative: true, copiedText: copied } : {}),
+        },
       });
     });
   }
@@ -71,7 +89,7 @@ export function loosenLines(rows: MarketRow[], corrupted: boolean): string[] {
   const musts = rows.filter((r) => r.need === "must");
   const last = musts[musts.length - 1];
   const out: string[] = [];
-  if (last?.lowerMin !== undefined) out.push(`Lower "${last.text}" to ${last.lowerMin}`);
+  if (last?.lowerMin !== undefined && last.lowerMin !== last.min) out.push(`${last.negative ? "Relax" : "Lower"} "${last.text}" to ${last.lowerMin}`);
   if (musts.length > 1) out.push(`Drop "${last!.text}"`);
   if (corrupted) out.push("Allow uncorrupted items");
   return out;
@@ -101,7 +119,7 @@ export function textCard(report: ItemReport): Built {
   const waystone = category === "map.waystone";
   const tierText = Object.entries(item.properties).find(([k]) => /tier/i.test(k))?.[1];
   const tier = waystone ? Number(/\d+/.exec(tierText ?? "")?.[0]) || undefined : undefined;
-  const { rows, leftOut, twoNumber } = textRows(item.mods);
+  const { rows, leftOut, twoNumber } = textRows(item.mods, item.advanced);
   const notes: string[] = [];
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
   if (item.mods.some((m) => m.unrevealed)) notes.push("A hidden (unrevealed) modifier isn't searched.");

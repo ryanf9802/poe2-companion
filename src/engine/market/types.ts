@@ -23,6 +23,13 @@ export interface MarketRow {
   range?: [number, number];
   /** A price check: the lowest roll of the next tier down, for the looser search (decision 0027). */
   lowerMin?: number;
+  /**
+   * A "reduced" or "less" line, shown in the site's usual "increased" or "more" wording with the sign flipped: `min` is then the
+   * bound the value must stay under (-14 for a roll of "16% reduced"), the filter is a maximum, and `lowerMin` is the looser bound.
+   * `copiedText` is the line as copied, tried when the site only has that wording (then with the bounds flipped back).
+   */
+  negative?: boolean;
+  copiedText?: string;
 }
 
 export interface MarketPseudo {

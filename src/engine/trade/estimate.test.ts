@@ -130,10 +130,26 @@ describe("showEstimate", () => {
     it("shows a single Orb of Alchemy in the singular", () => {
       expect(showEstimate({ ...base, price: 0.05, low: 0.05, high: 0.05 }, live).headline).toBe("List it for about 1 Orb of Alchemy.");
     });
-    it("takes the order from the live rates: an Alchemy worth more than a Regal comes first, and the Regal is skipped between", () => {
+    it("never uses an Alchemy worth as much as a Regal or more (the live rates of the first check)", () => {
+      const rates = { divineInExalted: 202.7, regalInExalted: 0.478, alchInExalted: 1.284, augInExalted: 0.118, transmuteInExalted: 0.094 };
+      expect(showEstimate({ ...base, price: 4, low: 3, high: 5 }, rates).headline).toBe("List it for about 4 Exalted.");
+      expect(showEstimate({ ...base, price: 3, low: 2, high: 4 }, rates).headline).toBe("List it for about 3 Exalted.");
+      expect(showEstimate({ ...base, price: 0.6, low: 0.5, high: 0.7 }, rates).headline).toBe("List it for about 1.5 Regal Orbs.");
+      const aug = showEstimate({ ...base, price: 0.3, low: 0.25, high: 0.4 }, rates);
+      expect(aug.headline).toBe("List it for about 2.5 Orbs of Augmentation.");
+      expect(aug.detail).toBe("2 to 3.5 Orbs of Augmentation across 9 similar listings.");
+      expect(showEstimate({ ...base, price: 0.1, low: 0.09, high: 0.12 }, rates).headline).toBe("List it for about 1 Orb of Transmutation.");
+      expect(showEstimate({ ...base, price: 0.02, low: 0.01, high: 0.03 }, rates).headline).toBe("List it for less than 1 Orb of Transmutation.");
+    });
+    it("uses an Alchemy only below a Regal, and Augmentation only below the unit above it", () => {
+      const r = { divineInExalted: 100, regalInExalted: 0.25, alchInExalted: 0.05, augInExalted: 0.06, transmuteInExalted: 0.01 };
+      expect(showEstimate({ ...base, price: 0.1, low: 0.1, high: 0.1 }, r).headline).toBe("List it for about 2 Orbs of Alchemy.");
+      // The Augmentation is worth more than the Alchemy, so it is skipped; the Transmutation follows.
+      expect(showEstimate({ ...base, price: 0.02, low: 0.02, high: 0.02 }, r).headline).toBe("List it for about 2 Orbs of Transmutation.");
+    });
+    it("with an Alchemy as dear as a Regal, a price under 1 Regal falls through to the next unit or says less than 1 Regal Orb", () => {
       const swapped = { divineInExalted: 100, regalInExalted: 0.05, alchInExalted: 0.25 };
-      expect(showEstimate({ ...base, price: 0.5, low: 0.25, high: 0.75 }, swapped).headline).toBe("List it for about 2 Orbs of Alchemy.");
-      expect(showEstimate({ ...base, price: 0.1, low: 0.05, high: 0.2 }, swapped).headline).toBe("List it for about 2 Regal Orbs.");
+      expect(showEstimate({ ...base, price: 0.5, low: 0.25, high: 0.75 }, swapped).headline).toBe("List it for about 10 Regal Orbs.");
       expect(showEstimate({ ...base, price: 0.02, low: 0.01, high: 0.04 }, swapped).headline).toBe("List it for less than 1 Regal Orb.");
     });
     it("skips a unit with no rate", () => {

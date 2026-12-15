@@ -35,11 +35,24 @@ describe("a magic item", () => {
     expect(c.name).toBe("Undiluted Ultimate Life Flask of the Apprentice");
     expect(c.trade).toEqual({ type: "Ultimate Life Flask", category: "flask.life", rarity: "magic", fromText: true });
     expect(c.base).toEqual({ label: "Ultimate Life Flask", from: "this item" });
+    // The second line is "16% reduced Charges per use": the site's wording with the sign flipped, so a maximum of -14.
     expect(c.rows.map((r) => [r.text, r.min, r.need])).toEqual([
-      ["#% increased Amount Recovered", 32, "must"],
-      ["#% increased Charges gained", 21, "must"],
+      ["#% increased Recovery rate", 43, "must"],
+      ["#% increased Charges per use", -14, "must"],
     ]);
-    expect(c.rows[1]).toMatchObject({ current: 24, lowerMin: 16 });
+    expect(c.rows[0]).toMatchObject({ current: 48, lowerMin: 33 });
+    expect(c.rows[1]).toMatchObject({ negative: true, current: -16, lowerMin: -11, copiedText: "#% reduced Charges per use" });
+  });
+
+  it("takes only the modifiers under a Prefix or Suffix header, never a built-in property", () => {
+    const charm = card(example("magic-charm2"));
+    expect(charm.rows.map((r) => r.text)).toEqual(["#% increased Duration", "#% increased Charges per use"]);
+    expect(JSON.stringify(charm)).not.toMatch(/Fire Resistance|Fire damage/);
+    expect(card(example("magic-charm1")).rows.map((r) => r.text)).toEqual(["Also grants # Guard", "Gains # Charges per Second"]);
+    expect(JSON.stringify(card(example("magic-charm3")))).not.toMatch(/Stunned/);
+    // The same without the advanced copy's headers: what is above the requirements is still not a modifier.
+    const simple = example("magic-charm2").replace(/^\{.*\}\n/gm, "");
+    expect(card(simple).rows.map((r) => r.text)).toEqual(["#% increased Duration", "#% increased Charges per use"]);
   });
 
   it("does not take what a flask prints about its use for modifiers", () => {
@@ -51,14 +64,16 @@ describe("a magic item", () => {
 
   it("works for a jewel, a charm and a piece of armour", () => {
     expect(card(example("magic-jewel")).trade).toMatchObject({ type: "Sapphire", category: "jewel", rarity: "magic" });
-    expect(card(example("magic-charm")).trade).toMatchObject({ type: "Thawing Charm", category: "flask.charm" });
+    expect(card(example("magic-charm2")).trade).toMatchObject({ type: "Ruby Charm", category: "flask.charm", rarity: "magic" });
+    expect(card(example("magic-life-flask")).trade).toMatchObject({ type: "Gargantuan Life Flask" });
+    expect(card(example("magic-mana-flask")).trade).toMatchObject({ type: "Transcendent Mana Flask", category: "flask.mana" });
     expect(card(PRICE_MAGIC).trade).toMatchObject({ type: "Iron Hat", category: "armour.helmet", rarity: "magic" });
   });
 
   it("has a headline and 'No results?' lines that lower and then drop the less important modifier", () => {
     const c = card(example("magic-flask"));
-    expect(priceHeadline(c)).toBe('Search "Ultimate Life Flask" with increased Amount Recovered and increased Charges gained.');
-    expect(c.loosen).toEqual(['Lower "#% increased Charges gained" to 16', 'Drop "#% increased Charges gained"']);
+    expect(priceHeadline(c)).toBe('Search "Ultimate Life Flask" with increased Recovery rate and increased Charges per use.');
+    expect(c.loosen).toEqual(['Relax "#% increased Charges per use" to -11', 'Drop "#% increased Charges per use"']);
   });
 
   it("puts the more important modifier first", () => {

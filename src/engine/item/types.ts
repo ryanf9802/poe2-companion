@@ -23,6 +23,8 @@ export interface ParsedMod {
   tags?: string[];
   /** A hidden desecrated mod that hasn't been revealed yet. */
   unrevealed?: boolean;
+  /** The line sits above the requirements or item level: a built-in property of the base (a charm's "+25% to Fire Resistance"), not a modifier. */
+  property?: boolean;
   /** Other lines belonging to the same modifier (hybrid mods). */
   extraLines?: string[];
 }

@@ -1,0 +1,18 @@
+Item Class: Life Flasks
+Rarity: Magic
+Abundant Gargantuan Life Flask of the Bountiful
+--------
+Recovers 1129 (augmented) Life over 5 Seconds
+Consumes 10 of 112 (augmented) Charges on use
+Currently has 112 Charges
+--------
+Requires: Level 40
+--------
+Item Level: 47
+--------
+{ Prefix Modifier "Abundant" (Tier: 5) }
+59(56-60)% increased Amount Recovered
+{ Suffix Modifier "of the Bountiful" (Tier: 3) }
+50(47-54)% increased maximum Charges
+--------
+Right click to drink. Can only hold charges while in belt. Refill at Wells or by killing monsters.

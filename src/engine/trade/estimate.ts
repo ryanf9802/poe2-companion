@@ -100,11 +100,13 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
   };
 }
 
-/** What the estimate is shown in: how many Exalted each of these is worth now (any may be unknown, and their order is whatever the live rates make it). */
+/** What the estimate is shown in: how many Exalted each of these is worth now (any may be unknown). */
 export interface Units {
   regalInExalted?: number;
   divineInExalted?: number;
   alchInExalted?: number;
+  augInExalted?: number;
+  transmuteInExalted?: number;
 }
 
 export interface Shown {
@@ -127,13 +129,23 @@ interface Unit {
   from: number;
 }
 
-/** The units a price can be shown in, biggest first by the live rates; one with no rate is left out. Exalted is always there. */
+/**
+ * The units a price can be shown in, biggest first. Divine, Exalted and Regal Orb are the fixed main units (a missing rate drops
+ * Divine or Regal). Below a Regal come the Orb of Alchemy, the Orb of Augmentation and the Orb of Transmutation, each only when it has a
+ * rate and is worth less than the unit above it, so an Alchemy worth more than a Regal is never used.
+ */
 function unitsOf(u: Units): Unit[] {
-  const list: Unit[] = [{ per: 1, one: "Exalted", many: "Exalted", from: 1 }];
+  const list: Unit[] = [];
   if (u.divineInExalted) list.push({ per: u.divineInExalted, one: "Divine", many: "Divine", from: 0.8 });
+  list.push({ per: 1, one: "Exalted", many: "Exalted", from: 1 });
   if (u.regalInExalted) list.push({ per: u.regalInExalted, one: "Regal Orb", many: "Regal Orbs", from: 1 });
-  if (u.alchInExalted) list.push({ per: u.alchInExalted, one: "Orb of Alchemy", many: "Orbs of Alchemy", from: 1 });
-  return list.sort((a, b) => b.per - a.per);
+  const below: Array<[number | undefined, string, string]> = [
+    [u.alchInExalted, "Orb of Alchemy", "Orbs of Alchemy"],
+    [u.augInExalted, "Orb of Augmentation", "Orbs of Augmentation"],
+    [u.transmuteInExalted, "Orb of Transmutation", "Orbs of Transmutation"],
+  ];
+  for (const [per, one, many] of below) if (per && per < list[list.length - 1]!.per) list.push({ per, one, many, from: 1 });
+  return list;
 }
 
 const name = (unit: Unit, n: number): string => (n === 1 ? unit.one : unit.many);

@@ -129,3 +129,40 @@ describe("a rare with nothing the site can match", () => {
     expect(planSearches(ring, false, new StatIndex([]))).toEqual({ reason: "the trade site has no matching stat for the item's modifiers" });
   });
 });
+
+describe("a reduced line and the flask and charm wording", () => {
+  const real = new StatIndex([
+    { id: "explicit.stat_388617051", text: "#% increased Charges per use", type: "explicit" },
+    { id: "explicit.stat_2541588185", text: "#% increased Duration (Charm)", type: "explicit" },
+    { id: "explicit.stat_1256719186", text: "#% increased Duration (Flask)", type: "explicit" },
+  ]);
+  const reduced = { ...row("#% increased Charges per use", -14, -11), negative: true, current: -16, copiedText: "#% reduced Charges per use" };
+  const charm = card({ category: "Charms", rows: [row("#% increased Duration", 16, 12), reduced], trade: { type: "Ruby Charm", category: "flask.charm", rarity: "magic", fromText: true } });
+  const plan = (c: MarketCardData, s: StatIndex) => {
+    const r = planSearches(c, false, s);
+    if (!Array.isArray(r)) throw new Error(r.reason);
+    return r;
+  };
+  const filters = (s: SearchStep) => q(s).stats[0]!.filters;
+
+  it("is a maximum of the flipped roll, loosened to a higher maximum, then dropped", () => {
+    const s = plan(charm, real);
+    expect(filters(s[0]!)).toEqual([{ id: "explicit.stat_2541588185", value: { min: 16 } }, { id: "explicit.stat_388617051", value: { max: -14 } }]);
+    expect(filters(s[1]!)[1]).toEqual({ id: "explicit.stat_388617051", value: { max: -11 } });
+    expect(filters(s[2]!)).toHaveLength(1);
+  });
+
+  it("finds the charm's duration under its (Charm) name and a flask's under (Flask)", () => {
+    expect(real.idFor("#% increased Duration", "flask.charm")).toBe("explicit.stat_2541588185");
+    expect(real.idFor("#% increased Duration", "flask.life")).toBe("explicit.stat_1256719186");
+    expect(real.idFor("#% increased Duration", "armour.helmet")).toBeUndefined();
+  });
+
+  it("falls back to the copied wording, with the bounds flipped back, when the site only has that", () => {
+    const only = new StatIndex([{ id: "explicit.red", text: "#% reduced Charges per use", type: "explicit" }, { id: "explicit.dur", text: "#% increased Duration (Charm)", type: "explicit" }]);
+    const s = plan(charm, only);
+    expect(filters(s[0]!)[1]).toEqual({ id: "explicit.red", value: { min: 14 } });
+    expect(filters(s[1]!)[1]).toEqual({ id: "explicit.red", value: { min: 11 } });
+  });
+});
+

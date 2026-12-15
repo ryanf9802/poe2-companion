@@ -69,8 +69,8 @@ class FakeTrade implements TradeApi {
     return [
       { id: "explicit.stat_life", text: "+# to maximum Life", type: "explicit" },
       { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
-      { id: "explicit.stat_amount", text: "#% increased Amount Recovered", type: "explicit" },
-      { id: "explicit.stat_charges", text: "#% increased Charges gained", type: "explicit" },
+      { id: "explicit.stat_recovery", text: "#% increased Recovery rate", type: "explicit" },
+      { id: "explicit.stat_per_use", text: "#% increased Charges per use", type: "explicit" },
     ];
   }
   begin() {

@@ -104,6 +104,8 @@ export class PriceService {
       regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
       divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
       alchInExalted: await this.d.exaltedPer("Orb of Alchemy").catch(() => undefined),
+      augInExalted: await this.d.exaltedPer("Orb of Augmentation").catch(() => undefined),
+      transmuteInExalted: await this.d.exaltedPer("Orb of Transmutation").catch(() => undefined),
     };
     return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...showEstimate(r.estimate, units) };
   }
