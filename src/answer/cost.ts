@@ -1,6 +1,9 @@
 import type { ModelInfo, Usage } from "./types";
 
-/** Estimated US dollars for one set of tokens, or null when any price needed for it isn't known. */
+/**
+ * Estimated US dollars for one set of tokens, or null when a token price needed for it isn't known. Searches are priced only when
+ * their price is known; without one the figure covers tokens alone, and `searchesUnpriced` says so (never a made-up price).
+ */
 export function costOf(usage: Usage, model: Pick<ModelInfo, "inputPerM" | "outputPerM" | "cacheReadPerM" | "cacheWritePerM" | "searchPerK">): number | null {
   const parts: Array<[number, number | null]> = [
     [usage.input, model.inputPerM],
@@ -14,12 +17,12 @@ export function costOf(usage: Usage, model: Pick<ModelInfo, "inputPerM" | "outpu
     if (price === null) return null;
     total += (tokens * price) / 1_000_000;
   }
-  if (usage.searches > 0) {
-    if (model.searchPerK === null) return null;
-    total += (usage.searches * model.searchPerK) / 1000;
-  }
+  if (usage.searches > 0 && model.searchPerK !== null) total += (usage.searches * model.searchPerK) / 1000;
   return total;
 }
+
+/** True when the usage includes searches whose price isn't known, so the cost leaves them out. */
+export const searchesUnpriced = (usage: Usage, model: Pick<ModelInfo, "searchPerK">): boolean => usage.searches > 0 && model.searchPerK === null;
 
 /** One line of the cost file per answer. It never holds the question or the answer. */
 export interface CostRecord {
@@ -43,6 +46,8 @@ export interface CostRecord {
   cost: number | null;
   /** The answer failed after these tokens were spent. */
   failed?: boolean;
+  /** The cost leaves out the searches: their price isn't confirmed. */
+  searchesUnpriced?: boolean;
 }
 
 export function makeRecord(o: { model: ModelInfo; usage: Usage; lookups: number; rounds: number; ms: number; item: boolean; failed?: boolean; now?: Date }): CostRecord {
@@ -61,6 +66,7 @@ export function makeRecord(o: { model: ModelInfo; usage: Usage; lookups: number;
     item: o.item,
     cost: costOf(o.usage, o.model),
     ...(o.failed ? { failed: true } : {}),
+    ...(searchesUnpriced(o.usage, o.model) ? { searchesUnpriced: true } : {}),
   };
 }
 
@@ -70,6 +76,8 @@ export interface CostTotal {
   cost: number;
   /** Answers with an unknown cost, not in `cost`. */
   unpriced: number;
+  /** Some answers in it used web searches that have no confirmed price, so `cost` leaves those out. */
+  searchesUnpriced: boolean;
 }
 
 function total(records: CostRecord[]): CostTotal {
@@ -79,7 +87,7 @@ function total(records: CostRecord[]): CostTotal {
     if (r.cost === null) unpriced++;
     else cost += r.cost;
   }
-  return { answers: records.length, cost, unpriced };
+  return { answers: records.length, cost, unpriced, searchesUnpriced: records.some((r) => r.searchesUnpriced) };
 }
 
 const startOfLocalDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -105,7 +113,7 @@ function formatTotal(t: CostTotal): string {
 
 /** The quiet line in Settings. */
 export function formatCostLine(s: ReturnType<typeof summarizeRecent>): string {
-  return `Spent today ${formatTotal(s.today)} · last 30 days ${formatTotal(s.last30)}`;
+  return `Spent today ${formatTotal(s.today)} · last 30 days ${formatTotal(s.last30)}${s.last30.searchesUnpriced ? " (web searches not included)" : ""}`;
 }
 
 export interface ModelAverages {

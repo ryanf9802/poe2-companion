@@ -1,6 +1,7 @@
 {
   "default": "claude-opus-5-5",
   "judge": "claude-sonnet-5-5",
+  "webSearchMaxUses": 2,
   "models": [
     {
       "id": "claude-opus-5-5",

@@ -52,7 +52,7 @@ npm run eval:app -- <same options>              # use the key saved in the app i
 npm run eval -- --fake                          # scripted model: free, tests the runner
 ```
 
-The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at roughly $0.07 each on Claude Opus 5.5, so around $0.40; all 27 cases are about $2 per model, and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
+The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). The first command above is about 5 answers at roughly $0.07 each on Claude Opus 5.5, so around $0.40; all 55 cases are roughly $2 on Opus, $0.90 on Sonnet and $0.15 on Haiku, estimated from the first run's averages (three cases search the web, which costs far more each; see [`evals/README.md`](evals/README.md)), and `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
 
 ## Contributing
 

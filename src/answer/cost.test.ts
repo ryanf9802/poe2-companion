@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averagesByModel, costOf, formatCostLine, makeRecord, summarizeRecent, type CostRecord } from "./cost";
+import { averagesByModel, costOf, formatCostLine, makeRecord, searchesUnpriced, summarizeRecent, type CostRecord } from "./cost";
 import { MODELS, resolveModel, DEFAULT_MODEL_ID } from "./models";
 import { NO_USAGE } from "./types";
 
@@ -22,7 +22,11 @@ describe("costOf", () => {
   it("is unknown, not zero, when a needed price is missing", () => {
     expect(costOf(usage, resolveModel("gpt-5"))).toBeNull();
     expect(costOf(NO_USAGE, resolveModel("gpt-5"))).toBe(0);
-    expect(costOf({ ...usage, searches: 1 }, opus)).toBeNull();
+    // Searches without a confirmed price are left out of the figure, and the record says so.
+    expect(costOf({ ...usage, searches: 1 }, opus)).toBe(costOf(usage, opus));
+    expect(searchesUnpriced({ ...usage, searches: 1 }, opus)).toBe(true);
+    expect(searchesUnpriced(usage, opus)).toBe(false);
+    expect(costOf({ ...usage, searches: 2 }, { ...opus, searchPerK: 10 })).toBeCloseTo(costOf(usage, opus)! + 0.02, 10);
   });
 });
 
@@ -51,6 +55,14 @@ describe("records and summaries", () => {
     const r = makeRecord({ model: opus, usage, lookups: 2, rounds: 3, ms: 1234.6, item: true, now: new Date("2026-12-15T10:00:00Z") });
     expect(r).toMatchObject({ t: "2026-12-15T10:00:00.000Z", provider: "anthropic", model: "claude-opus-5-5", input: 10_000, output: 1_000, lookups: 2, rounds: 3, ms: 1235, item: true });
     expect(Object.keys(r).sort()).toEqual(["cacheRead", "cacheWrite", "cost", "input", "item", "lookups", "model", "ms", "output", "provider", "rounds", "searches", "t"]);
+  });
+
+  it("says when web searches aren't in the cost", () => {
+    const now = new Date(2026, 11, 15, 12);
+    const r = makeRecord({ model: opus, usage: { ...usage, searches: 2 }, lookups: 0, rounds: 2, ms: 5000, item: false, now: new Date(2026, 11, 15, 9) });
+    expect(r.searchesUnpriced).toBe(true);
+    expect(formatCostLine(summarizeRecent([r], now))).toMatch(/\(web searches not included\)$/);
+    expect(formatCostLine(summarizeRecent([rec(new Date(2026, 11, 15, 9).toISOString(), 0.5)], now))).not.toMatch(/web searches/);
   });
 
   it("totals today and the last 30 days", () => {

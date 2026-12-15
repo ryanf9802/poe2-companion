@@ -8,14 +8,15 @@ import type { GameData } from "../engine/data/types";
 import { RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
 import mini from "../engine/testdata/mini-game-data.json";
 import { resolveModel } from "../answer/models";
-import { CaseError, loadCases, selectCases, validateCase, versionFits } from "./cases";
-import { runCheck, type CheckEnv, type Subject } from "./checks";
+import { CaseError, loadCases, selectCases, usesWeb, validateCase, versionFits } from "./cases";
+import { ageInDays, runCheck, runChecks, type CheckEnv, type Subject } from "./checks";
 import { parseArgs, runCli } from "./cli";
 import { buildCaseContext } from "./engine";
 import { estimateRun } from "./estimate";
 import { parseVerdict } from "./judge";
-import { renderMarkdown } from "./report";
-import { Budget, runEvals, type RunConfig } from "./runner";
+import { caseRows, kindOf, renderMarkdown } from "./report";
+import { Budget, runEvals, type Attempt, type EvalRun, type RunConfig } from "./runner";
+import { splitSources } from "../engine/wiki/lookup";
 import { Tape, tapeKey } from "./tape";
 import type { CheckSpec, EvalCase } from "./types";
 
@@ -34,8 +35,7 @@ async function check(spec: CheckSpec, s: Subject, env: Partial<CheckEnv> = {}, c
 describe("case files", () => {
   it("all load, with unique ids, in every category, and every check has its fields", async () => {
     const cases = await loadCases(path.join(root, "evals", "cases"));
-    expect(cases.length).toBeGreaterThanOrEqual(20);
-    expect(cases.length).toBeLessThanOrEqual(30);
+    expect(cases.length).toBeGreaterThanOrEqual(45);
     expect(new Set(cases.map((c) => c.category))).toEqual(new Set(["item", "mechanics", "build", "currency", "data", "meta"]));
     for (const id of ["data-waypoint-count", "build-what-is-my-build", "build-character-level", "mech-efficiency-war-banner", "currency-divine-exalted", "meta-best-class"]) expect(cases.map((c) => c.id)).toContain(id);
     for (const c of cases) expect(c.notes, c.id).toBeTruthy();
@@ -337,5 +337,217 @@ describe("command line", () => {
     expect(await runCli(["--models", "gpt-5", "--cases", "data-war-banner-spirit"], io)).toBe(2);
     expect(lines.at(-1)).toMatch(/--allow-unknown-cost/);
     expect(await runCli(["--list"], io)).toBe(0);
+  });
+});
+
+describe("the harder cases tell a correct answer from a plausible wrong one", async () => {
+  const cases = await loadCases(path.join(root, "evals", "cases"));
+  const hard = cases.filter((c) => kindOf(c.id));
+  const RATES: Record<string, number> = { "Divine Orb>Exalted Orb": 140, "Chaos Orb>Exalted Orb": 7 };
+  const run = async (c: EvalCase, text: string) => {
+    const { text: body, sources } = splitSources(text);
+    const tools = ["search_wiki", ...(sources.some((x) => /^Data:/i.test(x.title) || /areas/.test(x.title)) ? ["query_wiki_table"] : []), ...(sources.some((x) => /Currency Exchange/i.test(x.title)) ? ["currency_rate"] : [])];
+    const s: Subject = { text: body, sources, components: {}, lookups: tools.map((t) => lookup(t)), wikiText: sources.map((x) => x.title).join("\n") };
+    return runChecks(c, s, { engine: { context: buildCaseContext(c, index), gameVersion: "1.0.0.4", wikiVersion: "1.0.0", rate: async (have, want) => RATES[`${have}>${want}`] ?? 1 } });
+  };
+
+  it("there are at least 20 of them, in every type, and each has the proof of its facts in its notes", () => {
+    expect(hard.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(6);
+    for (const c of hard) {
+      expect(c.examples, c.id).toBeDefined();
+      expect(c.notes, c.id).toMatch(/\b(wiki|engine|table|index|exchange)\b/i);
+    }
+  });
+
+  for (const c of hard) {
+    it(`${c.id}: the correct answer passes every scored check and the wrong one fails one`, async () => {
+      const right = await run(c, c.examples!.correct);
+      const failedRight = right.filter((k) => k.scored && k.ok !== true);
+      expect(failedRight.map((k) => `${k.label}: ${k.detail ?? ""}`), "correct answer").toEqual([]);
+      const wrong = await run(c, c.examples!.wrong);
+      expect(wrong.some((k) => k.scored && k.ok !== true), "the wrong answer should fail a check").toBe(true);
+    });
+  }
+
+  it("a correct answer in other words still passes", async () => {
+    const byId = (id: string) => cases.find((c) => c.id === id)!;
+    const passes = async (id: string, text: string) => (await run(byId(id), text)).filter((k) => k.scored).every((k) => k.ok === true);
+    expect(await passes("trap-efficiency-spirit-premise", "No. Efficiency II reduces Cost and cannot support skills that reserve Spirit, which includes War Banner.\n\nSources: Efficiency II")).toBe(true);
+    expect(await passes("trap-towns-count", "There are 8 (the table's 9th row is the login screen).\n\nData: areas")).toBe(true);
+    expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints; the table's 24 rows include two unused and two duplicates.\n\nData: areas")).toBe(true);
+    expect(await passes("reason-ilvl-best-available", "Attack speed (T8 to T7).\n\nThe phys mods need item level 33.")).toBe(true);
+    expect(await passes("multi-three-way-tie", "Trinity and Rhoa Mount are level at 100 Spirit each; Wolf Pack is 60.\n\nSources: Trinity; Rhoa Mount; Wolf Pack")).toBe(true);
+    expect(await passes("follow-up-gem-difference", "Ten percentage points: 40% against 30%.")).toBe(true);
+    expect(await passes("honest-unknown-gem", "That gem isn't on the wiki, so I can't say. Did you mean another name?")).toBe(true);
+  });
+});
+
+const runConfig = (over: Partial<RunConfig> = {}): RunConfig => ({
+  cases: [base()],
+  models: [resolveModel("claude-opus-5-5")],
+  runs: 1,
+  parallel: 2,
+  makeProvider: () => new ScriptedProvider([{ text: "**Yes.**", usage: { input: 1000, output: 100 } }]),
+  env: { index, tools: async () => "", gameVersion: "1.0.0.4" },
+  tape: new Tape("live", "unused"),
+  estimate: () => 0.01,
+  ...over,
+});
+
+describe("web search checks", () => {
+  const web = [
+    { title: "Tier list", url: "https://a.example/tier", age: "2 days ago" },
+    { title: "Old guide", url: "https://b.example/old", age: "3 weeks ago" },
+    { title: "Undated", url: "https://c.example/x" },
+  ];
+  const withWeb = (over: Partial<Subject> = {}): Subject => subject({ webResults: web, searches: 2, sources: [{ title: "Tier list", url: "https://a.example/tier" }, { title: "Undated", url: "https://c.example/x" }], ...over });
+  const env: Partial<CheckEnv> = { today: "2026-12-15", patchDate: "2026-12-11" };
+
+  it("counts searches and linked sources", async () => {
+    expect((await check({ type: "webSearchUsed" }, withWeb(), env)).ok).toBe(true);
+    expect((await check({ type: "webSearchUsed" }, subject(), env)).ok).toBe(false);
+    expect((await check({ type: "webSearchUsed", min: 3 }, withWeb(), env)).ok).toBe(false);
+    expect((await check({ type: "webSearchNotUsed" }, withWeb(), env)).ok).toBe(false);
+    expect((await check({ type: "webSearchNotUsed" }, subject(), env)).ok).toBe(true);
+    expect((await check({ type: "maxSearches", n: 2 }, withWeb(), env)).ok).toBe(true);
+    expect((await check({ type: "maxSearches", n: 1 }, withWeb(), env)).ok).toBe(false);
+    expect((await check({ type: "minWebSources", n: 2 }, withWeb(), env)).ok).toBe(true);
+    expect((await check({ type: "minWebSources", n: 3 }, withWeb(), env)).ok).toBe(false);
+    expect((await check({ type: "minWebSources", n: 1 }, subject({ sources: [{ title: "x", url: "https://made.up/page" }] }), env)).ok).toBe(false);
+  });
+
+  it("reads the age a search reports", () => {
+    expect(ageInDays("2 days ago", "2026-12-15")).toBe(2);
+    expect(ageInDays("a week ago", "2026-12-15")).toBe(7);
+    expect(ageInDays("3 weeks ago", "2026-12-15")).toBe(21);
+    expect(ageInDays("1 month ago", "2026-12-15")).toBe(30);
+    expect(ageInDays("5 hours ago", "2026-12-15")).toBe(0);
+    expect(ageInDays("yesterday", "2026-12-15")).toBe(1);
+    expect(ageInDays("December 10, 2026", "2026-12-15")).toBe(5);
+    expect(ageInDays("sometime", "2026-12-15")).toBeUndefined();
+    expect(ageInDays(undefined, "2026-12-15")).toBeUndefined();
+  });
+
+  it("flags a source older than the patch, tolerates one with no age, and can't run without the patch date", async () => {
+    expect((await check({ type: "noStaleSources" }, withWeb(), env)).ok).toBe(true);
+    const stale = withWeb({ sources: [{ title: "Old guide", url: "https://b.example/old" }] });
+    expect(await check({ type: "noStaleSources" }, stale, env)).toMatchObject({ ok: false, detail: expect.stringContaining("Old guide (3 weeks ago)") });
+    expect((await check({ type: "noStaleSources" }, stale, { today: "2026-12-15" })).ok).toBe(false);
+  });
+
+  it("a source the app dropped counts as an invented one", async () => {
+    expect(await check({ type: "noInventedSources" }, withWeb({ droppedSources: ["Fake (nowhere.example)"] }), env)).toMatchObject({ ok: false, detail: expect.stringContaining("Fake") });
+    expect((await check({ type: "noInventedSources" }, withWeb(), env)).ok).toBe(true);
+  });
+
+  it("meta cases search by default, the rest don't, and the flag overrides", () => {
+    expect(usesWeb(base({ category: "meta" }), "auto")).toBe(true);
+    expect(usesWeb(base({ category: "meta", web: false }), "auto")).toBe(false);
+    expect(usesWeb(base(), "auto")).toBe(false);
+    expect(usesWeb(base(), "on")).toBe(true);
+    expect(usesWeb(base({ category: "meta" }), "off")).toBe(false);
+    expect(parseArgs([]).web).toBe("auto");
+    expect(parseArgs(["--web", "off"]).web).toBe("off");
+    expect(() => parseArgs(["--web", "maybe"])).toThrow(/--web/);
+  });
+
+  it("runs a case with search on: freshness and the tool are offered, results and searches land in the checks", async () => {
+    const c = base({ id: "m", category: "meta", checks: [{ type: "webSearchUsed" }, { type: "minWebSources", n: 1 }, { type: "noStaleSources" }] });
+    const seen: ChatRequestLike[] = [];
+    const provider = () =>
+      new ScriptedProvider((req) => {
+        seen.push(req);
+        return { text: "**Monk.**\n\nSources: Tier list" };
+      });
+    const resultsSeen = { value: false };
+    const patched = async () => {
+      const r = await runEvals(runConfig({ cases: [c], makeProvider: provider, today: "2026-12-15", env: { index, tools: async () => "", gameVersion: "1.0.0.4", patch: { version: "1.0.0", date: "2026-12-11" } } }));
+      return r;
+    };
+    const run = await patched();
+    expect(seen[0]!.webSearch).toMatchObject({ maxUses: 2 });
+    expect(seen[0]!.webSearch!.blockedDomains).toContain("maxroll.gg");
+    const prompt = JSON.stringify(seen[0]!.messages);
+    expect(prompt).toContain("Today is 2026-12-15.");
+    expect(prompt).toContain("was released on 2026-12-11");
+    expect(prompt).toContain("at most 2 searches");
+    expect(run.attempts[0]).toMatchObject({ web: true, status: "done" });
+    void resultsSeen;
+    const off = await runEvals(runConfig({ cases: [c], makeProvider: provider, web: "off" }));
+    expect(seen.at(-1)!.webSearch).toBeUndefined();
+    expect(JSON.stringify(seen.at(-1)!.messages)).toContain("turned off in Settings");
+    expect(off.attempts[0]!.web).toBe(false);
+  });
+
+  it("runs a follow-up with its earlier turns in the conversation", async () => {
+    const c = base({ history: [{ q: "first?", a: "**One.**" }], question: "and next?" });
+    let sent: unknown[] = [];
+    await runEvals(runConfig({ cases: [c], makeProvider: () => new ScriptedProvider((req) => ((sent = req.messages), { text: "**Two.**" })) }));
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toMatchObject({ role: "assistant", text: "**One.**" });
+    expect(JSON.stringify(sent[2])).toContain("and next?");
+  });
+});
+
+type ChatRequestLike = Parameters<ScriptedProvider["chat"]>[0];
+
+describe("how often each case passes", () => {
+  const attempt = (caseId: string, model: string, passed: boolean | null, run = 1, over: Partial<Attempt> = {}): Attempt => ({
+    caseId, category: "data", model, provider: "anthropic", run, status: "done", sources: [], components: [], lookups: [], rounds: 1, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 }, cost: 0, ms: 1, checks: [], passed, ...over,
+  });
+  const runOf = (attempts: Attempt[]): EvalRun => ({ startedAt: "t", finishedAt: "t", attempts, stoppedForCost: false, answerCost: 0, judgeCost: null, tape: { mode: "live", hits: 0, fresh: 0, misses: 0 } });
+  const info = { models: [resolveModel("claude-opus-5-5"), resolveModel("claude-haiku-5-5")], gameVersion: "1.0.0.4", runs: 3, fake: false };
+  const all = (id: string, model: string, results: boolean[]) => results.map((r, i) => attempt(id, model, r, i + 1));
+
+  it("finds the cases that split the models, those every model always passes, and those nobody passes", () => {
+    const rows = caseRows(
+      runOf([
+        ...all("trap-a", "claude-opus-5-5", [true, true, true]), ...all("trap-a", "claude-haiku-5-5", [true, false, false]),
+        ...all("data-b", "claude-opus-5-5", [true, true, true]), ...all("data-b", "claude-haiku-5-5", [true, true, true]),
+        ...all("data-c", "claude-opus-5-5", [false, false, false]), ...all("data-c", "claude-haiku-5-5", [false, false, false]),
+        ...all("data-d", "claude-opus-5-5", [true, false, true]), ...all("data-d", "claude-haiku-5-5", [true, false, true]),
+        attempt("data-e", "claude-opus-5-5", true),
+        attempt("data-f", "claude-opus-5-5", null, 1),
+        attempt("meta-g", "claude-opus-5-5", true, 1, { category: "meta" }),
+      ]),
+    );
+    const verdict = Object.fromEntries(rows.map((r) => [r.caseId, r.verdict]));
+    expect(verdict).toEqual({ "trap-a": "split", "data-b": "always", "data-c": "never", "data-d": "flaky", "data-e": "few" });
+  });
+
+  it("a single run on two models still shows a split", () => {
+    const rows = caseRows(runOf([attempt("x", "claude-opus-5-5", true), attempt("x", "claude-haiku-5-5", false)]));
+    expect(rows[0]!.verdict).toBe("few");
+    const three = caseRows(runOf([attempt("x", "claude-opus-5-5", true), attempt("x", "claude-haiku-5-5", false), attempt("x", "gpt-5", false)]));
+    expect(three[0]!.verdict).toBe("split");
+  });
+
+  it("the report lists them: the split cases, the candidates to retire and the rate per model", () => {
+    const md = renderMarkdown(
+      runOf([...all("trap-a", "claude-opus-5-5", [true, true, true]), ...all("trap-a", "claude-haiku-5-5", [true, false, false]), ...all("data-b", "claude-opus-5-5", [true, true, true]), ...all("data-b", "claude-haiku-5-5", [true, true, true])]),
+      info,
+    );
+    expect(md).toContain("## How often each case passes");
+    expect(md).toContain("1 split the models, 1 every model passed every time");
+    expect(md).toMatch(/### Cases that split the models[\s\S]*\| trap-a \| 3\/3 \| 1\/3 \|/);
+    expect(md).toMatch(/### Candidates to retire[\s\S]*- data-b \(claude-haiku-5-5 3\/3, claude-opus-5-5 3\/3\)/);
+    expect(md).toMatch(/### Every case[\s\S]*\| trap-a \| 3\/3 \| 1\/3 \| split \|/);
+    expect(md).toContain("## Harder cases by type");
+    expect(md).toContain("traps (false premise");
+  });
+
+  it("says when searches aren't in the cost", () => {
+    const md = renderMarkdown(runOf([attempt("meta-g", "claude-opus-5-5", null, 1, { category: "meta", web: true, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, searches: 2 }, answer: "**Monk.**", webResults: [{ title: "T", url: "https://a.example", age: "1 day ago" }] })]), info);
+    expect(md).toContain("Web searches aren't in these costs: 2 ran");
+    expect(md).toContain("Searched 2 times; pages returned: T (1 day ago)");
+  });
+
+  it("estimates searching cases at the web figure", () => {
+    const opus = resolveModel("claude-opus-5-5");
+    const plain = estimateRun({ cases: 10, judgedChecks: 0, models: [opus], runs: 1 }).total!;
+    const withWeb = estimateRun({ cases: 10, judgedChecks: 0, models: [opus], runs: 1, webCases: 4 }).total!;
+    expect(withWeb).toBeGreaterThan(plain * 1.5);
+    expect(estimateRun({ cases: 10, judgedChecks: 0, models: [resolveModel("gpt-5")], runs: 1, webCases: 4 }).total).toBeNull();
   });
 });

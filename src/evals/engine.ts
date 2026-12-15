@@ -62,6 +62,13 @@ export interface EngineEnv {
  * rate:<have>:<want>[:<amount>], wikiVersion, gameVersion.
  */
 export async function engineValue(spec: string, env: EngineEnv): Promise<number | string> {
+  // "...+200" adds a number to the value: a total across two things.
+  const plus = /^(.*[^+])\+(\d+(?:\.\d+)?)$/.exec(spec);
+  if (plus && !spec.startsWith("tier:")) {
+    const inner = await engineValue(plus[1]!, env);
+    if (typeof inner !== "number") throw new Error(`"${plus[1]}" isn't a number, so nothing can be added to it`);
+    return inner + Number(plus[2]);
+  }
   const { report, worn } = env.context;
   const need = <T>(value: T | undefined, what: string): T => {
     if (value === undefined) throw new Error(`The case has no ${what} for "${spec}"`);

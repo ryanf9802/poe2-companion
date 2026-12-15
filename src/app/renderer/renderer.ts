@@ -30,7 +30,7 @@ const compat = $<HTMLElement>("compat");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, model: "" };
+let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, model: "" };
 let models: ModelChoice[] = [];
 let build = "";
 let gear: PanelState["gear"] = { saved: 0, slots: 0, skills: 0 };
@@ -422,6 +422,7 @@ function renderSettings(message = ""): void {
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
     <h2>AI answers (optional)</h2>
     ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></div>` : ""}
+    <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
       : `<div class="hint" style="margin-bottom:6px">Paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
@@ -483,6 +484,9 @@ function renderSettings(message = ""): void {
   };
   $<HTMLInputElement>("companionIcon").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ showCompanionIcon: (e.target as HTMLInputElement).checked })).settings;
+  };
+  $<HTMLInputElement>("webSearch").onchange = async (e) => {
+    settings = (await window.panel.saveSettings({ webSearch: (e.target as HTMLInputElement).checked })).settings;
   };
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
@@ -771,8 +775,9 @@ function renderHistoryDetail(t: Thread): void {
   setHeader(t.item ?? "Conversation", `${t.turns.length} question${t.turns.length === 1 ? "" : "s"} \u00b7 ${relativeTime(t.updated, Date.now())}`);
   content.className = "";
   content.innerHTML = `<div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button>${aiReady ? `<button class="btn" id="cont">Continue this thread</button>` : `<span class="hint">Add an API key in Settings to continue.</span>`}</div>
-    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a, turn.components, true)}</div></div>`).join("")}`;
+    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a, turn.components, true)}</div>${sourcesHtml(turn.sources)}</div>`).join("")}`;
   $("hback").onclick = () => renderHistoryList();
+  content.querySelectorAll<HTMLButtonElement>(".sources button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
   document.getElementById("cont")?.addEventListener("click", async () => {
     const resumed = histOpenThread && (await window.panel.historyResume(histOpenThread.id));
     if (!resumed) return;
@@ -854,13 +859,20 @@ window.panel.onReveal((origin, anchor) => {
 });
 window.panel.onConceal(() => root.classList.remove("open"));
 
+/** The "Source:" line under an answer. A saved answer's licence line is left out: the wiki's is shown with the answer when it is given. */
+function sourcesInner(sources: { title: string; url: string }[], attribution = ""): string {
+  return `Source: ${sources
+    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>`)
+    .join(", ")}${attribution ? `<div>${esc(attribution)}</div>` : ""}`;
+}
+
+const sourcesHtml = (sources: { title: string; url: string }[] | undefined): string => (sources?.length ? `<div class="sources">${sourcesInner(sources)}</div>` : "");
+
 function renderSources(e: AnswerEvent): void {
   if (!streamingEl?.parentElement || !e.sources?.length) return;
   const box = document.createElement("div");
   box.className = "sources";
-  box.innerHTML = `Source: ${e.sources
-    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>`)
-    .join(", ")}<div>${esc(e.attribution ?? "")}</div>`;
+  box.innerHTML = sourcesInner(e.sources, e.attribution);
   box.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
   streamingEl.parentElement.appendChild(box);
 }

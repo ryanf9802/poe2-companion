@@ -65,8 +65,27 @@ export function addUsage(a: Usage, b: Usage): Usage {
   };
 }
 
-/** answered: done. wants_tools: it called tools and expects results. refused: it declined. cut_off: ran out of room. */
-export type StopReason = "answered" | "wants_tools" | "refused" | "cut_off";
+/**
+ * answered: done. wants_tools: it called tools and expects results. refused: it declined. cut_off: ran out of room.
+ * paused: the provider stopped a long turn (Anthropic's pause_turn) and expects the same conversation back to carry on.
+ */
+export type StopReason = "answered" | "wants_tools" | "refused" | "cut_off" | "paused";
+
+/** A page the provider's web search returned. The only URLs an answer may link to (decision 0021). */
+export interface WebResult {
+  title: string;
+  url: string;
+  /** How old the page is, as the search reports it ("2 days ago"). */
+  age?: string;
+}
+
+/** The provider's own web search (#22). The adapter turns this into its tool; it is left out for models that can't search. */
+export interface WebSearchRequest {
+  /** Searches allowed in one question. */
+  maxUses: number;
+  /** Sites that must never appear in results. */
+  blockedDomains: string[];
+}
 
 export type Effort = "low" | "medium" | "high";
 
@@ -81,21 +100,27 @@ export interface ChatRequest {
   effort?: Effort;
   /** Streamed text, as it arrives. */
   onText?: (delta: string) => void;
-  // Server-side web search (#22) will be one more optional field here, used only when the model's
-  // capabilities.webSearch is true. Usage.searches already counts what the provider ran.
+  /** Offer the provider's web search. Ignored when the model's capabilities.webSearch is false. */
+  webSearch?: WebSearchRequest;
+  /** A web search is starting (with its query, when known). */
+  onWebSearch?: (query: string) => void;
 }
 
 export interface ChatResult {
   message: AssistantMessage;
   usage: Usage;
   stop: StopReason;
+  /** Pages the web search returned in this call. */
+  webResults?: WebResult[];
+  /** Things that went wrong with an optional feature and were worked around (a search that failed, say). For the log, never for the player. */
+  warnings?: string[];
 }
 
 /** What a model can do. Flags that are false make the adapter leave the feature out, so answers still work. */
 export interface Capabilities {
   /** Prompt caching we have to ask for (Anthropic). Providers that cache on their own don't need the flag. */
   caching: boolean;
-  /** A search the provider runs itself. Not used yet. */
+  /** A search the provider runs itself (Anthropic's hosted web search). */
   webSearch: boolean;
   /** Reasoning effort setting. */
   effort: boolean;

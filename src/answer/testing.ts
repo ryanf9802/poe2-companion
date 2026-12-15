@@ -19,14 +19,19 @@ export function fakeAnthropic(replies: Array<Reply | Error>): AnthropicClientLik
         stream(params) {
           requests.push(JSON.parse(JSON.stringify(params)) as Record<string, unknown>);
           const next = replies[Math.min(requests.length, replies.length) - 1]!;
-          const listeners: Array<(d: string) => void> = [];
+          const texts: Array<(d: string) => void> = [];
+          const blocks: Array<(b: Reply["content"][number]) => void> = [];
           return {
-            on(_event, listener) {
-              listeners.push(listener);
+            on(event: "text" | "contentBlock", listener: ((d: string) => void) | ((b: Reply["content"][number]) => void)) {
+              if (event === "text") texts.push(listener as (d: string) => void);
+              else blocks.push(listener as (b: Reply["content"][number]) => void);
             },
             async finalMessage() {
               if (next instanceof Error) throw next;
-              for (const b of next.content as Array<{ type: string; text?: string }>) if (b.type === "text") for (const l of listeners) l(b.text ?? "");
+              for (const b of next.content) {
+                if (b.type === "text") for (const l of texts) l(b.text ?? "");
+                else for (const l of blocks) l(b);
+              }
               return next;
             },
           };

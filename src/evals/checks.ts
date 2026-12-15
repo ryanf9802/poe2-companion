@@ -1,4 +1,5 @@
 import type { LookupTrace } from "../answer/loop";
+import type { WebResult } from "../answer/types";
 import { engineValue, type EngineEnv } from "./engine";
 import type { CheckOutcome, CheckSpec, EvalCase } from "./types";
 
@@ -11,10 +12,19 @@ export interface Subject {
   lookups: LookupTrace[];
   /** The excerpts of the first, automatic wiki search, as the model saw them. */
   wikiText: string;
+  /** Pages the model's own web searches returned. Absent when none ran. */
+  webResults?: WebResult[];
+  /** Searches the provider ran. */
+  searches?: number;
+  /** Web sources the model named that matched no search result, so the app dropped them. */
+  droppedSources?: string[];
 }
 
 export interface CheckEnv {
   engine: EngineEnv;
+  /** Today (YYYY-MM-DD) and the current major patch's release date, for the staleness check. */
+  today?: string;
+  patchDate?: string;
   /** Grades an answer against a rubric. Absent when judging is off. */
   judge?: (rubric: string, subject: Subject) => Promise<{ pass: boolean; reason: string }>;
 }
@@ -49,6 +59,22 @@ function wasRead(title: string, s: Subject): boolean {
   return s.lookups.some((l) => lower(JSON.stringify(l.input)).includes(t) || lower(l.output).includes(t));
 }
 
+/** Days since a page, from the age a search reports ("2 days ago", "a week ago", "December 5, 2026"). Undefined when it can't be read. */
+export function ageInDays(age: string | undefined, today: string): number | undefined {
+  if (!age) return undefined;
+  const t = age.trim().toLowerCase();
+  if (t === "today" || t === "yesterday") return t === "today" ? 0 : 1;
+  const m = /^(a|an|\d+)\s+(minute|hour|day|week|month|year)s?\s+ago$/.exec(t);
+  if (m) {
+    const n = m[1] === "a" || m[1] === "an" ? 1 : Number(m[1]);
+    const unit = { minute: 0, hour: 0, day: 1, week: 7, month: 30, year: 365 }[m[2] as "day"];
+    return n * unit;
+  }
+  const when = Date.parse(age);
+  const now = Date.parse(today);
+  return Number.isFinite(when) && Number.isFinite(now) ? Math.max(0, Math.round((now - when) / 86_400_000)) : undefined;
+}
+
 export function describeCheck(spec: CheckSpec): string {
   if (spec.label) return spec.label;
   switch (spec.type) {
@@ -78,6 +104,16 @@ export function describeCheck(spec: CheckSpec): string {
       return `didn't use ${spec.any.join(" or ")}`;
     case "maxLookups":
       return `at most ${spec.n} lookups`;
+    case "webSearchUsed":
+      return `searched the web${spec.min && spec.min > 1 ? ` at least ${spec.min} times` : ""}`;
+    case "webSearchNotUsed":
+      return "didn't search the web";
+    case "maxSearches":
+      return `at most ${spec.n} web searches`;
+    case "minWebSources":
+      return `links at least ${spec.n} web source${spec.n === 1 ? "" : "s"} from the search results`;
+    case "noStaleSources":
+      return "cites no web page older than the current patch";
     case "component":
       return `used a ${spec.name} component`;
     case "noComponent":
@@ -134,7 +170,7 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       const raw = await engineValue(spec.value, env.engine);
       if (typeof raw !== "number") return { ok: false, detail: `${spec.value} isn't a number` };
       const expected = spec.abs ? Math.abs(raw) : raw;
-      const tolerance = spec.tolerance ?? Math.max(0.6, Math.abs(expected) * 0.01);
+      const tolerance = spec.tolerance ?? (spec.tolerancePct !== undefined ? Math.abs(expected) * (spec.tolerancePct / 100) : Math.max(0.6, Math.abs(expected) * 0.01));
       const candidates = spec.pattern ? numbersMatching(text, spec.pattern) : numbersIn(text);
       const near = candidates.some((n) => Math.abs(n - expected) <= tolerance);
       return { ok: near, detail: `engine ${spec.value} = ${expected}${spec.pattern ? ` (looking for ${spec.pattern})` : ""}` };
@@ -162,6 +198,32 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     }
     case "maxLookups":
       return { ok: s.lookups.length <= spec.n, detail: `${s.lookups.length} lookups` };
+    case "webSearchUsed":
+      return { ok: (s.searches ?? 0) >= (spec.min ?? 1), detail: `${s.searches ?? 0} searches` };
+    case "webSearchNotUsed":
+      return { ok: !(s.searches ?? 0), detail: `${s.searches ?? 0} searches` };
+    case "maxSearches":
+      return { ok: (s.searches ?? 0) <= spec.n, detail: `${s.searches ?? 0} searches` };
+    case "minWebSources": {
+      const urls = new Set((s.webResults ?? []).map((r) => r.url));
+      const linked = s.sources.filter((x) => urls.has(x.url));
+      return { ok: linked.length >= spec.n, detail: `${linked.length} linked: ${linked.map((x) => x.title).join("; ") || "none"}` };
+    }
+    case "noStaleSources": {
+      if (!env.today || !env.patchDate) return { ok: false, detail: "the patch's release date isn't known, so staleness can't be checked" };
+      const limit = ageInDays(`${env.patchDate}`, env.today);
+      const byUrl = new Map((s.webResults ?? []).map((r) => [r.url, r]));
+      const stale: string[] = [];
+      let unknown = 0;
+      for (const src of s.sources) {
+        const hit = byUrl.get(src.url);
+        if (!hit) continue;
+        const days = ageInDays(hit.age, env.today);
+        if (days === undefined) unknown++;
+        else if (limit !== undefined && days > limit + 1) stale.push(`${src.title} (${hit.age})`);
+      }
+      return { ok: !stale.length, detail: stale.length ? `older than the patch: ${stale.join("; ")}` : unknown ? `${unknown} source(s) with no age` : undefined };
+    }
     case "component": {
       const names = Object.keys(s.components).map((k) => k.split(":")[0]);
       return { ok: names.includes(spec.name), detail: `components: ${names.join(", ") || "none"}` };
@@ -177,7 +239,8 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       return { ok: spec.any.some((w) => titles.some((t) => lower(t).includes(lower(w)))), detail: `sources: ${titles.join("; ") || "none"}` };
     }
     case "noInventedSources": {
-      const invented = s.sources.map((x) => x.title).filter((t) => !wasRead(t, s));
+      const web = new Set((s.webResults ?? []).map((r) => r.url));
+      const invented = [...s.sources.filter((x) => !web.has(x.url)).map((x) => x.title).filter((t) => !wasRead(t, s)), ...(s.droppedSources ?? [])];
       return { ok: !invented.length, detail: invented.length ? `not read: ${invented.join("; ")}` : undefined };
     }
     case "judge":

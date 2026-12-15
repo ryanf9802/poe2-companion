@@ -9,6 +9,8 @@ export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
   showCompanionIcon: boolean;
+  /** Search the web for meta questions. */
+  webSearch: boolean;
   /** The model that answers (an id from the app's model list). */
   model: string;
 }

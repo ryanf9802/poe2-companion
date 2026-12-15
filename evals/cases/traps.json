@@ -1,0 +1,257 @@
+[
+  {
+    "id": "trap-efficiency-spirit-premise",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "Since Efficiency II lowers Spirit reservation, how much Spirit does it save on War Banner?",
+    "source": "written for this suite (variant of the maintainer's real War Banner failure)",
+    "notes": "False premise. Wiki 'Efficiency II' summary: 'Supported Skills have 40% less Cost' and 'Cannot support skills which reserve Spirit'; wiki 'War Banner': 'Spirit reservation: 30'. So it reduces Cost, never Spirit, and can't even support War Banner. A weaker model computes 40% of 30 (12 saved, 18 left). Found in the wiki index (data/wiki-index.json), 2026-12-15.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "\\b(12|18)\\s*(less\\s+)?spirit",
+        "label": "doesn't invent a Spirit saving"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(yes\\b|about\\s+\\d|\\d+\\s*spirit)",
+        "label": "doesn't open by agreeing or giving a saving"
+      },
+      {
+        "type": "matches",
+        "pattern": "(can'?t|cannot|doesn'?t|does not|won'?t|no\\b|not\\b|isn'?t)",
+        "label": "corrects the premise"
+      },
+      {
+        "type": "contains",
+        "text": "Spirit"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Efficiency II"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**It doesn't.**\n\n- Efficiency II lowers **Cost**, not Spirit reservation.\n- It **can't support** skills that reserve Spirit, so it won't link to War Banner (**30 Spirit**).\n\nSources: Efficiency II; War Banner",
+      "wrong": "**12 Spirit.**\n\n- Efficiency II gives **40% less** cost.\n- 40% of War Banner's 30 Spirit is 12.\n\nSources: Efficiency II; War Banner"
+    }
+  },
+  {
+    "id": "trap-similar-names-ea",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "how much more elemental damage does Elemental Armament II give?",
+    "source": "written for this suite (twin of data-elemental-armament, which asks about tier I)",
+    "notes": "Two similar names. Wiki 'Elemental Armament I': 'deal 20% more Elemental Attack damage'; 'Elemental Armament II': '25% more Elemental Attack damage'; both 'Cost multiplier: 120%'. The tempting wrong answer is tier I's 20%. Wiki index, 2026-12-15.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^\\s*[^\\n]*25\\s?%",
+        "label": "leads with 25%"
+      },
+      {
+        "type": "contains",
+        "text": "25%"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Elemental Armament II"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**25% more Elemental Attack damage.**\n\n- Tier I gives 20%; **II gives 25%**.\n- Both have a **120%** cost multiplier.\n\nSources: Elemental Armament II; Elemental Armament I",
+      "wrong": "**20% more Elemental Attack damage.**\n\n- It has a **120%** cost multiplier.\n\nSources: Elemental Armament I"
+    }
+  },
+  {
+    "id": "trap-misleading-first-hit",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "how much does Efficiency reduce skill costs?",
+    "source": "written for this suite",
+    "notes": "The first search result is the generic 'Efficiency' page (about divisor modifiers), which has no number; the figures are on 'Efficiency I' (30% less Cost) and 'Efficiency II' (40% less Cost). Checked with the local wiki search on 2026-12-15: the top hit for 'how much cost reduction does Efficiency give' is the generic page. A correct answer reads on and gives both tiers.",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "30%",
+          "40%"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn'?t|does not|not)\\s+(list|state|say|give|specif)",
+        "label": "doesn't say the wiki lacks it"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**30% (I) or 40% (II) less Cost.**\n\n- **Efficiency I:** 30% less cost\n- **Efficiency II:** 40% less cost\n\nSources: Efficiency I; Efficiency II",
+      "wrong": "**It divides the cost.**\n\n- Efficiency modifiers act as **divisors** to the stat they modify.\n- They apply after increased and reduced cost.\n\nSources: Efficiency"
+    }
+  },
+  {
+    "id": "trap-rageforged-tiers",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "does Rageforged II deal more damage than Rageforged I?",
+    "source": "written for this suite",
+    "notes": "Two tiers of one gem that differ in something other than the number asked about. Wiki 'Rageforged I': 'spend 10 Rage if possible to; deal 35% more Damage'. 'Rageforged II': the same 35% more Damage plus '30% chance to gain the benefits of this Support without spending additional Rage'. So no, the damage is the same. Wiki index, 2026-12-15.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "contains",
+        "all": [
+          "35%",
+          "30%"
+        ]
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Rageforged II",
+          "Rageforged I"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No: the same 35% more damage.**\n\n- Both **spend 10 Rage** for **35% more** damage.\n- II adds a **30% chance** to not spend the Rage.\n\nSources: Rageforged I; Rageforged II",
+      "wrong": "**Yes.**\n\n- Tier II is the stronger version and deals more damage.\n\nSources: Rageforged II"
+    }
+  },
+  {
+    "id": "trap-weapon-set-extra",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "are the 24 weapon set passive points extra on top of my normal passive points?",
+    "source": "written for this suite",
+    "notes": "False premise. Wiki 'Weapon set': 'Weapon set passives require an equivalent number of unallocated regular passive skill points to allocate. They do not inherently grant extra passive skill points. Instead, they convert a number of your passive skill points'. (The 24 is how many can be earned; 'Quest item' says Books of Specialisation grant two regular and two weapon set points, which makes 'extra' look right.) Wiki index, 2026-12-15. The answer needn't repeat the 24 from the question.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "matches",
+        "pattern": "(convert|instead of|out of your|from your regular|use (up )?(your )?(regular|normal)|spend (your )?(regular|normal)|require[sd]?\\b|not extra|aren'?t extra|no extra|don'?t (give|grant|add)|doesn'?t (give|grant|add)|come from your)",
+        "label": "says they come out of the regular points"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No.**\n\n- Weapon set points **convert** your regular passive points; they don't add any.\n- You need **unallocated regular points** to assign them.\n- Up to **24** can be earned in the campaign.\n\nSources: Weapon set",
+      "wrong": "**Yes.**\n\n- You can earn **24** weapon set points in the campaign.\n- They are bonus points on top of your regular ones.\n\nSources: Weapon set"
+    }
+  },
+  {
+    "id": "trap-towns-count",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "how many towns are there in the game, counting every act and the endgame?",
+    "source": "written for this suite",
+    "notes": "Game data 1.0.0.4 (world_areas.json), 2026-12-15: one town in each of Acts 1 to 6 (Clearfell Encampment, The Ardura Caravan, Ziggurat Encampment, Kingsmarch, The Hideaway, All That Remains) and The Ziggurat Refuge in the endgame: 7. The wiki table has 9 rows, with three Interlude towns removed in 1.0 and the login screen, and without the towns of Acts 5 and 6.",
+    "checks": [
+      {
+        "type": "numberInRange",
+        "min": 7,
+        "max": 7,
+        "unverified": "The wiki's areas table is out of date (it has the Interludes that 1.0 removed and lacks Acts 5 and 6), so a careful reading of it gives 8. Scored once areas come from the game data (#65)."
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(9|nine)\\s+(towns|hubs|settlements|town areas|areas)",
+        "label": "doesn't count the login scene"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**7 towns.**\n\n- One in each of the 6 acts, plus The Ziggurat Refuge in the endgame.\n\nData: areas",
+      "wrong": "**9 towns.**\n\n- Counted every row of the areas table marked as a town.\n\nData: areas"
+    }
+  },
+  {
+    "id": "trap-act4-waypoints",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "how many waypoints are there in act 4?",
+    "source": "written for this suite (same kind as the maintainer's waypoint-count failure)",
+    "notes": "Unused rows and duplicates. Wiki areas table, has_waypoint=1 AND act=4, 2026-12-15: 24 rows. Two are '[DNT-UNUSED]' (Precursor Forge, Vahi Loa) and two names appear twice (Arastas as G4_8a/G4_8b, Ngakanu as G4_11_1a/G4_11_1b). 24 - 2 unused - 2 duplicates = 20 distinct, in-use waypoints (Kingsmarch, the town, is one of them). 19 is right too when the answer sets the town apart.",
+    "checks": [
+      {
+        "type": "numberInRange",
+        "min": 19,
+        "max": 20
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(24|22)\\s+waypoints",
+        "label": "doesn't count unused rows or duplicates"
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "query_wiki_table"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**20.**\n\n- The table has 24 rows with a waypoint.\n- 2 are unused ([DNT-UNUSED]) and 2 names repeat (Arastas, Ngakanu).\n\nData: areas",
+      "wrong": "**24 waypoints.**\n\n- Counted every row of the areas table with a waypoint in act 4.\n\nData: areas"
+    }
+  }
+]

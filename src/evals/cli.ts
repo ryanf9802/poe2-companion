@@ -9,7 +9,7 @@ import { createLookups } from "../answer/knowledge";
 import { GameDataIndex } from "../engine/data/gamedata";
 import type { GameData } from "../engine/data/types";
 import mini from "../engine/testdata/mini-game-data.json";
-import { CaseError, loadCases, selectCases } from "./cases";
+import { CaseError, loadCases, selectCases, usesWeb } from "./cases";
 import { estimateAnswer, estimateRun } from "./estimate";
 import { fakeModel, fakeTools } from "./fake";
 import { makeJudge } from "./judge";
@@ -32,7 +32,9 @@ const HELP = `npm run eval -- [options]
 
   --models a,b        Model ids from src/answer/models.json, or provider:id for any other (default: ${DEFAULT_MODEL_ID})
   --cases x,y         Case ids, categories (item, mechanics, build, currency, data, meta) or prefixes like "data-*" (default: all)
-  --runs n            Times each case runs per model (default 1)
+  --runs n            Times each case runs per model (default 1). With more than one, the report shows how often each case passes
+  --web mode          auto (default: meta cases search the web, the rest don't), on (every case may) or off. Searches cost real money
+                      (about 45,000 input tokens a question) and can't be recorded, so each run sees the web as it is that day
   --max-cost 1.00     Stop before spending more than this many dollars (default 1.00; "none" for no limit)
   --parallel n        Answers in flight at once (default 3)
   --judge             Also grade the model-graded checks, with the fixed grader model (--judge-model to change it)
@@ -51,6 +53,7 @@ interface Args {
   models: string[];
   cases: string[];
   runs: number;
+  web: "auto" | "on" | "off";
   parallel: number;
   maxCost: number | undefined;
   judge: boolean;
@@ -70,7 +73,7 @@ interface Args {
 class UsageError extends Error {}
 
 const BOOLEAN = new Set(["judge", "fake", "dry-run", "list", "ignore-version", "allow-unknown-cost", "help"]);
-const KNOWN = new Set([...BOOLEAN, "models", "cases", "runs", "max-cost", "parallel", "judge-model", "tools", "recording", "base-url", "out"]);
+const KNOWN = new Set([...BOOLEAN, "models", "cases", "runs", "web", "max-cost", "parallel", "judge-model", "tools", "recording", "base-url", "out"]);
 
 export function parseArgs(argv: string[]): Args {
   const raw = new Map<string, string | true>();
@@ -107,12 +110,15 @@ export function parseArgs(argv: string[]): Args {
     maxCost = Number(cost.replace(/^\$/, ""));
     if (!Number.isFinite(maxCost) || maxCost <= 0) throw new UsageError('--max-cost must be a dollar amount above 0, or "none".');
   }
+  const web = text("web") ?? "auto";
+  if (!["auto", "on", "off"].includes(web)) throw new UsageError("--web must be auto, on or off.");
   const tools = text("tools") ?? "live";
   if (!["live", "record", "replay"].includes(tools)) throw new UsageError("--tools must be live, record or replay.");
   return {
     models: list("models", [DEFAULT_MODEL_ID]),
     cases: list("cases"),
     runs: int("runs", 1),
+    web: web as Args["web"],
     parallel: int("parallel", 3),
     maxCost,
     judge: raw.has("judge"),
@@ -154,7 +160,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const all = await loadCases(path.join(io.root, "evals", "cases"));
     const cases = selectCases(all, args.cases);
     if (args.list) {
-      for (const c of cases) print(`${c.id.padEnd(36)} ${c.category.padEnd(10)} ${c.checks.length} checks  ${c.question.slice(0, 70)}`);
+      for (const c of cases) print(`${c.id.padEnd(36)} ${c.category.padEnd(10)} ${c.checks.length} checks${usesWeb(c, args.web) ? " web" : "    "}  ${c.question.slice(0, 70)}`);
       print(`\n${cases.length} cases`);
       return 0;
     }
@@ -162,10 +168,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const models: ModelInfo[] = args.models.map(resolveModel);
     const judgeModel = args.judge ? resolveModel(args.judgeModel) : undefined;
     const judgedChecks = cases.reduce((n, c) => n + c.checks.filter((k) => k.type === "judge").length, 0);
-    const est = estimateRun({ cases: cases.length, judgedChecks: args.judge ? judgedChecks : 0, models, runs: args.runs, judge: judgeModel });
+    const webCases = cases.filter((c) => usesWeb(c, args.web)).length;
+    const est = estimateRun({ cases: cases.length, judgedChecks: args.judge ? judgedChecks : 0, models, runs: args.runs, judge: judgeModel, webCases });
 
     print(`${cases.length} cases × ${models.length} model${models.length === 1 ? "" : "s"} × ${args.runs} run${args.runs === 1 ? "" : "s"} = ${est.answers} answers${args.fake ? " (fake provider)" : ""}`);
-    for (const p of est.perModel) print(`  ${p.model.padEnd(24)} ${p.answers} × about ${usd(p.each)} = ${p.total === null ? "unknown" : `about ${usd(p.total)}`}`);
+    for (const p of est.perModel) print(`  ${p.model.padEnd(24)} ${p.answers} × about ${usd(p.each)}${p.webAnswers ? ` (${p.webAnswers} of them search the web, about ${usd(estimateAnswer(models.find((m) => m.id === p.model)!, true))} each)` : ""} = ${p.total === null ? "unknown" : `about ${usd(p.total)}`}`);
+    if (webCases && !args.fake) print("  web searches themselves are billed separately and their price isn't confirmed: the figures above are tokens only");
     if (est.judging) print(`  judging (${judgeModel!.id}): ${est.judging.checks} checks, about ${usd(est.judging.total)}`);
     print(`  estimated total: ${args.fake ? "$0.00 (fake)" : est.total === null ? "unknown (some prices aren't confirmed)" : `about ${usd(est.total)}`}${args.maxCost !== undefined ? `, limit ${usd(args.maxCost)}` : ", no limit"}`);
     print("  (a rough guess from typical token counts: real answers vary a lot)");
@@ -188,6 +196,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const index = await loadIndex(io.root, args.fake, print);
     const search = await loadWikiSearch(path.join(io.root, "data"));
     const lookups = createLookups(search, io.appVersion);
+    // The current major patch's release date, told to the model and used to spot stale sources. One wiki request, not made in a fake run.
+    const patch = args.fake || !webCases ? undefined : await lookups.patch(index.data.gameVersion);
+    if (webCases && !args.fake) print(patch?.date ? `Current patch ${patch.version}, released ${patch.date} (from the wiki).` : "The wiki didn't give the current patch's release date: the stale-source check can't run.");
     const makeProvider = (m: ModelInfo): Provider => (args.fake ? fakeModel() : createProvider(m, { apiKey: keys.get(m.provider), baseUrl: args.baseUrl }));
     const tape = new Tape(args.tools, args.recording ?? path.join(io.root, "evals", "recordings", "tools.json"));
     await tape.load();
@@ -201,10 +212,11 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       maxCost: args.fake ? undefined : args.maxCost,
       makeProvider,
       judge: judgeModel ? makeJudge(makeProvider(judgeModel), judgeModel) : undefined,
-      env: { index, search, tools: args.fake ? fakeTools : makeToolRunner(lookups), gameVersion: index.data.gameVersion, wikiVersion: search?.meta.latestVersion },
+      env: { index, search, tools: args.fake ? fakeTools : makeToolRunner(lookups), gameVersion: index.data.gameVersion, wikiVersion: search?.meta.latestVersion, patch },
       tape,
       ignoreVersion: args.ignoreVersion || args.fake,
       estimate: args.fake ? () => 0 : estimateAnswer,
+      web: args.web,
       onProgress: print,
     });
     await tape.save();

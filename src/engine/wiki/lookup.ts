@@ -155,7 +155,9 @@ export function splitSources(answer: string): { text: string; sources: { title: 
   const sources = m[1]!
     .split(";")
     .map((t) => t.replace(/[*_[\]]/g, "").replace(/\.$/, "").trim())
-    .filter(Boolean)
+    .filter((t) => t && !/^(none|n\/a|-|engine|your (saved )?(gear|profile|build))\b/i.test(t))
+    // "Data:" must name a real table; anything else ("Data: engine facts") isn't something we can link to.
+    .filter((t) => !/^Data:/i.test(t) || /^Data:\s*currency exchange$/i.test(t) || Object.hasOwn(WIKI_TABLES, t.replace(/^Data:\s*/i, "").trim()))
     .map((title) => {
       if (/^(Data:\s*)?(GGG )?Currency Exchange$/i.test(title)) return { title: "Currency Exchange (GGG)", url: EXCHANGE_DOCS };
       const table = /^Data:\s*(\w+)$/i.exec(title)?.[1];

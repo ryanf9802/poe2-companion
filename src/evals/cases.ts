@@ -21,6 +21,11 @@ const REQUIRED: Record<CheckType, string[]> = {
   toolUsed: ["any"],
   toolNotUsed: ["any"],
   maxLookups: ["n"],
+  webSearchUsed: [],
+  webSearchNotUsed: [],
+  maxSearches: ["n"],
+  minWebSources: ["n"],
+  noStaleSources: [],
   component: ["name"],
   noComponent: [],
   maxWords: ["n"],
@@ -68,6 +73,8 @@ export function validateCase(raw: unknown, file: string): EvalCase {
     }
   }
   if (c.item !== undefined) resolveItem(c.item, where);
+  if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string"))) fail(where, '"history" must be a list of { q, a }');
+  if (c.examples !== undefined && (typeof c.examples?.correct !== "string" || typeof c.examples?.wrong !== "string" || !c.examples.correct || !c.examples.wrong)) fail(where, '"examples" needs "correct" and "wrong" answers');
   for (const [slot, text] of Object.entries(c.gear ?? {})) {
     if (!(SLOTS as readonly string[]).includes(slot)) fail(where, `unknown gear slot "${slot}"`);
     resolveItem(text, where);
@@ -107,6 +114,11 @@ export function selectCases(all: EvalCase[], selectors: string[]): EvalCase[] {
     for (const m of matches) picked.add(m);
   }
   return all.filter((c) => picked.has(c));
+}
+
+/** Does this case offer the web search? `--web on|off` overrides; "auto" follows the case (meta cases do). */
+export function usesWeb(c: EvalCase, mode: "auto" | "on" | "off"): boolean {
+  return mode === "on" ? true : mode === "off" ? false : (c.web ?? c.category === "meta");
 }
 
 /** Does the case's pinned version fit the data's? Prefix match on dotted versions: "1.0" fits "1.0.0.4". */

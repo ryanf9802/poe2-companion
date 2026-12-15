@@ -1,0 +1,31 @@
+# 0021: Web search for meta questions
+
+- **Status:** proposed
+- **Date:** 2026-12-15
+- **Issues:** #22, part of #17
+- **Builds on:** [0007](0007-llm-providers.md), [0015](0015-wiki-lookups.md), [0018](0018-currency-rates.md), [0019](0019-answer-pipeline-and-evals.md)
+
+## Context
+
+"What's the best class at the moment" has no answer in the wiki, and the answer changes every few days. The app scrapes nothing itself, and several sites forbid it (Maxroll's terms forbid automated retrieval and any AI use without written permission). A live test on 2026-12-14 (comment on #22) showed that Anthropic's hosted web search works on a normal account and returns pages with their age, that Reddit can't be searched through it, that poe.ninja's usage table doesn't turn up (its numbers arrive second-hand through sites that report them), that many results are boosting or currency shops with copied tier lists, and that a question costs about 40 to 50 thousand input tokens.
+
+## Decision
+
+- **The provider's own search, behind the `webSearch` capability.** The Anthropic adapter offers `web_search_20260318` with `allowed_callers: ["direct"]` (without it the search adds code-execution blocks, took 10 to 15 s instead of 4 s and wanted a bigger model). The request is in our own types (`ChatRequest.webSearch`: a use limit and blocked domains). A model whose capability flag is false, and the OpenAI adapter, leave it out; the prompt then says the search isn't available. OpenAI's hosted search isn't wired: Chat Completions has only `web_search_options` (a context size and a location), with no search limit and no blocked sites, so the rules below couldn't be enforced, and its results come back only as citations on the text.
+- **Offered on every question, used by the model's judgement.** The prompt says when: meta, tier, popular-build and "what are people playing" questions, or when the wiki and tables truly have no answer. Never for a mechanic the wiki covers, for currency rates (`currency_rate`) or for the player's own gear (the engine has it).
+- **Limits.** At most 2 searches a question (`webSearchMaxUses` in `models.json`; `webSearchMaxUses` in settings.json overrides it). A "Search the web for meta questions" checkbox in Settings, on by default. Off means the tool isn't offered, and the prompt tells the model so it says that it can't search instead of guessing a pick.
+- **Blocked sites.** `src/answer/webSearch.json` lists them, each with the reason: `maxroll.gg` (terms), and a short list of boosting and currency-selling sites whose guides copy tier lists. Reddit isn't searchable this way (the API rejected it as an allowed domain on 2026-12-14); it isn't in the list because nothing has shown it appears in results. The list is by name, not tested against each site; extend it when the log shows a site that shouldn't be there.
+- **Freshness.** Each question carries a `<freshness>` block: today's date from the clock, the player's game version, and the release date of the current major patch, read from the wiki's `versions` table (never a constant; 1.0.0 was 2026-12-11). Without the date the model is told it can't tell whether a page predates the patch. A page older than the patch describes another game and must not be presented as current.
+- **The answer.** A concrete pick first, then what it rests on. Usage numbers, tier-list opinion and launch-day predictions are kept apart and labelled; it says how recent the sources are and where they disagree; it relates the pick to the saved build; it calls itself community opinion; at least two independent sources, or it says there was only one.
+- **Links are the search's, not the model's.** The model names a web source by its title and site ("Best Builds (mobalytics.gg)"). The app matches it to a result that really came back and links that result's URL; a web-looking source that matches no result is dropped and logged. `openLink` opens wiki pages and the exchange docs as before, and a web page only if its URL is exactly one attached to the answer on screen or to a saved answer (saved turns now keep their sources), `https` only. The wiki licence line appears only when a wiki page is among the sources.
+- **A search must not fail the answer.** A 400 or 403 that names the search (not enabled for the account, a site it can't use) makes the adapter ask again without it, tell the model it is unavailable, remember that for the rest of the question and log why. An error inside a result (`too_many_requests`, `unavailable`) goes to the log and the model carries on. A turn the provider pauses (`pause_turn`) is sent back unchanged and continued, up to 5 times. The provider's blocks (searches, results) go back in the opaque state, as thinking blocks do.
+- **The panel** shows "Searching the web" while it runs.
+- **Cost.** Searches are billed separately and their price isn't confirmed, so `searchPerK` stays `null`. Cost figures then cover tokens only and say so: the Settings line ends "(web searches not included)", the cost record carries `searchesUnpriced`, and eval reports say how many searches they leave out.
+
+## Consequences
+
+- A meta answer costs about $0.05 to $0.30 in tokens on top of whatever the searches cost, mostly input. Fewer searches and a cheaper model matter most.
+- Different models gave different verdicts from the same web, so model choice for meta questions needs the evals (below) before changing the default.
+- The answer is only as good as what the search finds: reddit and poe.ninja's usage table are out of reach, and the blocked list can't catch every shop.
+- Page ages are what the search reports ("2 days ago"); a page with no age can't be shown to predate the patch.
+- Evals: meta cases offer the search by default and are scored per criterion, not as a pass rate: used the search, at most 2 searches, at least two linked pages from the results, none older than the patch, no source it didn't read, plus judged criteria (a concrete pick, the three kinds of claim kept apart, two independent sources or an admission, relating to the build). A case with the search off checks that the model says so. Searches can't be recorded and replayed like wiki lookups, so each run sees the web of that day.

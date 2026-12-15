@@ -2,7 +2,9 @@ import path from "node:path";
 import { app } from "electron";
 import { COST_FILE, appendCost } from "../answer/costLog";
 import { makeRecord } from "../answer/cost";
-import { buildMessages } from "../answer/prompt";
+import { buildMessages, type Freshness } from "../answer/prompt";
+import { todayOf } from "../answer/patch";
+import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
 import { resolveModel } from "../answer/models";
@@ -28,8 +30,10 @@ export function aiConfigured(): boolean {
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
 export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "wiki" | "character" | "comparison" | "slotIds" | "compatNote" | "refLookup" | "onText"> {
-  /** A wiki lookup is starting; text streamed before it isn't part of the answer. */
+  /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
+  /** The game version the player is on, for the freshness block. */
+  gameVersion?: string;
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -37,19 +41,38 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
   const model = currentModel();
   const settings = getSettings();
   const provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
-  const { wiki, rates } = lookupBackends();
+  const { wiki, rates, patch } = lookupBackends();
+  // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.
+  const webSearch = settings.webSearch && model.capabilities.webSearch ? webSearchRequest(settings.webSearchMaxUses) : undefined;
+  const freshness: Freshness = {
+    today: todayOf(),
+    gameVersion: o.gameVersion,
+    patch: await patch(o.gameVersion),
+    search: webSearch ? webSearch.maxUses : model.capabilities.webSearch ? "setting" : "model",
+  };
   const record = (r: { usage: AnswerResult["usage"]; rounds: number; lookups: unknown[]; ms: number }, failed?: boolean): void => {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!o.facts, failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
+    const { onLookup, gameVersion: _gameVersion, ...rest } = o;
+    void _gameVersion;
     const result = await answer({
-      ...o,
+      ...rest,
+      freshness,
+      webSearch,
+      onWebSearch: (query) => {
+        log("webSearchStart", { query: query.slice(0, 120) });
+        onLookup("Searching the web");
+      },
+      onLookup,
+      onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
       run: makeToolRunner({ wiki, rates }),
       onTool: (info) => log("lookup", info),
       onComponentDropped: (marker, why) => log("componentDropped", { marker, why }),
     });
-    log("cost", { model: model.id, input: result.usage.input, output: result.usage.output, cacheRead: result.usage.cacheRead, rounds: result.rounds });
+    log("cost", { model: model.id, input: result.usage.input, output: result.usage.output, cacheRead: result.usage.cacheRead, rounds: result.rounds, searches: result.usage.searches });
+    if (webSearch || result.warnings.length) log("webSearch", { offered: !!webSearch, searches: result.usage.searches, results: result.webResults.length, warnings: result.warnings });
     record(result);
     return result;
   } catch (err) {

@@ -21,8 +21,12 @@ export type CheckSpec = Base &
     | { type: "boldVerdict" }
     /** Some number in the answer is in the range. */
     | { type: "numberInRange"; min: number; max: number }
-    /** A number matching a value the engine computes at run time ("dps", "bestUpgrade", "compare:DPS:pct", "tier:Physical", "rate:Divine Orb:Exalted Orb"). */
-    | { type: "engineValue"; value: string; tolerance?: number; abs?: boolean; pattern?: string }
+    /**
+     * A number matching a value the engine computes at run time ("dps", "bestUpgrade", "compare:DPS:pct", "tier:Physical",
+     * "rate:Divine Orb:Exalted Orb:3"). A value may end in "+N" to add N ("rate:Divine Orb:Exalted Orb:3+200").
+     * `tolerance` is in the value's own units, `tolerancePct` a share of it (for live rates that differ slightly by path).
+     */
+    | { type: "engineValue"; value: string; tolerance?: number; tolerancePct?: number; abs?: boolean; pattern?: string }
     /** The answer contains a text the engine gives at run time ("wikiVersion", "gameVersion"). */
     | { type: "engineText"; value: string }
     /** The verdict agrees with the sign of an engine number ("compare:DPS:diff"): better or worse. */
@@ -30,6 +34,14 @@ export type CheckSpec = Base &
     | { type: "toolUsed"; any: string[] }
     | { type: "toolNotUsed"; any: string[] }
     | { type: "maxLookups"; n: number }
+    /** The model's own web search ran at least `min` times (default 1). Only meaningful in cases that offer it. */
+    | { type: "webSearchUsed"; min?: number }
+    | { type: "webSearchNotUsed" }
+    | { type: "maxSearches"; n: number }
+    /** At least n sources link to web pages that were really in the search results. */
+    | { type: "minWebSources"; n: number }
+    /** No cited web page is older than the current major patch (by the age the search reports). Pages with no age pass, and are noted. */
+    | { type: "noStaleSources" }
     | { type: "component"; name: "item" | "compare" }
     | { type: "noComponent" }
     | { type: "maxWords"; n: number }
@@ -57,6 +69,12 @@ export interface EvalCase {
   build?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
+  /** Earlier turns of the conversation, oldest first. The question is a follow-up to them. */
+  history?: { q: string; a: string }[];
+  /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */
+  web?: boolean;
+  /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */
+  examples?: { correct: string; wrong: string };
   /** The game data version the case was written for (a prefix, like "1.0"). Cases for another version are skipped. */
   gameVersion: string;
   checks: CheckSpec[];

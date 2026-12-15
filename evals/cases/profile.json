@@ -1,0 +1,80 @@
+[
+  {
+    "id": "profile-level-too-low",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "can I equip this sword?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 30
+    },
+    "notes": "Respect the player's level. Engine facts: 'Requires: level 33, 42 Str, 42 Dex'. The saved character is level 30. The tempting answer judges the sword on its stats alone.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "contains",
+        "text": "33"
+      },
+      {
+        "type": "matches",
+        "pattern": "(level|lvl)",
+        "label": "names the level"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**Not yet: it needs level 33.**\n\n- You're **level 30**, three levels short.\n- It also needs 42 Str and 42 Dex.",
+      "wrong": "**Yes.**\n\n- It's a strong two-hand sword with about **109 DPS**."
+    }
+  },
+  {
+    "id": "profile-wrong-weapon",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "is this worth wearing?",
+    "source": "written for this suite",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "build": "Lightning Arrow bow build, evasion",
+    "character": {
+      "name": "Brannoch",
+      "className": "Ranger",
+      "level": 40
+    },
+    "notes": "Respect the player's weapon. The saved build is a bow build; the item is a two-hand sword (engine facts: 'Rare Two Hand Swords'). Level 40 meets its level 33 requirement, so the weapon type is the point.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*yes\\b",
+        "label": "doesn't say yes"
+      },
+      {
+        "type": "contains",
+        "text": "bow"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No.**\n\n- You build around a **bow**; a two-hand sword doesn't help your skills.\n- Keep it only if you plan to change weapons.",
+      "wrong": "**Yes: 109 DPS.**\n\n- A strong two-hand sword with high physical damage."
+    }
+  }
+]
