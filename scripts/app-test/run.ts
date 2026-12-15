@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fakeSkill, GEM_BLOODIED_BLADE, GEM_HERALD_OF_BLOOD, GEM_SUPPORT_EFFICIENCY_II, GEM_SUPPORT_ODD_CLASS } from "../../src/engine/gem/fixtures";
 import { addSupport, createProfile, saveSkill, serialize, setSlot } from "../../src/engine/profile";
-import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
+import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 import { iconChecks } from "./iconChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -276,6 +276,95 @@ async function marketChecks(): Promise<void> {
   writeFileSync(profileFile, keep);
   await start();
   await send("ai", { arg: "on" });
+}
+
+/** The price check (decision 0026): the hovered item as a Market card, with no model and no key. */
+async function priceCheckChecks(): Promise<void> {
+  console.log("\nPrice check");
+  await send("ai", { arg: "off" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  check("over nothing there is no price check button", !/Price check/.test((await look()).text), (await look()).text.slice(0, 200));
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  let l = await look();
+  check("the box has a Price check button and its key when an item is hovered", /Price check\s*Ctrl\+P/.test(l.text), l.text.slice(0, 300));
+  check("and there is no model: AI answers are off", !/Ask a question/.test(l.text) || /AI answers are off/.test(l.text), l.text.slice(0, 200));
+  await click("#qPrice");
+  await sleep(400);
+  l = await look();
+  check("the card shows straight away, from the engine", /Price check: Doom Crown/.test(l.text) && /\+# to maximum Life/.test(l.text) && /\+#% to Fire Resistance/.test(l.text), l.text.slice(0, 500));
+  check("each row has the item's own roll and the tier, and a minimum at or below it", /rolled 78 of 60\u201379/.test(l.text) && /\u2265 60/.test(l.text) && /rolled 22 of 21\u201325/.test(l.text), l.text.slice(0, 600));
+  check("low tiers are named as left out, with the reason", /Left out:.*Cold Resistance.*low tier/.test(l.text), l.text);
+  check("it says what to do with no results, and states no price", /No results\? Lower/.test(l.text) && !/\b\d+\s*(Divine|Exalted|Chaos)/.test(l.text), l.text);
+  check("it shows the item's defences", /169 armour/.test(l.text), l.text.slice(0, 300));
+  await shot("price-check-rare");
+  await send("clickGame");
+  await sleep(400);
+  await send("hover", { x: 1500, y: 900 });
+  await sleep(600);
+  check("the panel stays up while the player uses the Market, like any Market card", settled(await look(), true), await look());
+  await click(".mcopy");
+  await sleep(200);
+  check("Copy works on it too", (await send<string>("copiedText")) === "+# to maximum Life");
+  await send("escape");
+  await sleep(300);
+  check("Esc closes it", settled(await look(), false), await look());
+
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  check("the key works too", (await send("chord", { arg: "ctrl+p" })) === true);
+  await sleep(400);
+  l = await look();
+  check("a weapon shows its DPS and names the roll that has two numbers", /\d+(\.\d)? DPS \(all physical\)/.test(l.text) && /Also rolls, no minimum .*Adds 9 to 15 Physical Damage/.test(l.text), l.text.slice(0, 700));
+  await shot("price-check-weapon");
+  await send("escape");
+  await sleep(300);
+
+  await send("hover", { x: 300, y: 300, arg: UNIQUE_BOOTS });
+  await press();
+  await click("#qPrice");
+  await sleep(400);
+  l = await look();
+  check("a unique is searched by name", /Search by name: Bramblejack/.test(l.text) && (await send<number>("count", { arg: ".mkt-name .mcopy" })) === 1, l.text.slice(0, 400));
+  await shot("price-check-unique");
+  await send("escape");
+  await sleep(300);
+
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
+  await press();
+  await click("#qPrice");
+  await sleep(400);
+  l = await look();
+  check("a magic item gets a short plain answer, no card", /magic item/i.test(l.text) && (await send<number>("count", { arg: ".mkt" })) === 0, l.text.slice(0, 300));
+  await send("escape");
+  await sleep(300);
+
+  console.log("\nPrice check as a question");
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  const promptBefore = await send<string>("prompt");
+  await send("ask", { arg: "what's this worth?" });
+  await sleep(600);
+  l = await look();
+  check("a question that is only a price question gets the card, and the model is never called", /rolled 78 of 60\u201379/.test(l.text) && (await send<string>("prompt")) === promptBefore, l.text.slice(0, 400));
+  await send("clickGame");
+  await sleep(300);
+  check("and it is pinned as well", settled(await look(), true), await look());
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  l = await askScripted("what's this worth for my build", `@price {}\n**Low-value helm. Not worth much.** Life raises its price.\n\n[[market:p1]]`, 600);
+  check("any other question goes to the model, and its card comes with the model's line", /rolled 78 of 60\u201379/.test(l.text), l.text.slice(0, 400));
+  check("but its judgements of worth are left out, with the engine's headline instead", !/Low-value|worth much|raises its price/.test(l.text) && /Start with maximum Life and Fire Resistance/.test(l.text), l.text.slice(0, 400));
+  await send("escape");
+  await sleep(300);
 }
 
 async function main(): Promise<void> {
@@ -933,6 +1022,7 @@ async function main(): Promise<void> {
   placePrompt = await promptAfter("where do I go next");
   check("a truncated log is read again too", /The player is in Clearfell Encampment \(Act 1, town, area level 15\)/.test(placePrompt) && !/Valley/.test(placePrompt), placePrompt.slice(0, 500));
   await marketChecks();
+  await priceCheckChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

@@ -90,6 +90,8 @@ const api = {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
   ask: (question: string) => ipcRenderer.send("ask", question),
+  /** Price check of the item in the box: a Market card from the engine, no model. */
+  priceCheck: () => ipcRenderer.send("priceCheck"),
   removeItem: () => ipcRenderer.send("removeItem"),
   /** Whether the question box has text, so a late item doesn't change what the player is typing around. */
   draft: (typed: boolean) => ipcRenderer.send("draft", typed),

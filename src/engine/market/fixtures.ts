@@ -2,9 +2,9 @@ import { GameDataIndex } from "../data/gamedata";
 import type { BaseItem, GameData, ModDef } from "../data/types";
 
 // A small, invented game: the ladder shapes matter here, not the real numbers.
-const base = (name: string, itemClass: string, tags: string[], level: number): BaseItem => ({ name, itemClass, tags, dropLevel: level, requirements: { level, str: 0, dex: 0, int: 0 }, props: {}, implicits: [] });
-const mod = (id: string, type: string, generation: "prefix" | "suffix", requiredLevel: number, text: string, weights: Array<[string, number]>): ModDef => ({ id, name: id, generation, domain: "item", type, groups: [type], requiredLevel, weights, stats: [], text });
-const ladder = (type: string, generation: "prefix" | "suffix", text: (lo: number) => string, rungs: Array<[number, number]>, weights: Array<[string, number]>): ModDef[] =>
+export const base = (name: string, itemClass: string, tags: string[], level: number): BaseItem => ({ name, itemClass, tags, dropLevel: level, requirements: { level, str: 0, dex: 0, int: 0 }, props: {}, implicits: [] });
+export const mod = (id: string, type: string, generation: "prefix" | "suffix", requiredLevel: number, text: string, weights: Array<[string, number]>): ModDef => ({ id, name: id, generation, domain: "item", type, groups: [type], requiredLevel, weights, stats: [], text });
+export const ladder = (type: string, generation: "prefix" | "suffix", text: (lo: number) => string, rungs: Array<[number, number]>, weights: Array<[string, number]>): ModDef[] =>
   rungs.map(([lvl, lo], i) => mod(`${type}${i + 1}`, type, generation, lvl, text(lo), weights));
 
 export const DATA: GameData = {
