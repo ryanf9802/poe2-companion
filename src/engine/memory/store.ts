@@ -24,6 +24,7 @@ import {
   type Section,
   type Source,
 } from "./types";
+import { NOT_A_CLAIM_REASON, quoteClaimsSetup } from "./claim";
 import { MAX_NAME, MAX_QUOTE, MAX_RAW, MAX_SUPPORTS, MAX_TEXT, cleanRaw, cleanText, isAttached, quoteIsReal } from "./validate";
 
 // ---- whose memory ----
@@ -75,7 +76,7 @@ export function setCharacter(file: MemoryFile, who: { name: string; className: s
 
 interface Provenance {
   source: Source;
-  /** The player's own words. Required for "told"; it must really occur in a player message. */
+  /** The player's own words. Always required; it must occur in a player message, and for equipment and skills read as a claim about their own setup. */
   quote?: string;
 }
 
@@ -138,9 +139,7 @@ type Built = { entry: Entry } | { refuse: string };
 
 function provenance(p: Provenance, ctx: RememberContext): { quote?: string } | { refuse: string } {
   if (p.source !== "shown" && p.source !== "told") return { refuse: "Unknown source." };
-  if (p.quote === undefined || p.quote === "") {
-    return p.source === "told" ? { refuse: "A told fact needs the player's own words as a quote." } : {};
-  }
+  if (p.quote === undefined || p.quote === "") return { refuse: "Every save needs the player's own words as a quote." };
   const quote = cleanText(p.quote);
   if (quote.length > MAX_QUOTE) return { refuse: "The quote is too long: quote the short part that says it." };
   if (!quoteIsReal(quote, ctx.playerMessages)) {
@@ -184,14 +183,17 @@ function buildSkill(p: Extract<Proposal, { section: "skills" }>, ctx: RememberCo
   if (!name || name.length > MAX_NAME) return { refuse: "The skill needs a name." };
   const key = skillKey(name, p.weaponSet);
   const existing = saved[`skills:${key}`];
+  const stamp = { learnedAt: base.learnedAt, ...(base.level !== undefined ? { level: base.level } : {}), source: base.source };
   let supports = existing && existing.section === "skills" ? existing.supports : [];
+  let supportsAt = existing && existing.section === "skills" ? existing.supportsAt : stamp;
   if (p.supports !== undefined) {
     if (p.supports.length > MAX_SUPPORTS) return { refuse: "Too many supports." };
     supports = [...new Set(p.supports.map((s) => cleanText(s)).filter(Boolean))];
+    supportsAt = stamp;
     if (supports.some((s) => s.length > MAX_NAME)) return { refuse: "A support name is too long." };
   }
   return {
-    entry: { ...base, value, section: "skills", key, name, ...(p.weaponSet ? { weaponSet: p.weaponSet } : {}), supports, copied },
+    entry: { ...base, value, section: "skills", key, name, ...(p.weaponSet ? { weaponSet: p.weaponSet } : {}), supports, supportsAt, copied },
   };
 }
 
@@ -290,6 +292,9 @@ export function remember(file: MemoryFile, proposals: Proposal[], ctx: RememberC
     const prov = provenance(p, ctx);
     const keyLabel = entryLabel({ section: p.section, key: (p as { key?: string }).key ?? (p as { slot?: string }).slot ?? "", name: (p as { name?: string }).name });
     if ("refuse" in prov) return refuse(keyLabel, prov.refuse);
+    if ((p.section === "equipment" || p.section === "skills") && !quoteClaimsSetup(prov.quote ?? "", ctx.playerMessages)) {
+      return refuse(keyLabel, NOT_A_CLAIM_REASON);
+    }
     const base = { learnedAt: ctx.now, ...(level !== undefined ? { level } : {}), source: p.source, ...(prov.quote ? { quote: prov.quote } : {}) };
     const owner: Owner = p.section === "preferences" ? { scope: "companion" } : characterOwner;
     let built: Built;

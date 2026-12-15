@@ -23,10 +23,23 @@ export function promptLine(entry: Entry, now: number, level?: number): string {
     const place = entry.section === "skills" ? `Skill${entry.weaponSet ? ` (weapon set ${entry.weaponSet})` : ""}` : label;
     return `- ${place}: something is on file from ${ageText(entry.learnedAt, now)}, too old to use`;
   }
-  const summary = entrySummary(entry, 400);
+  const summary = entrySummary(entry, 400, false);
+  const line =
+    tier === "recent"
+      ? `- ${label}: ${summary} (${provenanceText(entry, now)})`
+      : `- ${label}: ${summary} (last seen: ${provenanceText(entry, now)}${level !== undefined ? `, now level ${level}` : ""}; check before relying on it)`;
+  return entry.section === "skills" ? line + supportsPart(entry, now, level) : line;
+}
+
+/** The supports age on their own: a skill saved again without them doesn't make old ones recent. */
+function supportsPart(entry: Extract<Entry, { section: "skills" }>, now: number, level?: number): string {
+  if (!entry.supports.length) return "";
+  const tier = tierOf(entry.supportsAt, now, level);
+  if (tier === "old") return "; supports on file are too old to use";
+  const names = entry.supports.join(", ");
   return tier === "recent"
-    ? `- ${label}: ${summary} (${provenanceText(entry, now)})`
-    : `- ${label}: ${summary} (last seen: ${provenanceText(entry, now)}${level !== undefined ? `, now level ${level}` : ""}; check before relying on it)`;
+    ? `; supports: ${names}`
+    : `; supports last seen: ${provenanceText(entry.supportsAt, now)}${level !== undefined ? `, now level ${level}` : ""}; check before relying on them: ${names}`;
 }
 
 /**

@@ -74,6 +74,8 @@ export type Entry = EntryBase &
         weaponSet?: 1 | 2;
         /** Names of the supports in its sockets, in order. */
         supports: string[];
+        /** When the supports were learned. Kept when the skill is saved again without them, so they age on their own. */
+        supportsAt: { learnedAt: number; level?: number; source: Source };
         /** True when `value` is a copied gem. */
         copied: boolean;
       }

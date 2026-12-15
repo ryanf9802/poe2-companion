@@ -69,7 +69,7 @@ describe("memoryPrompt", () => {
   it("withholds an old copied gem completely", () => {
     const f = save(
       emptyMemory(),
-      [{ section: "skills", raw: GEM_BLOODIED_BLADE, name: "Bloodied Blade", source: "shown", supports: ["Efficiency II"] }],
+      [{ section: "skills", raw: GEM_BLOODIED_BLADE, name: "Bloodied Blade", source: "shown", quote: QUOTE, supports: ["Efficiency II"] }],
       { now: NOW - 9 * DAY },
     );
     const p = prompt(f);
@@ -203,5 +203,65 @@ describe("old build text", () => {
   it("is used by the prompt like any other", () => {
     const f = importBuildText(setCharacter(emptyMemory(), CHAR), "Armour evasion Duelist", NOW - 2 * DAY, "Bob");
     expect(prompt(f)).toContain("Archetype: Armour evasion Duelist (told 2 days ago)");
+  });
+});
+
+describe("supports age on their own", () => {
+  const skill = (supports: string[] | undefined, now: number) =>
+    ({ section: "skills", name: "Sword Slash", source: "told", quote: QUOTE, ...(supports ? { supports } : {}) }) as const;
+  const supportsLine = (f: MemoryFile, over = {}) => prompt(f, over).split("\n").find((l) => l.startsWith("- Sword Slash"))!;
+
+  it("keeps the old stamp when the skill is saved again without supports", () => {
+    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 3 * DAY, character: { ...CHAR, level: 40 } });
+    f = save(f, [skill(undefined, 0)], { now: NOW - HOUR });
+    const e = f.characters.Bob!.entries["skills:sword slash"]!;
+    expect(e).toMatchObject({ learnedAt: NOW - HOUR, supports: ["Pierce"], supportsAt: { learnedAt: NOW - 3 * DAY, level: 40, source: "told" } });
+    const line = supportsLine(f);
+    expect(line).toContain("(told 1 hour ago at level 42)");
+    expect(line).toMatch(/supports last seen: told 3 days ago at level 40.*check before relying on them: Pierce/);
+  });
+  it("gives a listed set the new stamp", () => {
+    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 3 * DAY });
+    f = save(f, [skill(["Chain"], 0)], { now: NOW - HOUR });
+    expect(supportsLine(f)).toContain("; supports: Chain");
+  });
+  it("lists recent supports and withholds old ones without names", () => {
+    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 20 * DAY });
+    f = save(f, [skill(undefined, 0)], { now: NOW - HOUR });
+    const line = supportsLine(f);
+    expect(line).toContain("; supports on file are too old to use");
+    expect(line).not.toContain("Pierce");
+    expect(prompt(save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - HOUR }))).toContain("; supports: Pierce");
+  });
+  it("shows an old skill's supports not at all", () => {
+    const p = prompt(save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 20 * DAY }));
+    expect(p).not.toMatch(/Pierce|supports/);
+  });
+  it("shows the supports age in the view only when it differs", () => {
+    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 3 * DAY });
+    const entry = () => memoryView(f, { now: NOW, characterName: "Bob" }).character.sections[0]!.entries[0]!;
+    expect(entry().supports).toBeUndefined();
+    f = save(f, [skill(undefined, 0)], { now: NOW - HOUR });
+    expect(entry().supports).toEqual({ age: "told 3 days ago at level 42", tier: "aging" });
+    expect(entry().summary).toContain("Pierce");
+  });
+});
+
+describe("age is renewed only by a save", () => {
+  it("building the prompt, view and baseline changes nothing", () => {
+    let f = withHelmet(HOUR);
+    f = save(f, [{ section: "skills", name: "Sword Slash", source: "told", quote: QUOTE, supports: ["Pierce"] }, { section: "build", key: "archetype", value: "Evader", source: "told", quote: QUOTE }], { now: NOW - 5 * DAY });
+    const before = structuredClone(f);
+    const later = NOW + 40 * DAY;
+    memoryPrompt(f, { now: later, characterName: "Bob" });
+    memoryView(f, { now: later, characterName: "Bob" });
+    baselineFor(f, { slot: "helmet" }, { now: later, characterName: "Bob" });
+    expect(f).toEqual(before);
+    expect(prompt(f, { now: later })).toBe(memoryPrompt(f, { now: later, characterName: "Bob" }));
+  });
+  it("moving unassigned entries or updating a character keeps their dates", () => {
+    const f = save(emptyMemory(), [{ section: "build", key: "archetype", value: "Evader", source: "told", quote: QUOTE }], { now: NOW - 9 * DAY, character: undefined });
+    const g = setCharacter(setCharacter(f, CHAR), { ...CHAR, level: 60 });
+    expect(g.characters.Bob!.entries["build:archetype"]!.learnedAt).toBe(NOW - 9 * DAY);
   });
 });

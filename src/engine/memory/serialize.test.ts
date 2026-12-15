@@ -7,7 +7,7 @@ const full = () =>
   save(
     save(emptyMemory(), [
       { section: "equipment", slot: "helmet", raw: RARE_HELM, source: "told", quote: QUOTE },
-      { section: "skills", raw: GEM_BLOODIED_BLADE, name: "Bloodied Blade", weaponSet: 1, supports: ["Efficiency II"], source: "shown" },
+      { section: "skills", raw: GEM_BLOODIED_BLADE, name: "Bloodied Blade", weaponSet: 1, supports: ["Efficiency II"], source: "shown", quote: QUOTE },
       { section: "skills", name: "Sword Slash", source: "told", quote: QUOTE },
       { section: "build", key: "archetype", value: "Evader", source: "told", quote: QUOTE },
       { section: "goals", key: "upgrade:boots", value: "more speed", source: "told", quote: QUOTE },
@@ -43,6 +43,16 @@ describe("serialise and load", () => {
     expect(loaded.file.characters.Bob!.entries["equipment:helmet"]!.level).toBeUndefined();
     expect(Object.keys(loaded.file.companion)).toEqual(["preferences:league"]);
     expect(Object.keys(loaded.file.unassigned)).toEqual(["build:playstyle"]);
+  });
+
+  it("keeps the supports' own stamp and drops a skill without one", () => {
+    const f = JSON.parse(serializeMemory(full()));
+    f.characters.Bob.entries["skills:sword slash"].supportsAt = { learnedAt: 5, level: 3, source: "told" };
+    delete f.characters.Bob.entries["skills:bloodied blade@1"].supportsAt;
+    const loaded = normalizeMemory(f);
+    if (!loaded.ok) throw new Error("not ok");
+    expect(loaded.dropped).toBe(1);
+    expect((loaded.file.characters.Bob!.entries["skills:sword slash"] as { supportsAt: unknown }).supportsAt).toEqual({ learnedAt: 5, level: 3, source: "told" });
   });
 
   it("drops entries in the wrong scope and re-cleans values", () => {

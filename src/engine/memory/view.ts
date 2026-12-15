@@ -42,7 +42,7 @@ export function entriesForCharacter(file: MemoryFile, name?: string): { entries:
 }
 
 /** One line about what is remembered: an item as its name, base and mods, a skill with its supports. */
-export function entrySummary(entry: Entry, maxLength = 160): string {
+export function entrySummary(entry: Entry, maxLength = 160, withSupports = true): string {
   let text = entry.value;
   if (entry.section === "equipment") {
     const item = parseItem(entry.value);
@@ -53,7 +53,7 @@ export function entrySummary(entry: Entry, maxLength = 160): string {
   } else if (entry.section === "skills") {
     const gem = entry.copied ? parseGem(entry.value) : undefined;
     const bits = [entry.name, gem?.level !== undefined ? `level ${gem.level}` : "", gem?.quality ? `quality ${gem.quality}%` : ""].filter(Boolean);
-    text = bits.join(", ") + (entry.supports.length ? ` with ${entry.supports.join(", ")}` : "");
+    text = bits.join(", ") + (withSupports && entry.supports.length ? ` with ${entry.supports.join(", ")}` : "");
   }
   return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
 }
@@ -67,6 +67,8 @@ export interface ViewEntry {
   summary: string;
   /** "shown 2 hours ago at level 42". */
   age: string;
+  /** A skill's supports, when they were learned at a different time than the skill. */
+  supports?: { age: string; tier: Tier };
   /** Equipment and skills only. "old" ones are marked, and the model never sees their value. */
   tier?: Tier;
   /** A build, passive or goal entry older than 30 days. */
@@ -102,6 +104,9 @@ function sectionsFor(entries: Entries, owner: Owner, sections: Section[], now: n
         summary: entrySummary(e),
         age: provenanceText(e, now),
         ...(isTiered(e) ? { tier: tierOf(e, now, level) } : {}),
+        ...(e.section === "skills" && e.supports.length && e.supportsAt.learnedAt !== e.learnedAt
+          ? { supports: { age: provenanceText(e.supportsAt, now), tier: tierOf(e.supportsAt, now, level) } }
+          : {}),
         mayHaveChanged: !isTiered(e) && e.section !== "preferences" && mayHaveChanged(e, now),
       })),
     });

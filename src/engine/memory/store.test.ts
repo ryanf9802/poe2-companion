@@ -48,7 +48,7 @@ describe("remember", () => {
 
   it("replaces what was in the place", () => {
     let f = save(emptyMemory(), [helm()]);
-    const r = remember(f, [{ section: "equipment", slot: "helmet", raw: RARE_HELM, source: "shown" }], ctx({ attached: [RARE_HELM], now: NOW + 5 }));
+    const r = remember(f, [{ section: "equipment", slot: "helmet", raw: RARE_HELM, source: "shown", quote: QUOTE }], ctx({ attached: [RARE_HELM], now: NOW + 5 }));
     expect(r.saved[0]!.replaced).toBe(true);
     f = r.file;
     expect(Object.keys(bob(f))).toEqual(["equipment:helmet"]);
@@ -140,7 +140,7 @@ describe("remember", () => {
   });
 
   it("does not let a text entry claim to be shown", () => {
-    const r = remember(emptyMemory(), [{ section: "build", key: "archetype", value: "x", source: "shown" }], ctx());
+    const r = remember(emptyMemory(), [{ section: "build", key: "archetype", value: "x", source: "shown", quote: QUOTE }], ctx());
     expect(r.refused[0]!.reason).toMatch(/attached/);
   });
 
@@ -251,12 +251,12 @@ describe("skills", () => {
     expect((bob(f)["skills:sword slash"] as Extract<Entry, { section: "skills" }>).supports).toEqual(["Pierce"]);
   });
   it("saves an attached skill gem as shown, named from the gem", () => {
-    const r = remember(emptyMemory(), [{ section: "skills", raw: GEM_BLOODIED_BLADE, name: "bloodied blade", source: "shown", supports: ["Efficiency II"] }], ctx({ attached: [GEM_BLOODIED_BLADE] }));
+    const r = remember(emptyMemory(), [{ section: "skills", raw: GEM_BLOODIED_BLADE, name: "bloodied blade", source: "shown", quote: QUOTE, supports: ["Efficiency II"] }], ctx({ attached: [GEM_BLOODIED_BLADE] }));
     expect(r.refused).toEqual([]);
-    expect(bob(r.file)["skills:bloodied blade"]).toMatchObject({ copied: true, name: "Bloodied Blade", source: "shown" });
+    expect(bob(r.file)["skills:bloodied blade"]).toMatchObject({ copied: true, name: "Bloodied Blade", source: "shown", quote: QUOTE });
   });
   it("refuses a support gem as a skill, a mismatched name, an unattached gem and a shown skill with no gem", () => {
-    const p = { section: "skills", source: "shown" } as const;
+    const p = { section: "skills", source: "shown", quote: QUOTE } as const;
     expect(remember(emptyMemory(), [{ ...p, raw: GEM_SUPPORT_EFFICIENCY_II, name: "x" }], ctx({ attached: [GEM_SUPPORT_EFFICIENCY_II] })).saved).toEqual([]);
     expect(remember(emptyMemory(), [{ ...p, raw: GEM_BLOODIED_BLADE, name: "Other" }], ctx({ attached: [GEM_BLOODIED_BLADE] })).saved).toEqual([]);
     expect(remember(emptyMemory(), [{ ...p, raw: GEM_BLOODIED_BLADE, name: "Bloodied Blade" }], ctx()).saved).toEqual([]);
@@ -285,7 +285,7 @@ describe("characters and the unassigned bucket", () => {
   it("never overwrites what the character already has", () => {
     const known = save(emptyMemory(), [helm()]);
     const mine = bob(known)["equipment:helmet"]!;
-    const withUnassigned = remember({ ...known, characters: {} }, [{ ...helm(), source: "shown" }], ctx({ attached: [RARE_HELM], character: undefined, now: NOW + 9 })).file;
+    const withUnassigned = remember({ ...known, characters: {} }, [{ ...helm(), source: "shown", quote: QUOTE }], ctx({ attached: [RARE_HELM], character: undefined, now: NOW + 9 })).file;
     const merged = setCharacter({ ...withUnassigned, characters: { Bob: known.characters.Bob! } }, CHAR);
     expect(bob(merged)["equipment:helmet"]).toEqual(mine);
     expect(merged.unassigned).toEqual({});
@@ -305,7 +305,7 @@ describe("characters and the unassigned bucket", () => {
   it("does not mutate its input", () => {
     const f = save(emptyMemory(), [helm()]);
     const copy = structuredClone(f);
-    remember(f, [{ section: "equipment", slot: "helmet", raw: RARE_HELM, source: "shown" }], ctx({ attached: [RARE_HELM] }));
+    remember(f, [{ section: "equipment", slot: "helmet", raw: RARE_HELM, source: "shown", quote: QUOTE }], ctx({ attached: [RARE_HELM] }));
     expect(f).toEqual(copy);
   });
 });
@@ -316,8 +316,8 @@ describe("undo", () => {
     const r = remember(
       base,
       [
-        { section: "equipment", slot: "helmet", raw: RARE_HELM, source: "shown" },
-        { section: "equipment", slot: "boots", raw: UNIQUE_BOOTS, source: "shown" },
+        { section: "equipment", slot: "helmet", raw: RARE_HELM, source: "shown", quote: QUOTE },
+        { section: "equipment", slot: "boots", raw: UNIQUE_BOOTS, source: "shown", quote: QUOTE },
       ],
       ctx({ attached: [RARE_HELM, UNIQUE_BOOTS], now: NOW + 100 }),
     );
@@ -334,7 +334,7 @@ describe("undo", () => {
   });
   it("keeps the earliest value when a place is saved twice in one batch", () => {
     const base = save(emptyMemory(), [helm()]);
-    const r = remember(base, [{ ...helm(), source: "shown" }, { ...helm(), source: "shown" }], ctx({ attached: [RARE_HELM], now: NOW + 7 }));
+    const r = remember(base, [{ ...helm(), source: "shown", quote: QUOTE }, { ...helm(), source: "shown", quote: QUOTE }], ctx({ attached: [RARE_HELM], now: NOW + 7 }));
     expect(undoRemember(r.file, r.undo)).toEqual(base);
   });
   it("is harmless when the character was forgotten meanwhile", () => {

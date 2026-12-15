@@ -60,10 +60,17 @@ export function normalizeEntry(value: unknown, allowed: readonly Section[]): Ent
       if (!name || name.length > MAX_NAME || key !== skillKey(name, weaponSet) || !Array.isArray(value.supports)) return undefined;
       const supports = value.supports.filter((s): s is string => typeof s === "string").map(cleanText).filter(Boolean);
       if (supports.length > MAX_SUPPORTS || supports.some((s) => s.length > MAX_NAME)) return undefined;
+      const at = value.supportsAt;
+      if (!isRecord(at) || typeof at.learnedAt !== "number" || !Number.isFinite(at.learnedAt) || (at.source !== "shown" && at.source !== "told")) return undefined;
+      const supportsAt = {
+        learnedAt: at.learnedAt,
+        ...(typeof at.level === "number" && Number.isInteger(at.level) && at.level >= 0 ? { level: at.level } : {}),
+        source: at.source as Source,
+      };
       const copied = value.copied === true;
       const raw = copied ? cleanRaw(value.value) : text;
       if (copied ? raw.length > MAX_RAW || parseGem(raw).kind !== "skill" : !raw || raw.length > MAX_TEXT) return undefined;
-      return { ...base, value: raw, section, key, name, ...(weaponSet ? { weaponSet } : {}), supports, copied };
+      return { ...base, value: raw, section, key, name, ...(weaponSet ? { weaponSet } : {}), supports, supportsAt, copied };
     }
     case "preferences":
     case "build":
