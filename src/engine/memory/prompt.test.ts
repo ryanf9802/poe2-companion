@@ -207,13 +207,13 @@ describe("old build text", () => {
 });
 
 describe("supports age on their own", () => {
-  const skill = (supports: string[] | undefined, now: number) =>
+  const skill = (supports: string[] | undefined) =>
     ({ section: "skills", name: "Sword Slash", source: "told", quote: QUOTE, ...(supports ? { supports } : {}) }) as const;
   const supportsLine = (f: MemoryFile, over = {}) => prompt(f, over).split("\n").find((l) => l.startsWith("- Sword Slash"))!;
 
   it("keeps the old stamp when the skill is saved again without supports", () => {
-    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 3 * DAY, character: { ...CHAR, level: 40 } });
-    f = save(f, [skill(undefined, 0)], { now: NOW - HOUR });
+    let f = save(emptyMemory(), [skill(["Pierce"])], { now: NOW - 3 * DAY, character: { ...CHAR, level: 40 } });
+    f = save(f, [skill(undefined)], { now: NOW - HOUR });
     const e = f.characters.Bob!.entries["skills:sword slash"]!;
     expect(e).toMatchObject({ learnedAt: NOW - HOUR, supports: ["Pierce"], supportsAt: { learnedAt: NOW - 3 * DAY, level: 40, source: "told" } });
     const line = supportsLine(f);
@@ -221,27 +221,27 @@ describe("supports age on their own", () => {
     expect(line).toMatch(/supports last seen: told 3 days ago at level 40.*check before relying on them: Pierce/);
   });
   it("gives a listed set the new stamp", () => {
-    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 3 * DAY });
-    f = save(f, [skill(["Chain"], 0)], { now: NOW - HOUR });
+    let f = save(emptyMemory(), [skill(["Pierce"])], { now: NOW - 3 * DAY });
+    f = save(f, [skill(["Chain"])], { now: NOW - HOUR });
     expect(supportsLine(f)).toContain("; supports: Chain");
   });
   it("lists recent supports and withholds old ones without names", () => {
-    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 20 * DAY });
-    f = save(f, [skill(undefined, 0)], { now: NOW - HOUR });
+    let f = save(emptyMemory(), [skill(["Pierce"])], { now: NOW - 20 * DAY });
+    f = save(f, [skill(undefined)], { now: NOW - HOUR });
     const line = supportsLine(f);
     expect(line).toContain("; supports on file are too old to use");
     expect(line).not.toContain("Pierce");
-    expect(prompt(save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - HOUR }))).toContain("; supports: Pierce");
+    expect(prompt(save(emptyMemory(), [skill(["Pierce"])], { now: NOW - HOUR }))).toContain("; supports: Pierce");
   });
   it("shows an old skill's supports not at all", () => {
-    const p = prompt(save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 20 * DAY }));
+    const p = prompt(save(emptyMemory(), [skill(["Pierce"])], { now: NOW - 20 * DAY }));
     expect(p).not.toMatch(/Pierce|supports/);
   });
   it("shows the supports age in the view only when it differs", () => {
-    let f = save(emptyMemory(), [skill(["Pierce"], 0)], { now: NOW - 3 * DAY });
+    let f = save(emptyMemory(), [skill(["Pierce"])], { now: NOW - 3 * DAY });
     const entry = () => memoryView(f, { now: NOW, characterName: "Bob" }).character.sections[0]!.entries[0]!;
     expect(entry().supports).toBeUndefined();
-    f = save(f, [skill(undefined, 0)], { now: NOW - HOUR });
+    f = save(f, [skill(undefined)], { now: NOW - HOUR });
     expect(entry().supports).toEqual({ age: "told 3 days ago at level 42", tier: "aging" });
     expect(entry().summary).toContain("Pierce");
   });
