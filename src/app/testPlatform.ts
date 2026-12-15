@@ -25,6 +25,11 @@ function activate(next: typeof active): void {
   if (blurred) setTimeout(() => panel?.emit("blur"), 10);
 }
 
+/** Commands other modules add to the test control channel (the companion icon's, for one). */
+const extraCommands = new Map<string, (c: Command) => unknown>();
+export const registerTestCommand = (name: string, run: (c: Command) => unknown): void => void extraCommands.set(name, run);
+export const setSimulatedCursor = (x: number, y: number): void => void (cursor = { x, y });
+
 export const testPlatform: Platform = {
   simulated: true,
   cursor: () => ({ ...cursor }),
@@ -55,7 +60,7 @@ export const testPlatform: Platform = {
   },
 };
 
-type Command = { id: number; cmd: string; arg?: string; x?: number; y?: number };
+export type Command = { id: number; cmd: string; arg?: string; x?: number; y?: number };
 
 export function startTestControl(win: BrowserWindow, state: () => Record<string, unknown>): void {
   panel = win;
@@ -91,6 +96,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "clickGame":
         activate("game");
         return true;
+      case "clickOther": // some other app becomes the active window
+        activate("other");
+        return true;
       case "look":
         return {
           ...state(),
@@ -103,8 +111,11 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "screenshot":
         writeFileSync(c.arg!, (await win.webContents.capturePage()).toPNG());
         return true;
-      default:
-        throw new Error(`Unknown command ${c.cmd}`);
+      default: {
+        const extra = extraCommands.get(c.cmd);
+        if (!extra) throw new Error(`Unknown command ${c.cmd}`);
+        return extra(c);
+      }
     }
   };
   process.on("message", (c: Command) => {

@@ -31,6 +31,9 @@ await Promise.all([
     format: "iife",
   }),
   copyFile("src/app/renderer/index.html", "out/index.html"),
+  build({ ...common, entryPoints: ["src/app/iconPreload.ts"], outfile: "out/iconPreload.cjs", platform: "node", format: "cjs", external: ["electron"] }),
+  build({ ...common, entryPoints: ["src/app/renderer/icon.ts"], outfile: "out/icon.js", platform: "browser", format: "iife" }),
+  copyFile("src/app/renderer/icon.html", "out/icon.html"),
 ]);
 
 console.log("Built app into out/");

@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { iconChecks } from "./iconChecks";
 import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -113,7 +114,7 @@ async function main(): Promise<void> {
   l = await look();
   check("third press closes it and the game gets focus back", !l.open && l.active === "game", l);
   await press();
-  await send("hover", { x: 300, y: 800 });
+  await send("hover", { x: 1700, y: 900 });
   await sleep(300);
   check("moving far away closes the unfocused panel", !(await look()).open);
 
@@ -241,6 +242,8 @@ async function main(): Promise<void> {
   await press();
   await click("#openGear");
   check("and after another restart", /Morbid Saw/.test((await look()).text));
+
+  await iconChecks({ send, sleep, check, look, press, click, out, restart: async () => { await stop(); await start(); } });
 
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));

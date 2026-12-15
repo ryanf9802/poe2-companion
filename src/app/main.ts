@@ -43,6 +43,7 @@ import { startTestControl, testPlatform } from "./testPlatform";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
+import { noteAnswer, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, wikiContextFor, wikiReady } from "./wiki";
 import { installCrashLogging, log, logDir } from "./log";
 
@@ -189,21 +190,16 @@ function panelOpen(): boolean {
 
 /**
  * Open the panel. Without focus by default, so the game keeps focus, sound and its tooltip.
- * Placed on the opposite half of the screen from the cursor, so it doesn't cover the tooltip.
+ * Placed beside the companion icon (see companionIcon.ts), however it was opened.
  */
 function showPanel(focus: boolean): void {
   if (!win) return;
   handingBack = false;
   log("showPanel", { focus, wasOpen: panelVisible });
   if (!panelVisible) {
-    const cursor = platform.cursor();
-    const area = screen.getDisplayNearestPoint(cursor).workArea;
     const [width, height] = win.getSize() as [number, number];
-    const onRight = cursor.x > area.x + area.width / 2;
-    const margin = Math.round(area.width * 0.04);
-    const x = onRight ? area.x + margin : area.x + area.width - width - margin;
-    const y = Math.min(Math.max(area.y + 8, cursor.y - height / 3), area.y + area.height - height - 8);
-    win.setPosition(Math.round(x), Math.round(y));
+    const spot = panelSpot(width, height);
+    win.setPosition(spot.x, spot.y);
   }
   autoHide = new AutoHide(platform.cursor());
   panelVisible = true;
@@ -378,6 +374,25 @@ async function onHotkey(): Promise<void> {
   }
 }
 
+/** A click on the companion icon: close the panel, or open it on the unread answer, or on the question box. Never copies an item. */
+function toggleFromIcon(): void {
+  if (!win || busy) return;
+  log("iconClick", { open: panelOpen(), answer: answerState });
+  if (panelOpen()) {
+    hidePanel();
+    return;
+  }
+  platform.rememberGameWindow();
+  if (answerState === "none") {
+    currentThreadId = undefined;
+    currentItemName = undefined;
+    currentFacts = undefined;
+    currentItemText = undefined;
+    sendState({ kind: "empty" });
+  }
+  showPanel(true);
+}
+
 // ---------- gear recording ----------
 
 function summarizeRecording(info: RecordingInfo | undefined): Record<string, unknown> | undefined {
@@ -480,7 +495,7 @@ ipcMain.on("resize", (_e, height: number) => {
   const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * 0.85)));
   const b = win.getBounds();
   if (Math.abs(b.height - h) < 2) return;
-  const y = Math.min(b.y, area.y + area.height - h - 8);
+  const y = panelTop(b, h);
   win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
 });
 ipcMain.on("focus", () => {
@@ -559,6 +574,7 @@ ipcMain.on("ask", async (event, question: string) => {
   const threadId = currentThreadId;
   const send = (payload: { type: string; text?: string; sources?: unknown; attribution?: string }) => {
     if (id !== askId) return;
+    noteAnswer(payload.type);
     if (payload.type === "start") answerState = "waiting";
     else if (payload.type === "done" || payload.type === "error") {
       answerState = "unread";
@@ -679,6 +695,7 @@ app.whenReady().then(async () => {
       if (inUse()) void endRecording();
     },
   );
+  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ recording: isRecording(), answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon });
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
