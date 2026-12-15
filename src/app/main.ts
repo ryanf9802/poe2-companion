@@ -64,7 +64,7 @@ import {
 import { profileSummary, type GearEntry, SLOT_LABELS, type SlotId } from "../engine/profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -133,9 +133,18 @@ const MAX_HEIGHT_SHARE = 0.8;
 let busy = false;
 let panelVisible = false;
 let panelClickable = false;
-/** Recording mode ends after this long without a hotkey press. The timer only ends the mode; it never reads anything. */
-const RECORD_IDLE_MS = 2 * 60_000;
+/** The gear screen closes (ending its session) after this long without a hotkey press or a change. The timer only closes it; it never reads anything. */
+let recordIdleMs = 2 * 60_000;
 let recordTimer: NodeJS.Timeout | undefined;
+/** A text box in the gear screen (the "+ support" picker) has the cursor: the hotkey and Esc are the page's, and the panel keeps focus. */
+let fieldFocused = false;
+/** The gear session is ending: waiting for the press in flight and the screen reads, then saving. */
+let leaving: Promise<RecordingInfo | undefined> | undefined;
+/** The hotkey press being handled on the gear screen (the copy, and the grab of the screen), so ending waits for it. */
+let inFlight: Promise<void> | undefined;
+/** After the panel gives focus back, the game needs a moment before it receives the copy keypress. */
+const FOCUS_SETTLE_MS = 40;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** The gear list shown after recording closes by itself after this long, unless the player is using it. */
 const SUMMARY_MS = 4000;
 let summaryTimer: NodeJS.Timeout | undefined;
@@ -309,7 +318,10 @@ function showPanel(focus: boolean, clickable = true): void {
  * turns transparent. Opening again during the fade cancels that.
  */
 function hidePanel(returnFocus = true): void {
-  if (!win || !panelVisible) return;
+  if (!win) return;
+  // Closing the panel ends the gear session, whatever closed it. Nothing is lost: presses in flight are saved first.
+  if (isRecording()) void leaveGear();
+  if (!panelVisible) return;
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
   marketPin = false;
@@ -466,29 +478,28 @@ function onLateItem(text: string, press: number): void {
  * The app's one hotkey:
  * - closed: the question box opens at once, where the player left it (without focus, the game still has to receive the
  *   copy), then takes focus when the copy is done. Over an item the box gets it as its chip; the conversation stays.
+ * - on the gear screen: save what is under the cursor, whoever has focus (the panel hands it back to the game first)
  * - while the panel has focus: close it
  * - over a Market card: the panel is up already; over nothing the press closes it, over an item it attaches the item
  */
 async function onHotkey(): Promise<void> {
-  const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), recording: isRecording(), busy };
-  if (!win || busy) {
+  const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), recording: isRecording(), busy, leaving: !!leaving };
+  if (!win || busy || leaving) {
     log("hotkeyIgnored", ctx);
     return;
   }
   log("hotkey", ctx);
   platform.rememberGameWindow();
+  if (isRecording()) {
+    await onGearHotkey();
+    return;
+  }
   if (panelOpen() && platform.panelFocused(win)) {
-    // While recording, the hotkey on a focused panel ends recording, so there is always a way out.
-    if (isRecording()) await endRecording();
-    else hidePanel();
+    hidePanel();
     return;
   }
   busy = true;
   try {
-    if (isRecording()) {
-      await onRecordingHotkey();
-      return;
-    }
     const started = Date.now();
     const press = ++pressId;
     typedSincePress = false;
@@ -529,7 +540,8 @@ function toggleFromIcon(): void {
   openAsk(true);
 }
 
-// ---------- gear recording ----------
+// ---------- the gear screen records ----------
+// Showing the gear screen is a recording session (decision 0009): it starts when the screen opens and ends when it closes.
 
 function summarizeRecording(info: RecordingInfo | undefined): Record<string, unknown> | undefined {
   if (!info) return undefined;
@@ -540,11 +552,11 @@ function armRecordTimer(): void {
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = setTimeout(() => {
     log("recordIdleTimeout");
-    void endRecording(true);
-  }, RECORD_IDLE_MS);
+    hidePanel();
+  }, recordIdleMs);
 }
 
-/** Show the checklist or summary without taking focus from the game. */
+/** Show the gear screen or the summary without taking focus from the game. */
 function showRecording(info: RecordingInfo): void {
   sendState({ kind: "recording", info });
   showPanel(false);
@@ -556,27 +568,100 @@ function showRecording(info: RecordingInfo): void {
       hidePanel();
     }, SUMMARY_MS);
   }
-  // Clicking a control in the panel gave it focus; the game needs it back for the next item.
-  if (platform.panelFocused(win)) platform.focusGame();
+  // Clicking a control in the panel gave it focus; the game needs it back for the next item. Not while a text box has the cursor.
+  giveFocusBack();
 }
 
-/** Leave recording mode and show the summary. `onlyIfOpen` keeps a timed-out session from popping the panel up. */
-async function endRecording(onlyIfOpen = false): Promise<void> {
-  log("recordEnd", { recording: isRecording(), onlyIfOpen });
-  if (!isRecording()) return;
+/** A change made on the gear screen counts as activity; a click on its controls gives focus back to the game. */
+function edited(info: RecordingInfo, handBack: boolean): RecordingInfo {
+  if (isRecording()) armRecordTimer();
+  if (handBack) giveFocusBack();
+  return info;
+}
+
+/** The game gets focus back after a click in the gear screen, unless the player is typing in one of its boxes. */
+function giveFocusBack(): void {
+  if (isRecording() && !fieldFocused && platform.panelFocused(win)) platform.focusGame();
+}
+
+/** The gear screen opens (Ctrl+G, its button, a "Record gear" link): a session starts by itself and the screen shows. */
+async function openGear(): Promise<void> {
+  await leaving;
+  if (!isRecording()) {
+    log("recordStart");
+    startRecording();
+    void platform.screenReader.start();
+    armRecordTimer();
+  }
+  showRecording(currentRecording());
+}
+
+/**
+ * End the gear session: wait for the press being handled and for presses still being read, save them, stop the screen reader.
+ * Safe at any moment, and for several callers at once (they share the result). Resolves with the final info, or nothing when
+ * no session was running.
+ */
+function leaveGear(): Promise<RecordingInfo | undefined> {
+  if (leaving) return leaving;
+  if (!isRecording()) return Promise.resolve(undefined);
+  log("recordEnd");
   if (recordTimer) clearTimeout(recordTimer);
   recordTimer = undefined;
-  // The last press may still be being read.
-  await recordQueue;
-  if (!isRecording()) return;
-  const info = finishRecording();
-  platform.screenReader.stop();
-  updateTray();
-  if (!onlyIfOpen || panelOpen()) showRecording(info);
-  else sendState({ kind: "recording", info });
+  const ending = (async () => {
+    try {
+      await inFlight;
+      await recordQueue;
+      const info = finishRecording();
+      platform.screenReader.stop();
+      fieldFocused = false;
+      return info;
+    } finally {
+      leaving = undefined;
+    }
+  })();
+  leaving = ending;
+  return ending;
 }
 
-/** One press while recording: one copy keypress, then straight to the slot. The panel never takes focus. */
+/** Esc and the close button: end the session. A short summary shows only if something was saved; otherwise the panel just closes. */
+async function closeGear(): Promise<void> {
+  const info = await leaveGear();
+  if (!info || !panelOpen()) return;
+  if (info.summary) showRecording(info);
+  else hidePanel();
+}
+
+/**
+ * The hotkey on the gear screen: one copy keypress, saved to its slot, whether the game or the panel has focus. With the panel
+ * focused the game gets it back first, so the keypress reaches the game and the press isn't lost. A text box with the cursor
+ * is the exception: the key is the page's there, and it saves nothing.
+ */
+async function onGearHotkey(): Promise<void> {
+  const focused = platform.panelFocused(win);
+  if (focused && fieldFocused) {
+    log("hotkeyIgnored", { reason: "typing" });
+    return;
+  }
+  busy = true;
+  const press = (async () => {
+    try {
+      if (focused) {
+        platform.focusGame();
+        await sleep(FOCUS_SETTLE_MS);
+      }
+      await onRecordingHotkey();
+    } catch (err) {
+      log("hotkeyFailed", err instanceof Error ? err : { error: String(err) });
+    } finally {
+      busy = false;
+    }
+  })();
+  inFlight = press;
+  await press;
+  if (inFlight === press) inFlight = undefined;
+}
+
+/** One press on the gear screen: one copy keypress, then straight to the slot. The panel never takes focus. */
 async function onRecordingHotkey(): Promise<void> {
   const text = await platform.copyItem();
   log("recordCapture", { item: itemLabel(text) ?? null });
@@ -608,8 +693,9 @@ function queueRecording(save: () => Promise<RecordingInfo>): void {
   }).catch((err: unknown) => log("recordFailed", err instanceof Error ? err : { error: String(err) }));
 }
 
-function openSettings(): void {
+async function openSettings(): Promise<void> {
   if (!win) return;
+  await leaveGear();
   sendState({ kind: "settings" });
   showPanel(true);
 }
@@ -628,8 +714,7 @@ function updateTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
-      ...(isRecording() ? [{ label: "Stop recording", click: () => void endRecording() }] : []),
-      { label: "Settings", click: openSettings },
+      { label: "Settings", click: () => void openSettings() },
       { label: "Open logs folder", click: () => void shell.openPath(logDir()) },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
@@ -641,7 +726,21 @@ function createTray(): void {
   updateTray();
 }
 
-ipcMain.on("hide", () => hidePanel());
+// The close button and Esc. On the gear screen they end the session, with a summary if something was saved.
+ipcMain.on("hide", () => (isRecording() ? void closeGear() : hidePanel()));
+// The page is leaving the gear screen for another view: the session ends first, with no summary.
+ipcMain.handle("leaveGear", async () => {
+  await leaveGear();
+  return true;
+});
+ipcMain.on("fieldFocus", (_e, on: boolean) => {
+  fieldFocused = !!on;
+});
+// The "+ support" box closed: the game gets focus back, ready for the next press.
+ipcMain.on("fieldDone", () => {
+  fieldFocused = false;
+  giveFocusBack();
+});
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
@@ -700,54 +799,45 @@ ipcMain.handle("wear", async (_e, slot: SlotId) => {
   return { ...result, profile: panelInfo(currentItemText) };
 });
 ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
-ipcMain.on("recordStart", () => {
-  log("recordStart");
-  startRecording();
-  void platform.screenReader.start();
-  updateTray();
-  armRecordTimer();
-  // Hand focus back to the game and keep the checklist on screen, without focus, while the player records.
-  showRecording(currentRecording());
-});
-// The saved gear, opened from settings or the question box. It keeps the focus the panel already has.
-ipcMain.on("openGear", () => sendState({ kind: "recording", info: currentRecording() }));
+ipcMain.on("openGear", () => void openGear());
 ipcMain.on("notMe", async () => {
   log("notMe", { who: whoLabel() ?? null });
   await notMe();
-  sendState({ kind: "recording", info: currentRecording() });
+  armRecordTimer();
+  if (isRecording()) showRecording(currentRecording());
 });
 ipcMain.handle("recordUndo", async () => {
   log("recordUndo");
   const info = await undoLastRecord();
   armRecordTimer();
-  if (platform.panelFocused(win)) platform.focusGame();
+  giveFocusBack();
   return info;
 });
-ipcMain.on("recordDone", () => void endRecording());
-// Skills and supports: remove, pick, and the gem card's "Add to my skills".
-ipcMain.handle("removeSkill", (_e, name: string) => removeSkillByName(String(name)));
-ipcMain.handle("removeSupport", (_e, skill: string, support: string) => removeSupportByName(String(skill), String(support)));
-ipcMain.handle("addSupport", (_e, skill: string, support: string) => addSupportByName(String(skill), String(support)));
+// Skills and supports: remove, pick, and the gem card's "Add to my skills". On the gear screen a click gives focus back to the game.
+ipcMain.handle("removeSkill", async (_e, name: string) => edited(await removeSkillByName(String(name)), true));
+ipcMain.handle("removeSupport", async (_e, skill: string, support: string) => edited(await removeSupportByName(String(skill), String(support)), true));
+// Adding a support keeps the panel's focus: the player is typing in its box.
+ipcMain.handle("addSupport", async (_e, skill: string, support: string) => edited(await addSupportByName(String(skill), String(support)), false));
 ipcMain.handle("supportNames", () => supportNames());
 ipcMain.handle("recordPick", async (_e, name: string) => {
   log("recordPick", { name: String(name) });
   const info = await pickRecordedSupport(String(name));
   armRecordTimer();
-  if (platform.panelFocused(win)) platform.focusGame();
+  giveFocusBack();
   return info;
 });
 ipcMain.handle("recordGranted", async (_e, name: string) => {
   log("recordGranted", { name: String(name) });
   const info = await recordGrantedSkill(String(name));
   armRecordTimer();
-  if (platform.panelFocused(win)) platform.focusGame();
+  giveFocusBack();
   return info;
 });
 ipcMain.handle("recordPickSkill", async (_e, name: string) => {
   log("recordPickSkill", { name: String(name) });
   const info = await pickRecordedSkill(String(name));
   armRecordTimer();
-  if (platform.panelFocused(win)) platform.focusGame();
+  giveFocusBack();
   return info;
 });
 ipcMain.handle("addGem", async (_e, skill?: string) => {
@@ -1042,7 +1132,7 @@ app.whenReady().then(async () => {
   platform.startInput(
     inUse,
     () => void onHotkey(),
-    // Esc ends gear recording (the only thing it does). The game still receives the key.
+    // Esc ends the gear screen's session. The game still receives the key.
     () => {
       // Esc in the game usually closes the Market: the card has done its job.
       if (marketPin && panelOpen() && inUse()) {
@@ -1051,8 +1141,10 @@ app.whenReady().then(async () => {
         return;
       }
       if (!isRecording()) return;
+      // A text box in the gear screen handles its own Esc (it closes the box).
+      if (fieldFocused && platform.panelFocused(win)) return;
       log("escape", { recording: true, game: platform.gameIsForeground(), focused: platform.panelFocused(win) });
-      if (inUse()) void endRecording();
+      if (inUse()) void closeGear();
     },
   );
   startCompanionIcon({ platform, panel: () => win, inputs: () => ({ recording: isRecording(), answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
@@ -1070,6 +1162,10 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
+  }
+  if (platform.simulated) {
+    // The app test cannot wait two minutes.
+    registerTestCommand("recordIdle", (c) => ((recordIdleMs = Number(c.arg ?? 120_000)), true));
   }
   if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), recording: isRecording(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
   else {

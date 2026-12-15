@@ -150,12 +150,11 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
   await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
   await press();
   await click("#qGear");
-  await click("#recordGear");
   await sleep(500);
   i = await icon();
-  check("recording gear shows on the icon", i.state === "recording" && (await look()).recording, i);
+  check("the gear screen (recording) shows on the icon", i.state === "recording" && (await look()).recording, i);
   await shot("recording");
-  await click("#doneRec");
+  await send("escape");
   await sleep(500);
   check("and clears when it ends", (await icon()).state !== "recording", await icon());
   await send("clickGame");

@@ -39,10 +39,10 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
-- **Gear and gem recording.** Switch on Record, then press the hotkey over each piece of gear and skill gem. Supports are read from the screen or picked from a list. Answers then fit your build and your free sockets.
+- **Gear and gem recording.** Open the Gear and gems screen (**Ctrl+G**) and press the hotkey over each piece of gear and skill gem: being on that screen is recording, with nothing to switch on. Supports are read from the screen or picked from a list. Answers then fit your build and your free sockets.
 - **Always back where you left off.** Closing the panel loses nothing: the hotkey or the icon brings back the same conversation, its item, anything you typed and where you had scrolled, even an answer that was still on its way. Press **Ctrl+N** for a new thread. Hover another item mid-conversation and it becomes the item of your next question.
-- **History and threads.** Every question is saved, with the item it was about. Open old answers with their numbers intact, or continue a thread.
-- **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, when an answer is ready and when it is recording. Click it to open the panel. Drag it where you like.
+- **History and threads.** Every question is saved, with the item it was about. Pick one in History (a click, or arrows and Enter) and you are back in the question box with that thread resumed, its answers and numbers intact.
+- **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, when an answer is ready and when the Gear and gems screen is recording. Click it to open the panel. Drag it where you like.
 
 <p align="center">
   <img src="docs/images/item-card.png" alt="An item card with mod tiers and the best upgrade" width="330">
@@ -88,7 +88,7 @@ Without a key you get item cards, comparisons, the best upgrade and your saved g
 
 ### Recording your gear
 
-Answers get better when the app knows what you wear. Press **Record gear** under an item card (or **Update gear and gems** in the Gear and gems view), then hover each item or skill gem and press the hotkey once. Rings, weapons and flasks go to the next free slot. Gem supports can't be copied in game, so the app reads their name from the screen near the cursor, or you pick them from a list (**+ support**); the hotkey is free again as soon as the screen is read. Attacks and ascendancy skills that have no gem (such as Sword Slash) can be recorded too. Recording ends on Esc, on **Done**, or after 2 minutes without a press. To save just one item, click **Wearing this?** on its card.
+Answers get better when the app knows what you wear. Open **Gear and gems** (**Ctrl+G**, the button under the box, or **Record gear** under an item card), then hover each item or skill gem and press the hotkey once. While that screen is up the hotkey always saves what is under the cursor, whether the game or the panel has focus. Rings, weapons and flasks go to the next free slot. Gem supports can't be copied in game, so the app reads their name from the screen near the cursor, or you pick them from a list (**+ support**); the hotkey is free again as soon as the screen is read. Attacks and ascendancy skills that have no gem (such as Sword Slash) can be recorded too. Leave with Esc, the close button, or by going to another view; it also closes after 2 minutes without a press. A short summary shows if anything was saved. To save just one item, click **Wearing this?** on its card.
 
 ## Safety and privacy
 

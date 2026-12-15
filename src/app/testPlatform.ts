@@ -19,6 +19,12 @@ let active: "game" | "panel" | "other" = "game";
 let gameWindowKnown = false;
 /** Extra time the simulated game takes to answer the copy keypress. */
 let copyDelay = 0;
+/** How many copy keypresses were sent, and how many reached a window that is not the game (and so copied nothing). */
+let copyKeys = 0;
+let copyMisses = 0;
+/** How many times the screen reader was started and stopped: it runs only while the gear screen shows. */
+let readerStarts = 0;
+let readerStops = 0;
 // A scripted stand-in for the model, so the app test covers the whole ask path without a key or a network call.
 // It can only be switched on by a test command, and test commands only exist when POE2C_APP_TEST is set.
 let scriptedAi = false;
@@ -87,7 +93,12 @@ export const testPlatform: Platform = {
   panelFocused: () => active === "panel",
   present: () => undefined,
   copyItem: async (onLate) => {
+    copyKeys++;
+    // The keypress goes to the active window; only the game answers it.
+    const target = active;
+    if (target !== "game") copyMisses++;
     await new Promise((r) => setTimeout(r, 30 + copyDelay));
+    if (target !== "game") return undefined;
     if (slowGame && hovered) {
       const text = hovered;
       setTimeout(() => onLate?.(text), 150);
@@ -96,8 +107,13 @@ export const testPlatform: Platform = {
     return hovered;
   },
   screenReader: {
-    start: async () => readerOn,
-    stop: () => undefined,
+    start: async () => {
+      readerStarts++;
+      return readerOn;
+    },
+    stop: () => {
+      readerStops++;
+    },
     grab: async (at) => ({ cursor: at, display: DISPLAY, lines: screenLines, zoom: zoomLines }) as unknown as Shot,
     read: async (shot, region, zoom = 1): Promise<ScreenRead | undefined> => {
       reads.push({ zoomed: zoom > 1 });
@@ -139,6 +155,10 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "readDelay":
         readDelay = Number(c.arg ?? 0);
         return true;
+      case "copies": // copy keypresses sent so far, and those that went to a window other than the game
+        return { keys: copyKeys, misses: copyMisses };
+      case "reader": // how often the screen reader was started and stopped
+        return { starts: readerStarts, stops: readerStops };
       case "reads": // how many times the screen was read, and how many of those were the enlarged second look
         return { count: reads.length, zoomed: reads.filter((r) => r.zoomed).length };
       case "copyDelay":
@@ -172,7 +192,7 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "key": // a key typed into the focused control; types the character unless the page handled it
         return js(`(() => { const el = document.activeElement; const key = ${JSON.stringify(c.arg)};
-          if (el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })) && "value" in el) {
+          if (el.dispatchEvent(new KeyboardEvent("keydown", { key, code: key.charCodeAt(0) === 96 ? "Backquote" : "", bubbles: true, cancelable: true })) && "value" in el) {
             el.value += key; el.dispatchEvent(new Event("input", { bubbles: true })); }
           return el.value ?? null; })()`);
       case "fill": // replace what is in the question box, as by selecting it and typing (or deleting) over it

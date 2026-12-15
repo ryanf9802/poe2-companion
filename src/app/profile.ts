@@ -14,6 +14,7 @@ import {
   gearRows,
   notMyCharacter,
   recordingSummary,
+  savedAnything,
   recordCopy,
   recordSupportName,
   setBuild,
@@ -60,7 +61,10 @@ export interface ProfilePanelInfo {
   equipped: Array<{ slot: SlotId; label: string; name: string; ageText: string; stale: boolean; sameAsThis: boolean }>;
 }
 
-/** The gear view: every slot and what's saved in it, while recording (`active`) or not. */
+/**
+ * The gear screen: every slot and what's saved in it. Showing it is a recording session (`active`); the same shape, with
+ * `active` false and a `summary`, is the short summary shown when a session that saved something ends.
+ */
 export interface RecordingInfo {
   active: boolean;
   rows: GearRow[];
@@ -72,7 +76,7 @@ export interface RecordingInfo {
   choose?: string[];
   /** Supports read before any skill was recorded this session: the panel asks which saved skill they are in. */
   whose?: { supports: string[]; skills: string[] };
-  /** While recording: skills the recorded weapons give that have no gem to press on, and aren't saved yet. */
+  /** Skills the recorded weapons give that have no gem to press on, and aren't saved yet. */
   granted?: string[];
   /** Presses whose screen picture is still being read. */
   reading?: number;
@@ -84,7 +88,7 @@ export interface RecordingInfo {
   lastSaved?: { label: string; name: string };
   message?: string;
   canUndo: boolean;
-  /** Set right after recording ended, e.g. "Saved 9 items". */
+  /** Set when a session that saved something has just ended, e.g. "Saved 9 items". */
   summary?: string;
 }
 
@@ -288,7 +292,7 @@ function recordingInfo(): RecordingInfo {
   };
 }
 
-/** The gear view as it stands, recording or not. */
+/** The gear screen as it stands. */
 export function currentRecording(): RecordingInfo {
   return recordingInfo();
 }
@@ -422,10 +426,10 @@ export function noteRecording(message: string): RecordingInfo {
   return recordingInfo();
 }
 
-/** End recording (Done, Esc, all slots filled, or the idle timeout). Returns the final panel info with its summary. */
+/** End the session (the gear screen closed). Returns the final panel info, with a summary only if something was saved. */
 export function finishRecording(): RecordingInfo {
   if (!session) return recordingInfo();
-  const info = { ...recordingInfo(), active: false, canUndo: false, summary: recordingSummary(session) };
+  const info = { ...recordingInfo(), active: false, canUndo: false, ...(savedAnything(session) ? { summary: recordingSummary(session) } : {}) };
   session = undefined;
   lastNote = undefined;
   lastWarning = undefined;

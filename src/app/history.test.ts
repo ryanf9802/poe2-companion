@@ -7,6 +7,7 @@ import {
   filterThreads,
   itemDiffers,
   latestItem,
+  moveHighlight,
   normalizeThreads,
   freshRecall,
   recallNewer,
@@ -15,6 +16,20 @@ import {
   relativeTime,
   type Thread,
 } from "./history";
+
+describe("moveHighlight", () => {
+  it("moves one row and stops at the ends", () => {
+    expect(moveHighlight(0, "ArrowDown", 3)).toBe(1);
+    expect(moveHighlight(2, "ArrowDown", 3)).toBe(2);
+    expect(moveHighlight(0, "ArrowUp", 3)).toBe(0);
+    expect(moveHighlight(2, "ArrowUp", 3)).toBe(1);
+    expect(moveHighlight(1, "End", 3)).toBe(2);
+    expect(moveHighlight(1, "Home", 3)).toBe(0);
+  });
+  it("copes with an empty list", () => {
+    expect(moveHighlight(0, "ArrowDown", 0)).toBe(0);
+  });
+});
 
 const turn = (q: string, at: number, a = `answer to ${q}`) => ({ q, a, at });
 

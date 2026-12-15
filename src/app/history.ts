@@ -124,6 +124,13 @@ export function filterThreads(threads: readonly Thread[], query: string): Thread
   });
 }
 
+/** The highlighted row of the history list after an arrow key: it stops at the ends, and starts at the first row when the list changes. */
+export function moveHighlight(index: number, key: "ArrowUp" | "ArrowDown" | "Home" | "End", count: number): number {
+  if (count <= 0) return 0;
+  const next = key === "Home" ? 0 : key === "End" ? count - 1 : index + (key === "ArrowDown" ? 1 : -1);
+  return Math.max(0, Math.min(count - 1, next));
+}
+
 export function relativeTime(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
   if (s < 60) return "just now";

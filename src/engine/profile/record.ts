@@ -167,6 +167,11 @@ export function gearRows(profile: Profile, session?: RecordSession): GearRow[] {
   });
 }
 
+/** Did this session save anything? Leaving with nothing saved shows no summary. */
+export function savedAnything(session: RecordSession): boolean {
+  return session.filled.length > 0 || session.skills.length > 0 || session.supportCount > 0;
+}
+
 /** "Saved 9 items, 2 skills, 7 supports", or a nudge when nothing was saved. */
 export function recordingSummary(session: RecordSession): string {
   const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;

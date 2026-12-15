@@ -233,7 +233,8 @@
       .buildline input[type=text] { padding: 4px 8px; font-size: 12px; }
       .hbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 2px 0 6px; }
       .hrow { padding: 5px 6px; margin: 0 -6px; border-radius: 4px; cursor: pointer; }
-      .hrow:hover { background: rgba(255,255,255,0.05); }
+      .hrow:hover, .hrow.on { background: rgba(255,255,255,0.05); }
+      .hrow.on { box-shadow: -3px 0 0 var(--gold); }
       .hrow .hq { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .hrow .hmeta { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     </style>

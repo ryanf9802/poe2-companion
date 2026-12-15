@@ -14,6 +14,7 @@ import {
   gearRows,
   notMyCharacter,
   recordingSummary,
+  savedAnything,
   recordItem,
   setBuild,
   undoRecord,
@@ -364,6 +365,13 @@ describe("gear recording", () => {
     expect(rows.find((x) => x.slot === "belt")?.state).toBe("empty");
     expect(r.ok && recordingSummary(r.session)).toBe("Saved 1 item");
     expect(recordingSummary(newRecordSession())).toBe("Nothing saved");
+  });
+  it("knows whether a session saved anything, so leaving with nothing saved can skip the summary", () => {
+    expect(savedAnything(newRecordSession())).toBe(false);
+    const r = recordItem(emptyProfile(), newRecordSession(), HELM, NOW);
+    expect(r.ok && savedAnything(r.session)).toBe(true);
+    const undone = r.ok ? undoRecord(r.session) : undefined;
+    expect(undone && savedAnything(undone.session)).toBe(false);
   });
 });
 

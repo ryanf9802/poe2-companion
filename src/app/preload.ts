@@ -118,15 +118,20 @@ const api = {
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
-  recordStart: () => ipcRenderer.send("recordStart"),
+  /** Shows the gear screen. Showing it is a recording session (decision 0009). */
   openGear: () => ipcRenderer.send("openGear"),
+  /** Another view is about to replace the gear screen: ends the session (presses still being read are saved first). */
+  leaveGear: (): Promise<boolean> => ipcRenderer.invoke("leaveGear"),
+  /** The cursor is in (or left) a text box on the gear screen: the hotkey and Esc are the page's then. */
+  fieldFocus: (on: boolean) => ipcRenderer.send("fieldFocus", on),
+  /** A text box on the gear screen was closed: the game gets focus back. */
+  fieldDone: () => ipcRenderer.send("fieldDone"),
   notMe: () => ipcRenderer.send("notMe"),
-  recordDone: () => ipcRenderer.send("recordDone"),
   removeSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSkill", name),
   removeSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSupport", skill, support),
   addSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("addSupport", skill, support),
   supportNames: (): Promise<string[]> => ipcRenderer.invoke("supportNames"),
-  /** While recording: the tier or name the player picked after a support was read unclearly. */
+  /** On the gear screen: the tier or name the player picked after a support was read unclearly. */
   recordPick: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPick", name),
   recordGranted: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordGranted", name),
   recordPickSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPickSkill", name),
