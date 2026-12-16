@@ -300,7 +300,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const changes: MemoryChanges = newChanges();
       const held = ctx.own.length ? ctx.own : ctx.latest;
       const backend: MemoryBackend | undefined = c.memory?.tools
-        ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes }
+        ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes, passive: (name) => { const row = cfg.env.tables?.find(name, "passives")[0]?.row; return row ? { name: String(row.name), kind: String(row.kind) } : undefined; } }
         : undefined;
       const memoryNote = backend && autoSave(backend, ctx.question);
       const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file });

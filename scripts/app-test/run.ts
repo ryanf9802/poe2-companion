@@ -114,6 +114,10 @@ interface Look {
   sourceText: string;
 }
 const look = () => send<Look>("look");
+/** The tooltips of the quick row's buttons, which is where the shortcuts are written. */
+const quickTitles = (): Promise<string> => send<string>("evalJs", { arg: `[...document.querySelectorAll(".qbtn")].map((b) => b.title).join(" | ")` });
+/** The quick row is one line: every button of it sits on the same line. */
+const quickOneLine = (): Promise<boolean> => send<boolean>("evalJs", { arg: `(() => { const tops = [...document.querySelectorAll(".qbtn")].filter((b) => !b.hidden).map((b) => Math.round(b.getBoundingClientRect().top)); return tops.length > 0 && Math.max(...tops) - Math.min(...tops) < 4; })()` });
 const press = async () => {
   await send("hotkey");
   await sleep(250);
@@ -358,7 +362,7 @@ async function priceCheckChecks(): Promise<void> {
   await sleep(300);
   await only(RARE_HELM);
   let l = await look();
-  check("the box has a Price check button and its key when an item is hovered", /Price check\s*Ctrl\+P/.test(l.text), l.text.slice(0, 300));
+  check("the box has a Price check button, with its key in the tooltip, when an item is hovered", /Price check/.test(l.text) && /\(Ctrl\+P\)/.test(await quickTitles()), l.text.slice(0, 300));
   check("and there is no model: AI answers are off", !/Ask a question/.test(l.text) || /AI answers are off/.test(l.text), l.text.slice(0, 200));
   await click("#qPrice");
   await sleep(400);
@@ -856,7 +860,7 @@ async function leftOffChecks(): Promise<void> {
   await press();
   await send("fill", { arg: "unsent" });
   l = await look();
-  check("the shortcut is shown next to the others", /History\s*Ctrl\+H/.test(l.text) && /New thread\s*Ctrl\+N/.test(l.text) && /Settings\s*Ctrl\+,/.test(l.text), l.text);
+  check("the shortcuts are in the tooltips of the quick row, which has no key hints in its text", /History \(Ctrl\+H\)/.test(await quickTitles()) && /\(Ctrl\+N\)/.test(await quickTitles()) && /Settings \(Ctrl\+,\)/.test(await quickTitles()) && !/Ctrl\+H/.test(l.text), l.text);
   await newThread();
   l = await look();
   check("from the box: the conversation and the unsent text are gone, the cursor is in the box", !hasConversation(l) && !/ring please|and again/.test(l.text) && l.inputFocused && (await send("key", { arg: "x" })) === "x", l.text.slice(0, 250));
@@ -1325,9 +1329,9 @@ async function main(): Promise<void> {
   check("hotkey over an item opens the question box, focused", l.open && l.active === "panel" && l.inputFocused && l.ready === "1", l);
   check("the item is a token in the box", l.tokens.length === 1 && l.tokens[0]!.name === "Morbid Saw" && l.boxText?.trim() === "[Morbid Saw]", l);
   check("no header bar, no suggested questions", !/poe2c/.test(l.text) && !/Which affix/.test(l.text), l.text);
-  check("quick access shows its shortcuts, and no gear screen", /History\s*Ctrl\+H/.test(l.text) && /Settings\s*Ctrl\+,/.test(l.text) && !/Gear and gems/.test(l.text) && !/Ctrl\+G/.test(l.text), l.text);
+  check("quick access has its shortcuts in the tooltips, and no gear screen", /History \(Ctrl\+H\)/.test(await quickTitles()) && /Settings \(Ctrl\+,\)/.test(await quickTitles()) && !/Gear and gems/.test(l.text) && !/Ctrl\+G/.test(l.text), l.text);
   check("panel fits on screen and fits its content", l.bounds.x >= l.workArea.x && l.bounds.y >= l.workArea.y && l.bounds.x + l.bounds.width <= l.workArea.x + l.workArea.width && l.bounds.y + l.bounds.height <= l.workArea.y + l.workArea.height && Math.abs(l.contentHeight - l.bounds.height) <= 4, l);
-  check("no build prompt, and a Memory button", !/Add your build once/.test(l.text) && /Memory\s*Ctrl\+M/.test(l.text), l.text);
+  check("no build prompt, and a Memory button", !/Add your build once/.test(l.text) && /Memory/.test(l.text) && /Memory \(Ctrl\+M\)/.test(await quickTitles()), l.text);
   await shot("ask-item");
   check("a digit types after the token", (await send("key", { arg: "1" })) === "[Morbid Saw] 1");
   await send("fill", { arg: "" }); // clear what was typed
@@ -1925,6 +1929,8 @@ async function main(): Promise<void> {
   await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
   await press();
   await send("box", { arg: "type:this is my gear, what should I upgrade first?" });
+  check("with a name on the Memory button and Price check showing, the quick row is one line", (await quickOneLine()) && /Price check/.test((await look()).text) && /Memory\s*Zed/.test((await look()).text), await quickTitles());
+  await shot("quick-row-one-line");
   await askScripted("", "**Boots first.**");
   await sleep(300);
   check("a claim followed by a question still saves the items", !!memFile().characters.Zed?.entries["equipment:boots"] && !!memFile().characters.Zed?.entries["equipment:ring1"] && /Remembered: boots, ring 1|Remembered: ring 1, boots/i.test(await memLine()), [Object.keys(memFile().characters.Zed?.entries ?? {}), await memLine()]);

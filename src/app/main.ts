@@ -1012,6 +1012,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
           read: getMemory,
           write: setMemory,
           changes,
+          passive: (name) => {
+            const row = gameTables()?.find(name, "passives")[0]?.row;
+            return row ? { name: String(row.name), kind: String(row.kind) } : undefined;
+          },
         }
       : undefined;
     // "This is my gear" with items, said plainly, is saved here, not left to a model that may skip the tool.

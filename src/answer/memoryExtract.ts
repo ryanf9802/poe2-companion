@@ -16,6 +16,8 @@ const STATEMENT = [
   /\bsaving (?:up )?for\b/,
   /\b(?:ssf|hardcore|hc)\b/,
 ];
+/** A request to forget or remove something of memory. */
+const FORGET_REQUEST = /\b(?:forget|stop remembering|wipe|erase|delete|remove|clear)\b[^.?!]*\b(?:my|that|this|it|them|everything|all|the)\b/;
 /** A class or ascendancy named in a message with no question in it ("armor/evasion/bleed duelist, weapon set one ...") is a description of the player's build. */
 const CLASS_NAMES =
   /\b(?:warrior|mercenary|ranger|huntress|witch|sorceress|monk|druid|duelist|titan|warbringer|smith of kitava|witchhunter|gemling legionnaire|tactician|deadeye|pathfinder|amazon|ritualist|infernalist|blood mage|lich|stormweaver|chronomancer|disciple of varunastra|invoker|acolyte of chayula|shaman|oracle)\b/;
@@ -24,6 +26,8 @@ const CLASS_NAMES =
 export function setupStatement(message: string): boolean {
   const text = normalizeTokens(message).replace(/\[item\d+\]/g, " ").toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   if (text.length < 6) return false;
+  // "forget my helmet" is the answering model's job (forget): reading it as a statement about the helmet proposes saving it.
+  if (FORGET_REQUEST.test(text)) return false;
   if (STATEMENT.some((re) => re.test(text))) return true;
   return CLASS_NAMES.test(text) && !text.includes("?");
 }
@@ -31,9 +35,10 @@ export function setupStatement(message: string): boolean {
 export const EXTRACT_SYSTEM = `You read what a Path of Exile 2 player says about themselves and file it by calling remember. You write nothing else.
 
 - Save only statements the player makes about their OWN setup, habits or goals: their build, class, main skill, skills with their supports (and weapon set), gear they say they wear, keystones and notables they took, league or mode (hardcore, SSF, trade), budget, what they are saving for, how they like answers.
-- Save nothing from questions, hypotheticals ("if I were a monk", "is bleed Duelist good?"), what other people play ("my friend plays ..."), wishes to try something, advice, or anything the assistant said. If there is nothing to save, call remember with an empty entries list.
+- Save nothing from questions, hypotheticals ("if I were a monk", "is bleed Duelist good?"), what other people play ("my friend plays ..."), wishes to try something, advice, requests to forget something, or anything the assistant said. If there is nothing to save, call remember with empty lists.
+- Every fact needs a place from the list, a value and a quote: none of the three may be left out. "I'm a bleed Duelist" is place build.archetype, value "bleed Duelist". "I'm on hardcore SSF" is two facts: preferences.hardcore ("hardcore") and preferences.playMode ("solo self-found"). "I took Resolute Technique" is passives.keystones or passives.notables with the passive's name. "I'm saving for a new helmet, about 5 divines" is one fact, goals.upgrade.helmet, with nothing in preferences.
 - Quote the player's words exactly in each entry's quote: the whole clause that says it (a clause ends at a comma, a full stop or a question mark), as written, such as "I play a Monk with a quarterstaff" or "I'm on hardcore SSF". Never quote the question that follows, and never quote only a word or two. A description with no verb ("armor/evasion/bleed duelist", "weapon set one two-handed sword") is quoted as it stands.
-- One entry per place. Skills: one entry per skill and weapon set (weapon_set 1 or 2) with the supports the player names for it, exactly as they wrote them ("magnified area 2"). A weapon the player describes without showing it goes in build playstyle, not in equipment. Equipment needs an attached item (item ref).
+- Skills go in the skills list: one entry per skill and weapon set (weapon_set 1 or 2) with the supports the player names for it, exactly as they wrote them ("magnified area 2"). A weapon the player describes without showing it goes in build.playstyle, not in equipment. Equipment needs an attached item (its ref).
 - A place that already holds what they say needs no new entry. A changed value replaces it.`;
 
 export interface ExtractOptions {

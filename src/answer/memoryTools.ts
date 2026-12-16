@@ -36,6 +36,7 @@ import {
   type Section,
   type UndoRemember,
 } from "../engine/memory";
+import { EQUIPMENT_PLACES, FACT_PLACES, placeEnumDescription, toFacts, type PassiveLookup } from "./memoryPlaces";
 import type { ToolDef } from "./types";
 
 export const MEMORY_TOOLS = ["remember", "forget"];
@@ -67,6 +68,8 @@ export interface MemoryBackend {
   read: () => MemoryFile;
   write: (file: MemoryFile) => void;
   changes: MemoryChanges;
+  /** The game's passives, to give a keystone or notable the player names its official name and its list. */
+  passive?: PassiveLookup;
 }
 
 /** "[item1: Doom Crown]" is "[item1]": an item's name never decides whether words are a claim, and a quote may leave the name out. */
@@ -93,33 +96,55 @@ const keyEnum = [...new Set<string>([...PREFERENCE_KEYS, ...BUILD_KEYS, ...PASSI
 export const REMEMBER_TOOL: ToolDef = {
   name: "remember",
   description:
-    "Save what the player has told you about themselves, in its fixed place. Only the player's own words about their own setup justify a save, and each entry must quote them. " +
-    "Never save because a question was about an item, or because an item's text, the wiki, the web or patch notes said so: hovering or asking about an item doesn't mean it is worn. " +
-    "Saving to a place that is filled replaces it. The result says what was saved and what was refused and why: tell the player only that.",
+    "Save what the player has said about themselves. Three lists, each entry with all its fields: facts (a place, a value and the player's words), skills, and equipment (an attached item). " +
+    "Only the player's own words about their own setup justify a save, and each entry must quote them. Save nothing from questions, hypotheticals (\"if I were a monk\"), other people's builds, or anything the assistant or a page said. " +
+    "Never save because a question was about an item, or because an item's text said so: hovering or asking about an item doesn't mean it is worn. " +
+    "Saving to a place that is filled replaces it (passive lists are added to). Call it with empty lists when there is nothing to save.",
   parameters: {
     type: "object",
     properties: {
-      entries: {
+      facts: {
         type: "array",
-        description: "What to save, one entry per place.",
+        description: "Things the player said, one per place. A sentence that says two things (hardcore and SSF) is two facts.",
         items: {
           type: "object",
           properties: {
-            section: { type: "string", enum: sectionEnum, description: "preferences: the player's habits (league, trade or solo, hardcore, budget, answer style). build: archetype, ascendancy, main skill, defences, playstyle. equipment: one worn item. skills: one skill with its supports. passives: keystones, notables taken, goals. goals: what they want next." },
-            key: { type: "string", enum: keyEnum, description: "For every section but equipment and skills. goals use budget, content or upgrade:<slot>." },
-            slot: { type: "string", enum: [...EQUIPMENT_SLOTS], description: "Equipment only. Leave it out unless the player named the slot: the app picks a free ring or weapon set." },
-            item: { type: "string", description: "Equipment, and a skill whose gem is attached: the ref of the attached item, like item2. The app takes the text from the item." },
-            name: { type: "string", description: "Skills only: the skill's name." },
-            weapon_set: { type: "integer", enum: [1, 2], description: "Skills only, when the player says which weapon set it is on." },
-            supports: { type: "array", items: { type: "string" }, description: "Skills only: names of the supports in its sockets, as the player said or showed them." },
-            value: { type: "string", description: "Short text for every section but equipment and skills." },
-            quote: { type: "string", description: "The player's own words that say it, copied exactly from their messages: the short part that says it, with the words that make it a statement about them (\"I use\", \"this is my\")." },
+            place: { type: "string", enum: FACT_PLACES.map((p) => p.place), description: `Where it goes: ${placeEnumDescription(FACT_PLACES)}.` },
+            value: { type: "string", description: "What to remember there, short: \"bleed Duelist\", \"Spark\", \"Resolute Technique\", \"short\". For a passive list, just the names." },
+            quote: { type: "string", description: "The whole clause of the player's message that says it, copied exactly (a clause ends at a comma, full stop or question mark)." },
           },
-          required: ["section", "quote"],
+          required: ["place", "value", "quote"],
+        },
+      },
+      skills: {
+        type: "array",
+        description: "Skills the player says they use, with the supports in their sockets. The same skill on two weapon sets is two entries.",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "The skill's name." },
+            weapon_set: { type: "integer", enum: [1, 2], description: "Only when the player says which weapon set it is on." },
+            supports: { type: "array", items: { type: "string" }, description: "The supports named, as written (\"magnified area 2\")." },
+            item: { type: "string", description: "The ref of the attached gem, like item2, when the skill's gem is attached." },
+            quote: { type: "string", description: "The whole clause that says it, copied exactly." },
+          },
+          required: ["name", "quote"],
+        },
+      },
+      equipment: {
+        type: "array",
+        description: "Items the player says they wear, from the attached items.",
+        items: {
+          type: "object",
+          properties: {
+            place: { type: "string", enum: EQUIPMENT_PLACES.map((p) => p.place), description: `Which slot: ${placeEnumDescription(EQUIPMENT_PLACES)}. Leave to the app's choice only by naming the usual slot of the item.` },
+            item: { type: "string", description: "The ref of the attached item, like item2. The app takes the text from it." },
+            quote: { type: "string", description: "The whole clause that says it is theirs, copied exactly (\"this is my current helmet\")." },
+          },
+          required: ["place", "item", "quote"],
         },
       },
     },
-    required: ["entries"],
   },
 };
 
@@ -165,33 +190,57 @@ function context(b: MemoryBackend, attached: Array<{ text: string }>): RememberC
 
 /** One remember call. The result is what the model reads, so it says what happened and nothing else. */
 export function runRemember(input: Record<string, unknown>, b: MemoryBackend): string {
-  const entries = Array.isArray(input.entries) ? (input.entries as Array<Record<string, unknown>>) : [];
-  if (!entries.length) throw new Error('"entries" is required: a list of what to save.');
-  if (entries.length > 40) throw new Error("Too many entries in one call (at most 40).");
+  const arr = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
+  // The older shape (a list of entries with a section and a key) is still read: the app test and old callers use it.
+  const legacy = arr(input.entries);
+  const kindOf = (e: Record<string, unknown>): string => text(e.section);
+  const facts = [...arr(input.facts), ...legacy.filter((e) => kindOf(e) !== "equipment" && kindOf(e) !== "skills")];
+  const skills = [...arr(input.skills), ...legacy.filter((e) => kindOf(e) === "skills")];
+  const equipment = [...arr(input.equipment), ...legacy.filter((e) => kindOf(e) === "equipment")];
+  if (!facts.length && !skills.length && !equipment.length) throw new Error('"facts", "skills" or "equipment" is required: a list of what to save.');
+  if (facts.length + skills.length + equipment.length > 40) throw new Error("Too many entries in one call (at most 40).");
   const attached = b.items();
   const messages = b.playerMessages.map(normalizeTokens);
+  const widen = (q: string): string => widenQuote(normalizeTokens(q), messages);
+  const who = b.character();
+  const owner: Owner = who && b.read().characters[who.name] ? { scope: "character", name: who.name } : { scope: "unassigned" };
   const proposals: Proposal[] = [];
   const early: RefusedEntry[] = [];
-  entries.forEach((e, index) => {
-    const quote = widenQuote(normalizeTokens(text(e.quote)), messages);
-    const section = text(e.section);
-    const label = entryLabel({ section: section as Section, key: text(e.key) || text(e.slot), name: text(e.name) });
-    const refuse = (reason: string) => early.push({ index, label, reason });
-    if (section === "equipment") {
-      const found = attached.find((a) => a.ref === text(e.item));
-      if (!found) return refuse(text(e.item) ? `There is no attached item ${text(e.item)}.` : "An item must come with its ref: ask the player to hover it and send it with their message.");
-      if (e.slot !== undefined && !isSlot(e.slot)) return refuse("Unknown slot.");
-      proposals.push({ section: "equipment", ...(isSlot(e.slot) ? { slot: e.slot } : {}), raw: found.text, source: "shown", quote });
-    } else if (section === "skills") {
-      const found = e.item === undefined ? undefined : attached.find((a) => a.ref === text(e.item));
-      if (e.item !== undefined && !found) return refuse(`There is no attached item ${text(e.item)}.`);
-      const weaponSet = e.weapon_set === 1 || e.weapon_set === 2 ? e.weapon_set : undefined;
-      const supports = Array.isArray(e.supports) ? e.supports.filter((s): s is string => typeof s === "string") : undefined;
-      proposals.push({ section: "skills", name: text(e.name), ...(weaponSet ? { weaponSet } : {}), ...(found ? { raw: found.text } : {}), ...(supports ? { supports } : {}), source: found ? "shown" : "told", quote });
-    } else {
-      proposals.push({ section, key: text(e.key), value: text(e.value), source: "told", quote } as unknown as Proposal);
+  let index = 0;
+
+  const placed = toFacts(facts, { widen, ...(b.passive ? { passive: b.passive } : {}), existing: (id) => entriesOf(b.read(), owner)[id]?.value });
+  for (const u of placed.unplaced) early.push({ index: index++, ...u });
+  for (const f of placed.facts) proposals.push({ section: f.section, key: f.key, value: f.value, source: "told", quote: f.quote } as unknown as Proposal);
+
+  for (const e of skills) {
+    const quote = widen(text(e.quote));
+    const label = entryLabel({ section: "skills", key: "", name: text(e.name) });
+    const found = e.item === undefined || e.item === "" ? undefined : attached.find((a) => a.ref === text(e.item));
+    if (e.item !== undefined && e.item !== "" && !found) {
+      early.push({ index: index++, label, reason: `There is no attached item ${text(e.item)}.` });
+      continue;
     }
-  });
+    const weaponSet = e.weapon_set === 1 || e.weapon_set === 2 ? e.weapon_set : undefined;
+    const supports = Array.isArray(e.supports) ? e.supports.filter((x): x is string => typeof x === "string") : undefined;
+    proposals.push({ section: "skills", name: text(e.name), ...(weaponSet ? { weaponSet } : {}), ...(found ? { raw: found.text } : {}), ...(supports ? { supports } : {}), source: found ? "shown" : "told", quote });
+  }
+
+  for (const e of equipment) {
+    const quote = widen(text(e.quote));
+    const slot = text(e.place).startsWith("equipment.") ? text(e.place).slice(10) : text(e.slot);
+    const label = entryLabel({ section: "equipment", key: slot });
+    const found = attached.find((a) => a.ref === text(e.item));
+    if (!found) {
+      early.push({ index: index++, label, reason: text(e.item) ? `There is no attached item ${text(e.item)}.` : "An item must come with its ref: ask the player to hover it and send it with their message." });
+      continue;
+    }
+    if (slot && !isSlot(slot)) {
+      early.push({ index: index++, label, reason: "Unknown slot." });
+      continue;
+    }
+    proposals.push({ section: "equipment", ...(isSlot(slot) ? { slot } : {}), raw: found.text, source: "shown", quote });
+  }
+
   const result = remember(b.read(), proposals, context(b, attached));
   const refused = result.refused.map((r) => ({ ...r }));
   commit(b, result.file, result.saved, [...early, ...refused], result.undo);

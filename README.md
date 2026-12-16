@@ -17,7 +17,7 @@
 > **Status: early.** It works and installs with one file, but it is a first version and rough edges are likely. Windows only. [Download the latest release](https://github.com/ryanf9802/poe2-companion/releases/latest).
 
 <p align="center">
-  <img src="docs/images/item-card.png" alt="An item card with mod tiers and the best upgrade" width="330">
+  <img src="docs/images/item-card.png" alt="An item card with mod tiers" width="330">
   &nbsp;
   <img src="docs/images/market-filters.png" alt="A market card with the filters to search for a new helmet" width="330">
 </p>

@@ -239,7 +239,7 @@ describe("widening a quote to its clause", () => {
     for (const quote of ["SSF", "hardcore", "I'm on hardcore SSF", m]) {
       const { b, file } = backend({ messages: [m] });
       call(b, "remember", { entries: [{ section: "preferences", key: "hardcore", value: "yes", quote }] });
-      expect(Object.keys(file().companion), quote).toEqual(["preferences:hardcore"]);
+      expect(Object.keys(file().companion).sort(), quote).toEqual(["preferences:hardcore", "preferences:playMode"]);
     }
   });
 });

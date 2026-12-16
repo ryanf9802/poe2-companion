@@ -270,8 +270,7 @@ function refreshBox(): void {
   el.classList.toggle("empty", !hasContent(el));
   el.dataset.placeholder = hasItemTarget() ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
   const price = document.getElementById("qPrice");
-  // Hidden but still in the row: the row is two lines with the Memory button, and the panel mustn't change height when an item arrives.
-  if (price) price.style.visibility = hasItemTarget() ? "visible" : "hidden";
+  if (price) price.hidden = !hasItemTarget();
   refreshAbout(segs);
   markSelected(el);
 }
@@ -432,9 +431,8 @@ function renderAsk(): void {
   histView = undefined;
   header.hidden = true;
   content.className = "ask";
-  const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
   content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qMemory" title="What the app remembers about you and your character">Memory${memoryWho ? `<span class="who">${esc(memoryWho)}</span>` : ""}${keyHint(SHORTCUTS.memory)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" style="visibility:hidden" title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
+    <div class="quick"><button class="qbtn" id="qHist" title="History (${SHORTCUTS.history})">History</button><button class="qbtn" id="qMemory" title="Memory (${SHORTCUTS.memory}): what the app remembers about you and your character">Memory${memoryWho ? `<span class="who">${esc(memoryWho)}</span>` : ""}</button><button class="qbtn" id="qSettings" title="Settings (${SHORTCUTS.settings})">Settings</button><button class="qbtn" id="qNew" title="Start a fresh thread (${SHORTCUTS.newThread})">New thread</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last) (${SHORTCUTS.price})">Price check</button></div>
     <div class="about" id="about" hidden></div>
     ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
