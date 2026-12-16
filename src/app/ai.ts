@@ -36,7 +36,7 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
