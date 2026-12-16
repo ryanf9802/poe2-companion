@@ -7,9 +7,13 @@ For contributors, human or AI. Read [AGENTS.md](../AGENTS.md) first: it has the 
 Needs Node.js 22 or newer and Windows (the overlay and hotkey code are Windows only).
 
 ```
+git clone https://github.com/ryanf9802/poe2-companion.git
+cd poe2-companion
 npm ci
 npm run check      # lint, typecheck and tests; CI runs the same
 ```
+
+The first `npm start` downloads the game data (a few seconds, so be online). A development run shares its data folder (`%APPDATA%\poe2-companion`) with an installed copy: close one before starting the other.
 
 ## Run the app
 

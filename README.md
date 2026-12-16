@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/platform-Windows-blue" alt="Windows">
 </p>
 
-> **Status: early.** The app works, but there is no installer yet. Until the first [release](https://github.com/ryanf9802/poe2-companion/releases) is published, you run it from source (see [Set up](#set-up), it takes a few minutes). Windows only.
+> **Status: early.** It works and installs with one file, but it is a first version and rough edges are likely. Windows only. [Download the latest release](https://github.com/ryanf9802/poe2-companion/releases/latest).
 
 <p align="center">
   <img src="docs/images/item-card.png" alt="An item card with mod tiers and the best upgrade" width="330">
@@ -55,24 +55,22 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 
 ## Set up
 
-You need Windows, [Node.js](https://nodejs.org) 22 or newer and [Git](https://git-scm.com). An installer is coming, and this section will then shrink to "download and run".
+1. Download **`poe2c-Setup-<version>.exe`** from the [latest release](https://github.com/ryanf9802/poe2-companion/releases/latest) and run it. There are no questions: it installs for your Windows user (no admin needed) and starts the app. It lives in the tray, next to the clock; quit it from there.
+2. Windows may show **"Windows protected your PC"**. This is because the installer isn't signed (a certificate costs money, and this is a free hobby project). Click **More info**, then **Run anyway**.
+3. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
+4. Hover an item and press `` ` `` (the key under Esc). The panel opens with the item in your question. Press **Enter** with only the item in the box to see its card and the best upgrade. That works with no AI key.
+5. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
+6. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Opening it again brings back what you had.
 
-1. Get the code and start the app:
-   ```
-   git clone https://github.com/ryanf9802/poe2-companion.git
-   cd poe2-companion
-   npm ci
-   npm start
-   ```
-   The first start downloads the game data (a few seconds, so be online). The app lives in the tray; quit it from there.
-2. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
-3. Hover an item and press `` ` ``. The panel opens with the item in your question. Press **Enter** with only the item in the box to see its card and the best upgrade. That part works with no AI key. Press the hotkey over nothing and the panel opens where you left it.
-4. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
-5. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Opening it again brings back what you had.
+**Updates** install by themselves. When a new version is out, the app downloads it and restarts into it once the game is closed and the panel is not in use. Your settings and history stay. Until then the panel shows "Update ready" with a **Restart now** button.
+
+**Uninstall** from Windows Settings, Apps. Your settings, history and key stay in `%APPDATA%\poe2-companion`; delete that folder too if you want them gone.
+
+To run it from source instead, see [docs/development.md](docs/development.md).
 
 ### Optional: an AI key for written answers
 
-Without a key you get item cards, the best upgrade and price checks. To ask free-form questions, add a key in **Settings**:
+Without a key you get item cards, the best upgrade and price checks. To ask free-form questions, add a key in **Settings**. **Haiku is the default and the cheapest**:
 
 - **Anthropic** (default model: Claude Haiku 5.5; Claude Sonnet 5.5 is a choice for harder questions). You supply your own key from the [Anthropic console](https://console.anthropic.com). OpenAI keys also work.
 - Settings has a **Get a key** link to the provider's key page. The account needs some credit; if the key is wrong or the credit runs out, the answer says so in plain words.
