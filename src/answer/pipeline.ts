@@ -140,6 +140,8 @@ export interface AnswerResult extends FinishedAnswer {
   webResults: WebResult[];
   /** Optional features that failed and were worked around. */
   warnings: string[];
+  /** Model calls that stalled and were asked again: the stalled tries' cost isn't known, so a cost with stalls is a little low. */
+  stalls: number;
 }
 
 /** Spent before an answer failed. */
@@ -179,7 +181,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
       finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
     }
-    return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
+    return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);
     throw err;

@@ -1,4 +1,5 @@
 import { COULDNT_CONFIRM, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
 
@@ -58,6 +59,8 @@ export interface LoopResult {
   webResults: WebResult[];
   /** Optional features that failed and were worked around, for the log. */
   warnings: string[];
+  /** Model calls that stalled and were asked again (providers/watchdog.ts). */
+  stalls: number;
 }
 
 /** An error that carries what was spent before it happened, so the cost can still be recorded. */
@@ -83,9 +86,15 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let nudged = false;
   let webNudged = false;
   let ordinaryNudged = false;
+  let stalls = 0;
+  // The whole question gets one limit, lookups included; a web search question more.
+  const deadline = questionDeadline(!!o.webSearch);
   try {
     for (let round = 0; ; round++) {
+      if (Date.now() >= deadline) throw new ModelTimeoutError();
       const reply = await o.provider.chat({
+        deadline,
+        round: rounds,
         system: o.system,
         messages,
         tools: o.tools,
@@ -97,6 +106,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         onText: o.onText,
       });
       rounds++;
+      stalls += reply.stalls ?? 0;
       usage = addUsage(usage, reply.usage);
       for (const r of reply.webResults ?? []) if (!webResults.has(r.url)) webResults.set(r.url, r);
       warnings.push(...(reply.warnings ?? []));
@@ -132,7 +142,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         continue;
       }
       if (!message.toolCalls.length || (reply.stop !== "wants_tools" && reply.stop !== "paused") || round >= MAX_LOOKUP_ROUNDS) {
-        return { text: message.text, usage, rounds, lookups, stop: reply.stop, webResults: [...webResults.values()], warnings };
+        return { text: message.text, usage, rounds, lookups, stop: reply.stop, webResults: [...webResults.values()], warnings, stalls };
       }
       const first = message.toolCalls[0]!;
       o.onLookup?.(describeLookup(first.name, first.input));

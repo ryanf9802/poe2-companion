@@ -20,6 +20,7 @@ import {
 } from "../history";
 import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
 import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
+import { WATCHDOG } from "../../answer/providers/watchdog";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import { updateBar, versionLine } from "./updateText";
@@ -68,6 +69,9 @@ type LiveTurn = HistoryTurn & { qid?: number; attribution?: string; held?: Recor
  */
 let answering = false;
 let streamingEl: HTMLElement | undefined;
+/** No text after this long (providers/watchdog.ts: stillWorkingMs): "Still working..." replaces the dots. */
+let stillWorking = false;
+let stillTimer: ReturnType<typeof setTimeout> | undefined;
 /** Questions are numbered as they are asked; an answer's events carry the number, so one that arrives late (after the next question began) is told apart. */
 let nextQid = 0;
 let streamQid = 0;
@@ -563,6 +567,14 @@ async function priceCheck(): Promise<void> {
 /** An answer is on its way to this question's block. */
 function beginAnswer(block: HTMLElement, qid: number): void {
   answering = true;
+  stillWorking = false;
+  if (stillTimer) clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => {
+    if (answering && qid === streamQid && !streamingText && !streamingFinal) {
+      stillWorking = true;
+      paintStreaming();
+    }
+  }, WATCHDOG.stillWorkingMs);
   streamQid = qid;
   streamingEl = block.querySelector(".a") as HTMLElement;
   streamingText = "";
@@ -823,7 +835,9 @@ function paintStreaming(): void {
       ? formatAnswer(streamingText, streamingComponents, true)
       : streamingText
         ? formatAnswer(streamingText, undefined, false)
-        : "\u2026";
+        : stillWorking
+          ? `<span class="hint">Still working\u2026</span>`
+          : "\u2026";
 }
 
 /** Wire up the conversation under the box: recall's questions, the earlier turns, and the "New" control. */
@@ -1170,6 +1184,7 @@ window.panel.onAnswer((e) => {
     streamingFinal = true;
     paintStreaming();
   } else if (e.type === "delta" && e.text) {
+    stillWorking = false;
     streamingText += e.text;
     streamingNote = "";
     paintStreaming();

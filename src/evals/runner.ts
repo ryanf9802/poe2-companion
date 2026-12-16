@@ -1,4 +1,5 @@
 import { costOf } from "../answer/cost";
+import { TIMEOUT_MESSAGE } from "../answer/providers/watchdog";
 import { itemTerms } from "../answer/context";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
@@ -76,6 +77,8 @@ export interface LookupSummary {
 }
 
 export interface Attempt {
+  /** Model calls of this answer that stalled and were asked again, or 1 when the answer ended with a time-out (providers/watchdog.ts). */
+  stalls?: number;
   caseId: string;
   category: EvalCase["category"];
   model: string;
@@ -322,7 +325,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
       if (!result) {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
-        return { ...base, status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
+        return { ...base, ...(error === TIMEOUT_MESSAGE ? { stalls: 1 } : {}), status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
       }
       const subject: Subject = {
         text: result.text,
@@ -353,6 +356,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       return {
         ...base,
         status: "done",
+        ...(result.stalls ? { stalls: result.stalls } : {}),
         answer: result.text,
         sources: result.sources.map((s) => s.title),
         components: Object.keys(result.components),

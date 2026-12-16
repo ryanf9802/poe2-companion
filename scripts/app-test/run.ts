@@ -1348,6 +1348,29 @@ async function aiOffChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** A model that is slow to start (decision 0027's neighbour, providers/watchdog.ts): after a few seconds the panel says it is still working. */
+async function stillWorkingChecks(): Promise<void> {
+  console.log("\nA slow model");
+  await send("ai", { arg: "on" });
+  await startFresh();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("replyDelay", { arg: "9500" });
+  await send("reply", { arg: "**Done at last.**" });
+  await send("ask", { arg: "a slow question" });
+  await sleep(3000);
+  let l = await look();
+  check("at first it shows the plain dots", !/Still working/.test(l.text) && /a slow question/.test(l.text), l.text.slice(-120));
+  await sleep(6000);
+  l = await look();
+  check("after about eight seconds without text it says Still working", /Still working/.test(l.text), l.text.slice(-120));
+  l = await until((x) => /Done at last/.test(x.text), 6000);
+  check("and the answer replaces it when it arrives", /Done at last/.test(l.text) && !/Still working/.test(l.text), l.text.slice(-120));
+  await send("replyDelay", { arg: "0" });
+  await send("clickGame");
+  await sleep(300);
+}
+
 async function main(): Promise<void> {
   if (process.env.APP_TEST_ONLY === "loop") {
     await start();
@@ -1905,6 +1928,7 @@ async function main(): Promise<void> {
   await itemsChecks();
   await answerAcrossViewsChecks(8);
   await aiOffChecks();
+  await stillWorkingChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

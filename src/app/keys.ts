@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { checkKey } from "../answer/providers";
+import { checkKey, forgetClients } from "../answer/providers";
 import type { ProviderId } from "../answer/types";
 import { requireAi } from "./aiGate";
 
@@ -45,6 +45,7 @@ export async function setApiKey(provider: ProviderId, key: string, baseUrl?: str
 }
 
 export async function clearApiKey(provider: ProviderId): Promise<void> {
+  forgetClients();
   await unlink(keyFile(provider)).catch(() => undefined);
   delete stored[provider];
 }

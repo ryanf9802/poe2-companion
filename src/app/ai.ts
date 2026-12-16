@@ -51,7 +51,7 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
 export async function ask(o: AskOptions): Promise<AnswerResult> {
   const model = currentModel();
   const settings = getSettings();
-  const provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
+  const provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl, onStall: (i) => log("modelStall", { ms: i.ms, round: i.round, retried: i.retried, reason: i.reason }) });
   const { wiki, rates, patch } = lookupBackends();
   const tables = gameTables();
   // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.
@@ -63,8 +63,8 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     notes: getPatchNotes()?.statusFor(o.gameVersion),
     search: webSearch ? webSearch.maxUses : model.capabilities.webSearch ? "setting" : "model",
   };
-  const record = (r: { usage: AnswerResult["usage"]; rounds: number; lookups: unknown[]; ms: number }, failed?: boolean): void => {
-    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
+  const record = (r: { usage: AnswerResult["usage"]; rounds: number; lookups: unknown[]; ms: number; stalls?: number }, failed?: boolean): void => {
+    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed, stalls: r.stalls })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
     const { onLookup, gameVersion: _gameVersion, index, item, ...rest } = o;

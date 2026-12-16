@@ -30,6 +30,8 @@ let copyMisses = 0;
 let scriptedAi = false;
 const replies: string[] = [];
 let lastPrompt = "";
+/** How long the scripted model waits before it answers: a slow model, for the panel's "Still working...". */
+let replyDelay = 0;
 let lastPromptAll: string[] = [];
 let panel: BrowserWindow | undefined;
 // The simulated clipboard's file: nothing real is touched. `seq` changes with every copy, as the real clipboard's change number does.
@@ -63,6 +65,7 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
   marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
   const text = call ? next.slice(call[0].length) : next;
+  if (replyDelay) await new Promise((r) => setTimeout(r, replyDelay));
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
     await new Promise((r) => setTimeout(r, 6));
@@ -184,6 +187,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "prompt":
         return lastPrompt;
+      case "replyDelay": // the scripted model takes this many ms to start answering
+        replyDelay = Number(c.arg ?? 0);
+        return true;
       case "promptAll": // every message of the last prompt, earlier turns included
         return lastPromptAll;
       case "chord": // a shortcut typed into the focused panel, e.g. "ctrl+h"

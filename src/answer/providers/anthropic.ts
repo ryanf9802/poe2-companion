@@ -9,8 +9,9 @@ type Block = Reply["content"][number];
 export interface AnthropicClientLike {
   beta: {
     messages: {
-      stream(params: Params): {
+      stream(params: Params, options?: { signal?: AbortSignal }): {
         on(event: "text", listener: (delta: string) => void): unknown;
+        on(event: "streamEvent", listener: () => void): unknown;
         on(event: "contentBlock", listener: (block: Block) => void): unknown;
         finalMessage(): Promise<Reply>;
       };
@@ -145,7 +146,8 @@ export class AnthropicProvider implements Provider {
   async chat(req: ChatRequest): Promise<ChatResult> {
     for (let attempt = 0; ; attempt++) {
       try {
-        const stream = this.o.client.beta.messages.stream(this.params(req));
+        const stream = this.o.client.beta.messages.stream(this.params(req), req.signal ? { signal: req.signal } : undefined);
+        if (req.onActivity) stream.on("streamEvent", req.onActivity);
         if (req.onText) stream.on("text", req.onText);
         if (req.onWebSearch) {
           const onSearch = req.onWebSearch;

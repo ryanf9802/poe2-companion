@@ -126,3 +126,26 @@ describe("runLoop", () => {
     expect(await loopWith(new ScriptedProvider([step]))).toMatchObject({ text: "half an ans", stop: "cut_off" });
   });
 });
+
+describe("stalls (providers/watchdog.ts)", () => {
+  const ok = (stalls?: number): ReturnType<Provider["chat"]> =>
+    Promise.resolve({ message: { role: "assistant" as const, text: "done", toolCalls: [] }, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, searches: 0 }, stop: "answered" as const, ...(stalls ? { stalls } : {}) });
+
+  it("counts the calls that were asked again, and tells each call which round it is and when the question ends", async () => {
+    const seen: Array<{ round?: number; deadline?: number }> = [];
+    const provider: Provider = { id: "anthropic", chat: (r) => (seen.push({ round: r.round, deadline: r.deadline }), ok(2)) };
+    const r = await loopWith(provider);
+    expect(r.stalls).toBe(2);
+    expect(seen[0]!.round).toBe(0);
+    expect(seen[0]!.deadline! - Date.now()).toBeGreaterThan(55_000);
+    expect(seen[0]!.deadline! - Date.now()).toBeLessThanOrEqual(60_000);
+  });
+
+  it("a question with the web search gets longer, and has none when nothing stalled", async () => {
+    let deadline = 0;
+    const provider: Provider = { id: "anthropic", chat: (r) => ((deadline = r.deadline ?? 0), ok()) };
+    const r = await runLoop({ provider, system: "s", messages: [{ role: "user", text: "q" }], tools: TOOLS, run: runner(), maxTokens: 10, webSearch: { maxUses: 2, blockedDomains: [] } });
+    expect(deadline - Date.now()).toBeGreaterThan(100_000);
+    expect(r.stalls).toBe(0);
+  });
+});

@@ -178,6 +178,11 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
     const avg = s.avgCost === undefined ? "unknown" : `${dollars(s.avgCost)}${s.unpriced ? ` (+${s.unpriced} unpriced)` : ""}`;
     out.push(`| ${s.model} | ${avg} | ${s.avgCost === undefined ? "unknown" : dollars(s.totalCost)} | ${secs(s.avgMs)} | ${secs(s.medianMs)} | ${s.avgLookups?.toFixed(1) ?? "–"} | ${s.avgSearches?.toFixed(1) ?? "–"} | ${s.errors} | ${s.skipped} |`);
   }
+  const stalled = run.attempts.filter((a) => a.stalls);
+  if (stalled.length) {
+    const timedOut = stalled.filter((a) => a.status === "error").length;
+    out.push("", `Stalls: ${stalled.length} answer${stalled.length === 1 ? "" : "s"} had a model call that stalled (${timedOut} ended in a time-out, the rest were asked again and answered; the stalled tries' cost isn't known and isn't in the costs). ${stalled.map((a) => `${a.caseId} · ${a.model}`).join("; ")}.`);
+  }
   const unpricedTotal = summaries.reduce((n, s) => n + s.searchesUnpriced, 0);
   if (unpricedTotal) out.push("", `Web searches aren't in these costs: ${unpricedTotal} ran, and the price per search isn't confirmed (searchPerK in models.json is null).`);
   out.push("");
