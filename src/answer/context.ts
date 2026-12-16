@@ -3,6 +3,7 @@ import type { RefLookup } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { parseItem } from "../engine/item/parse";
 import type { ParsedGem } from "../engine/gem/types";
+import { memoryPrompt, type MemoryFile } from "../engine/memory";
 import { profileSummary, type Profile } from "../engine/profile";
 import { summarizeReport } from "../engine/summary";
 
@@ -48,9 +49,19 @@ export function makeRefLookup(items: readonly RefItem[]): RefLookup {
   };
 }
 
-/** The character block of the prompt. */
+/** The character the log shows, as one line. */
 export function characterText(profile: Profile | undefined): string | undefined {
   return profile ? profileSummary(profile) || undefined : undefined;
+}
+
+/**
+ * The character block of the prompt (decision 0028): what the player said about themselves, with its ages (memoryPrompt), after the character the
+ * log shows when memory doesn't name one yet. Aging values come with their dates, old ones without their value.
+ */
+export function memoryText(file: MemoryFile, profile: Profile | undefined, now: number, who?: { name: string; level?: number }): string | undefined {
+  const prompt = memoryPrompt(file, { now, ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}) });
+  const line = prompt.includes("\nCharacter: ") || prompt.startsWith("Character: ") ? "" : characterText(profile) ?? "";
+  return [line, prompt].filter(Boolean).join("\n") || undefined;
 }
 
 /** The item a tool call is about, and what the result tells the model about the choice. */
