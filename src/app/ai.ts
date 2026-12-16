@@ -6,13 +6,13 @@ import { buildMessages, type Freshness } from "../answer/prompt";
 import { todayOf } from "../answer/patch";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
-import { createProvider } from "../answer/providers";
 import { playerModel, resolveModel } from "../answer/models";
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { MarketCardData } from "../engine/market";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
+import { providerFor } from "./aiGate";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
 import { getProfile } from "./profile";
@@ -29,7 +29,7 @@ export type { Turn } from "../answer/prompt";
 /** POE2_MODEL overrides the setting, for trying a model without opening Settings. */
 export const currentModel = () => process.env.POE2_MODEL ? resolveModel(process.env.POE2_MODEL) : playerModel(getSettings().model);
 
-/** True when the chosen model's provider has credentials: a saved key, an API key env var, or an `ant auth login` profile. */
+/** True when the chosen model's provider has credentials (says nothing about the player having turned AI off: see aiGate.ts): a saved key, an API key env var, or an `ant auth login` profile. */
 export function aiConfigured(): boolean {
   return hasCredentials(currentModel().provider);
 }
@@ -51,7 +51,7 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
 export async function ask(o: AskOptions): Promise<AnswerResult> {
   const model = currentModel();
   const settings = getSettings();
-  const provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
+  const provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
   const { wiki, rates, patch } = lookupBackends();
   const tables = gameTables();
   // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.
