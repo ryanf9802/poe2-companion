@@ -9,6 +9,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | File | What it is |
 |---|---|
 | `item`, `mechanics`, `build`, `currency`, `data` | The first 25: real failures and common questions. |
+| `following` | Follow-ups that make no sense alone (#98): the Sandblast socket conversation and others across topics, and one that changes the subject. Ids start `follow-sockets-` and `follow-ctx-`. |
 | `gamedata` | Counts, lists, definitions and stats from the game's own tables (decision [0022](../docs/decisions/0022-game-data-tables.md)). Ids start `gd-`. |
 | `meta` | No single right answer. Offered the web search; scored per criterion, not as a pass rate (decision [0021](../docs/decisions/0021-web-search-for-meta.md)). |
 | `traps`, `multistep`, `reasoning`, `profile`, `honesty`, `following` | Harder cases, where a weaker model plausibly goes wrong. Ids start `trap-`, `multi-`, `reason-`, `profile-`, `honest-`, `follow-`. |

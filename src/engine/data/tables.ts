@@ -161,6 +161,8 @@ export type TableName = keyof typeof TABLE_DEFS;
 export const TABLE_NAMES = Object.keys(TABLE_DEFS) as TableName[];
 
 export interface GameTablesFile {
+  /** The Jeweller's Orbs that set a skill gem's support sockets, read from the base items (src/engine/gem/sockets.ts). Absent in older files. */
+  socketOrbs?: Array<{ name: string; sockets: number }>;
   schema: typeof TABLE_SCHEMA;
   gameVersion: string;
   source: string;

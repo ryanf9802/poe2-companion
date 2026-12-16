@@ -93,6 +93,10 @@ function parseSection(lines: string[], item: ParsedItem): void {
     item.corrupted = true;
     return;
   }
+  if (lines.length === 1 && /^Mirrored$/i.test(first)) {
+    item.mirrored = true;
+    return;
+  }
   if (lines.length === 1 && /^Unidentified$/i.test(first)) {
     item.unidentified = true;
     return;

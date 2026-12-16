@@ -62,6 +62,8 @@ export interface ItemReport {
   weapon?: { modeled: WeaponResult; tooltipDps?: number; matchesTooltip: boolean };
   defence?: { modeled: DefenceResult; matchesTooltip: boolean };
   upgrades: UpgradeOption[];
+  /** Set when normal currency can't change the item (corrupted, mirrored): it has no upgrades, rerolls or open affixes to offer. One line, for the model and the card. */
+  locked?: string;
   notes: string[];
   gameVersion: string;
 }
@@ -194,6 +196,11 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
   }
 
   report.upgrades.sort((a, b) => Number(b.available) - Number(a.available) || b.changePercent - a.changePercent);
+  const why = item.corrupted ? "corrupted" : item.mirrored ? "mirrored" : undefined;
+  if (why) {
+    report.locked = `This item is ${why}: normal currency can't change its modifiers.`;
+    report.upgrades = [];
+  }
   return report;
 }
 

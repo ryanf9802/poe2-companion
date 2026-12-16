@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import * as gemFixtures from "../engine/gem/fixtures";
 import * as fixtures from "../engine/item/fixtures";
 import { CATEGORIES, type CheckSpec, type CheckType, type EvalCase } from "./types";
 
@@ -50,7 +51,7 @@ function fail(where: string, message: string): never {
 export function resolveItem(text: string, where = "item"): string {
   if (!text.startsWith("fixture:")) return text;
   const name = text.slice("fixture:".length);
-  const value = (fixtures as Record<string, unknown>)[name];
+  const value = (fixtures as Record<string, unknown>)[name] ?? (gemFixtures as Record<string, unknown>)[name];
   if (typeof value !== "string") fail(where, `unknown fixture "${name}"`);
   return value;
 }

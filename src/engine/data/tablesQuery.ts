@@ -1,3 +1,4 @@
+import { DEFAULT_SOCKET_ORBS, socketLineForSkill } from "../gem/sockets";
 import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
 
 // Asking the game tables questions in code (decision 0022): counting, listing, filtering and looking up by name, so the model
@@ -49,7 +50,7 @@ export interface Condition {
 }
 
 export interface QueryInput {
-  table: string;
+  table?: string;
   /** Exact lookup by name: returns one full entry and ignores the other settings. */
   name?: string;
   where?: Condition[];
@@ -66,6 +67,8 @@ export interface QueryInput {
 export interface QueryContext {
   /** What the player's class is called: the class and ascendancy names the game log gave (it may give only one of them). */
   playerClasses?: string[];
+  /** What the player has said in this conversation (the question and the earlier ones): supports they name are marked as already in use. */
+  playerText?: string;
 }
 
 export const DEFAULT_LIMIT = 25;
@@ -97,10 +100,10 @@ function show(table: TableName, field: string, v: Cell | undefined, cap: number)
 }
 
 /** Every filled field of a row, one per line. */
-export function fullEntry(table: TableName, row: Row): string {
+export function fullEntry(table: TableName, row: Row, skip: string[] = []): string {
   const out: string[] = [`${row.name} (${table})`];
   for (const key of Object.keys(TABLE_DEFS[table].fields)) {
-    if (key === "name" || isEmpty(row[key])) continue;
+    if (key === "name" || skip.includes(key) || isEmpty(row[key])) continue;
     const v = row[key]!;
     out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
   }
@@ -136,6 +139,8 @@ interface Entry {
 export class GameTables {
   readonly gameVersion: string;
   readonly builtAt: string;
+  /** The orbs that set a gem's support sockets, when the file has them (else the defaults in src/engine/gem/sockets.ts apply). */
+  readonly socketOrbs?: Array<{ name: string; sockets: number }>;
   private readonly tables: Record<TableName, Row[]>;
   private readonly byName = new Map<string, Entry[]>();
   private readonly byBase = new Map<string, Entry[]>();
@@ -145,6 +150,7 @@ export class GameTables {
   constructor(file: GameTablesFile) {
     this.gameVersion = file.gameVersion;
     this.builtAt = file.builtAt;
+    this.socketOrbs = file.socketOrbs?.length ? file.socketOrbs : undefined;
     this.tables = Object.fromEntries(TABLE_NAMES.map((t) => [t, file.tables[t] ?? []])) as Record<TableName, Row[]>;
     for (const table of TABLE_NAMES) {
       for (const row of this.tables[table]) {
@@ -243,8 +249,10 @@ export class GameTables {
 
   /** Run a query and say the result in text. Throws a message the model can act on when the input is wrong. */
   query(input: QueryInput, ctx: QueryContext = {}): string {
-    const table = this.checkTable(input.table);
-    if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name));
+    // A name with no table is looked up in every table (a model rarely knows which one holds a thing).
+    if (!String(input.table ?? "").trim() && input.name !== undefined && String(input.name).trim()) return this.lookupAnywhere(String(input.name), ctx);
+    const table = this.checkTable(input.table ?? "");
+    if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name), ctx);
     const def = TABLE_DEFS[table];
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
     const all = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
@@ -338,17 +346,19 @@ export class GameTables {
     return { matched, notes };
   }
 
-  private lookup(table: TableName, name: string): string {
+  private lookup(table: TableName, name: string, ctx: QueryContext = {}): string {
     const exact = this.find(name, table);
     if (exact.length) {
       const entry = exact[0]!;
+      const isSkill = table === "skills" && entry.row.kind !== "support";
       const note = table === "skills" ? this.buffSupports(entry.row) : "";
       // Passives that share a name but do different things are different passives: all of them are shown.
       if (table === "passives" && exact.length > 1) {
         return `${this.header()}\n${exact.length} passives are named "${name}", with different effects:\n\n${exact.slice(0, 4).map((e) => fullEntry(table, e.row)).join("\n\n")}`;
       }
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
-      return `${this.header()}\n${fullEntry(table, entry.row)}${note}${more}`;
+      const extra = isSkill ? `\n${this.recommendedBlock(entry.row, ctx)}\n${socketLineForSkill(this.socketOrbs ?? DEFAULT_SOCKET_ORBS)}` : "";
+      return `${this.header()}\n${fullEntry(table, entry.row, isSkill ? ["recommendedSupports"] : [])}${extra}${note}${more}`;
     }
     const tiers = this.findTiers(name, table);
     if (tiers.length) {
@@ -360,6 +370,38 @@ export class GameTables {
     }
     const near = this.suggest(name, table);
     throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.`);
+  }
+
+  /**
+   * The supports the game recommends for a skill, each with what it does and what it costs, so a pick fits the build. The game's
+   * order is kept and said not to be a ranking. Supports the player has named in the conversation are marked as already in use.
+   */
+  private recommendedBlock(row: Row, ctx: QueryContext): string {
+    const names = Array.isArray(row.recommendedSupports) ? (row.recommendedSupports as string[]) : [];
+    if (!names.length) return "";
+    const said = ` ${nameKey(ctx.playerText ?? "")} `;
+    const shown = names.slice(0, RECOMMENDED_SHOWN);
+    const lines = shown.map((n) => {
+      const support = this.find(n, "skills").find((e) => e.row.kind === "support")?.row;
+      const inUse = said.includes(` ${nameKey(n)} `);
+      return `- ${n}${inUse ? " [ALREADY IN USE: the player named it, don't suggest it again]" : ""}${support ? `: ${supportSummary(support)}` : ""}`;
+    });
+    return `Recommended supports: the game's own list for this skill, in the game's order. The order is not a ranking for this player's build; pick by what each does and costs. ${shown.length} of ${names.length} shown:\n${lines.join("\n")}`;
+  }
+
+  /** A name with no table: every table's exact entries, each saying which table it came from. */
+  private lookupAnywhere(name: string, ctx: QueryContext): string {
+    const hits = TABLE_NAMES.flatMap((t) => this.find(name, t).slice(0, 2).map((e) => ({ table: t, row: e.row })));
+    const tiers = hits.length ? [] : TABLE_NAMES.flatMap((t) => this.findTiers(name, t).slice(0, 4).map((e) => ({ table: t, row: e.row })));
+    const found = hits.length ? hits : tiers;
+    if (!found.length) {
+      const near = this.suggest(name);
+      throw new Error(`Nothing in any table is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} To search, use a table with where and contains on name.`);
+    }
+    const tables = [...new Set(found.map((h) => h.table))];
+    const head = `${this.header()}\n"${name}" found in ${tables.length === 1 ? `the ${tables[0]} table` : `${tables.length} tables (${tables.join(", ")})`}${tiers.length ? ", as tiers" : ""}:`;
+    const parts = found.slice(0, 5).map((h) => `[table: ${h.table}]\n${this.lookup(h.table, String(h.row.name), ctx).replace(/^Game data [^\n]*\n/, "")}`);
+    return `${head}\n\n${parts.join("\n\n")}${found.length > 5 ? `\n(${found.length - 5} more not shown)` : ""}`;
   }
 
   /**
@@ -445,11 +487,8 @@ export class GameTables {
 
   // ------------------------------------------------------------ the first search
 
-  /**
-   * Entries whose names appear in the question, as short text for the model's first message (decision 0022).
-   * A name made only of everyday words ("Pin", "Deep Cuts", "Spirit") counts only when the question asks what it is.
-   */
-  contextFor(question: string, o: { maxEntries?: number; maxChars?: number } = {}): GameContext | undefined {
+  /** The names of the tables' entries found in a text, longest first where they overlap, strong ones (not everyday words) first. */
+  private hitsIn(question: string, strongOnly = false): Array<{ start: number; end: number; entries: Entry[]; alias: boolean; strong: boolean }> {
     const words = nameTokens(question);
     const asksWhat = /\b(what('s| is| are| does| do)|whats|define|meaning of|explain|how (does|do)|tell me about)\b/i.test(question);
     type Hit = { start: number; end: number; entries: Entry[]; alias: boolean; strong: boolean };
@@ -474,10 +513,20 @@ export class GameTables {
     const taken: Hit[] = [];
     for (const h of hits) {
       if (taken.some((t) => h.start < t.end && t.start < h.end)) continue;
-      if (!h.strong && !asksWhat) continue;
+      if (!h.strong && (strongOnly || !asksWhat)) continue;
       taken.push(h);
     }
     taken.sort((a, b) => Number(b.strong) - Number(a.strong) || a.start - b.start);
+    return taken;
+  }
+
+  /**
+   * Entries whose names appear in the question, as short text for the model's first message (decision 0022).
+   * A name made only of everyday words ("Pin", "Deep Cuts", "Spirit") counts only when the question asks what it is.
+   */
+  contextFor(question: string, o: { maxEntries?: number; maxChars?: number; prior?: string[] } = {}): GameContext | undefined {
+    const words = nameTokens(question);
+    const taken = this.hitsIn(question);
     const maxEntries = o.maxEntries ?? 4;
     const maxChars = o.maxChars ?? 1800;
     const parts: string[] = [];
@@ -491,6 +540,18 @@ export class GameTables {
         parts.push(text);
         names.push({ table: e.table, name: String(e.row.name) });
         used += text.length;
+      }
+    }
+    // A follow-up that leans on the conversation: the names of the earlier questions come after the question's own, one entry each.
+    for (const text of o.prior ?? []) {
+      for (const h of this.hitsIn(text, true)) {
+        const e = h.entries[0];
+        if (!e || names.length >= maxEntries || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
+        const entry = compactEntry(e.table, e.row);
+        if (used + entry.length > maxChars && parts.length) continue;
+        parts.push(entry);
+        names.push({ table: e.table, name: String(e.row.name) });
+        used += entry.length;
       }
     }
     // Rules have names players don't know ("Kalguuran Support Gem Limit"), so a keyword mostly covered by the question counts too.
@@ -525,6 +586,28 @@ export class GameTables {
 /** Leading words of keyword names that players leave out. */
 const QUALIFIERS = new Set(["player", "monster", "enemy"]);
 const QUALIFIERS_PLAYER = new Set(["player"]);
+
+/** How many of a skill's recommended supports a lookup describes. */
+const RECOMMENDED_SHOWN = 10;
+
+const DRAWBACK = /\b(less|reduced|slower|fewer|lower|longer delay|cannot|can't)\b/i;
+const BENEFIT = /\b(cost|cooldown|reservation|recovery|requirement|delay|time)\b/i;
+
+/**
+ * One short line about a support: what it does, what it costs (its drawbacks and its cost multiplier), from the game's own
+ * level-independent text. A "less" or "reduced" effect is a drawback, unless it is on a cost, which is a benefit.
+ */
+export function supportSummary(support: Row): string {
+  const parts = String(support.stats ?? "")
+    .split(/;\s*/)
+    .map((p) => p.trim().replace(/^Supported Skills\s+(?:have\s+|deal\s+)?/i, ""))
+    .filter(Boolean);
+  const bad = parts.filter((p) => DRAWBACK.test(p) && !BENEFIT.test(p));
+  const good = parts.filter((p) => !bad.includes(p));
+  const cost = typeof support.costMultiplier === "number" && support.costMultiplier !== 100 ? `cost multiplier ${support.costMultiplier}%` : "";
+  const text = good.length ? good.join("; ") : String(support.description ?? "").replace(/^Supports\s+/i, "").split(/(?<=\.)\s/)[0]!.slice(0, 140);
+  return `${text || "no description"}${bad.length ? `. Drawback: ${bad.join("; ")}` : ""}${cost ? `. ${cost}` : ""}`.slice(0, 260);
+}
 
 export interface GameContext {
   text: string;

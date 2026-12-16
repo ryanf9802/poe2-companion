@@ -4,7 +4,7 @@
     "category": "item",
     "question": "which affix should I upgrade for the most damage?",
     "source": "evals/questions.md (crafting questions), item from src/engine/item/fixtures.ts",
-    "item": "fixture:RARE_SWORD_SIMPLE",
+    "item": "fixture:RARE_SWORD_OPEN",
     "gameVersion": "1.0",
     "notes": "Expected number: the engine's best available upgrade (percent change to DPS), computed at run time.",
     "checks": [

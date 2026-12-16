@@ -1,3 +1,4 @@
+import { isRelevant } from "./followUp";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
@@ -26,9 +27,16 @@ export async function loadWikiSearch(dataDir: string): Promise<WikiSearch | unde
 }
 
 /** Top wiki sections for a question, plus the item's name and base type as weaker hints. */
-export function wikiContextFor(search: WikiSearch | undefined, question: string, terms: (string | undefined)[] = [], annotate?: (hit: WikiHit) => string | undefined): WikiContext | undefined {
+export function wikiContextFor(
+  search: WikiSearch | undefined,
+  question: string,
+  terms: (string | undefined)[] = [],
+  annotate?: (hit: WikiHit) => string | undefined,
+  followUp = false,
+): WikiContext | undefined {
   if (!search) return undefined;
-  const hits = search.search(question, { extra: terms.filter((t): t is string => !!t), limit: 6 });
+  // Sections that barely match aren't attached at all (#98): nothing is better than noise.
+  const hits = search.search(question, { extra: terms.filter((t): t is string => !!t), limit: 6 }).filter((h) => isRelevant(h, question, followUp));
   return hits.length ? buildWikiContext(hits, undefined, annotate) : undefined;
 }
 
@@ -46,8 +54,8 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
 }
 
 /** Game data entries whose names appear in the question, for the first message. Undefined when the tables are missing or nothing matches. */
-export function gameDataContextFor(tables: GameTables | undefined, question: string): GameContext | undefined {
-  return tables?.contextFor(question);
+export function gameDataContextFor(tables: GameTables | undefined, question: string, prior: string[] = []): GameContext | undefined {
+  return tables?.contextFor(question, { prior });
 }
 
 export interface Lookups {

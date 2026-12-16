@@ -5,6 +5,7 @@ import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
 import type { ForgetRequest, MemoryScreen } from "./memory";
 import type { ItemInfo, Seg } from "./question";
+import type { UpdateView } from "./updateLogic";
 
 export interface PanelSettings {
   hotkey: string;
@@ -28,6 +29,8 @@ export interface ModelChoice {
 export interface AnswerEvent {
   /** "lookup": a wiki lookup is running (text says which). "final": the finished answer, replacing what was streamed. */
   type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final" | "memory";
+  /** The page's number for the question this event belongs to (sent with `ask`). */
+  qid?: number;
   text?: string;
   sources?: { title: string; url: string }[];
   attribution?: string;
@@ -67,11 +70,14 @@ interface Common {
   compatNotice?: string;
   /** The name of the character being played (the Memory button shows it quietly), or "" when none is known. */
   memoryWho: string;
+  /** The app's version and its update state (#94). */
+  update: UpdateView;
 }
 
 export type PanelState =
   | (Common & { kind: "ask" })
-  | (Common & { kind: "settings" });
+  | (Common & { kind: "settings" })
+  | (Common & { kind: "report" });
 
 type Result = { ok: boolean; message?: string };
 
@@ -97,9 +103,9 @@ const api = {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
   /** Send the box's content: text and items by id. */
-  ask: (segs: Seg[]) => ipcRenderer.send("ask", segs),
+  ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
   /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model. */
-  priceCheck: (ids: string[]): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids),
+  priceCheck: (ids: string[], qid: number): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids, qid),
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */
@@ -125,9 +131,31 @@ const api = {
   memoryPlay: (name: string): Promise<MemoryScreen> => ipcRenderer.invoke("memory:play", name),
   /** Undo what the latest answer saved or forgot. Resolves with the line to show in its place. */
   memoryUndo: (): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke("memory:undo"),
+  /** An update is ready: restart into it now. */
+  installUpdate: () => ipcRenderer.send("installUpdate"),
+  /** Main asks for the unsent text just before an update restarts the app. */
+  onDraftRequest: (cb: () => void) => {
+    ipcRenderer.on("draft", () => cb());
+  },
+  sendDraft: (text: string) => ipcRenderer.send("draft", text),
+  /** After an update's restart: the conversation and unsent text to bring back, once. */
+  restoredSession: (): Promise<{ threadId?: string; text: string } | null> => ipcRenderer.invoke("session:restore"),
+  /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
+  reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
+  reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
+  reportShow: () => ipcRenderer.send("report:show"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };
+
+/** What the Report view got back: the report is saved (and copied to the clipboard), or why not. */
+export interface ReportResult {
+  ok: boolean;
+  message?: string;
+  name?: string;
+  where?: string;
+  copied?: boolean;
+}
 
 export type PanelApi = typeof api;
 

@@ -116,7 +116,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, memory, playerClasses: () => [getProfile()?.character?.className, getProfile()?.character?.ascendancy].filter((c): c is string => !!c), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, remembered } }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, memory, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), playerClasses: () => [getProfile()?.character?.className, getProfile()?.character?.ascendancy].filter((c): c is string => !!c), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, remembered } }),
       tools: toolsFor(!!tables, !!index, !!memory),
       marketCards,
       gameDataVersion: tables?.gameVersion,

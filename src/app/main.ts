@@ -1,6 +1,8 @@
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
+import { onSecondStart } from "./singleInstance"; // first: a second copy exits before it starts anything
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
@@ -13,7 +15,8 @@ import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
 import { itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
-import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables";
+import { followUpHints } from "../answer/followUp";
+import { gameContextFor, gameTables, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
@@ -46,22 +49,25 @@ import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult } from "../engine/trade/service";
 import { initTrade, priceService, tradeEstimate } from "./trade";
 import type { MarketCardData } from "../engine/market";
-import { seedData } from "./seed";
+import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
-import { startAutoUpdate } from "./updater";
-import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady } from "./wiki";
+import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
+import { saveSession, takeSession, type SavedSession } from "./resumeSession";
+import { checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
+import { noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
+import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
+import { testMode } from "./testMode";
 import { installCrashLogging, log, logDir } from "./log";
+import { errorInfo } from "./report/errorInfo";
+import { friendlyAiError } from "./aiErrors";
+import { registerReport, reportFromTray, watchPanel } from "./report/flow";
 
 installCrashLogging();
 
-const platform = process.env.POE2C_APP_TEST ? testPlatform : realPlatform;
+const platform = testMode() ? testPlatform : realPlatform;
 
-const WIDTH = 440;
-/** The window starts as tall as an empty question box; the page then fits it to its content. */
-const HEIGHT = 140;
 
 let win: BrowserWindow | undefined;
 let tray: Tray | undefined;
@@ -109,8 +115,6 @@ let closeTimer: NodeJS.Timeout | undefined;
 /** Where the panel opened from (y counts from the edge that stays put), and which edge that is. */
 let panelOrigin = { x: 0, y: 0 };
 let panelAnchor: "top" | "bottom" = "top";
-/** The panel may grow to this share of the screen's work area, then the conversation scrolls. */
-const MAX_HEIGHT_SHARE = 0.8;
 let busy = false;
 let panelVisible = false;
 let panelClickable = false;
@@ -185,11 +189,10 @@ async function checkGameVersion(): Promise<void> {
 
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
-    width: WIDTH,
-    height: HEIGHT,
+    ...panelSize(),
     show: false,
     frame: false,
-    resizable: true,
+    resizable: false, // the app sets the size itself; see panelSize.ts
     transparent: true,
     skipTaskbar: true,
     alwaysOnTop: true,
@@ -203,6 +206,18 @@ function createWindow(): BrowserWindow {
   });
   w.setAlwaysOnTop(true, "screen-saver");
   void w.loadFile(path.join(appDir, "out", "index.html"));
+  // If the window's real size ever differs from the intended one, say so once and set it again once (never in a loop).
+  w.on("resize", () => {
+    const [width, height] = w.getSize() as [number, number];
+    const drift = checkPanelDrift({ width, height });
+    if (drift === "ok") return;
+    const want = panelSize();
+    if (drift === "correct") {
+      log("panelSizeDrift", { want, got: { width, height }, scale: screen.getDisplayMatching(w.getBounds()).scaleFactor });
+      const b = w.getBounds();
+      placePanelWindow(w, b.x, b.y);
+    }
+  });
   // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
   // Not while a Market card is up: focus goes back to the game but the panel stays up.
   w.on("blur", () => {
@@ -228,9 +243,9 @@ function panelOpen(): boolean {
 
 /** Put the panel beside the companion icon, and tell the page which point and edge it opens from. */
 function placePanel(): void {
-  const [width, height] = win!.getSize() as [number, number];
+  const { width, height } = panelSize();
   const spot = panelSpot(width, height);
-  win!.setPosition(spot.x, spot.y);
+  placePanelWindow(win!, spot.x, spot.y);
   setPanelOrigin(spot.origin, height);
 }
 
@@ -285,6 +300,7 @@ function hidePanel(returnFocus = true): void {
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
   marketPin = false;
+  noticeSeen();
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win);
@@ -322,7 +338,7 @@ function aiOn(): boolean {
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), memoryWho: currentCharacter()?.name ?? "", compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), memoryWho: currentCharacter()?.name ?? "", compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -373,7 +389,7 @@ function readItem(text: string): ReadItem {
     const gem = parseGem(text);
     if (gem.kind === "unknown" || !gem.name) log("gemUnreadable", gemProblemLog(gem));
     const facts = factsForGem(text);
-    return { gem: true, facts, compact: facts.split("\n").filter((l) => !l.startsWith("More:")).map((l) => l.slice(0, 160)).join("; "), name: gem.name || "Gem", rarity: "Gem" };
+    return { gem: true, facts, compact: factsForGem(text, true).split("\n").map((l) => l.slice(0, 160)).join("; "), name: gem.name || "Gem", rarity: "Gem" };
   }
   if (!index) throw new Error("Game data is still loading. Try again in a moment.");
   const report = analyzeItem(parseItem(text), index);
@@ -442,6 +458,10 @@ function openAsk(focus = false): void {
 /** The box takes focus: from here on, typing goes into it. */
 function focusAsk(): void {
   showPanel(true);
+  // Windows sometimes refuses to hand focus over; a remote diagnosis would otherwise never know.
+  setTimeout(() => {
+    if (panelOpen() && win && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
+  }, 400);
 }
 
 let pressId = 0;
@@ -482,6 +502,7 @@ async function onHotkey(): Promise<void> {
   }
   log("hotkey", ctx);
   platform.rememberGameWindow();
+  logGameWindow();
   const focused = panelOpen() && platform.panelFocused(win);
   if (focused && cursorOverPanel()) {
     hidePanel();
@@ -503,6 +524,7 @@ async function onHotkey(): Promise<void> {
     if (!pinned && !focused) openAsk();
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
+    if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
     if (!text && (pinned || focused)) {
       hidePanel(false);
       return;
@@ -539,6 +561,23 @@ async function openSettings(): Promise<void> {
   showPanel(true);
 }
 
+/** The game window's title, size and mode, logged when first seen and whenever they change. */
+let lastGameWindow = "";
+function logGameWindow(): void {
+  const info = platform.gameWindow();
+  const key = JSON.stringify(info ?? null);
+  if (!info || key === lastGameWindow) return;
+  lastGameWindow = key;
+  log("gameWindow", info);
+}
+
+/** The report view in the panel (from the tray). */
+function openReport(): void {
+  if (!win) return;
+  sendState({ kind: "report" });
+  showPanel(true);
+}
+
 function applyHotkey(text: string): { ok: boolean; message?: string } {
   if (!text) return { ok: false, message: "A hotkey is required." };
   if (!setHotkey(text)) return { ok: false, message: `${text} isn't a supported key.` };
@@ -553,7 +592,9 @@ function updateTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
+      ...updateMenu(),
       { label: "Settings", click: () => void openSettings() },
+      { label: "Report a problem", click: () => reportFromTray(platform, win, openReport) },
       { label: "Open logs folder", click: () => void shell.openPath(logDir()) },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
@@ -569,15 +610,45 @@ ipcMain.on("hide", () => hidePanel());
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * MAX_HEIGHT_SHARE)));
-  const b = win.getBounds();
-  if (Math.abs(b.height - h) < 2) return;
-  const y = panelTop(h);
-  win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
+  const h = requestPanelHeight(height, area.height);
+  if (h === undefined) return;
+  placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
 });
 ipcMain.on("typing", () => {
   typedSincePress = true;
 });
+
+// ---------- updates (#94): see updater.ts ----------
+
+ipcMain.on("installUpdate", () => void installNow("button"));
+/** The conversation to bring back after an update's restart, found at start; the page takes it once. */
+let restoredSession: SavedSession | undefined;
+ipcMain.handle("session:restore", () => {
+  const s = restoredSession;
+  restoredSession = undefined;
+  return s ?? null;
+});
+/** The text in the question box, asked of the page (main doesn't see typing). Empty if the page doesn't answer in time. */
+function askDraft(): Promise<string> {
+  return new Promise((resolve) => {
+    if (!win) return resolve("");
+    const done = (text: string): void => {
+      clearTimeout(timer);
+      ipcMain.removeListener("draft", onDraft);
+      resolve(text);
+    };
+    const onDraft = (_e: unknown, text: unknown): void => done(typeof text === "string" ? text : "");
+    const timer = setTimeout(() => done(""), 1500);
+    ipcMain.once("draft", onDraft);
+    win.webContents.send("draft");
+  });
+}
+/** Right before the installer runs: keep the open conversation and the unsent text. */
+async function saveBeforeUpdate(): Promise<void> {
+  const text = await askDraft();
+  log("sessionSave", { thread: currentThreadId ?? null, chars: text.length });
+  await saveSession(app.getPath("userData"), { ...(currentThreadId ? { threadId: currentThreadId } : {}), text });
+}
 
 // ---------- the items of a question ----------
 
@@ -769,7 +840,8 @@ ipcMain.handle("setKey", async (_e, key: string, provider?: string) => {
     await setApiKey(id, key, getSettings().openaiBaseUrl);
     return { ok: true };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    log("setKeyFailed", errorInfo(err));
+    return { ok: false, message: friendlyAiError(err, true) ?? (err instanceof Error ? err.message : String(err)) };
   }
 });
 ipcMain.handle("clearKey", async (_e, provider?: string) => {
@@ -790,7 +862,8 @@ ipcMain.handle("costSummary", async () => formatCostLine(summarizeRecent(await r
 // While recording a new hotkey in settings, the current one must not fire.
 ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
-function answerSender(event: { sender: Electron.WebContents }, id: number) {
+/** `qid` is the page's number for the question: every event of its answer carries it, so a late event of an earlier answer is never taken for this one's. */
+function answerSender(event: { sender: Electron.WebContents }, id: number, qid?: number) {
   return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData>; memory?: { text: string; undoable: boolean } }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
@@ -802,7 +875,7 @@ function answerSender(event: { sender: Electron.WebContents }, id: number) {
       answerState = "unread";
       startReading();
     }
-    event.sender.send("answer", payload);
+    event.sender.send("answer", qid === undefined ? payload : { ...payload, qid });
   };
 }
 
@@ -810,10 +883,10 @@ function answerSender(event: { sender: Electron.WebContents }, id: number) {
  * A price check (decision 0026): the item in the box as a Market card, from the engine alone. No model, no key.
  * The button, and a question that is only a price question ("price check", "what's this worth"), come here.
  */
-async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string): Promise<void> {
+async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string, qid?: number): Promise<void> {
   const id = askId;
   const threadId = currentThreadId!;
-  const send = answerSender(event, id);
+  const send = answerSender(event, id, qid);
   send({ type: "start" });
   currentSources = [];
   const target = asked.held.length ? threadItems.items.find((i) => i.ref === asked.held.at(-1)!.ref) : threadItems.items.find((i) => i.ref === addedLast(threadItems.latest));
@@ -869,17 +942,17 @@ const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : 
  * The Price check control and Ctrl+P: the item added last of those in the box (else of the conversation's latest question). Answers with what the
  * page shows as the question, then starts the card; undefined when there is nothing to check.
  */
-ipcMain.handle("priceCheck", (event, ids: unknown) => {
+ipcMain.handle("priceCheck", (event, ids: unknown, qid?: number) => {
   const c = targetOf(ids);
   if (!c) return undefined;
   currentThreadId ??= newThreadId();
   const asked = askedWith([{ t: "Price check: " }, { item: c.id }]);
   // The card is made after this reply, so the page has drawn the question first.
-  setImmediate(() => void instantPriceCheck(event, asked));
+  setImmediate(() => void instantPriceCheck(event, asked, undefined, qid));
   return { segs: [{ t: "Price check: " }, { item: c.id }] satisfies Seg[], info: infoOf(c) };
 });
 
-ipcMain.on("ask", async (event, raw: unknown) => {
+ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   const segs = cleanSegs(raw);
   if (!segs.length) return;
   currentThreadId ??= newThreadId();
@@ -887,10 +960,10 @@ ipcMain.on("ask", async (event, raw: unknown) => {
   const asked = askedWith(segs);
   // A question that is only a price question, about one item, never needs the model.
   const candidates = asked.held.length ? asked.held.map((h) => h.ref) : threadItems.latest.map((l) => l.ref);
-  if (candidates.length === 1 && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed);
+  if (candidates.length === 1 && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
   const question = asked.modelQuestion;
   const id = askId;
-  const send = answerSender(event, id);
+  const send = answerSender(event, id, qid);
   send({ type: "start" });
   currentSources = [];
   const started = Date.now();
@@ -909,9 +982,12 @@ ipcMain.on("ask", async (event, raw: unknown) => {
     terms = [...terms, ...placeHint(asked.typed || question, place)];
     const gameVersion = detectedGameVersion() ?? index?.data.gameVersion;
     // Wiki pages older than the current patch get the notes' newer entries beside them; questions about changes also search the notes (decision 0024).
-    const wiki = wikiContextFor(question, terms, patchCorrections(getPatchNotes(), gameVersion));
+    // A short follow-up is searched together with what the conversation is about (src/answer/followUp.ts).
+    const earlier = contextTurns(getThread(threadId), promptItemOf);
+    const hints = followUpHints({ question, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), tables: gameTables(), search: wikiSearchEngine(), itemNames: names.slice(0, 3) });
+    const wiki = wikiContextFor(question, [...terms, ...hints.terms], patchCorrections(getPatchNotes(), gameVersion), hints.followUp);
     const patchNotes = patchNotesContext(getPatchNotes(), question);
-    const gameData = gameContextFor(question);
+    const gameData = gameContextFor(question, hints.prior);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
       const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
@@ -965,7 +1041,7 @@ ipcMain.on("ask", async (event, raw: unknown) => {
       latest: asked.latest,
       alias: refs,
       now: platform.now(),
-      history: contextTurns(getThread(threadId), promptItemOf),
+      history: earlier,
       question,
       wiki: wiki?.text,
       patchNotes,
@@ -1041,10 +1117,11 @@ ipcMain.on("ask", async (event, raw: unknown) => {
     recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}), ...(memoryLine ? { memory: memoryLine.text } : {}) });
     send({ type: "done" });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const hint = /api key|authentication|credential|401/i.test(message) ? " Check your API key in Settings." : "";
-    log("askFailed", { ms: Date.now() - started, error: message });
-    send({ type: "error", text: message + hint });
+    const raw = err instanceof Error ? err.message : String(err);
+    const friendly = friendlyAiError(err);
+    const hint = !friendly && /api key|authentication|credential|401/i.test(raw) ? " Check your API key in Settings." : "";
+    log("askFailed", { ms: Date.now() - started, ...errorInfo(err) });
+    send({ type: "error", text: (friendly ?? raw) + hint });
   }
 });
 
@@ -1118,8 +1195,13 @@ async function runDemo(w: BrowserWindow): Promise<void> {
   if (process.argv.includes("--exit")) app.quit();
 }
 
+const displaySizes = () => screen.getAllDisplays().map((d) => ({ width: d.size.width, height: d.size.height, scale: d.scaleFactor }));
+
 app.whenReady().then(async () => {
-  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron });
+  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron, windows: os.version(), osRelease: os.release(), arch: os.arch(), displays: displaySizes(), userData: app.getPath("userData") });
+  for (const event of ["display-added", "display-removed", "display-metrics-changed"] as const) screen.on(event as "display-added", () => log("displays", { event, displays: displaySizes() }));
+  // The seed marker holds the version that ran last: read it before seedData writes this one.
+  if (paths.seedDir) noteStart(await lastRunVersion(paths.dataDir));
   if (paths.seedDir) {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
@@ -1127,10 +1209,14 @@ app.whenReady().then(async () => {
   // Memory first: it takes the old build text out of profile.json before the profile is read and rewritten (decision 0028).
   await loadMemory();
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));
+  if (restoredSession) log("sessionRestore", { thread: restoredSession.threadId ?? null, chars: restoredSession.text.length });
   initTrade();
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
+  watchPanel(win);
+  registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
   // Both only count while the game or the panel is the active window; the keys work normally everywhere else.
@@ -1152,7 +1238,7 @@ app.whenReady().then(async () => {
     setPanelOrigin(origin, height);
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
-  log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
+  log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, threads: listThreads().length, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
@@ -1166,7 +1252,14 @@ app.whenReady().then(async () => {
   }
   if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
   else {
-    startAutoUpdate();
+    onSecondStart(() => {
+      log("secondStart");
+      if (win && !panelOpen()) openAsk(true);
+    });
+    startAutoUpdate(
+      { panelOpen, answering: () => busy || answerState === "waiting", gameRunning: () => platform.gameIsRunning(), now: () => platform.now(), beforeInstall: saveBeforeUpdate },
+      updateTray,
+    );
     startNotesUpdates(detectedGameVersion);
   }
   log("started");

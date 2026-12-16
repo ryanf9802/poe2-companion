@@ -1,5 +1,7 @@
 import type { ItemReport } from "../engine/analyze";
 import { itemCard } from "../engine/components";
+import { gemFacts } from "../engine/gem/describe";
+import { looksLikeGem, parseGem } from "../engine/gem/parse";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { emptyMemory, remember, type MemoryFile, type Proposal } from "../engine/memory";
 import { createProfile, type Profile } from "../engine/profile";
@@ -18,7 +20,8 @@ import type { EvalCase } from "./types";
 /** An item of a case's conversation, as the app would hold it. */
 export interface CaseItem extends RefItem {
   text: string;
-  report: ItemReport;
+  /** Absent for a gem. */
+  report?: ItemReport;
   facts: string;
   compact: string;
 }
@@ -95,6 +98,12 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = c.now 
     const text = resolveItem(raw);
     let found = items.find((i) => i.text === text);
     if (!found) {
+      if (looksLikeGem(text)) {
+        const gem = parseGem(text);
+        found = { ref: `item${items.length + 1}`, name: gem.name || "Gem", text, facts: gemFacts(gem), compact: gemFacts(gem, undefined, true).split("\n").map((l) => l.slice(0, 160)).join("; "), gem: { gem, gameVersion: "" } };
+        items.push(found);
+        return found;
+      }
       const report = analyzeText(text, index);
       found = { ref: `item${items.length + 1}`, name: report.item.name ?? report.item.baseType, text, report, facts: factsOf(report), compact: compactReport(report) };
       items.push(found);

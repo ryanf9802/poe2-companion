@@ -1,5 +1,8 @@
 import { screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { jsLiteral } from "./jsLiteral";
+import { makeReportClipboard } from "./report/reportClipboard";
 import type { Platform } from "./platform";
 
 /**
@@ -29,6 +32,21 @@ const replies: string[] = [];
 let lastPrompt = "";
 let lastPromptAll: string[] = [];
 let panel: BrowserWindow | undefined;
+// The simulated clipboard's file: nothing real is touched. `seq` changes with every copy, as the real clipboard's change number does.
+let clipFile: string | undefined;
+let clipSeq = 0;
+let clipFails = false;
+const shown: string[] = [];
+let brokenFolder = false;
+const simClipboard = makeReportClipboard({
+  copyFile: async (f) => {
+    if (clipFails) return false;
+    clipFile = f;
+    clipSeq++;
+    return true;
+  },
+  sequence: () => clipSeq,
+});
 let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
 
 export const testAiOn = (): boolean => scriptedAi;
@@ -38,6 +56,9 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   lastPrompt = messages[messages.length - 1]?.text ?? "";
   lastPromptAll = messages.map((m) => m.text ?? "");
   const next = replies.shift() ?? "**OK.**";
+  // `@fail 401` makes the model call fail the way a provider's HTTP error does.
+  const fail = /^@fail (\d+)/.exec(next);
+  if (fail) throw Object.assign(new Error(`${fail[1]} the provider refused the request`), { status: Number(fail[1]), name: "APIError", type: "invalid_request_error" });
   // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
   const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
   marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
@@ -79,11 +100,27 @@ const extraCommands = new Map<string, (c: Command) => unknown>();
 export const registerTestCommand = (name: string, run: (c: Command) => unknown): void => void extraCommands.set(name, run);
 export const setSimulatedCursor = (x: number, y: number): void => void (cursor = { x, y });
 
+async function simulatedCopy(onLate?: (text: string) => void): Promise<string | undefined> {
+  copyKeys++;
+  // The keypress goes to the active window; only the game answers it.
+  const target = active;
+  if (target !== "game") copyMisses++;
+  await new Promise((r) => setTimeout(r, 30 + copyDelay));
+  if (target !== "game") return undefined;
+  if (slowGame && hovered) {
+    const text = hovered;
+    setTimeout(() => onLate?.(text), 150);
+    return undefined;
+  }
+  return hovered;
+}
+
 export const testPlatform: Platform = {
   simulated: true,
   cursor: () => ({ ...cursor }),
   now: () => Date.now() + clockOffset,
   gameIsForeground: () => active === "game",
+  gameIsRunning: () => active === "game",
   rememberGameWindow: () => {
     if (active === "game") gameWindowKnown = true;
   },
@@ -93,19 +130,26 @@ export const testPlatform: Platform = {
   focusPanel: () => activate("panel"),
   panelFocused: () => active === "panel",
   present: () => undefined,
+  gameWindow: () => (gameWindowKnown ? { title: "Path of Exile 2", width: 1920, height: 1080, mode: "borderless or fullscreen" } : undefined),
+  // Reports go to a folder inside the test's own profile, never to the real Downloads or Desktop.
+  reportFolders: () => {
+    const base = path.join(process.env.POE2C_USER_DATA ?? ".", "report-out");
+    return [...(brokenFolder ? [{ label: "Downloads", dir: path.join(process.env.POE2C_USER_DATA ?? ".", "settings.json", "nope") }] : []), { label: brokenFolder ? "the Desktop" : "Downloads", dir: base }];
+  },
+  copyFileToClipboard: (file) => simClipboard.copy(file),
+  showFile: (file) => void shown.push(file),
   copyItem: async (onLate) => {
-    copyKeys++;
-    // The keypress goes to the active window; only the game answers it.
-    const target = active;
-    if (target !== "game") copyMisses++;
-    await new Promise((r) => setTimeout(r, 30 + copyDelay));
-    if (target !== "game") return undefined;
-    if (slowGame && hovered) {
-      const text = hovered;
-      setTimeout(() => onLate?.(text), 150);
-      return undefined;
+    // The real item copy saves and restores the clipboard's text, which loses a file; the app puts it back (see reportClipboard.ts).
+    const held = simClipboard.holds();
+    if (held) {
+      clipSeq++;
+      clipFile = undefined;
     }
-    return hovered;
+    try {
+      return await simulatedCopy(onLate);
+    } finally {
+      await simClipboard.restore(held);
+    }
   },
   startInput: (shouldFire, onHotkey, onEscape) => {
     input = { shouldFire, onHotkey, onEscape };
@@ -126,6 +170,14 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         cursor = { x: c.x ?? cursor.x, y: c.y ?? cursor.y };
         hovered = c.arg;
         return true;
+      case "clipFile": // the file on the simulated clipboard, and the files shown in the (simulated) Explorer
+        return { file: clipFile ? path.basename(clipFile) : null, path: clipFile ?? null, shown: shown.map((f) => path.basename(f)) };
+      case "clipFails": // the next copies to the clipboard fail
+        clipFails = c.arg === "on";
+        return true;
+      case "breakDownloads": // saving to the first folder fails, so the next one is used
+        brokenFolder = c.arg === "on";
+        return true;
       case "copies": // copy keypresses sent so far, and those that went to a window other than the game
         return { keys: copyKeys, misses: copyMisses };
       case "advance": // move the clock on by this many minutes
@@ -145,13 +197,13 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "promptAll": // every message of the last prompt, earlier turns included
         return lastPromptAll;
       case "chord": // a shortcut typed into the focused panel, e.g. "ctrl+h"
-        return js(`(() => { const parts = ${JSON.stringify(c.arg)}.split("+"); const key = parts.pop();
+        return js(`(() => { const parts = ${jsLiteral(c.arg)}.split("+"); const key = parts.pop();
           const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
           (document.activeElement ?? document).dispatchEvent(ev); return ev.defaultPrevented; })()`);
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
       case "scroll": // scroll the conversation to its top or bottom
-        return js(`(() => { const t = document.getElementById("thread"); if (!t) return false; t.scrollTop = ${JSON.stringify(c.arg)} === "top" ? 0 : t.scrollHeight; return true; })()`);
+        return js(`(() => { const t = document.getElementById("thread"); if (!t) return false; t.scrollTop = ${jsLiteral(c.arg)} === "top" ? 0 : t.scrollHeight; return true; })()`);
       case "slowGame":
         slowGame = c.arg === "on";
         return true;
@@ -163,14 +215,14 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         input?.onEscape();
         return true;
       case "key": // a key typed into the focused control; types the character unless the page handled it. Returns the box's text.
-        return js(`(() => { const el = document.activeElement; const key = ${JSON.stringify(c.arg)};
+        return js(`(() => { const el = document.activeElement; const key = ${jsLiteral(c.arg)};
           const box = window.__box;
           const free = el.dispatchEvent(new KeyboardEvent("keydown", { key, code: key.charCodeAt(0) === 96 ? "Backquote" : "", bubbles: true, cancelable: true }));
           if (free && key.length === 1 && el.id === "question") box.type(key);
           else if (free && key.length === 1 && "value" in el) { el.value += key; el.dispatchEvent(new Event("input", { bubbles: true })); }
           return el.id === "question" ? box.text() : (el.value ?? null); })()`);
       case "box": // read or edit the question box through the browser's own commands: { cmd, arg } = "text", "segs", "sel", "items", "select:3:5", "command:undo", "type:abc", "paste:abc", "clickToken:0", "fill:abc"
-        return js(`(() => { const [name, ...rest] = ${JSON.stringify(c.arg)}.split(":"); const box = window.__box; const arg = rest.join(":");
+        return js(`(() => { const [name, ...rest] = ${jsLiteral(c.arg)}.split(":"); const box = window.__box; const arg = rest.join(":");
           if (name === "select") { const [a, b] = rest.map(Number); return box.select(a, b ?? a); }
           if (name === "command") return box.command(arg);
           if (name === "type") return box.type(arg);
@@ -180,14 +232,14 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           if (name === "clickToken") return box.clickToken(Number(arg));
           return box[name](); })()`);
       case "fill": // replace what is in the question box, as by selecting it and typing (or deleting) over it
-        return js(`(() => { if (!document.getElementById("question")) return false; window.__box.fill(${JSON.stringify(c.arg ?? "")}); return true; })()`);
+        return js(`(() => { if (!document.getElementById("question")) return false; window.__box.fill(${jsLiteral(c.arg ?? "")}); return true; })()`);
       case "ask": // type a question (nothing: keep what is in the box) and press Enter
-        return js(`(() => { const el = document.getElementById("question"); if (!el) return false; if (${JSON.stringify(c.arg ?? "")}) window.__box.fill(${JSON.stringify(c.arg)});
+        return js(`(() => { const el = document.getElementById("question"); if (!el) return false; if (${jsLiteral(c.arg ?? "")}) window.__box.fill(${jsLiteral(c.arg)});
           el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return true; })()`);
       case "click": // clicking the panel gives it focus, as on the desktop
-        if (!(await js(`!!document.querySelector(${JSON.stringify(c.arg)})`))) return false;
+        if (!(await js(`!!document.querySelector(${jsLiteral(c.arg)})`))) return false;
         activate("panel");
-        return js(`(document.querySelector(${JSON.stringify(c.arg)}).click(), true)`);
+        return js(`(document.querySelector(${jsLiteral(c.arg)}).click(), true)`);
       case "clickGame":
         activate("game");
         return true;
@@ -195,7 +247,7 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         activate("other");
         return true;
       case "count": // how many elements match a selector
-        return js(`document.querySelectorAll(${JSON.stringify(c.arg)}).length`);
+        return js(`document.querySelectorAll(${jsLiteral(c.arg)}).length`);
       case "firstRow": // the id of the first thread in the history list
         return js(`document.querySelector(".hrow")?.dataset.id`);
       case "copiedText": // what the panel last put on the (simulated) clipboard
