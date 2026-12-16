@@ -204,6 +204,18 @@ describe("what is said in one message is kept whole", () => {
     }
   });
 
+  it("a budget quoted on its own, right beside the goal in one sentence, joins it; one after a question or full stop doesn't", () => {
+    const m = "I'm saving for a new helmet, about 5 divines, what stats should it have?";
+    const t = backend([m]);
+    runRemember({ facts: [{ place: "goals.upgrade.helmet", value: "new helmet", quote: "I'm saving for a new helmet" }, { place: "preferences.budget", value: "about 5 divines", quote: "about 5 divines" }] }, t.b);
+    expect(t.bob()["goals:upgrade:helmet"]!.value).toBe("new helmet, about 5 divines");
+    expect(Object.keys(t.companion())).toEqual([]);
+    const far = backend(["I'm saving for a new helmet. Also, I have about 5 divines"]);
+    runRemember({ facts: [{ place: "goals.upgrade.helmet", value: "new helmet", quote: "I'm saving for a new helmet" }, { place: "preferences.budget", value: "about 5 divines", quote: "I have about 5 divines" }] }, far.b);
+    expect(far.bob()["goals:upgrade:helmet"]!.value).toBe("new helmet");
+    expect(far.companion()["preferences:budget"]!.value).toBe("about 5 divines");
+  });
+
   it("hardcore and solo said in one message are two places, each once, however the model sent them", () => {
     const m = "I'm on hardcore SSF, how do I deal with rare packs?";
     for (const facts of [
@@ -255,7 +267,7 @@ describe("a class is kept where it belongs", () => {
     runRemember({ facts: [{ place: "build.archetype", value: "Warrior", quote: "I'm a Warrior now" }, { place: "build.mainSkill", value: "Sunder", quote: "I use Sunder" }] }, t.b);
     expect(t.bob()["build:archetype"]!.value).toBe("Monk");
     expect(t.bob()["build:mainSkill"]!.value).toBe("Sunder");
-    expect(describeChanges(t.b.changes)!.text).toMatch(/Class not saved: the game log shows Bob as Witchhunter.*"Playing" in Memory \(Ctrl\+M\)/);
+    expect(describeChanges(t.b.changes)!.text).toBe('Remembered: 1 build detail \u00b7 Class not saved: the log shows Bob as Witchhunter. Wrong character? Choose "Playing" in Memory.');
   });
 
   it("with no class table, or a log class it doesn't know, it saves as before", () => {

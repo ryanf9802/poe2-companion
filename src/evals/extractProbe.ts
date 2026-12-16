@@ -44,8 +44,8 @@ const BUILD = ["build:archetype", "build:ascendancy", "build:playstyle", "build:
 
 export const PROBE_CASES: ProbeCase[] = [
   { id: "bleed-duelist", message: "I'm a bleed Duelist, how does bleeding work with armour?", any: BUILD, value: "bleed|duelist" },
-  { id: "monk", message: "I play a Monk with a quarterstaff, how do I scale freeze buildup?", any: BUILD, value: "monk" },
-  { id: "maintainer", message: MAINTAINER, any: BUILD, value: "duelist|bleed|evasion|buckler|sword", must: [{ in: ["build:playstyle"], has: ["two-handed", "short sword", "buckler"] }] },
+  { id: "monk", message: "I play a Monk with a quarterstaff, how do I scale freeze buildup?", className: "Monk", any: BUILD, value: "monk" },
+  { id: "maintainer", message: MAINTAINER, any: BUILD, value: "duelist|bleed|evasion|buckler|sword", must: [{ in: ["build:playstyle", "build:defences"], has: ["two-handed", "short sword", "buckler"] }] },
   { id: "sandblast", message: "on Sandblast I have magnified area 2 and prolonged duration 2", all: ["skills:sandblast"], value: "magnified area" },
   { id: "hardcore-ssf", message: "I'm on hardcore SSF, how do I deal with rare packs that explode?", any: ["preferences:hardcore", "preferences:playMode", "preferences:league"], value: "hardcore|ssf|solo|self", must: [{ in: ["preferences:hardcore"], has: ["hardcore"] }, { in: ["preferences:playMode"], has: ["solo"] }] },
   { id: "main-skill", message: "my main skill is Spark, which ring should I look for?", any: ["build:mainSkill", "skills:spark"], value: "spark" },
@@ -60,8 +60,8 @@ export const PROBE_CASES: ProbeCase[] = [
   { id: "correction", message: "actually I'm on softcore, how do I deal with rare packs that explode?", any: ["preferences:hardcore", "preferences:playMode", "preferences:league"], value: "softcore|not hardcore|no|off" },
   { id: "ramble", message: "ok so I just started the league yesterday, my brother keeps telling me to play ranger but honestly the campaign has been a slog so far, anyway I'm on weapon set two with a bow for bossing, and what should I socket into Lightning Arrow?", any: [...BUILD, "skills:lightning arrow"], value: "bow|lightning arrow", notValue: "ranger" },
   { id: "typos", message: "im a bleeed duelst and i use sowrd slash wiht fortfy, hows bleed scale", something: true },
-  { id: "one-hypothetical", message: "I play a Monk, but if I were a Warrior I'd use Sunder instead", any: BUILD, value: "monk", notValue: "warrior|sunder" },
-  { id: "simple-english", message: "I am play Monk, my skill is Ice Strike, I want buy new gloves, how much cost?", any: [...BUILD, "skills:ice strike"], value: "monk|ice strike" },
+  { id: "one-hypothetical", message: "I play a Monk, but if I were a Warrior I'd use Sunder instead", className: "Monk", any: BUILD, value: "monk", notValue: "warrior|sunder" },
+  { id: "simple-english", message: "I am play Monk, my skill is Ice Strike, I want buy new gloves, how much cost?", className: "Monk", any: [...BUILD, "skills:ice strike"], value: "monk|ice strike" },
   { id: "friend-and-me", message: "my friend's monk uses Ice Strike, I use Tempest Flurry", any: ["build:mainSkill", "skills:tempest flurry"], value: "tempest", notValue: "ice strike" },
   {
     id: "switched",

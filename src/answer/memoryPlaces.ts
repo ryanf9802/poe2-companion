@@ -145,6 +145,8 @@ export interface ToEntriesContext {
   existing: (id: string) => string | undefined;
   /** Is this quote the player's own words stating a fact? Only such facts are joined with others of their place. */
   valid?: (quote: string) => boolean;
+  /** Do these two quotes stand right next to each other in one sentence of a message (only punctuation between, no question)? */
+  adjacent?: (a: string, b: string) => boolean;
   classes?: ClassInfo;
 }
 
@@ -209,7 +211,8 @@ export function toFacts(raw: Array<Record<string, unknown>>, c: ToEntriesContext
   const isBudget = (f: FactEntry): boolean => (f.section === "preferences" || f.section === "goals") && f.key === "budget";
   const kept: FactEntry[] = [];
   for (const f of list) {
-    const goal = isBudget(f) ? upgrades.find((u) => u.quote === f.quote) : undefined;
+    // The budget is quoted on its own when it stands beside the goal: "I'm saving for a new helmet, about 5 divines".
+    const goal = isBudget(f) ? (upgrades.find((u) => u.quote === f.quote) ?? (upgrades.length === 1 && c.adjacent?.(upgrades[0]!.quote, f.quote) ? upgrades[0] : undefined)) : undefined;
     if (!goal) {
       kept.push(f);
       continue;

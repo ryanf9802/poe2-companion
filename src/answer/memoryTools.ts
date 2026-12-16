@@ -228,6 +228,17 @@ export function runRemember(input: Record<string, unknown>, b: MemoryBackend): s
     ...(b.classes ? { classes: b.classes } : {}),
     existing: (id) => entriesOf(b.read(), owner)[id]?.value,
     valid: (quote) => quoteIsReal(quote, messages) && quoteStatesFact(quote, messages),
+    adjacent: (a, b) =>
+      messages.some((m) => {
+        const t = normalizeForQuote(m);
+        const x = normalizeForQuote(a);
+        const y = normalizeForQuote(b);
+        const i = t.indexOf(x);
+        const j = t.indexOf(y);
+        if (!x || !y || i < 0 || j < 0) return false;
+        const gap = i <= j ? t.slice(i + x.length, j) : t.slice(j + y.length, i);
+        return gap.length <= 12 && !/[?.!]/.test(gap);
+      }),
   });
   for (const u of placed.unplaced) early.push({ index: index++, ...u });
   // A class that disagrees with the game log is about another character, or a mistake: nothing about the class is saved, and the player is told where to choose.
@@ -237,7 +248,7 @@ export function runRemember(input: Record<string, unknown>, b: MemoryBackend): s
   if (stated && logged && stated.base !== logged.base) {
     classFacts = classFacts.filter((f) => !(f.section === "build" && (f.key === "archetype" || f.key === "ascendancy")));
     early.push({ index: index++, label: "Class", reason: `The game log shows ${who!.name} as ${who!.className}, which isn't ${stated.ascendancy ?? stated.base}.` });
-    b.changes.notices.push(`Class not saved: the game log shows ${who!.name} as ${who!.className}. If you are playing someone else, choose "Playing" in Memory (Ctrl+M).`);
+    b.changes.notices.push(`Class not saved: the log shows ${who!.name} as ${who!.className}. Wrong character? Choose "Playing" in Memory.`);
     stated = undefined;
   }
   for (const f of classFacts) proposals.push({ section: f.section, key: f.key, value: f.value, source: "told", quote: f.quote } as unknown as Proposal);
