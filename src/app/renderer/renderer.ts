@@ -2,6 +2,7 @@ import type { ComponentData, CompareData, ItemCardData } from "../../engine/comp
 import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
+import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
 import {
   arrowTakenByRecall,
   filterThreads,
@@ -37,7 +38,7 @@ let models: ModelChoice[] = [];
 let build = "";
 let aiReady = false;
 let wikiReady = false;
-let view: "ask" | "settings" | "history" | undefined;
+let view: "ask" | "settings" | "history" | "report" | undefined;
 /** The hovered item, shown as a chip in the question box. */
 let chip: Chip | undefined;
 /** Where the conversation was scrolled to when the box was last on screen: coming back from another view restores it. */
@@ -458,6 +459,16 @@ async function openSettingsView(): Promise<void> {
   renderSettings();
 }
 
+/** Report a problem: from Settings, the tray (a "report" state) or the link under an answer. */
+function openReportView(about?: ReportAbout): void {
+  if (view !== "report") returnTo = view === "history" ? histFrom : view === "settings" ? returnTo : state;
+  window.panel.focus();
+  view = "report";
+  histView = undefined;
+  setHeader("Report a problem", "poe2c");
+  renderReportView(content, about, () => (returnTo ? render(returnTo) : window.panel.hide()));
+}
+
 /** The provider of the model chosen in Settings. */
 function modelProvider(): ModelChoice["provider"] {
   return models.find((m) => m.id === settings.model)?.provider ?? "anthropic";
@@ -496,8 +507,9 @@ function renderSettings(message = ""): void {
         It isn't affiliated with or endorsed by Grinding Gear Games.</div>
     </details>
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
-    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
+    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button> <button class="linkbtn" id="toReport" style="margin-left:12px">Report a problem</button></div>
   </div>`;
+  $("toReport").onclick = () => openReportView();
 
   void window.panel.costSummary().then((line) => {
     const el = document.getElementById("costLine");
@@ -580,7 +592,7 @@ const itemLabelHtml = (item: string | undefined): string => (item ? `<div class=
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div>${itemLabelHtml(t.item)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div>${sources}</div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div>${itemLabelHtml(t.item)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
 }
 
 /** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
@@ -809,6 +821,10 @@ function render(next: PanelState): void {
     renderSettings();
     return;
   }
+  if (next.kind === "report") {
+    openReportView();
+    return;
+  }
   renderAsk();
 }
 
@@ -906,12 +922,16 @@ window.panel.onAnswer((e) => {
   } else if (e.type === "error") {
     answering = false;
     convo.pop();
-    if (shown) streamingEl!.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
+    if (shown) {
+      streamingEl!.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
+      streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? "", e.text ?? "Error"));
+    }
   } else if (e.type === "done") {
     answering = false;
     finishTurn();
     if (shown && streamingText) streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true);
     else if (shown) streamingEl!.textContent = "(no answer)";
+    if (shown) streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? ""));
     if (shown) offerBuild(last?.q ?? "");
   }
   if (follow && thread) thread.scrollTop = thread.scrollHeight;
@@ -927,7 +947,11 @@ document.addEventListener(
   },
   true,
 );
-window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}` }));
+document.addEventListener("click", (e) => {
+  const about = aboutFromClick(e.target);
+  if (about) openReportView(about);
+});
+window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}`, stack: (e.error as Error | undefined)?.stack?.split("\n").slice(0, 6).join(" | ") }));
 window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection", { reason: String(e.reason) }));
 
 document.addEventListener("keydown", (e) => {

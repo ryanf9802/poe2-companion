@@ -1,5 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import { assessCompat, lastLogVersion, promptNote, type CompatReport } from "../engine/version";
+import { log } from "./log";
 import { findLogPath } from "./profile";
 import { wikiVersion } from "./wiki";
 
@@ -59,7 +60,7 @@ export async function refreshGameVersion(): Promise<string | undefined> {
       gameVersion = lastLogVersion(await readRange(logPath, start, end));
     }
   } catch (err) {
-    console.warn("Could not detect the game version:", err);
+    log("gameVersionDetectFailed", err instanceof Error ? err : { error: String(err) });
   }
   return gameVersion;
 }
@@ -67,6 +68,8 @@ export async function refreshGameVersion(): Promise<string | undefined> {
 export function detectedGameVersion(): string | undefined {
   return gameVersion;
 }
+/** The game data version loaded, for the problem report. */
+export const loadedDataVersion = (): string | undefined => dataVersion;
 export function setDataVersion(version: string | undefined): void {
   dataVersion = version;
 }

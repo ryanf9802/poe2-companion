@@ -3,13 +3,15 @@
 // run while playing. Run: npm run test:app. Screenshots and the app's output land in app-test-out/.
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { GEM_HERALD_OF_BLOOD, GEM_SUPPORT_EFFICIENCY_II } from "../../src/engine/gem/fixtures";
 import { createProfile, serialize, setBuild } from "../../src/engine/profile";
 import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
+import { readZip } from "../../src/app/report/zip";
 import { iconChecks } from "./iconChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -589,6 +591,113 @@ async function until(test: (l: Look) => boolean, ms = 12_000): Promise<Look> {
 }
 
 /** Opening and closing (decision 0016): the panel comes back where the player left it, and Ctrl+N starts a new thread. */
+/** Report a problem (issue #91): what is in the file, that none of the planted secrets are, and what the panel says. */
+async function reportChecks(): Promise<void> {
+  console.log("\nReport a problem");
+  const KEY = "sk-ant-api03-PLANTEDAPPTESTKEY0123456789abcdefghij";
+  const account = os.userInfo().username;
+  const reportDir = path.join(userData, "report-out");
+  const reports = () => (existsSync(reportDir) ? readdirSync(reportDir).filter((f) => f.endsWith(".zip")).sort() : []);
+  const saved = (name: string) => readZip(readFileSync(path.join(reportDir, name)));
+  const textOf = (z: ReturnType<typeof readZip>) => z.entries.map((e) => `${e.name}\n${e.data.toString("utf8")}`).join("\n");
+  const clip = () => send<{ file: string | null; path: string | null; shown: string[] }>("clipFile");
+
+  await send("ai", { arg: "on" });
+  await startFresh();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await askScripted(`what is this ${KEY} C:\\Users\\${account}\\x`, `**A fine answer.** ${KEY}`, 500);
+  let l = await look();
+  check("a small, quiet report link sits under the answer", (await send<number>("count", { arg: ".rlink" })) === 1 && /Something wrong\?/.test(l.text), l.text.slice(0, 300));
+  await send("reply", { arg: "@fail 401" });
+  await send("ask", { arg: "this one fails" });
+  await sleep(600);
+  l = await look();
+  check("an answer that ended in an error has the link too", (await send<number>("count", { arg: ".rlink[data-err]" })) === 1, l.text.slice(0, 400));
+
+  await click(".rlink[data-err]");
+  l = await look();
+  check("the link opens the report view with the note box and a plain account of what is in it", /what went wrong\?/i.test(l.text) && /Save report/.test(l.text) && /Nothing is sent anywhere/.test(l.text) && /never holds your API keys/.test(l.text) && /character's name/.test(l.text), l.text.slice(0, 700));
+  await shot("report-view");
+  await send("evalJs", { arg: `(() => { const n = document.getElementById("repNote"); n.value = "It said my key was wrong but it is fine. ${KEY}"; return true; })()` });
+  await click("#repSave");
+  await sleep(1500);
+  l = await look();
+  const names = reports();
+  check("saving writes one zip into the (test) Downloads folder", names.length === 1 && /^poe2c-report-\d{8}-\d{6}\.zip$/.test(names[0]!), names);
+  check("the panel says the report is copied and where it is also saved", /Report copied\. Paste it into Discord with Ctrl\+V\./.test(l.text) && new RegExp(`Also saved in Downloads: ${names[0]}`).test(l.text) && /Copy again/.test(l.text) && /Show in folder/.test(l.text), l.text.slice(0, 500));
+  await shot("report-saved");
+  let c = await clip();
+  check("the file itself is on the (simulated) clipboard, and no Explorer window was opened", c.file === names[0] && c.shown.length === 0, c);
+  const z = saved(names[0]!);
+  const text = textOf(z);
+  const entryNames = z.entries.map((e) => e.name);
+  check("the zip opens and holds the summary, the logs, the conversations and the costs", z.problems.length === 0 && ["summary.txt", "history.json"].every((n) => entryNames.includes(n)) && entryNames.some((n) => /^logs\/poe2c-\d{4}-\d{2}-\d{2}\.log$/.test(n)), entryNames);
+  const summary = z.entries.find((e) => e.name === "summary.txt")!.data.toString();
+  check("the summary has the note, the answer it is about, versions, screens and the error", /It said my key was wrong/.test(summary) && /It ended in an error: .*401/.test(summary) && /Version: /.test(summary) && /Screens/.test(summary) && /Windows: /.test(summary) && /anthropic: no/.test(summary), summary.slice(0, 1500));
+  check("the log says what a remote diagnosis needs: start, displays, the failed answer with its status", /"event":"start"[^\n]*"displays":\[/.test(text) && /"event":"askFailed"[^\n]*"status":401[^\n]*"type":"invalid_request_error"/.test(text), text.match(/"event":"askFailed"[^\n]*/)?.[0]);
+  check("no key and no Windows user name is anywhere in it", !text.includes(KEY.slice(10)) && !text.toLowerCase().includes(account.toLowerCase()), { key: text.includes(KEY.slice(10)), user: text.toLowerCase().includes(account.toLowerCase()) });
+  check("the settings are in it, with only the host of any custom address", /hotkey: `/.test(summary) && !/@/.test(summary.split("Settings")[1]?.split("Recent errors")[0] ?? ""), summary.split("Settings")[1]?.slice(0, 400));
+
+  console.log("Keeping the report on the clipboard");
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
+  await press();
+  c = await clip();
+  check("an item copy (the hotkey over an item) doesn't lose the file", c.file === names[0], c);
+  await send("clickGame");
+  await sleep(300);
+
+  console.log("Copy again, Show in folder, failures");
+  await click("#qSettings");
+  await click("#toReport");
+  await click("#repSave");
+  await sleep(1500);
+  l = await look();
+  check("a second report (from Settings, with no note) is another file", reports().length === 2 && /Report copied/.test(l.text), reports());
+  await send("clipFails", { arg: "on" });
+  await click("#repAgain");
+  await sleep(300);
+  l = await look();
+  check("Copy again says so when the copy fails", /Couldn't copy/.test(l.text), l.text.slice(0, 300));
+  await send("clipFails", { arg: "off" });
+  await click("#repAgain");
+  await sleep(300);
+  check("and works when it can", /Copied\./.test((await look()).text));
+  await click("#repShow");
+  c = await clip();
+  check("Show in folder shows the file in Explorer (recorded, nothing opened)", c.shown.length === 1 && c.shown[0] === reports()[1], c);
+
+  await send("clipFails", { arg: "on" });
+  await click("#repBack");
+  await click("#qSettings");
+  await click("#toReport");
+  await click("#repSave");
+  await sleep(1500);
+  l = await look();
+  check("when the copy fails the report is still saved, and Show in folder is the main step", reports().length === 3 && /The report couldn't be copied\./.test(l.text) && /It is saved in Downloads/.test(l.text) && (await send<number>("count", { arg: "#repShow.btn" })) === 1, l.text.slice(0, 400));
+  await shot("report-copy-failed");
+  await send("clipFails", { arg: "off" });
+  await send("breakDownloads", { arg: "on" });
+  await click("#repBack");
+  await click("#qSettings");
+  await click("#toReport");
+  await click("#repSave");
+  await sleep(1500);
+  l = await look();
+  check("if Downloads can't be written it uses the next folder and says so", reports().length === 4 && /Also saved in the Desktop:/.test(l.text), l.text.slice(0, 400));
+  await send("breakDownloads", { arg: "off" });
+
+  console.log("The report tool");
+  const tool = spawnSync(process.execPath, [path.join(root, "node_modules/tsx/dist/cli.mjs"), path.join(root, "scripts/report.ts"), path.join(reportDir, names[0]!)], { encoding: "utf8", timeout: 60_000 });
+  check("npm run report prints a readable timeline from the file", tool.status === 0 && /=== Summary ===/.test(tool.stdout) && /QUESTION: what is this/.test(tool.stdout) && /FAILED after \d+ ms: .*status=401/.test(tool.stdout), tool.stdout.slice(0, 600) + tool.stderr.slice(0, 300));
+  check("and the timeline has no key either", !tool.stdout.includes(KEY.slice(10)));
+  await click("#repBack");
+  await send("clickGame");
+  await sleep(300);
+}
+
 async function leftOffChecks(): Promise<void> {
   console.log("\nComing back where you left off");
   const savedHistory = () => JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: Array<{ id: string; item?: string; turns: Array<{ q: string; a: string; item?: string; facts?: string }> }> };
@@ -1393,6 +1502,7 @@ async function main(): Promise<void> {
   await marketChecks();
   await priceCheckChecks();
   await tradeChecks();
+  await reportChecks();
   await leftOffChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.

@@ -42,6 +42,7 @@ Notes:
 | `npm run data` | Build `data/game-data.json` and `data/game-tables.json` by hand |
 | `npm run wiki` | Build the wiki index and patch notes (`--notes-only` for just the notes) |
 | `npm run eval`, `eval:app` | Run the eval cases; see below. Costs money |
+| `npm run report -- <zip>` | Print a readable timeline from a problem report; see below |
 | `npm run costs` | Print what answers cost, averaged by model, from the app's cost log |
 | `npm run dist`, `dist:dir` | Build the installer, or just the unpacked app; see [releasing.md](releasing.md) |
 
@@ -54,6 +55,10 @@ Game numbers live in `data/` (gitignored, built or downloaded, never hand-writte
 `npm run test:app` runs the real app and panel in a hidden window with a simulated cursor, hotkey, game focus and item copy ([`src/app/testPlatform.ts`](../src/app/testPlatform.ts)). It needs the files in `data/`. Run it after changing anything in `src/app/` and look at the screenshots in `app-test-out/` (gitignored). The README screenshots in [`docs/images/`](images/) come from there; they use test data only.
 
 Never test by sending real mouse or keyboard input or by taking window focus: someone may be playing on the same machine. The test can't cover how PoE2 itself reacts to the copy keypress, so ask for an in-game check of that.
+
+## Problem reports
+
+Players save a report from the panel or the tray (README, "Report a problem"; code in [`src/app/report/`](../src/app/report/)). `npm run report -- <file.zip>` prints it as text: the summary (versions, screens, settings, which keys exist, recent errors), then a timeline from the logs with, per question, what was asked, looked up and answered and how long it took, then the answer the report is about. It reads old and new formats and damaged files, and treats the zip as untrusted (size limits, never written to disk, nothing run). To add a file to reports (memory, for one), add a line to `EXTRA_FILES` in `src/app/report/gather.ts`; everything that goes in is redacted last, in `pack()`. The report is put on the clipboard as a file with Win32 calls ([`fileClipboard.ts`](../src/app/report/fileClipboard.ts)); `npx tsx scripts/copy-file-try.ts <file>` tries that by hand and **replaces your clipboard**, so only run it when you can spare it.
 
 ## Evals
 

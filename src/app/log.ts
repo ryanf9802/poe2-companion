@@ -43,7 +43,7 @@ function prune(): void {
 }
 
 function serialize(value: unknown): unknown {
-  if (value instanceof Error) return { error: value.message, stack: value.stack?.split("\n").slice(0, 6).join(" | ") };
+  if (value instanceof Error) return { error: value.message, stack: value.stack?.split("\n").slice(0, 12).join(" | ") };
   return value;
 }
 

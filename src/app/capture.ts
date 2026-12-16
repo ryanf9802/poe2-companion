@@ -1,6 +1,7 @@
 import { clipboard } from "electron";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 import { looksLikeItem, normalizeItemText } from "../engine/item/parse";
+import { reportClipboard } from "./report/realClipboard";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Longer than one frame at 30 fps, so the game sees each key go down before the next change. */
@@ -28,6 +29,8 @@ export async function copyHoveredItem(onLate?: (text: string) => void): Promise<
   await settling;
   giveUpWaiting = false;
   const previous = await clipboard.readText();
+  // A problem report may be on the clipboard as a file: the text save and restore below would lose it, so it is put back at the end.
+  const heldReport = reportClipboard.holds();
   await clipboard.writeText("");
 
   const read = async (until: number, stop: () => boolean = () => false): Promise<string> => {
@@ -54,11 +57,15 @@ export async function copyHoveredItem(onLate?: (text: string) => void): Promise<
     if (!text) text = await read(pressed + ANSWER_MS);
   } finally {
     uIOhook.keyToggle(UiohookKey.Ctrl, "up");
-    if (text) await clipboard.writeText(previous);
+    if (text) {
+      await clipboard.writeText(previous);
+      await reportClipboard.restore(heldReport);
+    }
     else {
       settling = (async () => {
         const late = item(await read(pressed + LATE_MS, () => giveUpWaiting));
         await clipboard.writeText(previous);
+        await reportClipboard.restore(heldReport);
         if (late) onLate?.(late);
       })().finally(() => (settling = undefined));
     }

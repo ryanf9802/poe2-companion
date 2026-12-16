@@ -62,7 +62,8 @@ interface Common {
 
 export type PanelState =
   | (Common & { kind: "ask" })
-  | (Common & { kind: "settings" });
+  | (Common & { kind: "settings" })
+  | (Common & { kind: "report" });
 
 type Result = { ok: boolean; message?: string };
 
@@ -111,9 +112,22 @@ const api = {
   newThread: (): Promise<Chip | undefined> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
+  /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
+  reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
+  reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
+  reportShow: () => ipcRenderer.send("report:show"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };
+
+/** What the Report view got back: the report is saved (and copied to the clipboard), or why not. */
+export interface ReportResult {
+  ok: boolean;
+  message?: string;
+  name?: string;
+  where?: string;
+  copied?: boolean;
+}
 
 export type PanelApi = typeof api;
 
