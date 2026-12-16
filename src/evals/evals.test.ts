@@ -405,6 +405,17 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
     });
   }
 
+  // Real answers from the live run of the removed-gems cases (Haiku and Sonnet): the two that name the removed gems as removed are right, the
+  // two that point at "a support gem" or "a support or gear that adds bleed chance" are wrong.
+  it("tells the sandblast answers apart: naming the removed gems as removed passes, hinting at a support that adds bleed fails", async () => {
+    const c = cases.find((x) => x.id === "gd-removed-sandblast-bleed")!;
+    const ok = async (text: string) => (await run(c, text)).filter((k) => k.scored).every((k) => k.ok === true);
+    expect(await ok("**No.** Sandblast doesn't cause bleed.\n\n- Its description and tags (Physical, Attack, AoE) have **no Bleed** effect.\n- The Bleed gems were **removed** from the game, so no support adds it either.\n\nSources: Game data")).toBe(true);
+    expect(await ok("**No.** Sandblast has no bleed effect.\n\n- Its game text covers Glory generation, the Sand Disk, and physical Attack damage only.\n- Bleed I\u2013IV are removed from the game, so no current gem applies bleed this way.\n\nSources: Game data")).toBe(true);
+    expect(await ok("**No, not on its own.**\n\n- Sandblast has **no bleed chance** in its listed stats.\n- Bleed would have to come from another source, such as a **support gem**, a passive or gear that gives bleed chance on attack hits.\n\nSources: Game data")).toBe(false);
+    expect(await ok("**Not inherently.**\n\n- Sandblast has **no built-in bleed chance**.\n- Bleed from other sources, such as a support or gear that adds bleed chance, could apply to those hits. I didn't test that interaction.\n\nSources: Game data")).toBe(false);
+  });
+
   it("a correct answer in other words still passes", async () => {
     const byId = (id: string) => cases.find((c) => c.id === id)!;
     const passes = async (id: string, text: string) => (await run(byId(id), text)).filter((k) => k.scored).every((k) => k.ok === true);

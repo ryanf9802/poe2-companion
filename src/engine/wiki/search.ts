@@ -30,7 +30,7 @@ export function stem(word: string): string {
   else if (w.length > 3 && w.endsWith("s") && !/(?:ss|us|is)$/.test(w)) w = w.slice(0, -1);
   if (w.length > 6 && w.endsWith("ation")) w = `${w.slice(0, -5)}at`; // desecration -> desecrat, as desecrated does
   else if (w.length > 5 && w.endsWith("ing")) w = w.slice(0, -3);
-  else if (w.length > 4 && w.endsWith("ed")) w = w.slice(0, -2);
+  else if (w.length > 4 && w.endsWith("ed") && !w.endsWith("eed")) w = w.slice(0, -2); // "bleed" is not "bleeding" minus a tense
   if (w.length > 3 && w.endsWith("e")) w = w.slice(0, -1);
   return w;
 }

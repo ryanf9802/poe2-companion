@@ -98,6 +98,8 @@ const ACCESS_TEXT: Record<string, string> = {
 const ACCESS_SHORT: Record<string, string> = { "oracle only": "ORACLE ONLY (hidden, Oracle's Unseen Path)", "off the tree": "NOT ON THE TREE (instil-exclusive)" };
 
 function show(table: TableName, field: string, v: Cell | undefined, cap: number): string {
+  // A definition is shown whole (the game's wording is the answer), whatever the cap for other text.
+  if (table === "keywords" && field === "definition") return cellText(v, Math.max(cap, 2000));
   if (table === "passives" && field === "access" && typeof v === "string" && ACCESS_SHORT[v]) return ACCESS_SHORT[v]!;
   return cellText(v, cap);
 }
@@ -526,23 +528,36 @@ export class GameTables {
     const gives = (r: Row): boolean => segments(r).some((s) => /\b(inflicts? Bleeding|Aggravate Bleeding on Hit\b|chance to (inflict )?Bleed)/i.test(s) && !/cannot|increased chance|more chance|calculated/i.test(s) && (r.kind !== "support" || !/\bwhen\b|\bif\b/i.test(s)));
     const scales = (r: Row): boolean => !gives(r) && segments(r).some((s) => /bleed/i.test(s) && !/immune|cannot inflict/i.test(s));
     const live = (t: TableName): Row[] => this.tables[t].filter((r) => !r.removed);
-    const list = (rows: Row[], n = 8): string => `${rows.slice(0, n).map((r) => r.name).join(", ")}${rows.length > n ? `, and ${rows.length - n} more` : ""}`;
+    const list = (names: string[], n: number): string => `${names.slice(0, n).join(", ")}${names.length > n ? ` and ${names.length - n} more` : ""}`;
+    // A skill whose stats give Bleeding in one part ("Blood Wave: ...; Inflicts Bleeding"): say which part, and the stance the description names for it.
+    const where = (r: Row): string => {
+      const group = String(r.stats ?? "").split(" | ").find((g) => gives({ ...r, stats: g, kind: "skill" }));
+      const part = group && /^([^:;]+):/.exec(group)?.[1]?.trim();
+      if (!part || part === "Base") return String(r.name);
+      const stance = new RegExp(`${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} from (?:the |your )?([A-Z][a-z]+ Stance)`, "i").exec(String(r.description ?? ""))?.[1];
+      return `${r.name} (${part}${stance ? `, from ${stance}` : ""})`;
+    };
     const active = live("skills").filter((r) => r.kind !== "support" && gives(r));
+    const byGem = active.filter((r) => r.source === "gem").map((r) => String(r.name));
+    const other = active.filter((r) => r.source !== "gem").map((r) => `${where(r)}, ${r.source === "weapon" ? "granted by the weapon" : r.source === "ascendancy" ? "an ascendancy skill" : `a ${r.source} skill`}`);
     const supports = live("skills").filter((r) => r.kind === "support");
-    const giving = supports.filter(gives);
+    const giving = supports.filter(gives).map((r) => String(r.name));
     const passives = live("passives").filter((r) => r.access !== "oracle only");
-    const passGiving = passives.filter(gives);
-    const lines = [`Where Bleeding can come from today (worked out from the game data's rows that can still be had; the gems Bleed I-IV and Incision were removed):`];
-    lines.push(`- Skills that inflict it themselves: ${active.length ? list(active) : "none"}.`);
+    const passGiving = passives.filter(gives).map((r) => String(r.name));
+    const n = compact ? 6 : 10;
+    const removedGems = this.tables.skills.filter((r) => r.removed && r.kind === "support" && /bleed|incision/i.test(String(r.stats ?? ""))).map((r) => String(r.name));
+    const lines = [`Where Bleeding can come from today (from the game data's rows that can still be had${removedGems.length ? `; these removed gems can't be obtained: ${list(removedGems, 6)}` : ""}):`];
+    lines.push(`- Skill gems that inflict it: ${byGem.length ? list(byGem, n) : "none"}. Granted by something else: ${other.length ? other.join("; ") : "none"}.`);
     lines.push(
       giving.length
-        ? `- Support gems that give it: ${list(giving)}.`
-        : `- Support gems: none that can still be obtained gives Bleeding or a chance to inflict it. Don't suggest a support to "add" bleed${compact ? "" : `. Ones that only scale Bleeding that is already there: ${list(supports.filter(scales))}`}.`,
+        ? `- Support gems that give it: ${list(giving, n)}.`
+        : `- Support gems: none that can still be obtained gives Bleeding or a chance to inflict it. Don't suggest a support to "add" bleed${compact ? "" : `. Ones that only scale bleed that is already there: ${list(supports.filter(scales).map((r) => String(r.name)), n)}`}.`,
     );
-    lines.push(passGiving.length ? `- Passives that give it: ${list(passGiving)}.` : `- Passives: none gives Bleeding or a chance to inflict it${compact ? "" : `. Ones that only scale it: ${list(passives.filter(scales))}`}.`);
+    lines.push(passGiving.length ? `- Passives that give it: ${list(passGiving, n)}.` : `- Passives: none gives it${compact ? "" : `. Ones that only scale it: ${list(passives.filter(scales).map((r) => String(r.name)), n)}`}.`);
     if (this.extras) {
-      for (const i of this.extras.implicits.filter((x) => /chance to inflict bleed|inflict bleeding/i.test(x.text))) lines.push(`- Weapon bases with this implicit: "${i.text}" (${i.classes.join(", ")}; ${i.bases.length} bases).`);
-      lines.push(this.extras.bleedChanceMods ? `- Random item modifiers with a chance to inflict it: ${this.extras.bleedChanceMods}.` : "- Random item modifiers (prefixes, suffixes, desecrated): none gives a chance to inflict Bleeding.");
+      const impl = this.extras.implicits.filter((x) => /chance to inflict bleed|inflict bleeding/i.test(x.text)).map((i) => `${i.classes.join("/")} (${i.text})`);
+      lines.push(`- Weapon implicits: ${impl.length ? impl.join("; ") : "none"}.`);
+      lines.push(this.extras.bleedChanceMods ? `- Random item modifiers with a chance to inflict it: ${this.extras.bleedChanceMods}.` : "- Random item modifiers (prefixes, suffixes, desecrated): none gives a chance to inflict it.");
     }
     return lines.join("\n");
   }
@@ -686,7 +701,8 @@ export class GameTables {
         if (names.length >= maxEntries) break;
         const sources = e.table === "keywords" ? this.sourcesBlock(e.row, true) : "";
         const text = `${compactEntry(e.table, e.row)}${sources ? `\n${sources}` : ""}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
-        if (used + text.length > maxChars && parts.length) continue;
+        // A keyword's definition is what the answer stands on: it is never left out for room, and never cut.
+        if (used + text.length > maxChars && parts.length && e.table !== "keywords") continue;
         parts.push(text);
         names.push({ table: e.table, name: String(e.row.name) });
         used += text.length;
@@ -698,7 +714,7 @@ export class GameTables {
         const e = h.entries[0];
         if (!e || names.length >= maxEntries || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
         const entry = compactEntry(e.table, e.row);
-        if (used + entry.length > maxChars && parts.length) continue;
+        if (used + entry.length > maxChars && parts.length && e.table !== "keywords") continue;
         parts.push(entry);
         names.push({ table: e.table, name: String(e.row.name) });
         used += entry.length;
@@ -790,7 +806,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "areas":
       return `- ${name} (${row.kind} area${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
     case "keywords":
-      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 420)}`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 2000)}`;
     case "uniques":
       return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (unique ${String(row.class)}; the game data has no mods for uniques)`;
     case "emotions":

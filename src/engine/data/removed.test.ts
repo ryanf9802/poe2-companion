@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { WikiLookup } from "../wiki/lookup";
-import { WikiSearch } from "../wiki/search";
+import { tokenize, WikiSearch } from "../wiki/search";
 import { WIKI_LICENSE, type WikiIndexFile, type WikiPage } from "../wiki/types";
 import type { PatchNotesFile } from "../patchnotes/types";
 import { applyRemovals, compareVersions, findRemovals, namesIn } from "./removed";
@@ -338,10 +338,11 @@ describe("mechanics whose every source is gone, and where Bleeding comes from to
     gem("First Blood", { stats: "Supported Skills have 100% increased chance to inflict Bleeding against Enemies on full Life" }),
     gem("Gouge", { stats: "Supported Skills Trigger Flesh Chunks when they inflict Bleeding" }),
     gem("Bloodied Blade", { kind: "skill", stats: "Explosion: Inflicts Bleeding" }),
+    gem("Sword Slash", { kind: "skill", source: "weapon", description: "Strike with your Sword. Fires a shockwave in Ready Stance or a blood wave from Blood Stance.", stats: "Strike: Causes a Shockwave | Blood Wave: Wave radius is 4.3 metres; Inflicts Bleeding" }),
   ];
   const file = tablesWith(skills, {
     keywords: [
-      { name: "Bleeding", definition: "Bleeding is an Ailment that deals damage over time." },
+      { name: "Bleeding", definition: `Bleeding is an Ailment that deals damage over time. ${"Filler about how it works. ".repeat(30)}The base Magnitude of Bleeding is 30% of the Hit. Bleeding deals an extra 100% damage while the target is moving.` },
       { name: "Incision", definition: "Incision is a Debuff: each stack applies 10% chance to be inflicted with Bleeding." },
       { name: "Accurate", definition: "Monster has 200% increased Accuracy Rating." },
     ],
@@ -361,21 +362,40 @@ describe("mechanics whose every source is gone, and where Bleeding comes from to
   });
   it("says where Bleeding can come from today, derived from the rows", () => {
     const text = tables.query({ table: "keywords", name: "Bleeding" });
-    expect(text).toContain("Skills that inflict it themselves: Bloodied Blade");
+    expect(text).toContain("Skill gems that inflict it: Bloodied Blade");
+    expect(text).toContain("Sword Slash (Blood Wave, from Blood Stance), granted by the weapon");
+    expect(text).toMatch(/these removed gems can't be obtained: .*Bleed III/);
     expect(text).toMatch(/Support gems: none that can still be obtained gives Bleeding/);
     expect(text).toContain("Deep Cuts I");
     expect(text).not.toMatch(/Support gems that give it/);
-    expect(text).toContain("(15-25)% chance to inflict Bleeding on Hit");
-    expect(text).toContain("Random item modifiers (prefixes, suffixes, desecrated): none gives a chance");
+    expect(text).toContain("Two Hand Axe ((15-25)% chance to inflict Bleeding on Hit)");
+    expect(text).toContain("Random item modifiers (prefixes, suffixes, desecrated): none gives a chance to inflict it");
   });
   it("lists a support that really gives it when one exists", () => {
     const more = tablesWith([...skills, gem("Wound Maker", { stats: "Supported Skills have 30% chance to inflict Bleeding" })], { keywords: file.tables.keywords });
     expect(new GameTables(more).query({ table: "keywords", name: "Bleeding" })).toContain("Support gems that give it: Wound Maker");
   });
+  it("never cuts a keyword's definition, in the first search or in a query, and keeps it when the question names a gem too", () => {
+    const ctx = tables.contextFor("does sandblast cause bleed?");
+    expect(ctx?.text).toContain("moving");
+    const sand = new GameTables(tablesWith([...skills, gem("Sandblast", { kind: "skill", description: "Sand ".repeat(60), stats: "Sand Disk: ".concat("x".repeat(300)) })], { keywords: file.tables.keywords }), { implicits: [], bleedChanceMods: 0 });
+    const both = sand.contextFor("does sandblast cause bleed?");
+    expect(both?.entries.map((e) => e.name)).toEqual(expect.arrayContaining(["Sandblast", "Bleeding"]));
+    expect(both?.text).toContain("extra 100% damage while the target is moving");
+    expect(tables.query({ table: "keywords", where: [{ field: "name", op: "equals", value: "Bleeding" }], fields: ["name", "definition"] })).toContain("moving");
+  });
   it("finds the Bleeding keyword from 'bleed' in a question, with where it comes from", () => {
     const ctx = tables.contextFor("how does bleed on enemies work? how does magnitude affect it?");
     expect(ctx?.text).toContain("Bleeding (game keyword)");
     expect(ctx?.text).toContain("Support gems: none");
+  });
+});
+
+describe("stemming", () => {
+  it("makes 'bleed' and 'bleeding' meet (a word ending in -eed is not a past tense)", () => {
+    expect(tokenize("bleed")).toEqual(tokenize("bleeding"));
+    expect(tokenize("bleeds")).toEqual(tokenize("bleed"));
+    expect(tokenize("speed")).toEqual(["speed"]);
   });
 });
 
@@ -468,6 +488,31 @@ describe.skipIf(!real)("the real data", () => {
     expect(tables.rows("keywords").filter((r) => r.removed).map((r) => r.name)).toContain("Incision");
     expect(tables.rows("keywords").find((r) => r.name === "Bleeding")!.removed).toBeUndefined();
     expect(tables.query({ table: "keywords", name: "Bleeding" })).toMatch(/Support gems: none that can still be obtained gives Bleeding/);
+  });
+  it("hands the model the whole Bleeding definition and the wiki's Bleeding page for both bleed questions, with where bleed comes from", () => {
+    const tables = new GameTables(file, { implicits: [{ text: "(15-25)% chance to inflict Bleeding on Hit", classes: ["Two Hand Axe"], bases: ["x"] }], bleedChanceMods: 0 });
+    const search = new WikiSearch(read<WikiIndexFile>("wiki-index.json"));
+    search.setRemoved(tables.removedEntries());
+    for (const q of ["how does bleed on enemies work? how does magnitude affect it?", "does sandblast cause bleed?"]) {
+      const text = tables.contextFor(q)?.text ?? "";
+      expect(text, q).toContain(String(file.tables.keywords.find((k) => k.name === "Bleeding")!.definition));
+      expect(text, q).toContain("30% of the Pre-mitigation Physical damage");
+      expect(text, q).toContain("extra 100% damage while the target is moving, or if the Bleeding is Aggravated");
+      expect(text, q).toContain("Support gems: none that can still be obtained");
+      expect(text, q).toContain("Sword Slash (Blood Wave, from Blood Stance), granted by the weapon");
+      expect(text, q).not.toMatch(/Incision gives/);
+      expect(search.search(q).map((h) => h.title), q).toContain("Bleeding");
+    }
+  });
+  it.each(["bleed", "poison", "ignite", "shock", "freeze", "stun", "chill"])("'%s' brings its keyword whole and its wiki page into the first search", (word) => {
+    const tables = new GameTables(file);
+    const search = new WikiSearch(read<WikiIndexFile>("wiki-index.json"));
+    const q = `how does ${word} work?`;
+    const ctx = tables.contextFor(q);
+    const kw = ctx?.entries.filter((e) => e.table === "keywords").map((e) => e.name) ?? [];
+    expect(kw.length, word).toBeGreaterThan(0);
+    for (const name of kw) expect(ctx!.text).toContain(String(file.tables.keywords.find((k) => k.name === name)!.definition));
+    expect(search.search(q, { limit: 6 }).map((h) => h.title.toLowerCase())).toContain(kw[0]!.toLowerCase());
   });
   it("finds the removals again from the same input", () => {
     expect(findRemovals(file, read<PatchNotesFile>("patch-notes.json"), read<WikiIndexFile>("wiki-index.json")).removals.size).toBe(flagged.size + file.tables.uniques.filter((r) => r.removed).length + file.tables.augments.filter((r) => r.removed).length);

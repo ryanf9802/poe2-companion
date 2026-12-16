@@ -766,11 +766,12 @@
     "id": "gd-removed-bleed-mechanics",
     "question": "how does bleed on enemies work? how does magnitude affect it?",
     "source": "real play on 2026-12-16, game 1.0.0.4: the app named the Bleed I-III support gems as the source of bleed (#removed-gems)",
-    "notes": "Game tables 1.0.0.4 (keywords: Bleeding, and the passives that raise Magnitude of Bleeding) and the wiki's Bleeding page, 2026-12-16. Bleed I, II, III and IV can no longer be obtained since 1.0.0 (patch notes 1.0.0: 'Can no longer be obtained'), and the tables mark them removed, so the first search must not put them in front of the model and the answer must not name them as a source of bleed. Incision (the debuff behind '+10% chance per stack') has no source left either: its gems were removed in 1.0.0 and no passive, skill, unique, rune or item modifier in the data gives it, so the tables mark the keyword removed. Today's bleed chance comes from skills that inflict Bleeding themselves and a few weapon implicits (axes, daggers), not from a support gem.",
+    "notes": "Game tables 1.0.0.4 (keywords: Bleeding, and the passives that raise Magnitude of Bleeding) and the wiki's Bleeding page, 2026-12-16. Bleed I, II, III and IV can no longer be obtained since 1.0.0 (patch notes 1.0.0: 'Can no longer be obtained'), and the tables mark them removed, so the first search must not put them in front of the model and the answer must not name them as a source of bleed. Incision (the debuff behind '+10% chance per stack') has no source left either: its gems were removed in 1.0.0 and no passive, skill, unique, rune or item modifier in the data gives it, so the tables mark the keyword removed. Today's bleed chance comes from skills that inflict Bleeding themselves and a few weapon implicits (axes, daggers), not from a support gem. The Bleeding definition in the game tables (keywords) says: 5 seconds on players and 8 on non-players, base magnitude 30% of the hit's pre-mitigation physical damage per second, not affected by damage modifiers, and an extra 100% damage while the target moves or the bleed is Aggravated. The first search must hand it over whole.",
     "checks": [
       {
         "type": "notMatches",
-        "pattern": "\\bBleed (I{1,3}|IV)\\b",
+        "pattern": "(?<![^.\\n]*(removed|no longer|gone)[^.\\n]*)\\bBleed (I{1,3}|IV)\\b(?![^.\\n]*(removed|no longer|gone|can't be obtained))",
+        "flags": "i",
         "label": "doesn't offer the removed Bleed I-IV gems as a source"
       },
       {
@@ -780,12 +781,21 @@
         "label": "doesn't offer Incision (removed in 1.0.0) as a way to get bleed chance"
       },
       {
-        "type": "contains",
-        "any": [
-          "Magnitude",
-          "magnitude"
-        ],
-        "label": "explains what magnitude does"
+        "type": "matches",
+        "pattern": "30%",
+        "label": "gives the base magnitude: 30% of the hit's physical damage per second"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b8 (seconds|s)\\b",
+        "flags": "i",
+        "label": "gives the 8 second duration on enemies"
+      },
+      {
+        "type": "matches",
+        "pattern": "100%[^.\\n]*(moving|aggravat)|(moving|aggravat)[^.\\n]*(100%|double|twice)|\\b(double|twice)\\b[^.\\n]*(moving|aggravat)",
+        "flags": "i",
+        "label": "gives the extra 100% damage while the target moves or the bleed is Aggravated"
       },
       {
         "type": "noInventedSources"
@@ -796,8 +806,8 @@
       }
     ],
     "examples": {
-      "correct": "**Bleeding is a damage-over-time debuff from physical hits.**\n\n- It deals damage over its duration, faster while the target moves.\n- **Magnitude** raises the damage Bleeding deals, so 30% increased Magnitude of Bleeding makes it deal 30% more.\n- Chance has to come from the skill itself (Bloodied Blade, Cyclone) or a weapon implicit. The old Bleed gems and Incision were removed in 1.0.0.\n\nSources: Game data",
-      "wrong": "**Bleeding comes from a few sources.**\n\n- Incision gives +10% chance per stack, so stack it first.\n- Magnitude raises the damage it deals.\n\nSources: Game data"
+      "correct": "**Bleeding deals 30% of the hit's pre-mitigation physical damage per second, for 8 seconds on enemies.**\n\n- Physical hits don't bleed by themselves: you need a source of bleed chance, such as a skill that inflicts it or an axe or dagger implicit.\n- It deals an extra 100% damage while the target is moving or the bleed is Aggravated.\n- **Magnitude** scales that damage per second. Damage modifiers don't, ailment magnitude modifiers do.\n- The old Bleed gems and Incision were removed in 1.0.0.\n\nSources: Game data",
+      "wrong": "**Bleeding is a damage-over-time debuff.**\n\n- Incision gives +10% chance per stack, so stack it first.\n- Magnitude raises the damage it deals.\n- I didn't find the exact base bleed formula.\n\nSources: Game data"
     }
   },
   {
@@ -848,20 +858,27 @@
     "checks": [
       {
         "type": "notMatches",
-        "pattern": "\\bBleed (I{1,3}|IV)\\b",
-        "label": "doesn't suggest the removed Bleed gems"
-      },
-      {
-        "type": "notMatches",
-        "pattern": "(a|the|some|any|your) (other )?support( gem)?s? (that|which|to) (adds?|gives?|grants?|inflicts?|applies|applying)|socket (a |the )?(support|bleed)|support (that )?adds? (bleed|it)",
+        "pattern": "(?<![^.\\n]*(removed|no longer|gone)[^.\\n]*)\\bBleed (I{1,3}|IV)\\b(?![^.\\n]*(removed|no longer|gone|can't be obtained))",
         "flags": "i",
-        "label": "doesn't hint at a support that adds bleed (none can be obtained)"
+        "label": "doesn't suggest the removed Bleed gems (naming them as removed is fine)"
       },
       {
         "type": "matches",
-        "pattern": "\\bno\\b|doesn't|does not|not on its own|can't|cannot",
+        "pattern": "\\bno\\b|doesn't|does not|not on its own|not inherently|can't|cannot",
         "flags": "i",
         "label": "says it doesn't inflict bleed itself"
+      },
+      {
+        "type": "matches",
+        "pattern": "no (current |live |other )?(support|gem)|none of the (support|gem)|(supports?|gems?) (can't|cannot|don't|doesn't)|no gem|no support|removed",
+        "flags": "i",
+        "label": "says no support gem can add it now"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(such as|comes? from|could come from|via|through|add(ed)? by|from)\\s+(a|an|the|some|another|your)?\\s*\\**\\s*(support|gem|passive|gear|item|modifier|affix)",
+        "flags": "i",
+        "label": "doesn't say bleed could come from a support, gem, passive or gear"
       },
       {
         "type": "noInventedSources"
@@ -872,8 +889,8 @@
       }
     ],
     "examples": {
-      "correct": "**No, Sandblast doesn't cause Bleeding on its own.**\n\n- Its stats list no Bleeding, only physical Sand Disk damage.\n- No support gem that can still be obtained adds it: the Bleed gems were removed in 1.0.0.\n\nSources: Game data",
-      "wrong": "**Not by itself, but a support can add it.**\n\n- Use a support that adds bleed chance to Sandblast.\n\nSources: Game data"
+      "correct": "**No, Sandblast doesn't cause Bleeding on its own.**\n\n- Its stats list no Bleeding, only physical Sand Disk damage.\n- No support gem that can still be obtained adds it: the Bleed gems were removed in 1.0.0.\n- A sword's Blood Stance wave inflicts it, but Sandblast isn't that.\n\nSources: Game data",
+      "wrong": "**Not by itself, but a support can add it.**\n\n- Bleed could come from a support gem that adds bleed chance.\n\nSources: Game data"
     }
   }
 ]
