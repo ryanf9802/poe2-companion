@@ -6,7 +6,6 @@ import { buildMessages, type Freshness } from "../answer/prompt";
 import { todayOf } from "../answer/patch";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
-import { createProvider } from "../answer/providers";
 import { cheapestModel, playerModel, resolveModel } from "../answer/models";
 import { extractMemory, setupStatement, type ExtractResult } from "../answer/memoryExtract";
 import type { PickedItem } from "../answer/context";
@@ -15,6 +14,7 @@ import type { MarketCardData } from "../engine/market";
 import type { MemoryBackend, RememberedBaseline } from "../answer/memoryTools";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
+import { aiIsOff, providerFor } from "./aiGate";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
 import { getProfile } from "./profile";
@@ -31,7 +31,7 @@ export type { Turn } from "../answer/prompt";
 /** POE2_MODEL overrides the setting, for trying a model without opening Settings. */
 export const currentModel = () => process.env.POE2_MODEL ? resolveModel(process.env.POE2_MODEL) : playerModel(getSettings().model);
 
-/** True when the chosen model's provider has credentials: a saved key, an API key env var, or an `ant auth login` profile. */
+/** True when the chosen model's provider has credentials (says nothing about the player having turned AI off: see aiGate.ts): a saved key, an API key env var, or an `ant auth login` profile. */
 export function aiConfigured(): boolean {
   return hasCredentials(currentModel().provider);
 }
@@ -41,12 +41,13 @@ export function aiConfigured(): boolean {
  * only when the message holds such a statement. Its cost is logged with the answer's, and a failure is logged and ignored. Resolves when it is done.
  */
 export function startMemoryExtraction(o: { backend: MemoryBackend; question: string; previous: string[]; known?: string }): Promise<ExtractResult> | undefined {
-  if (!setupStatement(o.question)) return undefined;
+  // With AI off nothing goes to a provider, this call included (issue #105).
+  if (aiIsOff() || !setupStatement(o.question)) return undefined;
   const model = cheapestModel(currentModel().provider);
   const started = Date.now();
   let provider;
   try {
-    provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: getSettings().openaiBaseUrl });
+    provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: getSettings().openaiBaseUrl });
   } catch (err) {
     log("memoryExtractFailed", err instanceof Error ? err : { error: String(err) });
     return undefined;
@@ -86,7 +87,7 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
 export async function ask(o: AskOptions): Promise<AnswerResult> {
   const model = currentModel();
   const settings = getSettings();
-  const provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
+  const provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
   const { wiki, rates, patch } = lookupBackends();
   const tables = gameTables();
   // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.

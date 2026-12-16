@@ -27,6 +27,7 @@ import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { WIKI_BASE } from "../engine/wiki/types";
 import { attachedUrls, linkAllowed } from "./links";
 import { ask, aiConfigured, buildMessages, costFile, currentModel, startMemoryExtraction } from "./ai";
+import { aiIsOff } from "./aiGate";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
@@ -331,9 +332,9 @@ function stopCursorWatch(): void {
   watchTimer = undefined;
 }
 
-/** AI answers are available: a key, or in the app test the scripted model. */
+/** AI answers are available: a key, or in the app test the scripted model, and the player hasn't turned AI off. */
 function aiOn(): boolean {
-  return aiConfigured() || (platform.simulated && testAiOn());
+  return !aiIsOff() && (aiConfigured() || (platform.simulated && testAiOn()));
 }
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {

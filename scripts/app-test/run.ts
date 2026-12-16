@@ -1312,6 +1312,43 @@ async function answerAcrossViewsChecks(rounds: number, LINES = 40): Promise<void
   await sleep(300);
 }
 
+/** "Off (no AI)" in the model selector (#105): nothing goes to the model, the model and key are kept, and turning it back on returns to them. */
+async function aiOffChecks(): Promise<void> {
+  console.log("\nAI off");
+  const saved = () => JSON.parse(readFileSync(path.join(userData, "settings.json"), "utf8")) as { aiOff?: boolean; model?: string };
+  await send("ai", { arg: "on" });
+  await startFresh();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await askScripted("is the model used", "**Yes.**");
+  const promptOn = await send<string>("prompt");
+  await click("#qSettings");
+  const options = await send<string[]>("evalJs", { arg: `[...document.querySelectorAll("#model option")].map((o) => o.textContent)` });
+  check("the selector ends with Off (no AI)", options.at(-1) === "Off (no AI)" && options.length > 1, options);
+  const modelId = await send<string>("evalJs", { arg: `document.getElementById("model").value` });
+  await send("evalJs", { arg: `(() => { const s = document.getElementById("model"); s.value = "__ai_off"; s.dispatchEvent(new Event("change")); })()` });
+  await sleep(400);
+  const l = await look();
+  check("choosing it says what still works, and shows no key or web search controls", /Nothing is sent to an AI provider/.test(l.text) && /Item cards, price checks/.test(l.text) && (await send<number>("count", { arg: "#webSearch, #apiKey, #removeKey" })) === 0, l.text.slice(0, 600));
+  check("it is saved on its own, next to the model", saved().aiOff === true && saved().model !== "__ai_off" && (saved().model === undefined || saved().model === modelId), saved());
+  await shot("settings-ai-off");
+  await click("#back");
+  const l2 = await look();
+  check("the box says AI is off and offers to turn it on, without asking for a key", /AI is off\./.test(l2.text) && (await send<number>("count", { arg: "#aiOn" })) === 1 && !/add an API key/.test(l2.text), l2.text.slice(0, 300));
+  await send("ask", { arg: "how does glory work" });
+  await sleep(500);
+  check("a question then never reaches the model (even the scripted one)", (await send<string>("prompt")) === promptOn);
+  const lookup = await look();
+  check("it gets a lookup result from the game data or the wiki, and says where it is from", /Glory/.test(lookup.text.slice(lookup.text.indexOf("how does glory work"))) && /Source:/.test(lookup.sourceText), { text: lookup.text.slice(-250), sources: lookup.sourceText });
+  await click("#aiOn");
+  await sleep(300);
+  check("turning AI on again returns to the same model and hides the link", saved().aiOff === false && (await send<number>("count", { arg: "#aiOn" })) === 0, saved());
+  await askScripted("and now", "**Back.**");
+  check("and the model answers again", (await send<string>("prompt")) !== promptOn && /Back\./.test((await look()).text));
+  await send("clickGame");
+  await sleep(300);
+}
+
 async function main(): Promise<void> {
   if (process.env.APP_TEST_ONLY === "loop") {
     await start();
@@ -2057,6 +2094,7 @@ async function main(): Promise<void> {
   await leftOffChecks();
   await itemsChecks();
   await answerAcrossViewsChecks(8);
+  await aiOffChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

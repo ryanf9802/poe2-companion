@@ -434,7 +434,7 @@ function renderAsk(): void {
   content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
     <div class="quick"><button class="qbtn" id="qHist" title="History (${SHORTCUTS.history})">History</button><button class="qbtn" id="qMemory" title="Memory (${SHORTCUTS.memory}): what the app remembers about you and your character">Memory${memoryWho ? `<span class="who">${esc(memoryWho)}</span>` : ""}</button><button class="qbtn" id="qSettings" title="Settings (${SHORTCUTS.settings})">Settings</button><button class="qbtn" id="qNew" title="Start a fresh thread (${SHORTCUTS.newThread})">New thread</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last) (${SHORTCUTS.price})">Price check</button></div>
     <div class="about" id="about" hidden></div>
-    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
+    ${settings.aiOff ? `<div class="hint" style="margin-top:6px">AI is off. <button class="linkbtn" id="aiOn">Turn AI on</button> to ask questions in your own words.</div>` : !aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
@@ -444,6 +444,7 @@ function renderAsk(): void {
   $("qNew").onclick = () => void newThread();
   $("qPrice").onclick = () => void priceCheck();
   document.getElementById("toSettings")?.addEventListener("click", () => void openSettingsView());
+  document.getElementById("aiOn")?.addEventListener("click", () => void turnAiOn());
   thread = $("thread");
   const box = $("question");
   setSegs(box, boxSegs, (id) => infos.get(id));
@@ -605,6 +606,26 @@ function askState(): PanelState | undefined {
   return state ? ({ ...state, kind: "ask" } as PanelState) : undefined;
 }
 
+const AI_OFF = "__ai_off";
+
+/** New AI settings, also in the states the box comes back to (they carry the settings they were sent with). */
+function adoptAi(res: { settings: PanelSettings; aiReady: boolean }): void {
+  settings = res.settings;
+  aiReady = res.aiReady;
+  if (state) state = { ...state, settings, aiReady };
+  if (returnTo) returnTo = { ...returnTo, settings, aiReady };
+}
+
+/** The link in the box when AI is off: back to AI with the model used before. */
+async function turnAiOn(): Promise<void> {
+  adoptAi(await window.panel.saveSettings({ aiOff: false }));
+  if (view === "ask") {
+    thread = undefined;
+    syncBox();
+    renderAsk();
+  }
+}
+
 async function openSettingsView(): Promise<void> {
   if (view === "settings") return;
   returnTo = view === "history" ? histFrom : state;
@@ -643,9 +664,9 @@ function renderSettings(message = ""): void {
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
     <h2>AI answers (optional)</h2>
-    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></div>` : ""}
-    <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
-    ${aiReady
+    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${!settings.aiOff && m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}<option value="${AI_OFF}"${settings.aiOff ? " selected" : ""}>Off (no AI)</option></select></div>` : ""}
+    ${settings.aiOff ? `<div class="hint">Nothing is sent to an AI provider. Item cards, price checks, wiki and game data lookups and history still work. Your key stays saved.</div>` : `<label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>`}
+    ${settings.aiOff ? "" : aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
       : `<div class="hint" style="margin-bottom:6px">Item cards, the best upgrade and price checks work without a key. To ask questions in your own words, paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
            <button class="linkbtn" id="getKey" style="text-decoration:underline">Get a key</button> from your account there; the account needs some credit, and an answer costs about a cent or less. The key is checked, then stored encrypted on this PC.</div>
@@ -670,9 +691,10 @@ function renderSettings(message = ""): void {
     if (el) el.textContent = line;
   });
   document.getElementById("model")?.addEventListener("change", async (e) => {
-    const res = await window.panel.saveSettings({ model: (e.target as HTMLSelectElement).value });
-    settings = res.settings;
-    aiReady = res.aiReady;
+    const value = (e.target as HTMLSelectElement).value;
+    // "Off (no AI)" keeps the model chosen before, so choosing a model again goes back to it.
+    const res = await window.panel.saveSettings(value === AI_OFF ? { aiOff: true } : { model: value, aiOff: false });
+    adoptAi(res);
     renderSettings();
   });
   const keyEl = $("key");
@@ -704,9 +726,9 @@ function renderSettings(message = ""): void {
   $<HTMLInputElement>("companionIcon").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ showCompanionIcon: (e.target as HTMLInputElement).checked })).settings;
   };
-  $<HTMLInputElement>("webSearch").onchange = async (e) => {
+  document.getElementById("webSearch")?.addEventListener("change", async (e) => {
     settings = (await window.panel.saveSettings({ webSearch: (e.target as HTMLInputElement).checked })).settings;
-  };
+  });
   $<HTMLInputElement>("tradeLookups").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ tradeLookups: (e.target as HTMLInputElement).checked })).settings;
   };
