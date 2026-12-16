@@ -18,7 +18,7 @@ import { buildCaseContext, caseHistory, caseItemPicker, engineValue } from "./en
 import { estimateRun } from "./estimate";
 import { parseVerdict } from "./judge";
 import { caseRows, kindOf, renderMarkdown } from "./report";
-import { Budget, runEvals, type Attempt, type EvalRun, type RunConfig } from "./runner";
+import { Budget, describeExtraction, runEvals, type Attempt, type EvalRun, type RunConfig } from "./runner";
 import { splitSources } from "../engine/wiki/lookup";
 import { Tape, tapeKey } from "./tape";
 import { PRICE_HELM, priceIndex } from "../engine/market/pricefixtures";
@@ -771,6 +771,23 @@ describe("memory cases (decision 0028)", async () => {
     const a = await run(id, [{ text: "**Noted below.**\n\n- Done." }], {}, says(entries));
     expect(failed(a)).toEqual([]);
     expect(a.answer).not.toMatch(/saved|remember/i);
+  });
+
+  it("each attempt records the extraction: whether the detector fired, the model, the proposals, the refusals and any error", async () => {
+    const msg = "I play a Monk with a quarterstaff, how do I scale freeze buildup?";
+    const a = await run("memory-told-monk-in-passing", [{ text: "**Cold.**" }], {}, says([{ section: "build", key: "archetype", value: "Monk", quote: "I play a Monk with a quarterstaff" }, { section: "build", key: "mainSkill", value: "Spark", quote: "the wiki says Spark" }]));
+    expect(a.extraction).toMatchObject({ detector: true, model: "claude-haiku-5-5", ran: true });
+    expect(a.extraction!.detail!.proposals).toHaveLength(2);
+    expect(a.extraction!.detail!.saved).toEqual(["Archetype"]);
+    expect(a.extraction!.detail!.refused[0]).toMatchObject({ label: "Main skill" });
+    expect(describeExtraction(a.extraction!)).toMatch(/proposals: .*saved: Archetype; refused: Main skill \(/);
+    const failing = await run("memory-told-monk-in-passing", [{ text: "**Cold.**" }], {}, () => {
+      throw new Error("400 thinking can't be combined with a forced tool");
+    });
+    expect(describeExtraction(failing.extraction!)).toMatch(/the call failed: 400 thinking/);
+    const quiet = await run("memory-no-general-question", [{ text: "**Pierce.**" }]);
+    expect(describeExtraction(quiet.extraction!)).toMatch(/detector didn't fire/);
+    void msg;
   });
 
   it("a hypothetical, a question, someone else's build or a wish saves nothing even when the extraction call proposes it with an exact quote", async () => {

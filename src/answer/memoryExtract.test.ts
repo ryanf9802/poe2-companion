@@ -96,3 +96,27 @@ describe("memory refs in the text", () => {
     expect(nameRefs("Better than memory:helmet by far.\n\n[[compare:item1,memory:helmet]]", refs)).toBe("Better than your helmet, shown 2 hours ago by far.\n\n[[compare:item1,memory:helmet]]");
   });
 });
+
+describe("what an extraction reports", () => {
+  it("lists the proposals, what was saved and each refusal with its reason", async () => {
+    const { b } = backend(["I play a Monk, how do I scale freeze?"]);
+    const provider = new ScriptedProvider([{ toolCalls: [{ name: "remember", input: { entries: [
+      { section: "build", key: "archetype", value: "Monk", quote: "I play a Monk" },
+      { section: "build", key: "mainSkill", value: "Spark", quote: "the wiki says Spark" },
+    ] } }], stop: "wants_tools" }]);
+    const r = await extractMemory({ provider, backend: b, question: "I play a Monk, how do I scale freeze?", previous: [] });
+    expect(r.detail).toMatchObject({ called: true, stop: "wants_tools", saved: ["Archetype"] });
+    expect(r.detail!.proposals).toHaveLength(2);
+    expect(r.detail!.refused).toEqual([{ label: "Main skill", reason: expect.stringMatching(/own messages/) }]);
+  });
+
+  it("reads a list the model sent as text, and says when there was no call", async () => {
+    const { b, file } = backend(["I play Monk"]);
+    const text = JSON.stringify([{ section: "build", key: "archetype", value: "Monk", quote: "I play Monk" }]);
+    const r = await extractMemory({ provider: new ScriptedProvider([{ toolCalls: [{ name: "remember", input: { entries: text } }] }]), backend: b, question: "I play Monk", previous: [] });
+    expect(r.detail?.saved).toEqual(["Archetype"]);
+    expect(Object.keys(entriesOf(file(), { scope: "character", name: "Bob" }))).toEqual(["build:archetype"]);
+    const none = await extractMemory({ provider: new ScriptedProvider([{ text: "Sure" }]), backend: backend(["I play Monk"]).b, question: "I play Monk", previous: [] });
+    expect(none.detail).toMatchObject({ called: false, proposals: [] });
+  });
+});

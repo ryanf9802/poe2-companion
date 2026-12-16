@@ -9,7 +9,7 @@ import { todayOf, type PatchInfo } from "../answer/patch";
 import { analyzeText, memoryText } from "../answer/context";
 import { answer } from "../answer/pipeline";
 import { cheapestModel } from "../answer/models";
-import { extractMemory } from "../answer/memoryExtract";
+import { extractMemory, setupStatement, type ExtractDetail } from "../answer/memoryExtract";
 import { autoSave, memoryRefs, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
 import { withEstimate } from "../engine/trade/answer";
@@ -104,6 +104,8 @@ export interface Attempt {
   cost: number | null;
   ms: number;
   checks: CheckOutcome[];
+  /** The side call that reads what the player says about themselves (decision 0028), in cases with memory tools: whether the detector fired, and what came back. */
+  extraction?: { detector: boolean; model: string; ran: boolean; error?: string; detail?: ExtractDetail };
   /** All scored checks passed. Null when nothing was scored (skipped, or a case with only judged or unverified checks). */
   passed: boolean | null;
 }
@@ -175,6 +177,16 @@ const rateFrom = (text: string): number => {
   if (!m) throw new Error(`Couldn't read a rate from "${text.slice(0, 60)}"`);
   return Number(m[1]!.replace(/,/g, ""));
 };
+
+/** The side call that reads what the player says, in a line: for the progress output and the report. */
+export function describeExtraction(x: NonNullable<Attempt["extraction"]>): string {
+  if (!x.detector) return "extraction: the detector didn't fire, so no call was made";
+  if (x.error) return `extraction (${x.model}): the call failed: ${x.error}`;
+  const d = x.detail;
+  if (!d) return `extraction (${x.model}): no call`;
+  const proposals = d.proposals.map((p) => JSON.stringify(p)).join("; ") || "none";
+  return `extraction (${x.model}): ${d.called ? `call made, stop ${d.stop ?? "?"}` : "NO remember call in the reply"}; proposals: ${proposals}; saved: ${d.saved.join(", ") || "nothing"}; refused: ${d.refused.map((r) => `${r.label} (${r.reason.slice(0, 90)})`).join("; ") || "nothing"}`;
+}
 
 export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   const startedAt = new Date().toISOString();
@@ -335,7 +347,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         const extra = costOf(extracted.usage, extractor);
         actual = actual === null || extra === null ? null : actual + extra;
       }
-      const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
+      const extraction = pending ? { detector: setupStatement(ctx.question), model: extractor.id, ran: !!extracted?.ran, ...(extracted?.error ? { error: extracted.error } : {}), ...(extracted?.detail ? { detail: extracted.detail } : {}) } : undefined;
+      const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started, ...(extraction ? { extraction } : {}) };
       if (!result) {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
         return { ...base, status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
@@ -394,6 +407,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           attempts.push(a);
           const mark = a.status === "skipped" ? "skipped" : a.status === "error" ? "ERROR" : a.passed === null ? "n/a" : a.passed ? "pass" : "FAIL";
           say(`${mark.padEnd(7)} ${c.id} · ${m.id}${cfg.runs > 1 ? ` · run ${run}` : ""}${a.status === "done" ? ` · ${(a.ms / 1000).toFixed(1)} s${a.cost !== null ? ` · $${a.cost.toFixed(3)}` : ""}` : a.reason ? ` · ${a.reason.slice(0, 80)}` : ""}`);
+          if (a.extraction) say(`        ${describeExtraction(a.extraction)}`);
         });
       }
     }

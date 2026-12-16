@@ -52,8 +52,14 @@ export function startMemoryExtraction(o: { backend: MemoryBackend; question: str
     return undefined;
   }
   return extractMemory({ provider, ...o }).then((r) => {
+    // What came back, without the player's words: the places proposed, what was saved, and why anything was refused.
+    const d = r.detail;
+    const places = (d?.proposals ?? []).map((p) => {
+      const e = p as { section?: unknown; key?: unknown; slot?: unknown; name?: unknown };
+      return [e.section, e.key ?? e.slot].filter((x) => typeof x === "string").join(":");
+    });
     if (r.error) log("memoryExtractFailed", { model: model.id, error: r.error.slice(0, 200) });
-    else log("memoryExtract", { model: model.id, saved: o.backend.changes.saved.length, refused: o.backend.changes.refused.length, input: r.usage.input, output: r.usage.output });
+    else log("memoryExtract", { model: model.id, called: d?.called ?? false, stop: d?.stop ?? null, proposed: places, saved: d?.saved ?? [], refused: (d?.refused ?? []).map((x) => `${x.label}: ${x.reason.slice(0, 80)}`), input: r.usage.input, output: r.usage.output });
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: 0, rounds: 1, ms: Date.now() - started, item: false, failed: !!r.error })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
     return r;
   });

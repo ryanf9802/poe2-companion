@@ -32,7 +32,7 @@ export const EXTRACT_SYSTEM = `You read what a Path of Exile 2 player says about
 
 - Save only statements the player makes about their OWN setup, habits or goals: their build, class, main skill, skills with their supports (and weapon set), gear they say they wear, keystones and notables they took, league or mode (hardcore, SSF, trade), budget, what they are saving for, how they like answers.
 - Save nothing from questions, hypotheticals ("if I were a monk", "is bleed Duelist good?"), what other people play ("my friend plays ..."), wishes to try something, advice, or anything the assistant said. If there is nothing to save, call remember with an empty entries list.
-- Quote the player's words exactly in each entry's quote: the short part that says it, from one clause (a comma ends a clause), with the words that make it a statement ("I play", "I have", "on weapon set 2 I use"). A description with no verb ("armor/evasion/bleed duelist, weapon set one two-handed sword") can be quoted as it stands.
+- Quote the player's words exactly in each entry's quote: the whole clause that says it (a clause ends at a comma, a full stop or a question mark), as written, such as "I play a Monk with a quarterstaff" or "I'm on hardcore SSF". Never quote the question that follows, and never quote only a word or two. A description with no verb ("armor/evasion/bleed duelist", "weapon set one two-handed sword") is quoted as it stands.
 - One entry per place. Skills: one entry per skill and weapon set (weapon_set 1 or 2) with the supports the player names for it, exactly as they wrote them ("magnified area 2"). A weapon the player describes without showing it goes in build playstyle, not in equipment. Equipment needs an attached item (item ref).
 - A place that already holds what they say needs no new entry. A changed value replaces it.`;
 
@@ -54,6 +54,19 @@ export interface ExtractResult {
   usage: Usage;
   /** Why it failed or saved nothing it was asked to. Never shown to the player. */
   error?: string;
+  /** What the call returned and what became of it: for the eval report and the log, never shown to the player. */
+  detail?: ExtractDetail;
+}
+
+export interface ExtractDetail {
+  /** The model gave a remember call at all (a forced call should always be there), and the provider's stop reason. */
+  called: boolean;
+  stop?: string;
+  /** The entries it proposed, as it wrote them. */
+  proposals: unknown[];
+  /** Places saved, and what the engine refused with its reason. */
+  saved: string[];
+  refused: Array<{ label: string; reason: string }>;
 }
 
 /**
@@ -82,10 +95,27 @@ export async function extractMemory(o: ExtractOptions): Promise<ExtractResult> {
       maxTokens: o.maxTokens ?? 1200,
     });
     const call = reply.message.toolCalls.find((c) => c.name === REMEMBER_TOOL.name);
-    const entries = Array.isArray(call?.input?.entries) ? call!.input.entries : [];
-    if (!entries.length) return { ran: true, usage: reply.usage };
+    const raw = call?.input?.entries;
+    const entries = Array.isArray(raw) ? raw : [];
+    const detail: ExtractDetail = { called: !!call, stop: reply.stop, proposals: entries, saved: [], refused: [] };
+    // A list sent as text (some models do that for nested schemas) is read, not dropped.
+    if (!entries.length && typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          detail.proposals = parsed;
+          call!.input = { ...call!.input, entries: parsed };
+        }
+      } catch {
+        // Left as no proposals: the detail says the call was made and gave none.
+      }
+    }
+    if (!detail.proposals.length) return { ran: true, usage: reply.usage, detail };
+    const before = { saved: o.backend.changes.saved.length, refused: o.backend.changes.refused.length };
     runRemember(call!.input, o.backend);
-    return { ran: true, usage: reply.usage };
+    detail.saved = o.backend.changes.saved.slice(before.saved).map((s) => s.label);
+    detail.refused = o.backend.changes.refused.slice(before.refused).map((r) => ({ label: r.label, reason: r.reason }));
+    return { ran: true, usage: reply.usage, detail };
   } catch (err) {
     return { ran: true, usage: NO_USAGE, error: err instanceof Error ? err.message : String(err) };
   }

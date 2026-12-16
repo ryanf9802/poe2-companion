@@ -73,10 +73,17 @@ export function statesOwnFact(clause: string): boolean {
 
 /** Does the quote, in its clause, state such a fact? */
 export function quoteStatesFact(quote: string, playerMessages: string[]): boolean {
+  // A quote that spans several clauses ("I'm on hardcore SSF, how do I deal with ...?") says what its clauses say: one of them stating a fact is enough,
+  // and a question or a hypothetical in another clause doesn't cancel it. Each clause is still judged on its own, so a message of only questions and
+  // hypotheticals never passes.
+  const q = normalizeForQuote(quote);
+  const parts = q.split(/(?<=[.!?;,])\s*/).map((p) => p.trim()).filter((p) => p.length >= 3);
   return playerMessages.some((m) => {
-    const clauses = clausesAround(quote, m);
-    // A quote that runs over a line break has no clause of its own: the message as a whole is judged.
-    return (clauses.length ? clauses : normalizeForQuote(m).includes(normalizeForQuote(quote)) ? [m] : []).some(statesOwnFact);
+    if (!normalizeForQuote(m).includes(q)) return false;
+    return (parts.length ? parts : [q]).some((part) => {
+      const clauses = clausesAround(part, m);
+      return (clauses.length ? clauses : [part]).some(statesOwnFact);
+    });
   });
 }
 

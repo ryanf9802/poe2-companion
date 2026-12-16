@@ -19,6 +19,7 @@ import {
   entryId,
   entryLabel,
   forgetEntry,
+  clausesAround,
   normalizeForQuote,
   quoteIsReal,
   remember,
@@ -70,6 +71,21 @@ export interface MemoryBackend {
 
 /** "[item1: Doom Crown]" is "[item1]": an item's name never decides whether words are a claim, and a quote may leave the name out. */
 export const normalizeTokens = (text: string): string => text.replace(/\[(item\d+)\s*:[^\]]*\]/gi, "[$1]");
+
+/**
+ * A quote that is part of one clause of a player message stands for the whole clause: models quote "SSF" or "I play a Monk" and the clause it
+ * stands in ("I'm on hardcore SSF") is what says it. A quote of several clauses, or one that isn't in any message, is left as it is.
+ */
+export function widenQuote(quote: string, playerMessages: string[]): string {
+  const q = normalizeForQuote(quote);
+  if (!q || /[.!?;,]/.test(q.replace(/[.!?;,]+$/, ""))) return quote;
+  for (const m of playerMessages) {
+    if (!normalizeForQuote(m).includes(q)) continue;
+    const clause = clausesAround(quote, m)[0]?.replace(/[.!?;,]+$/, "").trim();
+    if (clause && clause.length > q.length && clause.length <= 240) return clause;
+  }
+  return quote;
+}
 
 const sectionEnum = ["preferences", "build", "equipment", "skills", "passives", "goals"];
 const keyEnum = [...new Set<string>([...PREFERENCE_KEYS, ...BUILD_KEYS, ...PASSIVE_KEYS, ...GOAL_KEYS])];
@@ -153,10 +169,11 @@ export function runRemember(input: Record<string, unknown>, b: MemoryBackend): s
   if (!entries.length) throw new Error('"entries" is required: a list of what to save.');
   if (entries.length > 40) throw new Error("Too many entries in one call (at most 40).");
   const attached = b.items();
+  const messages = b.playerMessages.map(normalizeTokens);
   const proposals: Proposal[] = [];
   const early: RefusedEntry[] = [];
   entries.forEach((e, index) => {
-    const quote = normalizeTokens(text(e.quote));
+    const quote = widenQuote(normalizeTokens(text(e.quote)), messages);
     const section = text(e.section);
     const label = entryLabel({ section: section as Section, key: text(e.key) || text(e.slot), name: text(e.name) });
     const refuse = (reason: string) => early.push({ index, label, reason });
@@ -201,7 +218,7 @@ export function runForget(input: Record<string, unknown>, b: MemoryBackend): str
   const section = text(input.section) as Section;
   const allowed: string[] = scope === "companion" ? ["preferences"] : CHARACTER_SECTIONS;
   if (!allowed.includes(section)) throw new Error(`${scope} memory has the sections: ${allowed.join(", ")}.`);
-  const quote = normalizeTokens(text(input.quote));
+  const quote = widenQuote(normalizeTokens(text(input.quote)), b.playerMessages.map(normalizeTokens));
   if (!quoteIsReal(quote, b.playerMessages.map(normalizeTokens)) || !FORGET_WORDS.test(normalizeForQuote(quote))) {
     return "Nothing was forgotten. Forgetting needs the player's own words asking for it (or saying they no longer have it), quoted exactly.";
   }

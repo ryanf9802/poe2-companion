@@ -13,6 +13,7 @@ import {
   rememberedBaseline,
   runMemoryTool,
   undoChanges,
+  widenQuote,
   type MemoryBackend,
 } from "./memoryTools";
 
@@ -225,3 +226,20 @@ void BOW;
 void RARE_VEST;
 void analyzeText;
 void GameDataIndex;
+
+describe("widening a quote to its clause", () => {
+  it("makes a short quote the clause it stands in, and leaves several clauses alone", () => {
+    expect(widenQuote("SSF", ["I'm on hardcore SSF, how do I deal with packs?"])).toBe("i'm on hardcore ssf");
+    expect(widenQuote("I'm on hardcore SSF, how", ["I'm on hardcore SSF, how do I deal with packs?"])).toBe("I'm on hardcore SSF, how");
+    expect(widenQuote("not there", ["I play Monk"])).toBe("not there");
+  });
+
+  it("lets a model's short or whole-message quote save", () => {
+    const m = "I'm on hardcore SSF, how do I deal with rare packs that explode?";
+    for (const quote of ["SSF", "hardcore", "I'm on hardcore SSF", m]) {
+      const { b, file } = backend({ messages: [m] });
+      call(b, "remember", { entries: [{ section: "preferences", key: "hardcore", value: "yes", quote }] });
+      expect(Object.keys(file().companion), quote).toEqual(["preferences:hardcore"]);
+    }
+  });
+});

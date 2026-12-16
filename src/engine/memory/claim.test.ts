@@ -136,3 +136,27 @@ describe("statesOwnFact", () => {
   it.each(accepted)("accepts %s", (c) => expect(statesOwnFact(c)).toBe(true));
   it.each(refused)("refuses %s", (c) => expect(statesOwnFact(c)).toBe(false));
 });
+
+describe("a quote of a whole message", () => {
+  const save = (message: string, quote: string, key: "archetype" | "playstyle" = "archetype") =>
+    remember(emptyMemory(), [{ section: "build", key, value: "x", source: "told", quote }], ctx({ playerMessages: [message] })).saved.length;
+  it("saves when one of its clauses states a fact, and the question after it doesn't cancel that", () => {
+    const m = "I play a Monk with a quarterstaff, how do I scale freeze buildup?";
+    expect(save(m, m)).toBe(1);
+    expect(save(m, "I play a Monk with a quarterstaff")).toBe(1);
+    const h = "I'm on hardcore SSF, how do I deal with rare packs that explode?";
+    expect(save(h, h)).toBe(1);
+  });
+  it("still saves nothing from hypotheticals, questions and other people, whole or in part", () => {
+    for (const m of [
+      "if I were a monk, which ascendancy would be best?",
+      "is bleed Duelist good right now?",
+      "my friend plays a Monk with a quarterstaff, how does he scale freeze buildup?",
+      "I'm thinking about trying Monk next league, is it strong?",
+      "what is the best support gem for a bow skill?",
+    ]) {
+      expect(save(m, m), m).toBe(0);
+      expect(save(m, m.split(",")[0]!), m).toBe(0);
+    }
+  });
+});
