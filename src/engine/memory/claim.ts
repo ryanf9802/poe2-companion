@@ -5,6 +5,8 @@ const QUESTION_START =
   /^(?:and |but |so |also |ok |okay |hey |btw )*(?:is|are|am|was|were|do|does|did|can|could|should|would|will|shall|may|might|what|what's|whats|which|how|why|where|who|whose|when|whether|any|anyone|find|show|tell|compare|rate|check|suggest|recommend|help|give|look|search|price|upgrade|improve|replace|craft|buy|sell)\b/;
 const NOT_A_CLAIM =
   /\?|n't\b|\b(?:not|no longer|never|cannot|stopped|sold|sell|selling|dropped|dropping|trashed|vendored|gave away|got rid|replaced|unequipped|took off|removed|anymore|any more|used to|was|were|if|whether|maybe|might|would|could|should|better|worse|worth|than|upgrade|price|do you think|tell me|let me know|wondering|curious)\b|n't\b/;
+/** Another person's setup ("my friend's monk uses ...", "he plays ..."): never the player's own. */
+const SOMEONE_ELSE = /\bmy (?:friends?|brother|sister|mate|buddy|cousin|guildmate|partner|wife|husband|son|dad|mum|mom)\b|\b(?:friend|brother|sister|mate|buddy)'s\b|\b(?:he|she|they) (?:plays?|uses?|runs?|wears?|has|have)\b/;
 const CLAIM = [
   /\b(?:i am|i'm|im|i)\s+(?:currently |now |still |just |also |always )*(?:wearing|using|running|wielding|equipped|equipping|slotted|socketed)\b/,
   /\bi\s+(?:currently |now |still |just |also |always )*(?:wear|use|run|wield|equip|play|main|slot|socket)\b/,
@@ -18,7 +20,7 @@ const CLAIM = [
 /** Does one clause read as the player stating (or asking to remember) their own setup? Pure; refuses when unsure. */
 export function claimsOwnSetup(clause: string): boolean {
   const c = normalizeForQuote(clause);
-  if (!c || QUESTION_START.test(c) || NOT_A_CLAIM.test(c)) return false;
+  if (!c || QUESTION_START.test(c) || NOT_A_CLAIM.test(c) || SOMEONE_ELSE.test(c)) return false;
   return CLAIM.some((re) => re.test(c));
 }
 
@@ -54,7 +56,7 @@ const NOT_A_FACT =
   /\?|\b(?:if i|if i were|what if|suppose|imagine|pretend|would i|could i|should i|can i|do i|am i|is it worth|thinking (?:of|about)|considering|wondering|curious|want to try|might|maybe|my (?:friend|friends|brother|sister|mate|buddy|cousin|guildmate|partner|wife|husband|son|dad)|(?:he|she|they|people|everyone|streamers?|guides?|the wiki|wiki|someone|somebody|others|most players) (?:plays?|uses?|runs?|says?|said|recommends?|is|are|has|have)|used to|not|never|no longer|stopped|n't)\b|n't\b/;
 /** First-person statements, or the noun phrases a player uses to describe a build. */
 const FIRST_PERSON =
-  /\b(?:i(?:'m| am| was going to)|i(?:'ve| have)|i (?:also |currently |now |still |just |always |mostly )*(?:play|use|run|took|take|prefer|main|chose|picked|went|like|want|need|wear|wield|equip|socket|slot|allocate|allocated|socketed|swapped|switched|put|am|have|got|speak)|my (?:build|main|class|ascendancy|character|char|setup|gear|skill|skills|weapon|weapons|tree|league|budget|goal|goals|playstyle|defen[cs]es?|offhand|helmet|boots|gloves|amulet|rings?|belt|body armou?r)\b|on (?:hardcore|hc|ssf|solo|softcore|standard)|on weapon set|weapon set (?:1|2|one|two)\b)/;
+  /\b(?:i(?:'m| am| was going to)|im\b|i(?:'ve| have)|i (?:also |currently |now |still |just |always |mostly )*(?:play|use|run|took|take|prefer|main|chose|picked|went|like|want|need|wear|wield|equip|socket|slot|allocate|allocated|socketed|swapped|switched|put|am|have|got|speak)|my (?:build|main|class|ascendancy|character|char|setup|gear|skill|skills|weapon|weapons|tree|league|budget|goal|goals|playstyle|defen[cs]es?|offhand|helmet|boots|gloves|amulet|rings?|belt|body armou?r)\b|on (?:hardcore|hc|ssf|solo|softcore|standard)|on weapon set|weapon set (?:1|2|one|two)\b)/;
 const BUILD_WORDS =
   /\b(?:warrior|mercenary|ranger|huntress|witch|sorceress|monk|druid|duelist|titan|warbringer|smith of kitava|witchhunter|gemling legionnaire|tactician|deadeye|pathfinder|amazon|ritualist|infernalist|blood mage|lich|stormweaver|chronomancer|disciple of varunastra|invoker|acolyte of chayula|shaman|oracle|armou?r\/evasion|weapon set|bleed|ignite|poison)\b/;
 

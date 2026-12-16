@@ -2,13 +2,12 @@
 // separate call does, on the provider's cheapest model, in parallel with the answer. It sees only the player's messages, the schema and what
 // memory already holds. It can only propose: the engine checks every proposal against the player's own words, as for any save.
 import { cheapestModel } from "./models";
-import { EQUIPMENT_PLACES, FACT_PLACES, placeEnumDescription } from "./memoryPlaces";
 import { normalizeTokens, readLists, REMEMBER_TOOL, runRemember, type MemoryBackend } from "./memoryTools";
-import { NO_USAGE, type Provider, type ToolDef, type Usage } from "./types";
+import { NO_USAGE, type Provider, type Usage } from "./types";
 
 /** First-person statements about a setup, in many wordings. Generous: a wrong hit costs one small call, a miss costs a fact. */
 const STATEMENT = [
-  /\bi(?:'m| am| was)\b/,
+  /\bi(?:'m| am| was)\b|\bim\b/,
   /\bi(?:'ve| have| had)\b/,
   /\bi (?:also |currently |now |still |just |always |mostly |only |usually |really )*(?:play|use|run|took|take|prefer|main|chose|choose|picked|pick|went|go|like|want|need|wear|wield|equip|socket|slot|allocate|allocated|socketed|swapped|switched|put|got|speak|stack|build|rely)\b/,
   /\bmy (?:build|main|class|ascendancy|character|char|setup|gear|skills?|weapons?|tree|league|budget|goals?|playstyle|defen[cs]es?|offhand|helmet|boots|gloves|amulet|rings?|belt|body armou?r)\b/,
@@ -33,7 +32,7 @@ export function setupStatement(message: string): boolean {
   return CLASS_NAMES.test(text) && !text.includes("?");
 }
 
-// ---- the prompt and the tool, in variants (the probe compares them: `npm run eval:app -- --extract --variant a,b,c,d`) ----
+// ---- the prompt (compared with others in the live probe: `npm run eval:app -- --extract`; this one scored best and cost least) ----
 
 const BASE = `You read one message of a Path of Exile 2 player and file what it says about THEM by calling the remember tool. You write no text, only the call.
 
@@ -49,8 +48,6 @@ Rules for what you send:
 - A skill is saved once per weapon set (weapon_set 1 or 2), with the supports the player names for it, as written ("magnified area 2"). A weapon the player describes without showing it goes in build.playstyle. Worn equipment needs an attached item (its ref).
 - Something already in memory needs no new entry; a changed value replaces it.`;
 
-const LISTS_TAIL = `\n\nFill the lists facts, skills and equipment as the message needs.`;
-const ALL_THREE_TAIL = `\n\nAlways send all three lists: facts, skills and equipment. A list with nothing for it is an empty list.`;
 const FLAT_TAIL = `\n\nSend one list, facts. Each fact has a place, a value and a quote. A skill is a fact with place "skill": value is the skill's name, with supports and weapon_set when the player gives them. A worn item is a fact with place equipment.<slot>, value the item's name and item its ref.`;
 const EXAMPLES = `
 
@@ -64,55 +61,8 @@ facts: [{"place":"skill","value":"Sandblast","supports":["Magnified Area 2","Pro
 <player_message>if I were a monk, which ascendancy would be best?</player_message>
 facts: []`;
 
-/** The system prompt of the extraction call (the first variant's). */
-export const EXTRACT_SYSTEM = BASE + LISTS_TAIL;
-
-/** The flat variants' tool: one list of facts, a skill and a worn item among them, place required. */
-const FLAT_TOOL: ToolDef = {
-  name: REMEMBER_TOOL.name,
-  description: "Save what the player said about themselves: one list of facts, each with a place, a value and the player's words. Send an empty list when there is nothing to save.",
-  parameters: {
-    type: "object",
-    properties: {
-      facts: {
-        type: "array",
-        description: "One entry per fact. A sentence that says two things (hardcore and SSF) is two entries.",
-        items: {
-          type: "object",
-          properties: {
-            place: { type: "string", enum: [...FACT_PLACES.map((p) => p.place), "skill", ...EQUIPMENT_PLACES.map((p) => p.place)], description: `Where it goes: ${placeEnumDescription(FACT_PLACES)}; skill (a skill the player uses, value = its name); ${placeEnumDescription(EQUIPMENT_PLACES)}.` },
-            value: { type: "string", description: "What to remember there, short: \"bleed Duelist\", \"Spark\", \"Resolute Technique\", \"short\"; for a skill its name; for equipment the item's name." },
-            quote: { type: "string", description: "The whole clause of the player's message that says it, copied exactly." },
-            supports: { type: "array", items: { type: "string" }, description: "For a skill: the supports named, as written." },
-            weapon_set: { type: "integer", enum: [1, 2], description: "For a skill: only when the player says which weapon set." },
-            item: { type: "string", description: "For equipment: the ref of the attached item, like item2." },
-          },
-          required: ["place", "value", "quote"],
-        },
-      },
-    },
-    required: ["facts"],
-  },
-};
-
-/** The same three lists, all of them required at the top level. */
-const ALL_REQUIRED_TOOL: ToolDef = { ...REMEMBER_TOOL, parameters: { ...REMEMBER_TOOL.parameters, required: ["facts", "skills", "equipment"] } };
-
-export interface ExtractVariant {
-  id: string;
-  about: string;
-  tool: ToolDef;
-  system: string;
-}
-
-/** The ways the call can be made. The app uses `EXTRACT_DEFAULT`; the probe runs them side by side. */
-export const EXTRACT_VARIANTS: Record<string, ExtractVariant> = {
-  a: { id: "a", about: "three lists (facts, skills, equipment), none required", tool: REMEMBER_TOOL, system: BASE + LISTS_TAIL },
-  b: { id: "b", about: "three lists, all required at the top level, told to send empty lists", tool: ALL_REQUIRED_TOOL, system: BASE + ALL_THREE_TAIL },
-  c: { id: "c", about: "one required flat list of facts (place includes skill and equipment.*)", tool: FLAT_TOOL, system: BASE + FLAT_TAIL },
-  d: { id: "d", about: "as c, with three worked examples in the prompt", tool: FLAT_TOOL, system: BASE + FLAT_TAIL + EXAMPLES },
-};
-export const EXTRACT_DEFAULT = "a";
+/** The system prompt of the extraction call. */
+export const EXTRACT_SYSTEM = BASE + FLAT_TAIL + EXAMPLES;
 
 export interface ExtractOptions {
   provider: Provider;
@@ -124,8 +74,6 @@ export interface ExtractOptions {
   /** What memory holds now (the prompt's memory block), so a repeated fact isn't saved again. */
   known?: string;
   maxTokens?: number;
-  /** A key of EXTRACT_VARIANTS. */
-  variant?: string;
   /** Make the call even when the detector sees no statement (the probe does). */
   force?: boolean;
 }
@@ -174,16 +122,15 @@ export function extractionText(o: Pick<ExtractOptions, "question" | "previous" |
 export async function extractMemory(o: ExtractOptions): Promise<ExtractResult> {
   if (!o.force && !setupStatement(o.question)) return { ran: false, usage: NO_USAGE };
   try {
-    const variant = EXTRACT_VARIANTS[o.variant ?? EXTRACT_DEFAULT] ?? EXTRACT_VARIANTS[EXTRACT_DEFAULT]!;
     const reply = await o.provider.chat({
-      system: variant.system,
+      system: EXTRACT_SYSTEM,
       messages: [{ role: "user", text: extractionText({ question: o.question, previous: o.previous, known: o.known, items: o.backend.items() }) }],
-      tools: [variant.tool],
+      tools: [REMEMBER_TOOL],
       allowTools: true,
-      forceTool: variant.tool.name,
+      forceTool: REMEMBER_TOOL.name,
       maxTokens: o.maxTokens ?? 1200,
     });
-    const call = reply.message.toolCalls.find((c) => c.name === variant.tool.name);
+    const call = reply.message.toolCalls.find((c) => c.name === REMEMBER_TOOL.name);
     const lists = call ? readLists(call.input) : { facts: [], skills: [], equipment: [] };
     const proposals = [...lists.facts, ...lists.skills, ...lists.equipment];
     const detail: ExtractDetail = { called: !!call, stop: reply.stop, ...(call ? { raw: call.input } : { text: reply.message.text }), proposals, saved: [], refused: [] };

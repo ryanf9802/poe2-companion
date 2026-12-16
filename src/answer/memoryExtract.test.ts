@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { emptyMemory, entriesOf } from "../engine/memory";
 import { CHAR, NOW, RARE_HELM } from "../engine/memory/testing";
 import { EXTRACT_SYSTEM, extractMemory, setupStatement } from "./memoryExtract";
-import { newChanges, describeChanges, type MemoryBackend } from "./memoryTools";
+import { newChanges, describeChanges, REMEMBER_TOOL, runRemember, type MemoryBackend } from "./memoryTools";
 import { nameRefs } from "./refNames";
 import { ScriptedProvider } from "./providers/scripted";
+
+const runMemory = (b: MemoryBackend, input: Record<string, unknown>): string => runRemember(input, b);
 
 describe("setupStatement", () => {
   const yes = [
@@ -121,25 +123,21 @@ describe("what an extraction reports", () => {
   });
 });
 
-describe("the variants and the probe", () => {
+describe("the call, the reader and the probe", () => {
   const flat = (facts: unknown[]) => [{ toolCalls: [{ name: "remember", input: { facts } }] }];
-  it("offers four variants that share the reader: three lists, all required, a flat list, a flat list with examples", async () => {
-    const { EXTRACT_VARIANTS } = await import("./memoryExtract");
-    expect(Object.keys(EXTRACT_VARIANTS)).toEqual(["a", "b", "c", "d"]);
-    expect(EXTRACT_VARIANTS.a!.tool.parameters.required).toBeUndefined();
-    expect(EXTRACT_VARIANTS.b!.tool.parameters.required).toEqual(["facts", "skills", "equipment"]);
-    expect(EXTRACT_VARIANTS.c!.tool.parameters.required).toEqual(["facts"]);
-    expect(EXTRACT_VARIANTS.d!.system).toContain("Examples:");
-    expect(EXTRACT_VARIANTS.c!.system).not.toContain("Examples:");
-    const place = (EXTRACT_VARIANTS.c!.tool.parameters.properties.facts as { items: { properties: { place: { enum: string[] } }; required: string[] } }).items;
-    expect(place.required).toEqual(["place", "value", "quote"]);
-    expect(place.properties.place.enum).toEqual(expect.arrayContaining(["skill", "equipment.helmet", "build.archetype"]));
+  it("uses one flat list of facts with place, value and quote required, and a prompt with examples", () => {
+    expect(REMEMBER_TOOL.parameters.required).toEqual(["facts"]);
+    const items = (REMEMBER_TOOL.parameters.properties.facts as { items: { properties: { place: { enum: string[] } }; required: string[] } }).items;
+    expect(items.required).toEqual(["place", "value", "quote"]);
+    expect(items.properties.place.enum).toEqual(expect.arrayContaining(["skill", "equipment.helmet", "build.archetype", "goals.upgrade.helmet"]));
+    expect(EXTRACT_SYSTEM).toContain("Examples:");
+    expect(EXTRACT_SYSTEM).toContain('place "skill"');
   });
 
-  it("the flat variant's skill and equipment facts, and lists sent as one object or as text, are read", async () => {
+  it("reads a skill or equipment placed among the facts, and lists sent as one object or as text", async () => {
     const m = "on Sandblast I have magnified area 2 and prolonged duration 2";
     const t = backend([m]);
-    const r = await extractMemory({ variant: "c", provider: new ScriptedProvider(flat([{ place: "skill", value: "Sandblast", supports: ["Magnified Area 2"], quote: m }])), backend: t.b, question: m, previous: [] });
+    const r = await extractMemory({ provider: new ScriptedProvider(flat([{ place: "skill", value: "Sandblast", supports: ["Magnified Area 2"], quote: m }])), backend: t.b, question: m, previous: [] });
     expect(r.detail?.saved).toEqual(["Sandblast"]);
     const one = backend(["I play Monk"]);
     await extractMemory({ provider: new ScriptedProvider([{ toolCalls: [{ name: "remember", input: { facts: { place: "build.archetype", value: "Monk", quote: "I play Monk" } } }] }]), backend: one.b, question: "I play Monk", previous: [] });
@@ -154,23 +152,37 @@ describe("the variants and the probe", () => {
     expect(empty.detail).toMatchObject({ called: true, raw: { weird: true }, proposals: [] });
   });
 
-  it("the probe prints raw input, proposals, saved and refused for each message, and a score per variant", async () => {
+  it("the probe prints raw input, proposals, saved and refused, counts what the code path saves as a pass, and scores", async () => {
     const { runExtractProbe, PROBE_CASES } = await import("../evals/extractProbe");
     const { resolveModel } = await import("./models");
     const lines: string[] = [];
-    const cases = PROBE_CASES.filter((c) => ["monk", "no-hypothetical", "gear-helmet"].includes(c.id));
+    const cases = PROBE_CASES.filter((c) => ["monk", "no-hypothetical", "gear-helmet", "friend-and-me"].includes(c.id));
+    let calls = 0;
     const provider = new ScriptedProvider((req) => {
+      calls++;
       const text = (req.messages[0] as { text: string }).text;
       if (text.includes("I play a Monk")) return { toolCalls: [{ name: "remember", input: { facts: [{ place: "build.archetype", value: "Monk", quote: "I play a Monk with a quarterstaff" }] } }], usage: { input: 300, output: 40 } };
-      return { toolCalls: [{ name: "remember", input: {} }], usage: { input: 300, output: 5 } };
+      if (text.includes("Tempest Flurry")) return { toolCalls: [{ name: "remember", input: { facts: [{ place: "skill", value: "Ice Strike", quote: "my friend's monk uses Ice Strike" }, { place: "skill", value: "Tempest Flurry", quote: "I use Tempest Flurry" }] } }], usage: { input: 300, output: 40 } };
+      return { toolCalls: [{ name: "remember", input: { facts: [] } }], usage: { input: 300, output: 5 } };
     });
-    const scores = await runExtractProbe({ provider, model: resolveModel("claude-haiku-5-5"), variants: ["a", "c"], runs: 1, cases, print: (l) => lines.push(l) });
+    const score = await runExtractProbe({ provider, model: resolveModel("claude-haiku-5-5"), runs: 1, cases, print: (l) => lines.push(l) });
     const out = lines.join("\n");
-    expect(out).toContain("[a] monk: PASS");
+    expect(out).toContain("PASS: saved by the app's own code");
     expect(out).toContain("raw tool input: {\"facts\":[{\"place\":\"build.archetype\"");
-    expect(out).toContain("[a] gear-helmet: FAIL");
-    expect(out).toContain("[c] no-hypothetical: PASS");
-    expect(out).toMatch(/variant a: 2\/3 passed/);
-    expect(scores.map((s) => s.pass)).toEqual([2, 2]);
+    expect(out).toMatch(/no-hypothetical[\s\S]*PASS: nothing saved/);
+    // Someone else's skill, refused by the engine, doesn't leak; the player's own is saved.
+    expect(out).toMatch(/friend-and-me[\s\S]*PASS/);
+    expect(score).toMatchObject({ pass: 4, total: 4 });
+    expect(calls).toBe(3);
+  });
+});
+
+describe("item tokens in a quote", () => {
+  it("are ignored: another item between the quote's token and its words doesn't refuse it", () => {
+    const m = "[item1: Doom Crown] [item2: Boots] this is my gear";
+    const t = backend([m], []);
+    const withItems = { b: { ...t.b, items: () => [{ ref: "item1", text: RARE_HELM }] } };
+    runMemory(withItems.b, { equipment: [{ place: "equipment.helmet", item: "item1", quote: "[item1: Doom Crown] this is my gear" }] });
+    expect(Object.keys(entriesOf(t.file(), { scope: "character", name: "Bob" }))).toEqual(["equipment:helmet"]);
   });
 });

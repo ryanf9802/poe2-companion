@@ -5,7 +5,6 @@ import { loadGameTables, loadWikiSearch } from "../answer/knowledge";
 import { makeToolRunner } from "../answer/tools";
 import { loadPatchNotes } from "../answer/patchNotes";
 import { JUDGE_MODEL_ID, PROVIDER_NAMES, DEFAULT_MODEL_ID, cheapestModel, resolveModel } from "../answer/models";
-import { EXTRACT_VARIANTS } from "../answer/memoryExtract";
 import { runExtractProbe } from "./extractProbe";
 import type { ModelInfo, Provider, ProviderId } from "../answer/types";
 import { createLookups } from "../answer/knowledge";
@@ -56,8 +55,7 @@ const HELP = `npm run eval -- [options]
   --out dir           Where to write the report (default evals/reports/<time>)
   --extract           Instead of the cases: run only the memory extraction call, on the cheapest model of the first model's provider, over about 20
                       messages (what the player says about themselves, gear, and what must save nothing), and print what the model sent and what
-                      became of it. No answers are made. Costs a few cents. With --runs n for repeats and --variant a,b,c,d to compare schemas and prompts
-  --variant a,b,c,d   With --extract: the variants to compare (default: all). a three lists; b the same, all required; c one flat required list; d as c with examples
+                      became of it. No answers are made. Costs a few cents. With --runs n for repeats
 `;
 
 interface Args {
@@ -80,13 +78,12 @@ interface Args {
   out?: string;
   help: boolean;
   extract: boolean;
-  variant: string[];
 }
 
 class UsageError extends Error {}
 
 const BOOLEAN = new Set(["judge", "fake", "dry-run", "list", "ignore-version", "allow-unknown-cost", "help", "extract"]);
-const KNOWN = new Set([...BOOLEAN, "models", "cases", "runs", "web", "max-cost", "parallel", "judge-model", "tools", "recording", "base-url", "out", "variant"]);
+const KNOWN = new Set([...BOOLEAN, "models", "cases", "runs", "web", "max-cost", "parallel", "judge-model", "tools", "recording", "base-url", "out"]);
 
 export function parseArgs(argv: string[]): Args {
   const raw = new Map<string, string | true>();
@@ -147,7 +144,6 @@ export function parseArgs(argv: string[]): Args {
     out: text("out"),
     help: raw.has("help"),
     extract: raw.has("extract"),
-    variant: list("variant"),
   };
 }
 
@@ -186,15 +182,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       return 0;
     }
     if (args.extract) {
-      const variants = args.variant.length ? args.variant : Object.keys(EXTRACT_VARIANTS);
-      const unknown = variants.filter((v) => !EXTRACT_VARIANTS[v]);
-      if (unknown.length) throw new UsageError(`Unknown variant ${unknown.join(", ")}. Variants: ${Object.keys(EXTRACT_VARIANTS).join(", ")}.`);
       if (args.fake) throw new UsageError("--extract needs a real model: there is no fake mode for it.");
       const model = cheapestModel(resolveModel(args.models[0]).provider);
       const key = await io.keyFor(model.provider);
       if (!key) throw new UsageError(`No ${PROVIDER_NAMES[model.provider]} key. ${io.keyHelp(model.provider)}`);
       const tables = await loadTables(io.root, false, print);
-      await runExtractProbe({ provider: createProvider(model, { apiKey: key, baseUrl: args.baseUrl }), model, variants, runs: args.runs, tables, print });
+      await runExtractProbe({ provider: createProvider(model, { apiKey: key, baseUrl: args.baseUrl }), model, runs: args.runs, tables, print });
       return 0;
     }
     const all = await loadCases(path.join(io.root, "evals", "cases"));

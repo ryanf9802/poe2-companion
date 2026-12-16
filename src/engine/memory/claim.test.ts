@@ -160,3 +160,15 @@ describe("a quote of a whole message", () => {
     }
   });
 });
+
+describe("other people, and typing in a hurry", () => {
+  it("someone else's setup is never the player's own", () => {
+    for (const c of ["my friend's monk uses Ice Strike", "my brother wears this helmet", "he plays a Monk", "my friend uses Sword Slash"]) {
+      expect(claimsOwnSetup(c), c).toBe(false);
+      expect(statesOwnFact(c), c).toBe(false);
+    }
+  });
+  it("reads im and 'I am play' as the player", () => {
+    for (const c of ["im a bleeed duelst", "I am play Monk", "i use sowrd slash wiht fortfy"]) expect(statesOwnFact(c) || claimsOwnSetup(c), c).toBe(true);
+  });
+});

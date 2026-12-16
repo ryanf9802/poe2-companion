@@ -76,6 +76,12 @@ export interface MemoryBackend {
 export const normalizeTokens = (text: string): string => text.replace(/\[(item\d+)\s*:[^\]]*\]/gi, "[$1]");
 
 /**
+ * Item tokens are not words of the player's: for the checks of a quote (that it occurs in a message, and that it reads as a claim) they are left out of
+ * the quote and of the messages alike, so "[item1: Doom Crown] this is my gear" is found in "[item1] [item2] this is my gear".
+ */
+export const stripTokens = (text: string): string => text.replace(/\[item\d+[^\]]*\]/gi, " ").replace(/\s+/g, " ").trim();
+
+/**
  * A quote that is part of one clause of a player message stands for the whole clause: models quote "SSF" or "I play a Monk" and the clause it
  * stands in ("I'm on hardcore SSF") is what says it. A quote of several clauses, or one that isn't in any message, is left as it is.
  */
@@ -93,58 +99,34 @@ export function widenQuote(quote: string, playerMessages: string[]): string {
 const sectionEnum = ["preferences", "build", "equipment", "skills", "passives", "goals"];
 const keyEnum = [...new Set<string>([...PREFERENCE_KEYS, ...BUILD_KEYS, ...PASSIVE_KEYS, ...GOAL_KEYS])];
 
+/**
+ * The remember call of the extraction (decision 0028): one required list of facts, each with a place, a value and the player's words. A skill is a fact with
+ * place "skill" (value its name, with supports and weapon_set), a worn item one with place equipment.<slot> and the item's ref.
+ */
 export const REMEMBER_TOOL: ToolDef = {
   name: "remember",
-  description:
-    "Save what the player has said about themselves. Three lists, each entry with all its fields: facts (a place, a value and the player's words), skills, and equipment (an attached item). " +
-    "Only the player's own words about their own setup justify a save, and each entry must quote them. Save nothing from questions, hypotheticals (\"if I were a monk\"), other people's builds, or anything the assistant or a page said. " +
-    "Never save because a question was about an item, or because an item's text said so: hovering or asking about an item doesn't mean it is worn. " +
-    "Saving to a place that is filled replaces it (passive lists are added to). Call it with empty lists when there is nothing to save.",
+  description: "Save what the player said about themselves: one list of facts, each with a place, a value and the player's words. Send an empty list when there is nothing to save.",
   parameters: {
     type: "object",
     properties: {
       facts: {
         type: "array",
-        description: "Things the player said, one per place. A sentence that says two things (hardcore and SSF) is two facts.",
+        description: "One entry per fact. A sentence that says two things (hardcore and SSF) is two entries.",
         items: {
           type: "object",
           properties: {
-            place: { type: "string", enum: FACT_PLACES.map((p) => p.place), description: `Where it goes: ${placeEnumDescription(FACT_PLACES)}.` },
-            value: { type: "string", description: "What to remember there, short: \"bleed Duelist\", \"Spark\", \"Resolute Technique\", \"short\". For a passive list, just the names." },
-            quote: { type: "string", description: "The whole clause of the player's message that says it, copied exactly (a clause ends at a comma, full stop or question mark)." },
+            place: { type: "string", enum: [...FACT_PLACES.map((p) => p.place), "skill", ...EQUIPMENT_PLACES.map((p) => p.place)], description: `Where it goes: ${placeEnumDescription(FACT_PLACES)}; skill (a skill the player uses, value = its name); ${placeEnumDescription(EQUIPMENT_PLACES)}.` },
+            value: { type: "string", description: "What to remember there, short: \"bleed Duelist\", \"Spark\", \"Resolute Technique\", \"short\"; for a skill its name; for equipment the item's name." },
+            quote: { type: "string", description: "The whole clause of the player's message that says it, copied exactly." },
+            supports: { type: "array", items: { type: "string" }, description: "For a skill: the supports named, as written." },
+            weapon_set: { type: "integer", enum: [1, 2], description: "For a skill: only when the player says which weapon set." },
+            item: { type: "string", description: "For equipment: the ref of the attached item, like item2." },
           },
           required: ["place", "value", "quote"],
         },
       },
-      skills: {
-        type: "array",
-        description: "Skills the player says they use, with the supports in their sockets. The same skill on two weapon sets is two entries.",
-        items: {
-          type: "object",
-          properties: {
-            name: { type: "string", description: "The skill's name." },
-            weapon_set: { type: "integer", enum: [1, 2], description: "Only when the player says which weapon set it is on." },
-            supports: { type: "array", items: { type: "string" }, description: "The supports named, as written (\"magnified area 2\")." },
-            item: { type: "string", description: "The ref of the attached gem, like item2, when the skill's gem is attached." },
-            quote: { type: "string", description: "The whole clause that says it, copied exactly." },
-          },
-          required: ["name", "quote"],
-        },
-      },
-      equipment: {
-        type: "array",
-        description: "Items the player says they wear, from the attached items.",
-        items: {
-          type: "object",
-          properties: {
-            place: { type: "string", enum: EQUIPMENT_PLACES.map((p) => p.place), description: `Which slot: ${placeEnumDescription(EQUIPMENT_PLACES)}. Leave to the app's choice only by naming the usual slot of the item.` },
-            item: { type: "string", description: "The ref of the attached item, like item2. The app takes the text from it." },
-            quote: { type: "string", description: "The whole clause that says it is theirs, copied exactly (\"this is my current helmet\")." },
-          },
-          required: ["place", "item", "quote"],
-        },
-      },
     },
+    required: ["facts"],
   },
 };
 
@@ -185,7 +167,7 @@ function commit(b: MemoryBackend, file: MemoryFile, saved: SavedEntry[], refused
 
 function context(b: MemoryBackend, attached: Array<{ text: string }>): RememberContext {
   const character = b.character();
-  return { now: b.now(), ...(character ? { character } : {}), playerMessages: b.playerMessages.map(normalizeTokens), attached: attached.map((a) => a.text) };
+  return { now: b.now(), ...(character ? { character } : {}), playerMessages: b.playerMessages.map(stripTokens), attached: attached.map((a) => a.text) };
 }
 
 type Raw = Record<string, unknown>;
@@ -227,8 +209,8 @@ export function runRemember(input: Record<string, unknown>, b: MemoryBackend): s
   if (!facts.length && !skills.length && !equipment.length) throw new Error('"facts", "skills" or "equipment" is required: a list of what to save.');
   if (facts.length + skills.length + equipment.length > 40) throw new Error("Too many entries in one call (at most 40).");
   const attached = b.items();
-  const messages = b.playerMessages.map(normalizeTokens);
-  const widen = (q: string): string => widenQuote(normalizeTokens(q), messages);
+  const messages = b.playerMessages.map(stripTokens);
+  const widen = (q: string): string => widenQuote(stripTokens(q), messages);
   const who = b.character();
   const owner: Owner = who && b.read().characters[who.name] ? { scope: "character", name: who.name } : { scope: "unassigned" };
   const proposals: Proposal[] = [];
@@ -294,8 +276,8 @@ export function runForget(input: Record<string, unknown>, b: MemoryBackend): str
   const section = text(input.section) as Section;
   const allowed: string[] = scope === "companion" ? ["preferences"] : CHARACTER_SECTIONS;
   if (!allowed.includes(section)) throw new Error(`${scope} memory has the sections: ${allowed.join(", ")}.`);
-  const quote = widenQuote(normalizeTokens(text(input.quote)), b.playerMessages.map(normalizeTokens));
-  if (!quoteIsReal(quote, b.playerMessages.map(normalizeTokens)) || !FORGET_WORDS.test(normalizeForQuote(quote))) {
+  const quote = widenQuote(stripTokens(text(input.quote)), b.playerMessages.map(stripTokens));
+  if (!quoteIsReal(quote, b.playerMessages.map(stripTokens)) || !FORGET_WORDS.test(normalizeForQuote(quote))) {
     return "Nothing was forgotten. Forgetting needs the player's own words asking for it (or saying they no longer have it), quoted exactly.";
   }
   const owner = ownerOf(b, scope);
@@ -364,9 +346,9 @@ export function autoSave(b: MemoryBackend, question: string): string | undefined
       const gem = parseGem(found.text);
       if (gem.kind !== "skill" || gems.has(gem.name.toLowerCase())) return undefined;
       gems.add(gem.name.toLowerCase());
-      proposals.push({ section: "skills", name: gem.name, raw: found.text, source: "shown", quote });
+      proposals.push({ section: "skills", name: gem.name, raw: found.text, source: "shown", quote: stripTokens(quote) });
     } else if (looksLikeItem(found.text) && slotChoices(parseItem(found.text).itemClass).length) {
-      proposals.push({ section: "equipment", raw: found.text, source: "shown", quote });
+      proposals.push({ section: "equipment", raw: found.text, source: "shown", quote: stripTokens(quote) });
     } else continue;
     raws.push(found);
   }

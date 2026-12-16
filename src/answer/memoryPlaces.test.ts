@@ -122,10 +122,8 @@ describe("the schema", () => {
   const props = REMEMBER_TOOL.parameters.properties as Record<string, { items: { properties: Record<string, { enum?: string[] }>; required: string[] } }>;
   it("makes place, value and quote required for a fact, with every legal place spelled out", () => {
     expect(props.facts!.items.required).toEqual(["place", "value", "quote"]);
-    expect(props.facts!.items.properties.place!.enum).toEqual(FACT_PLACES.map((p) => p.place));
+    expect(props.facts!.items.properties.place!.enum).toEqual([...FACT_PLACES.map((p) => p.place), "skill", ...EQUIPMENT_PLACES.map((p) => p.place)]);
     expect(FACT_PLACES.map((p) => p.place)).toEqual(expect.arrayContaining(["build.archetype", "build.mainSkill", "passives.keystones", "preferences.hardcore", "preferences.answerStyle", "goals.budget", "goals.upgrade.helmet"]));
-    expect(props.equipment!.items.required).toEqual(["place", "item", "quote"]);
-    expect(props.skills!.items.required).toEqual(["name", "quote"]);
     for (const p of [...FACT_PLACES, ...EQUIPMENT_PLACES]) expect(p.hint.length).toBeGreaterThan(3);
   });
 

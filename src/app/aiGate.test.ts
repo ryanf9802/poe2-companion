@@ -15,7 +15,7 @@ vi.mock("../answer/providers", () => ({
 }));
 
 const { AiOffError, aiIsOff, providerFor, requireAi } = await import("./aiGate");
-const { ask, currentModel } = await import("./ai");
+const { ask, currentModel, startMemoryExtraction } = await import("./ai");
 const { setApiKey } = await import("./keys");
 
 beforeEach(() => {
@@ -62,5 +62,26 @@ describe("AI off", () => {
     expect(calls.createProvider).toBe(1);
     await expect(setApiKey("anthropic", "sk-ant-new")).rejects.toThrow(/Secure storage/);
     expect(calls.checkKey).toBe(1);
+  });
+});
+
+describe("AI off and the memory extraction", () => {
+  const backend = { playerMessages: ["I play a Monk"], items: () => [], now: () => 0, character: () => undefined, read: () => ({ version: 1, companion: {}, characters: {}, unassigned: {} }), write: () => undefined, changes: { saved: [], refused: [], forgotten: [], undo: [], tried: false, corrected: false } };
+  const start = () => startMemoryExtraction({ backend: backend as never, question: "I play a Monk, how do I scale freeze?", previous: [] });
+
+  it("isn't started while AI is off: no provider is made and nothing is sent, with a key saved", async () => {
+    state.settings = { aiOff: true, model: "claude-haiku-5-5" };
+    expect(start()).toBeUndefined();
+    expect(calls.createProvider).toBe(0);
+    expect(calls.chat).toBe(0);
+  });
+
+  it("is started with AI on, through the one gate, and only for a message that states something", async () => {
+    expect(startMemoryExtraction({ backend: backend as never, question: "how does bleed work?", previous: [] })).toBeUndefined();
+    expect(calls.createProvider).toBe(0);
+    const pending = start();
+    expect(pending).toBeDefined();
+    expect(calls.createProvider).toBe(1);
+    await pending;
   });
 });
