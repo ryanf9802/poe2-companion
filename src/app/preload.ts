@@ -16,6 +16,8 @@ export interface PanelSettings {
   tradeLookups: boolean;
   /** The model that answers (an id from the app's model list). */
   model: string;
+  /** "Off (no AI)" is chosen: the model above is kept for when AI is turned on again. */
+  aiOff?: boolean;
 }
 
 /** A model the player can pick in Settings. */
