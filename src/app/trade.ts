@@ -82,7 +82,7 @@ class FakeTrade implements TradeApi {
         if (this.scenario === "limited") throw new TradeError("rate_limited", "The trade site is rate limiting this app. Try again in 42 seconds.", 42);
         if (!getSettings().tradeLookups) throw new TradeError("off", "off");
         const n = this.scenario === "none" ? 0 : 9;
-        return { id: "q1", total: this.scenario === "glut" ? 1162 : n, result: Array.from({ length: n }, (_, i) => `l${i}`) };
+        return { id: "q1", total: this.scenario === "glut" ? 1162 : n === 0 ? 0 : 30, result: Array.from({ length: n }, (_, i) => `l${i}`) };
       },
       fetch: async (): Promise<Listing[]> => {
         this.fetches++;

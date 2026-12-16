@@ -175,6 +175,26 @@ function metricsOf(report: ItemReport): MarketCardData["metrics"] | undefined {
 
 const label = (item: ItemReport["item"]): string => item.name ?? item.baseType;
 
+/** An item level at or above this, with a top tier, may make the base itself worth something as a crafting base. */
+const VALUABLE_BASE_ILVL = 65;
+const TOP_TIER = 3;
+
+/**
+ * A magic item (decision 0027, amended). One that is equipped and has modifiers to search by is priced against the cheapest equal-or-better items of
+ * any rarity in its category (the ceiling a buyer would pay), with its displayed defence or DPS; its own base and rarity are only a second opinion.
+ * Flasks, charms, jewels, waystones and tablets keep the same-base search: their base is what they are.
+ */
+function magicCard(report: ItemReport): PriceCheck {
+  const built = textCard(report);
+  if ("message" in built) return built;
+  const card = built.card;
+  const category = card.trade?.category ?? "";
+  if (!/^(armour|weapon|accessory)\./.test(category) || !card.rows.some((r) => r.need === "must")) return built;
+  const metrics = metricsOf(report);
+  const valuableBase = (report.item.itemLevel ?? 0) >= VALUABLE_BASE_ILVL && report.mods.some((m) => (m.match?.tier ?? Infinity) <= TOP_TIER);
+  return { card: { ...card, ...(metrics ? { metrics } : {}), trade: { ...card.trade!, ceiling: { valuableBase } } } };
+}
+
 /**
  * The rule. For each searchable modifier line of a rare item:
  * - the minimum is the lower bound of the tier it rolled in (so an item that rolled the same tier or better matches, and never one below the item's own roll);
@@ -197,7 +217,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
   }
   if (item.unidentified) return { message: `${name} is unidentified, so its modifiers aren't known and it can't be priced yet. Identify it first.` };
   if (item.rarity === "Normal") return normalCard(report);
-  if (item.rarity === "Magic") return textCard(report);
+  if (item.rarity === "Magic") return magicCard(report);
 
   const notes: string[] = [];
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");

@@ -66,7 +66,7 @@ function dryRun(text: string): void {
     ...(card.pseudo ? [{ id: "pseudo.total", text: `+#% ${card.pseudo.text}`, type: "pseudo" }] : []),
   ]);
   const plan = planSearches(card, !!card.corrupted, stats);
-  if (Array.isArray(plan)) plan.forEach((p, i) => console.log(`\n${i + 1}. ${p.label}\n${JSON.stringify(p.query)}`));
+  if (Array.isArray(plan)) plan.forEach((p, i) => console.log(`\n${i + 1}. ${p.role === "opinion" ? "[second opinion, only run if the ceiling found enough and a search is left] " : ""}${p.label}\n${JSON.stringify(p.query)}`));
   else console.log(`No search: ${plan.reason}`);
 }
 

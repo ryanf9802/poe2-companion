@@ -485,7 +485,7 @@ async function tradeChecks(): Promise<void> {
   };
 
   l = await scenario("normal", "price-estimate-normal");
-  check("a normal price: one bold line in Exalted and the range under it", /List it for about 3 Exalted\./.test(l.text) && /2 to 6 Exalted across 9 similar listings/.test(l.text), l.text.slice(0, 400));
+  check("a normal price: one bold line in Exalted and the range under it", /List it for about 3 Exalted\./.test(l.text) && /2 to 6 Exalted from the cheapest 9 of 30 similar listings/.test(l.text), l.text.slice(0, 400));
   check("the filters are behind Show filters, not shown", /Show filters/.test(l.text) && !/\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
   check("it made at most 3 searches and 1 fetch", (await calls()).searches <= 3 && (await calls()).fetches === 1, await calls());
   await click(".mkt-fold summary");
@@ -503,10 +503,10 @@ async function tradeChecks(): Promise<void> {
   check("a cheap item is priced in Regal Orbs", /List it for about \d+(\.\d+)? Regal Orbs?\./.test(l.text) && !/Exalted\./.test(l.text.split("similar")[0]!.split("across")[0]!.slice(0, 40)), l.text.slice(0, 300));
 
   l = await scenario("cheaper", "price-estimate-cheaper");
-  check("below a Regal Orb it is priced in Orbs of Alchemy, the range in the same unit", /List it for about \d+(\.\d+)? Orbs of Alchemy\./.test(l.text) && /\d+ to \d+ Orbs of Alchemy across 9/.test(l.text) && !/Regal/.test(l.text.slice(0, 200)), l.text.slice(0, 300));
+  check("below a Regal Orb it is priced in Orbs of Alchemy, the range in the same unit", /List it for about \d+(\.\d+)? Orbs of Alchemy\./.test(l.text) && /\d+ to \d+ Orbs of Alchemy from the cheapest 9 of 30/.test(l.text) && !/Regal/.test(l.text.slice(0, 200)), l.text.slice(0, 300));
 
   l = await scenario("dust", "price-estimate-dust");
-  check("below an Orb of Alchemy it says less than 1 Orb of Alchemy", /List it for less than 1 Orb of Alchemy\./.test(l.text) && /all under 1 Orb of Alchemy across 9/.test(l.text), l.text.slice(0, 300));
+  check("below an Orb of Alchemy it says less than 1 Orb of Alchemy", /List it for less than 1 Orb of Alchemy\./.test(l.text) && /all under 1 Orb of Alchemy from the cheapest 9 of 30/.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("expensive", "price-estimate-expensive");
   check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));

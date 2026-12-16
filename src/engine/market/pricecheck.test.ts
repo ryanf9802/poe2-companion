@@ -207,3 +207,24 @@ describe("the item's own numbers for the trade search", () => {
     expect(bow.facts?.[0]).not.toMatch(/as shown/);
   });
 });
+
+describe("a magic item's card carries the ceiling (decision 0027, amended)", () => {
+  const card = (text: string): MarketCardData => {
+    const r = priceCheck(analyzeItem(parseItem(text), priceIndex));
+    if (!("card" in r)) throw new Error("no card");
+    return r.card;
+  };
+
+  it("equipped magic gear: its displayed numbers, and a ceiling search; the base is a candidate only with a high item level and a top tier", () => {
+    const withArmour = PRICE_MAGIC.replace("\n--------\n", "\n--------\nArmour: 100\n--------\n");
+    const c = card(withArmour);
+    expect(c.metrics).toMatchObject({ ar: expect.any(Number) });
+    expect(c.trade).toMatchObject({ type: "Iron Hat", category: "armour.helmet", rarity: "magic", ceiling: { valuableBase: false } });
+    expect(card(withArmour.replace(/Item Level: \d+/, "Item Level: 80")).trade?.ceiling).toBeDefined();
+  });
+
+  it("a rare, a normal item and unique are unchanged: no ceiling flag", () => {
+    expect(card(PRICE_HELM).trade).toBeUndefined();
+    expect(card(PRICE_NORMAL).trade?.ceiling).toBeUndefined();
+  });
+});

@@ -18,6 +18,9 @@ export const RANGE_TOP = 0.75;
 /** A spread (upper end over the suggestion) above this makes it a rough guess. */
 export const WIDE_SPREAD = 3;
 
+/** Fewer similar listings than this on the whole site: a thin market, never a confident price ("Only 7 like it are listed, asking about ..."). */
+export const THIN_TOTAL = 10;
+
 /** A glut at the floor (decision 0027): at least this many similar listings on the site... */
 export const GLUT_MIN_TOTAL = 100;
 /** ...the cheapest ones at or below this price (Exalted: the customary lowest price, with a little room for conversion)... */
@@ -65,6 +68,8 @@ export interface Estimate {
   /** The search was loosened (worse items included) or ignored corruption. */
   loosened: boolean;
   ignoredCorruption: boolean;
+  /** The site lists fewer than THIN_TOTAL similar items: the price is what the few ask, not a price to list at. */
+  thin?: boolean;
   /** Set when the cheapest listings are a pile at the floor that has been sitting unsold. */
   glut?: Glut;
 }
@@ -128,6 +133,7 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
   if (high / suggested > SCATTERED) return { ok: false, reason: `the ${kept.length} listings are priced too far apart (${trim(low)} to ${trim(high)} Exalted) to price from` };
   const wide = high / suggested > WIDE_SPREAD;
   const glut = findGlut(prices, ctx.ages, ctx.total);
+  const thin = ctx.total !== undefined && ctx.total < THIN_TOTAL;
   return {
     ok: true,
     estimate: {
@@ -138,10 +144,11 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
       seen,
       unpriced,
       bait,
-      confidence: kept.length < SOLID_LISTINGS || wide || !!ctx.loosened || !!ctx.ignoredCorruption ? "low" : "ok",
+      confidence: kept.length < SOLID_LISTINGS || wide || thin || !!ctx.loosened || !!ctx.ignoredCorruption ? "low" : "ok",
       ...(ctx.total !== undefined ? { total: ctx.total } : {}),
       loosened: !!ctx.loosened,
       ignoredCorruption: !!ctx.ignoredCorruption,
+      ...(thin ? { thin } : {}),
       ...(glut ? { glut } : {}),
     },
   };
@@ -242,12 +249,14 @@ export function showEstimate(e: Estimate, u: Units): Shown {
   const { unit, below } = unitFor(e.price, u);
   const numbers: string[] = [];
   let headline: string;
+  const few = e.thin && e.total !== undefined ? `Only ${e.total} like it ${e.total === 1 ? "is" : "are"} listed, ` : "";
+  if (few) numbers.push(String(e.total));
   if (below) {
-    headline = `List it for less than 1 ${unit.one}.`;
+    headline = few ? `${few}all asking less than 1 ${unit.one}.` : `List it for less than 1 ${unit.one}.`;
     numbers.push("1");
   } else {
     const n = inUnit(e.price, unit);
-    headline = `List it for about ${trim(n)} ${name(unit, n)}`;
+    headline = `${few ? `${few}asking about` : "List it for about"} ${trim(n)} ${name(unit, n)}`;
     numbers.push(trim(n));
     if (unit.one === "Divine") {
       const ex = roundPrice(e.price);
