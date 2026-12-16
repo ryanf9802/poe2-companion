@@ -219,3 +219,32 @@ export async function sweepScenario(t: LayoutContext, o: { anchor: "bottom" | "t
   }
   check(`${name}: below the cap the thread never overflows and no text is cut or pushed sideways (${o.count} streamed, 12 resumed)`, bad.length === 0, bad.slice(0, 5));
 }
+
+/**
+ * Main caps the panel lower than the page would ever guess (the page doesn't know the cap): a long answer must still scroll,
+ * from its first line (the question) to its last, whatever either side believes about the screen.
+ */
+export async function capScenario(t: LayoutContext, o: { tag: string; cap: number }): Promise<void> {
+  const { send, sleep, check, look, press } = t;
+  const name = `${o.tag}, main caps the panel at ${o.cap}`;
+  console.log(`\nA lower cap than the page expects, ${name}`);
+  await t.startFresh();
+  await send("ai", { arg: "on" });
+  await send("panelCap", { arg: String(o.cap) });
+  await send("hover", { x: 1500, y: 900 });
+  await press();
+  await t.askScripted("how does the whole set compare?", `**It is close.**\n\n${lines(40)}\n\nSources: Game data`, 900);
+  await sleep(900);
+  const p = await look();
+  const probe = await send<{ overflow: number; style: string; scrollbar: number; first: boolean; last: boolean; question: boolean }>("evalJs", {
+    arg: `(() => { const t = document.getElementById("thread"); const r = (e) => e.getBoundingClientRect();
+      t.scrollTop = 0; const tt = r(t); const q = document.querySelector("#thread .qa .q"); const firstOk = r(q).top >= tt.top - 1 && r(q).bottom <= tt.bottom;
+      t.scrollTop = t.scrollHeight; const tb = r(t); const a = [...document.querySelectorAll("#thread .qa")].at(-1); const lastOk = r(a).bottom <= tb.bottom + 1;
+      t.scrollTop = 0;
+      return { overflow: t.scrollHeight - t.clientHeight, style: getComputedStyle(t).overflowY, scrollbar: t.offsetWidth - t.clientWidth, first: firstOk, last: lastOk, question: !!q }; })()`,
+  });
+  check(`${name}: the window is held at the cap`, p.bounds.height <= o.cap + 2, { height: p.bounds.height, cap: o.cap });
+  check(`${name}: the conversation is taller than its box and scrolls (a scrollbar is there)`, probe.overflow >= 4 && /auto|scroll/.test(probe.style) && probe.scrollbar > 0, probe);
+  check(`${name}: scrolling reaches the first line and the last`, probe.first && probe.last, probe);
+  await send("panelCap", {});
+}

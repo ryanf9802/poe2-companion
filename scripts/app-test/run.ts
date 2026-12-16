@@ -13,7 +13,7 @@ import { createProfile, serialize, setBuild } from "../../src/engine/profile";
 import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 import { readZip } from "../../src/app/report/zip";
 import { iconChecks } from "./iconChecks";
-import { layoutScenario, sweepScenario, type LayoutContext, type LayoutLook } from "./layoutChecks";
+import { capScenario, layoutScenario, sweepScenario, type LayoutContext, type LayoutLook } from "./layoutChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
 /** A constructed magic flask (scripts/examples), the item of the maintainer's first report. */
@@ -1391,6 +1391,7 @@ async function sweepChecks(): Promise<void> {
     extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
     await start();
     await sweepScenario(ctx, { anchor, count: 30, tag: `${Math.round(scale * 100)}%` });
+    if (anchor === "bottom") await capScenario(ctx, { tag: `${Math.round(scale * 100)}%`, cap: 600 });
   }
   // The update line above the conversation takes its own height: the panel grows by it and nothing overflows.
   const before = (await look()).bounds.height;
@@ -1429,6 +1430,7 @@ async function main(): Promise<void> {
     await start();
     const ctx: LayoutContext = { send, sleep, check, look, press, click, shot, restart: async () => undefined, startFresh, askScripted: (q, r, w) => askScripted(q, r, w) };
     await sweepScenario(ctx, { anchor: (process.env.APP_TEST_ANCHOR as "top" | "bottom") ?? "bottom", count: Number(process.env.APP_TEST_COUNT ?? 60), tag: `${Math.round(scale * 100)}%`, shots: true });
+    await capScenario(ctx, { tag: `${Math.round(scale * 100)}%`, cap: 600 });
     return;
   }
   if (process.env.APP_TEST_ONLY === "layout") {

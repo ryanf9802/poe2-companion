@@ -20,7 +20,6 @@ import {
 } from "../history";
 import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
 import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
-import { PANEL_MAX_HEIGHT_SHARE } from "../panelSize";
 import { WATCHDOG } from "../../answer/providers/watchdog";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
@@ -624,6 +623,8 @@ function updateScrollHint(): void {
   if (hint && thread) hint.hidden = thread.scrollHeight - thread.clientHeight < 4 || nearBottom();
   // A line cut by the top edge of a long answer looks broken: the top fades a little once it has scrolled.
   thread?.classList.toggle("scrolled", thread.scrollTop > 4);
+  // A hair of overflow (a fractional layout) shows no scrollbar; a real one, from a capped window or any other cause, always scrolls.
+  thread?.classList.toggle("fits", !!thread && thread.scrollHeight - thread.clientHeight < 4);
 }
 
 function setupScrollHint(): void {
@@ -1281,18 +1282,16 @@ document.addEventListener("keydown", (e) => {
 let fitTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFit = 0;
 /**
- * What the panel needs: its parts at their natural size, rounded up. The conversation shows no scrollbar until the panel is at its height
- * cap: a scrollbar takes 8 px of width, and a text that rewraps with it grows by a line the window was never asked for (a sub-pixel
- * shortfall in a fractional layout was enough to bring one up and keep it). Measured without a scrollbar, so the answer never depends on whether it is showing.
+ * What the panel needs: its parts at their natural size, rounded up. The conversation always has its scrollbar's width reserved
+ * (scrollbar-gutter), so its text never rewraps when a scrollbar appears: a rewrap grew the content by a line the window was never asked for
+ * (a sub-pixel shortfall in a fractional layout was enough to bring a scrollbar up and keep it). The page doesn't know the height cap (main
+ * does): whenever the content is taller than its box it scrolls (updateScrollHint), whoever capped the window.
  */
 function measure(): void {
   const bar = content.querySelector<HTMLElement>(".askbar");
-  thread?.classList.remove("scroll");
   const natural = bar ? Math.ceil(bar.getBoundingClientRect().height) + (thread?.scrollHeight ?? 0) : content.scrollHeight;
   const chrome = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + (updateEl.hidden ? 0 : updateEl.offsetHeight);
   const desired = Math.ceil(chrome + natural + 4);
-  const cap = Math.round(window.screen.availHeight * PANEL_MAX_HEIGHT_SHARE);
-  thread?.classList.toggle("scroll", desired > cap);
   window.panel.resize(desired);
   updateScrollHint();
 }

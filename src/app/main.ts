@@ -40,7 +40,7 @@ import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -609,13 +609,16 @@ function createTray(): void {
 }
 
 ipcMain.on("hide", () => hidePanel());
+/** App test only: the height cap main applies, whatever the display says (the page must scroll when main caps lower than it expected). */
+let testAreaHeight: number | undefined;
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const h = requestPanelHeight(height, area.height);
+  const h = requestPanelHeight(height, testAreaHeight ?? area.height);
   if (h === undefined) return;
   placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
 });
+if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
 ipcMain.on("typing", () => {
   typedSincePress = true;
 });
