@@ -4,7 +4,7 @@ import path from "node:path";
 import { gemFacts } from "../engine/gem/describe";
 import { parseGem } from "../engine/gem/parse";
 import { gemPeek, type GemPeek } from "../engine/gem/peek";
-import { applyLogEvents, deserialize, parseLogText, serialize, type Profile } from "../engine/profile";
+import { applyLogEvents, deserialize, parseLogText, serialize, storedVersion, type Profile } from "../engine/profile";
 import { LogTail } from "./logTail";
 import { log } from "./log";
 import { feedPlace } from "./place";
@@ -32,7 +32,7 @@ export async function loadProfile(): Promise<Profile | undefined> {
   try {
     const text = await readFile(file(), "utf8");
     // A file from before gear and skills were dropped is kept as it was, before anything is written (decision 0009).
-    if (await keepOldProfile(file(), text)) log("profileKept", { as: "profile.v4.json" });
+    if (await keepOldProfile(file(), text)) log("profileKept", { version: storedVersion(text) ?? null });
     profile = deserialize(text);
     log("profile", { who: whoLabel() ?? null });
   } catch {

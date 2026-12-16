@@ -63,7 +63,8 @@ export async function loadMemoryFile(file: string, profileFile: string): Promise
       // No profile: nothing to move.
     }
     // The file is only made when something moved in; an empty memory is written with the first save.
-    if (imported) await saveMemoryFile(file, memory);
+    // A failed write isn't fatal: nothing is lost (the profile is kept as profile.v5.json before it is rewritten) and the next start moves it in again.
+    if (imported) await saveMemoryFile(file, memory).catch(() => undefined);
     return { state: "ok", file: memory, dropped: 0, imported };
   }
   const result = parseMemory(text);

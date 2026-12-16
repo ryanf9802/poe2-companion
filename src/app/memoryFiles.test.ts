@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -65,6 +65,43 @@ describe("the first run", () => {
     expect(loaded).toMatchObject({ state: "ok", imported: false });
     await expect(readFile(file, "utf8")).rejects.toThrow();
     expect((await loadMemoryFile(file, path.join(dir, "missing.json"))).state).toBe("ok");
+  });
+});
+
+describe("upgrading from the release without memory", () => {
+  it("survives an interrupted first start: a half-written temp file is ignored and the build still moves in", async () => {
+    await writeFile(profile, PROFILE);
+    await writeFile(`${file}.tmp`, '{"version": 1, "compan');
+    const loaded = await loadMemoryFile(file, profile);
+    expect(loaded.state === "ok" && loaded.file.characters.Bob!.entries["build:archetype"]).toBeTruthy();
+    expect(JSON.parse(await readFile(file, "utf8")).characters.Bob).toBeTruthy();
+  });
+
+  it("moves it in again after a first start that couldn't write, and never twice after one that could", async () => {
+    await writeFile(profile, PROFILE);
+    // The data folder has a folder where memory.json should go: the write fails, memory still opens on.
+    await mkdir(file);
+    const failed = await loadMemoryFile(file, profile);
+    expect(failed.state === "ok" && failed.file.characters.Bob).toBeTruthy();
+    await rm(file, { recursive: true });
+    const first = await loadMemoryFile(file, profile);
+    expect(first.state === "ok" && first.imported).toBe(true);
+    const again = await loadMemoryFile(file, profile);
+    expect(again.state === "ok" && again.imported).toBe(false);
+    expect(again.state === "ok" && Object.keys(again.file.characters).sort()).toEqual(["Alice", "Bob"]);
+  });
+
+  it("reads a profile as release 86 writes it, then the same profile migrated: one archetype each, no build line left", async () => {
+    const { createProfile, serialize, deserialize } = await import("../engine/profile");
+    const written = JSON.parse(serialize(createProfile("Bob", "Duelist", 42, 5)));
+    written.schemaVersion = 5;
+    written.build = "Bleed Duelist";
+    await writeFile(profile, JSON.stringify(written));
+    const loaded = await loadMemoryFile(file, profile);
+    expect(loaded.state === "ok" && loaded.file.characters.Bob!.entries["build:archetype"]!.value).toBe("Bleed Duelist");
+    const migrated = deserialize(JSON.stringify(written))!;
+    expect(migrated).not.toHaveProperty("build");
+    expect(migrated.character?.name).toBe("Bob");
   });
 });
 
