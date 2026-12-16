@@ -132,6 +132,15 @@ export function addItemAt(segs: readonly Seg[], sel: Sel, id: string, plan: Extr
   return { segs: splice(segs, range.start, range.end, insert), sel: { start: caret, end: caret } };
 }
 
+/** A question cut to `max` characters for a line of the panel, never in the middle of an item's name: "[Name]" goes whole or not at all. */
+export function shortText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let cut = text.slice(0, max);
+  const open = cut.lastIndexOf("[");
+  if (open > cut.lastIndexOf("]")) cut = cut.slice(0, open);
+  return `${cut.trimEnd()}…`;
+}
+
 /** The question as one line of plain text, an item as its name in brackets ("is [Bramble Needle] better"). */
 export function plainText(segs: readonly Seg[], name: (id: string) => string): string {
   return segs.map((s) => (isItem(s) ? `[${name(s.item)}]` : s.t)).join("").replace(/ {2,}/g, " ").trim();

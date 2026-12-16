@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ITEMS, STALE_MS, addItemAt, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, mapItems, modelText, normalize, planAdd, plainText, spacing, splice, units, type Seg } from "./question";
+import { MAX_ITEMS, STALE_MS, addItemAt, shortText, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, mapItems, modelText, normalize, planAdd, plainText, spacing, splice, units, type Seg } from "./question";
 
 const t = (text: string): Seg => ({ t: text });
 const item = (id: string): Seg => ({ item: id });
@@ -118,5 +118,15 @@ describe("recall and new thread", () => {
     const box = [t("hello "), item("old"), t(" and "), item("b"), t(" "), item("a")];
     expect(keptOnNewThread(box, new Set(["a", "b"]))).toEqual([item("b"), t(" "), item("a"), t(" ")]);
     expect(keptOnNewThread(box, new Set())).toEqual([]);
+  });
+});
+
+describe("a question cut for a line", () => {
+  const q = "my equipment: [Undiluted Ultimate Life Flask of the Apprentice] [Doom Crown] and more";
+  it("is left alone when it fits", () => expect(shortText(q, 200)).toBe(q));
+  it("is never cut in the middle of an item's name", () => {
+    const cut = shortText(q, 40);
+    expect(cut).toBe("my equipment:…");
+    expect(shortText(q, 70)).toBe("my equipment: [Undiluted Ultimate Life Flask of the Apprentice]…");
   });
 });

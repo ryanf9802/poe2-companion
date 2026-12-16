@@ -32,6 +32,8 @@ export function watchPanel(win: BrowserWindow): void {
 }
 const panelUsable = (win: BrowserWindow | undefined): win is BrowserWindow => !!win && !win.isDestroyed() && !win.webContents.isCrashed() && !panelBroken;
 
+/** A saved question can hold many item names: it is kept whole, or the report can't find the answer it is about. */
+export const QUESTION_MAX = 8000;
 const clean = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.slice(0, max) : undefined);
 
 async function save(platform: Platform, note: unknown, about: ReportAbout | undefined): Promise<Saved> {
@@ -63,7 +65,7 @@ async function save(platform: Platform, note: unknown, about: ReportAbout | unde
 export function registerReport(platform: Platform, threadId: () => string | undefined): void {
   ipcMain.handle("report:save", (_e, input: { note?: unknown; about?: { question?: unknown; error?: unknown } } | undefined) => {
     const a = input?.about;
-    const about: ReportAbout | undefined = a ? { threadId: threadId(), question: clean(a.question, 500), error: clean(a.error, 500) } : undefined;
+    const about: ReportAbout | undefined = a ? { threadId: threadId(), question: clean(a.question, QUESTION_MAX), error: clean(a.error, 500) } : undefined;
     return save(platform, input?.note, about);
   });
   ipcMain.handle("report:copy", async () => (last ? platform.copyFileToClipboard(last.file) : false));

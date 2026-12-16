@@ -63,7 +63,16 @@ export function findAbout(threads: readonly unknown[], about: ReportAbout | unde
   if (!thread) return {};
   const turns = turnsOf(thread);
   let turn: number | undefined;
-  if (about.question !== undefined) for (let i = turns.length - 1; i >= 0; i--) if (turns[i]?.q === about.question) { turn = i; break; }
+  if (about.question !== undefined) {
+    // The question as the page sent it, which may have been cut (a long question with many item names), or differ in spacing.
+    const norm = (v: unknown): string => String(v ?? "").replace(/\s+/g, " ").trim();
+    const wanted = norm(about.question);
+    const matches = (q: unknown, how: (saved: string) => boolean): boolean => typeof q === "string" && how(norm(q));
+    for (const how of [(s: string) => s === wanted, (s: string) => wanted.length > 0 && s.startsWith(wanted)]) {
+      for (let i = turns.length - 1; i >= 0 && turn === undefined; i--) if (matches(turns[i]?.q, how)) turn = i;
+      if (turn !== undefined) break;
+    }
+  }
   return { thread, turn };
 }
 

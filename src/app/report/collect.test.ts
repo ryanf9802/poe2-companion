@@ -101,3 +101,25 @@ describe("the report", () => {
     expect(errs[0]).toMatch(/askFailed/);
   });
 });
+
+describe("finding the answer a report is about, with a long question (many item names)", () => {
+  const names = Array.from({ length: 16 }, (_, i) => `[Rune-Etched Greatmaul of the Unbroken Vanguard ${i}]`).join(" ");
+  const long = `at lvl 71 should I start investing in really good gear now? this is my current equipment: ${names} weapon set 2: [Beast Thirst] [Blood Refuge]`;
+  const threads = [{ id: "t", turns: [{ q: "an earlier question", a: "x" }, { q: long, a: "y" }, { q: "a follow-up", a: "z" }] }];
+
+  it("is longer than the 500 characters the page's copy used to be cut to", () => {
+    expect(long.length).toBeGreaterThan(500);
+  });
+
+  it("finds it by the whole question, and when the question arrives cut short or with other spacing", () => {
+    expect(findAbout(threads, { threadId: "t", question: long }).turn).toBe(1);
+    expect(findAbout(threads, { threadId: "t", question: long.slice(0, 500) }).turn).toBe(1);
+    expect(findAbout(threads, { threadId: "t", question: `  ${long.replace(/ /g, "  ")}\n` }).turn).toBe(1);
+  });
+
+  it("takes the last of equal questions, and still says nothing for one that was never saved", () => {
+    const again = [{ id: "t", turns: [{ q: long, a: "1" }, { q: "other", a: "2" }, { q: long, a: "3" }] }];
+    expect(findAbout(again, { threadId: "t", question: long.slice(0, 300) }).turn).toBe(2);
+    expect(findAbout(threads, { threadId: "t", question: "never asked" }).turn).toBeUndefined();
+  });
+});
