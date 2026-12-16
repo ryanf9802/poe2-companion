@@ -118,6 +118,8 @@ describe("item context", () => {
     expect(two("hovered")).toBeUndefined();
     expect(two("item2")).toMatchObject({ label: "B" });
     expect(makeRefLookup([{ ref: "item1", name: "Gem" }])("item1")).toBeUndefined();
+    const twins = makeRefLookup([{ ref: "item1", name: "Saw", report }, { ref: "item2", name: "Saw", report }]);
+    expect([twins("item1")?.label, twins("item2")?.label]).toEqual(["Saw (first)", "Saw (second)"]);
   });
 });
 

@@ -157,7 +157,7 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       return { ok: !found.length, detail: found.length ? `contains ${JSON.stringify(found)}` : undefined };
     }
     case "matches":
-      return { ok: new RegExp(spec.pattern, spec.flags ?? "i").test(text) };
+      return { ok: new RegExp(spec.pattern, spec.flags ?? "i").test(text) || (!!spec.orComponent && Object.keys(s.components).some((k) => k.split(":")[0] === spec.orComponent)) };
     case "notMatches": {
       const m = new RegExp(spec.pattern, spec.flags ?? "i").exec(text);
       return { ok: !m, detail: m ? `matched "${m[0]}"` : undefined };

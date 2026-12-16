@@ -44,7 +44,11 @@ export function makeRefLookup(items: readonly RefItem[]): RefLookup {
   const alias = items.length === 1 ? items[0] : undefined;
   return (ref) => {
     const found = ref === "hovered" ? alias : items.find((i) => i.ref === ref);
-    return found?.report && { report: found.report, label: found.name };
+    if (!found?.report) return undefined;
+    // Items that share a name are told apart in words the player can match to their question: "Doom Saw (first)", "Doom Saw (second)".
+    const same = items.filter((i) => i.name.toLowerCase() === found.name.toLowerCase());
+    const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+    return { report: found.report, label: same.length > 1 ? `${found.name} (${ordinals[same.indexOf(found)] ?? same.indexOf(found) + 1})` : found.name };
   };
 }
 

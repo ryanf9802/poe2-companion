@@ -945,12 +945,13 @@ async function itemsChecks(): Promise<void> {
   await addItem(RARE_SWORD_SIMPLE);
   await addItem(RARE_SWORD_ADVANCED);
   await send("box", { arg: "type:which of these is better?" });
-  await send("reply", { arg: "**The second.**" });
+  await send("reply", { arg: "**Yes: item2 (Morbid Saw) beats item1.**\n\n[[compare:item2,item1]]" });
   await send("key", { arg: "Enter" });
   await sleep(500);
   const sentPrompt = await send<string>("prompt");
   l2 = await look();
   check("the model gets the sentence with each ref in place, and each item's facts, age and ref", /Question: \[item1: Morbid Saw\] \[item2: Morbid Saw\] which of these is better\?$/.test(sentPrompt) && /<item ref="item1"[^>]*captured="[^"]+">/.test(sentPrompt) && /<item ref="item2"/.test(sentPrompt), sentPrompt.slice(0, 500));
+  check("the answer names the items, never their refs: the second and the first Morbid Saw", /the second Morbid Saw beats the first Morbid Saw\./.test(l2.text) && !/item\d/.test(l2.text), l2.text.slice(0, 300));
   check("sending uses up the set: the box is empty", l2.tokens.length === 0 && (await text()) === "", l2.boxText);
   check("the question shows its items in place, in the conversation", (await send<number>("evalJs", { arg: `document.querySelectorAll("#thread .q .tok").length` })) === 2, l2.text.slice(0, 200));
   await addItem(RARE_HELM);
