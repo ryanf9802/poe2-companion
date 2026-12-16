@@ -119,8 +119,9 @@ function cardHtml(d: ItemCardData): string {
   const hidden = d.mods.length - d.top;
   const main = d.main.length ? `<div class="summary">${d.main.map((t) => `<span><b>${esc(t.split(" ")[0]!)}</b> ${esc(t.split(" ").slice(1).join(" "))}</span>`).join("")}</div>` : "";
   const best = d.best ? `<div class="best"><span class="gain">+${d.best.gain}% ${esc(d.best.metric)}</span><div class="label">Best upgrade</div>${esc(d.best.label)}</div>` : "";
+  const locked = d.locked ? `<div class="hint">${esc(d.locked)}</div>` : "";
   const all = hidden > 0 ? `<button class="linkbtn showall" data-n="${d.mods.length}">Show all ${d.mods.length} mods</button>` : "";
-  return `<div class="icard rarity-${esc(d.rarity)}${settings.showDetails ? " open" : ""}"><div class="ihead"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.sub)}</div></div>${main}${best}${mods}${all}</div>`;
+  return `<div class="icard rarity-${esc(d.rarity)}${settings.showDetails ? " open" : ""}"><div class="ihead"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.sub)}</div></div>${main}${best}${locked}${mods}${all}</div>`;
 }
 
 const num = (n: number, unit: string): string => `${n}${unit}`;

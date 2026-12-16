@@ -318,6 +318,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         lookups: result.lookups,
         wikiText: `${wiki?.text ?? ""}\n${patchNotes ?? ""}`,
         dataText: gameData?.text,
+        itemFacts: ctx.items.length > 0,
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,

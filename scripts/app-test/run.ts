@@ -942,7 +942,7 @@ async function leftOffChecks(): Promise<void> {
   await send("ask", { arg: "" });
   await sleep(300);
   l = await look();
-  check("Enter with only the token shows its card", /Morbid Saw/.test(l.text) && /best upgrade/i.test(l.text), l.text.slice(0, 300));
+  check("Enter with only the token shows its card, which says this corrupted item can't be changed and offers no upgrade", /Morbid Saw/.test(l.text) && /corrupted: normal currency can't change its modifiers/.test(l.text) && !/best upgrade/i.test(l.text), l.text.slice(0, 300));
   l = await askScripted("how about this one", "**Better.**\n\n- More DPS.");
   const told = await send<string>("prompt");
   check("the next question carries the new item's facts and ref, and not the ring's", /<item ref="item2" name="Morbid Saw"/.test(told) && !/Glinting/.test(told) && /Question: \[item2: Morbid Saw\] how about this one$/.test(told), told.slice(0, 300));
@@ -1536,7 +1536,7 @@ async function main(): Promise<void> {
   await send("ask", { arg: "" });
   await sleep(300);
   l = await look();
-  check("shows the item card and best upgrade, with nothing about worn gear", /Morbid Saw/.test(l.text) && /best upgrade/i.test(l.text) && /DPS/.test(l.text) && !/Wearing this|Worn|Record gear/.test(l.text), l.text);
+  check("shows the item card with no upgrade for a corrupted item, and nothing about worn gear", /Morbid Saw/.test(l.text) && /corrupted: normal currency can't change its modifiers/.test(l.text) && !/best upgrade/i.test(l.text) && /DPS/.test(l.text) && !/Wearing this|Worn|Record gear/.test(l.text), l.text);
   check("with no AI involved", !/Yes\./.test(l.text));
   await shot("peek-upgrade");
   await send("clickGame");
@@ -1545,7 +1545,7 @@ async function main(): Promise<void> {
   await send("ask", { arg: "" });
   await sleep(300);
   l = await look();
-  check("a card with more mods shows the top ones and offers the rest", /Show all \d+ mods/.test(l.text), l.text);
+  check("a card with more mods shows the top ones and offers the rest, and an item that can be changed has its best upgrade", /Show all \d+ mods/.test(l.text) && /best upgrade/i.test(l.text), l.text);
   await shot("peek-top-mods");
   await click(".showall");
   l = await look();
