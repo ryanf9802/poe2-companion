@@ -42,13 +42,15 @@ const env: NodeJS.ProcessEnv = { ...process.env, POE2C_APP_TEST: "1", POE2C_USER
 for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"]) delete env[key];
 
 let app: ChildProcess;
+/** Extra command-line switches for the next start (a scale factor, for the fractional-scaling checks). */
+let extraArgs: string[] = [];
 let output = "";
 const replies = new Map<number, (m: { result?: unknown; error?: string }) => void>();
 
 /** Start the app and wait until it's ready. Later starts keep the profile, like a player reopening it. */
 async function start(): Promise<void> {
   const from = output.length;
-  app = spawn(electron, [root], { env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  app = spawn(electron, [root, ...extraArgs], { env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
   app.stdout!.on("data", (d: Buffer) => (output += d.toString()));
   app.stderr!.on("data", (d: Buffer) => (output += d.toString()));
   app.on("message", (m: { id: number; result?: unknown; error?: string }) => replies.get(m.id)?.(m));
@@ -1401,7 +1403,7 @@ async function main(): Promise<void> {
   await press();
   await click("#qSettings");
 
-  await iconChecks({ send, sleep, check, look, press, click, out, restart: async () => { await stop(); await start(); } });
+  await iconChecks({ send, sleep, check, look, press, click, out, restart: async (args: string[] = []) => { await stop(); extraArgs = args; await start(); } });
 
   console.log("\nEval runner (Electron entry, fake model)");
   // Runs in its own throwaway profile. It must start, answer from the scripted model, write a report, open no window and leave no app files behind.

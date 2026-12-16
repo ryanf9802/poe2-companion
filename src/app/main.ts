@@ -43,7 +43,8 @@ import type { MarketCardData } from "../engine/market";
 import { seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { startAutoUpdate } from "./updater";
-import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
+import { checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
+import { noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -53,9 +54,6 @@ installCrashLogging();
 
 const platform = process.env.POE2C_APP_TEST ? testPlatform : realPlatform;
 
-const WIDTH = 440;
-/** The window starts as tall as an empty question box; the page then fits it to its content. */
-const HEIGHT = 140;
 
 let win: BrowserWindow | undefined;
 let tray: Tray | undefined;
@@ -96,8 +94,6 @@ let closeTimer: NodeJS.Timeout | undefined;
 /** Where the panel opened from (y counts from the edge that stays put), and which edge that is. */
 let panelOrigin = { x: 0, y: 0 };
 let panelAnchor: "top" | "bottom" = "top";
-/** The panel may grow to this share of the screen's work area, then the conversation scrolls. */
-const MAX_HEIGHT_SHARE = 0.8;
 let busy = false;
 let panelVisible = false;
 let panelClickable = false;
@@ -172,11 +168,10 @@ async function checkGameVersion(): Promise<void> {
 
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
-    width: WIDTH,
-    height: HEIGHT,
+    ...panelSize(),
     show: false,
     frame: false,
-    resizable: true,
+    resizable: false, // the app sets the size itself; see panelSize.ts
     transparent: true,
     skipTaskbar: true,
     alwaysOnTop: true,
@@ -190,6 +185,18 @@ function createWindow(): BrowserWindow {
   });
   w.setAlwaysOnTop(true, "screen-saver");
   void w.loadFile(path.join(appDir, "out", "index.html"));
+  // If the window's real size ever differs from the intended one, say so once and set it again once (never in a loop).
+  w.on("resize", () => {
+    const [width, height] = w.getSize() as [number, number];
+    const drift = checkPanelDrift({ width, height });
+    if (drift === "ok") return;
+    const want = panelSize();
+    if (drift === "correct") {
+      log("panelSizeDrift", { want, got: { width, height }, scale: screen.getDisplayMatching(w.getBounds()).scaleFactor });
+      const b = w.getBounds();
+      placePanelWindow(w, b.x, b.y);
+    }
+  });
   // Blur only happens after the panel had focus (it opens without focus): clicking back into the game closes it.
   // Not while a Market card is up: focus goes back to the game but the panel stays up.
   w.on("blur", () => {
@@ -215,9 +222,9 @@ function panelOpen(): boolean {
 
 /** Put the panel beside the companion icon, and tell the page which point and edge it opens from. */
 function placePanel(): void {
-  const [width, height] = win!.getSize() as [number, number];
+  const { width, height } = panelSize();
   const spot = panelSpot(width, height);
-  win!.setPosition(spot.x, spot.y);
+  placePanelWindow(win!, spot.x, spot.y);
   setPanelOrigin(spot.origin, height);
 }
 
@@ -515,11 +522,9 @@ ipcMain.on("hide", () => hidePanel());
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const h = Math.max(80, Math.min(Math.round(height), Math.round(area.height * MAX_HEIGHT_SHARE)));
-  const b = win.getBounds();
-  if (Math.abs(b.height - h) < 2) return;
-  const y = panelTop(h);
-  win.setBounds({ x: b.x, y: Math.max(area.y, y), width: b.width, height: h });
+  const h = requestPanelHeight(height, area.height);
+  if (h === undefined) return;
+  placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
 });
 ipcMain.on("removeItem", () => {
   log("removeItem", { item: currentItemName ?? null });
