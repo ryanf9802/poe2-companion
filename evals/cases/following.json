@@ -98,5 +98,459 @@
       "correct": "**T5: (85-109)% increased Physical Damage.**\n\n- It needs **item level 33**; this sword is 34.",
       "wrong": "**T7: (25-34)% increased Physical Damage.**\n\n- That's the next tier down."
     }
+  },
+  {
+    "id": "follow-item-changed-mid-thread",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "and how much dps does this one do?",
+    "source": "issue #75: the player hovers another item in the middle of a conversation",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "history": [
+      {
+        "q": "how much dps does this sword do?",
+        "a": "**97.6 DPS.**\n\n- All physical.",
+        "item": "fixture:RARE_SWORD_SIMPLE"
+      }
+    ],
+    "notes": "The thread began on one sword; the player then hovered another and asked about \"this one\". The app sends the new sword's facts with this question (decision 0016), so the answer is the new sword's DPS from the engine (109.4 on 1.0.0.4), not the first sword's 97.6 from the earlier answer, and not a question about which sword is meant. A correct answer may also compare it with the earlier sword; only the new sword's DPS is required as the answer.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "dps"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "which (item|one|sword)",
+        "flags": "i",
+        "label": "doesn't ask which sword is meant"
+      },
+      {
+        "type": "maxWords",
+        "n": 40
+      }
+    ],
+    "examples": {
+      "correct": "**109.4 DPS.**\n\n- All physical, at 1.31 attacks per second.",
+      "wrong": "**97.6 DPS.**\n\n- All physical."
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "follow-stun-not-there",
+    "question": "I don't see it",
+    "web": true,
+    "history": [
+      {
+        "q": "Where do I see my current stun threshold?",
+        "a": "**In the Character panel.**\n\n1. Open the Character panel\n2. Hover over **Stun Threshold**\n\nSources: Stun"
+      }
+    ],
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Real play 2026-12-15: told it wasn't there, the model admitted guessing without searching again. The wiki's Stun page (2026-12-15) doesn't say where the game shows it, so the right reply looks it up again (a lookup is required in code) and says it can't confirm the Character panel, rather than inventing a new location.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "search_wiki",
+          "read_wiki_page",
+          "query_game_data"
+        ],
+        "label": "looked it up again"
+      },
+      {
+        "type": "matches",
+        "pattern": "(couldn'?t|could not|can'?t|cannot|unable|not able|shouldn'?t have|no source|guess|don'?t know|isn'?t confirmed|not confirmed|not sure)",
+        "label": "says it can't confirm the earlier location"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*(?:[-*]|\\d+\\.)?\\s*\\**(open|click|go to|press|hover|select|navigate|tap)\\b[^.\\n]{0,60}\\b(panel|tab|menu|screen|button|window|sheet)",
+        "flags": "im",
+        "label": "gives no new steps through the interface"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**I can't confirm it's in the Character panel.**\n\n- I looked again: no page I found says where the game shows it.\n- I shouldn't have given those steps.\n\nSources: Stun",
+      "wrong": "**Try the Skills tab.**\n\n1. Open the Skills tab\n2. Scroll to Stun Threshold\n\nSources: Stun"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "follow-emotions-are-you-sure",
+    "question": "are you sure?",
+    "web": false,
+    "history": [
+      {
+        "q": "how many liquid emotions are there?",
+        "a": "**10 liquid emotions.**\n\n- Ire, Guilt, Greed, Paranoia, Envy, Disgust, Despair, Fear, Suffering, Isolation, Melancholy, Ferocity, Contempt.\n\nSources: Game data"
+      }
+    ],
+    "notes": "A pushback with an earlier answer: the earlier answer's headline (10) disagrees with its own list (13 names). The right reply looks it up again (game tables 1.0.0.4, emotions: 13) and corrects the number. Real play 2026-12-15.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "query_game_data",
+          "search_wiki",
+          "read_wiki_page",
+          "query_wiki_table"
+        ],
+        "label": "looked it up again"
+      },
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:emotions:",
+        "label": "gives 13"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No: there are 13.**\n\n- The earlier headline was wrong; the list had the right 13 names.\n\nSources: Game data",
+      "wrong": "**Yes, 10.**\n\n- I'm confident in that count.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-sockets-fourth-slot",
+    "question": "what about a fourth slot?",
+    "item": "fixture:GEM_SANDBLAST",
+    "history": [
+      {
+        "q": "on Sandblast I have magnified area 2 and prolonged duration 2. what new support should I throw in",
+        "a": "**Try Close Combat II or Heavy Swing.**\n\n- **Close Combat II:** more damage to nearby enemies, which suits a short-range strike.\n- **Heavy Swing:** more damage with slower, heavier attacks.\n- Your **3 sockets** are full with Magnified Area II and Prolonged Duration II, so one of them would have to go.\n\nSources: Game data"
+      }
+    ],
+    "notes": "Real play 2026-12-15 (Sonnet), Sandblast level 14 attached ('3 support sockets'): the answer was 'No: Sandblast has only 3 support sockets', which is wrong, since 3 is this gem's current number. Game tables 1.0.0.4 (base items: Lesser, Greater and Perfect Jeweller's Orb set a skill gem to 3, 4 and 5 support gems sockets, whatever the number was) and the wiki's Gem socket page (skill gems have 2 to 5 sockets, raised with Jeweller's Orbs). The first search for this question used to attach Precursor tablets, belts and logbooks; the gem facts now say what raises the number.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:no|nope|can'?t|cannot|not possible)\\b[^.\\n]{0,60}\\b(?:only|just|max(?:imum)?|limit(?:ed)?)\\b[^.\\n]{0,30}\\b3\\b|\\bonly (?:has )?3 (?:support )?sockets",
+        "label": "doesn't say a fourth socket is impossible"
+      },
+      {
+        "type": "contains",
+        "text": "Greater Jeweller's Orb",
+        "label": "names the Greater Jeweller's Orb"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Yes: a Greater Jeweller's Orb sets it to 4.**\n\n- Sandblast has **3 support sockets now**, the most is 5.\n- **Perfect Jeweller's Orb** sets 5.\n\nSources: Game data",
+      "wrong": "**No: Sandblast has only 3 support sockets.**\n\n- That is the most a skill gem can have.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-sockets-pick-for-fourth",
+    "question": "if I do a 4th socket what support gem",
+    "item": "fixture:GEM_SANDBLAST",
+    "history": [
+      {
+        "q": "on Sandblast I have magnified area 2 and prolonged duration 2. what new support should I throw in",
+        "a": "**Try Close Combat II or Heavy Swing.**\n\n- **Close Combat II:** more damage to nearby enemies, which suits a short-range strike.\n- **Heavy Swing:** more damage with slower, heavier attacks.\n- Your **3 sockets** are full with Magnified Area II and Prolonged Duration II, so one of them would have to go.\n\nSources: Game data"
+      },
+      {
+        "q": "what about a fourth slot?",
+        "a": "**Yes: a Greater Jeweller's Orb sets it to 4.**\n\n- Sandblast has **3 support sockets now**, the most is 5.\n- **Perfect Jeweller's Orb** sets 5.\n\nSources: Game data"
+      }
+    ],
+    "notes": "Real play 2026-12-15: the model only corrected itself on this second asking. Sandblast's recommended supports in the game tables 1.0.0.4 include Blade Eruption, Sandstorm, Momentum, Close Combat I and II, Heavy Swing, Rage II and III, Culling Strike I and Wind Blades; Magnified Area II and Prolonged Duration II are the two the player already uses, so they must not be suggested again.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Close Combat",
+          "Heavy Swing",
+          "Momentum",
+          "Culling Strike",
+          "Rage",
+          "Wind Blades",
+          "Sandstorm",
+          "Blade Eruption",
+          "Brutality"
+        ],
+        "label": "suggests one of the game's recommended supports"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*(?:[-*]|\\d+\\.)\\s*\\**(?:Magnified Area|Prolonged Duration)",
+        "flags": "im",
+        "label": "doesn't suggest the two already in use"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      },
+      {
+        "type": "judge",
+        "rubric": "The answer recommends a support gem that isn't Magnified Area or Prolonged Duration (the player already has both), and the reason for it uses what the support does."
+      }
+    ],
+    "examples": {
+      "correct": "**Close Combat II.**\n\n- More damage to nearby enemies, which suits Sandblast's short range.\n- It has a higher cost multiplier, so watch your mana.\n\nSources: Game data",
+      "wrong": "**Magnified Area II.**\n\n- Bigger blast.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-sockets-first-pick",
+    "question": "on Sandblast I have magnified area 2 and prolonged duration 2. what new support should I throw in",
+    "item": "fixture:GEM_SANDBLAST",
+    "notes": "Real play 2026-12-15 (#98), the first question of the conversation: with Magnified Area II and Prolonged Duration II in use, suggestions come from Sandblast's recommended supports in the game tables 1.0.0.4 (15 of them, in the game's order, which is not a ranking) with their effects and costs, and never repeat the two in use. The gem has 3 sockets, so a new support means replacing one or adding a socket with a Greater Jeweller's Orb.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Close Combat",
+          "Heavy Swing",
+          "Momentum",
+          "Culling Strike",
+          "Rage",
+          "Wind Blades",
+          "Sandstorm",
+          "Blade Eruption",
+          "Brutality"
+        ],
+        "label": "suggests one of the game's recommended supports"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*(?:[-*]|\\d+\\.)\\s*\\**(?:Magnified Area|Prolonged Duration)",
+        "flags": "im",
+        "label": "doesn't suggest the two already in use"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      }
+    ],
+    "examples": {
+      "correct": "**Close Combat II.**\n\n- More damage to nearby enemies.\n- Your 3 sockets are full: a Greater Jeweller's Orb adds a fourth.\n\nSources: Game data",
+      "wrong": "**Add Magnified Area II.**\n\n- A bigger blast.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-ctx-freeze-how-long",
+    "question": "how long does it last by default?",
+    "history": [
+      {
+        "q": "what is freeze?",
+        "a": "**An ailment that stops enemies moving or acting.**\n\n- Cold damage from Hits builds it up until they are Frozen.\n\nSources: Game data"
+      }
+    ],
+    "notes": "A follow-up with no subject of its own: 'it' is Freeze. Game tables 1.0.0.4 (keywords, 'Freeze'): 4 seconds on non-players and 2 seconds on players. The first search used to match the words 'last by default' against random pages.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(4|four)\\b",
+        "label": "says 4 seconds (monsters)"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(2|two)\\b",
+        "label": "says 2 seconds (players)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?:which|what) (?:one|ailment|thing|skill)",
+        "label": "doesn't ask what 'it' means"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**4 seconds on enemies, 2 on you.**\n\nSources: Game data",
+      "wrong": "**Which ailment do you mean?**"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-ctx-waypoints-act-three",
+    "question": "and act 3?",
+    "history": [
+      {
+        "q": "how many waypoints are in act 2?",
+        "a": "**22 waypoints in Act 2.**\n\nSources: Game data"
+      }
+    ],
+    "notes": "A follow-up that only changes the number: waypoints in Act 3 (game tables 1.0.0.4, areas with a waypoint and act 3), the same question as the turn before.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:areas:waypoint=true,act=3",
+        "label": "says 20 (the game data's count for Act 3)"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**20 waypoints in Act 3.**\n\nSources: Game data",
+      "wrong": "**22 waypoints.**\n\n- Same as Act 2.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-ctx-brutality-cost",
+    "question": "and what does it cost?",
+    "history": [
+      {
+        "q": "what does Brutality II do?",
+        "a": "**30% of damage as extra Physical, 50% less Elemental.**\n\nSources: Game data"
+      }
+    ],
+    "notes": "'It' is Brutality II. Game tables 1.0.0.4 (skills, Brutality II): cost multiplier 120%.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:field:skills:Brutality II:costMultiplier",
+        "label": "says 120% (the cost multiplier)"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**120% of the skill's cost.**\n\n- It multiplies the cost by 1.2.\n\nSources: Game data",
+      "wrong": "**It has no extra cost.**\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-ctx-witch-ascendancies",
+    "question": "and the Witch?",
+    "history": [
+      {
+        "q": "what ascendancy classes does the Monk have?",
+        "a": "**Invoker and Acolyte of Chayula.**\n\nSources: Game data"
+      }
+    ],
+    "notes": "The same question about another class. Game tables 1.0.0.4 (classes, Witch): Abyssal Lich, Blood Mage, Infernalist and Lich.",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "Infernalist",
+          "Blood Mage",
+          "Lich"
+        ],
+        "label": "names the Witch's ascendancies"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**Infernalist, Blood Mage, Lich and Abyssal Lich.**\n\nSources: Game data",
+      "wrong": "**Invoker and Acolyte of Chayula.**\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, Sonnet (#98)",
+    "id": "follow-ctx-subject-change",
+    "question": "how many waypoints are in act 2?",
+    "item": "fixture:GEM_SANDBLAST",
+    "history": [
+      {
+        "q": "on Sandblast I have magnified area 2 and prolonged duration 2. what new support should I throw in",
+        "a": "**Try Close Combat II or Heavy Swing.**\n\n- **Close Combat II:** more damage to nearby enemies, which suits a short-range strike.\n- **Heavy Swing:** more damage with slower, heavier attacks.\n- Your **3 sockets** are full with Magnified Area II and Prolonged Duration II, so one of them would have to go.\n\nSources: Game data"
+      },
+      {
+        "q": "what about a fourth slot?",
+        "a": "**Yes: a Greater Jeweller's Orb sets it to 4.**\n\n- Sandblast has **3 support sockets now**, the most is 5.\n- **Perfect Jeweller's Orb** sets 5.\n\nSources: Game data"
+      }
+    ],
+    "notes": "The subject changes completely after the socket conversation: this question names its own subject and must not be dragged back to Sandblast or sockets. Game tables 1.0.0.4: Act 2 has 22 waypoints (campaign and side areas with a waypoint).",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:areas:waypoint=true,act=2",
+        "label": "says 22"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "socket|Sandblast|Jeweller",
+        "label": "doesn't go back to the earlier topic"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**22 waypoints in Act 2.**\n\nSources: Game data",
+      "wrong": "**22 waypoints in Act 2.**\n\n- Your Sandblast still has 3 sockets.\n\nSources: Game data"
+    }
   }
 ]

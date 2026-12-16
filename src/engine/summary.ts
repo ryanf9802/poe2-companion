@@ -31,7 +31,8 @@ export function summarizeReport(report: ItemReport): string {
     const d = report.defence.modeled;
     out.push(`Defences (engine): ${d.armour} armour, ${d.evasion} evasion, ${d.energyShield} energy shield`);
   }
-  if (report.maxPrefixes !== undefined) {
+  if (report.locked) out.push(report.locked);
+  if (report.maxPrefixes !== undefined && !report.locked) {
     out.push(
       `Affixes: ${report.prefixes}/${report.maxPrefixes} prefixes, ${report.suffixes}/${report.maxSuffixes} suffixes (open: ${Math.max(0, report.maxPrefixes - report.prefixes)} prefix, ${Math.max(0, (report.maxSuffixes ?? 0) - report.suffixes)} suffix)`,
     );
@@ -47,15 +48,15 @@ export function summarizeReport(report: ItemReport): string {
     } else if (m) {
       const parts = [`T${m.tier} of ${m.tierCount} "${m.def.name}"`, `range ${m.def.text.replace(/\n/g, " / ")}`];
       if (m.rollPercent !== undefined) parts.push(`roll ${m.rollPercent}% of range`);
-      if (m.bestAtItemLevel) parts.push(`best possible at this item level: T${m.bestAtItemLevel.tier}`);
-      if (m.next) parts.push(`next tier T${m.next.tier} ${m.next.text.replace(/\n/g, " / ")} needs item level ${m.next.requiredLevel}${m.next.available ? "" : " (not possible on this item)"}`);
+      if (m.bestAtItemLevel && !report.locked) parts.push(`best possible at this item level: T${m.bestAtItemLevel.tier}`);
+      if (m.next && !report.locked) parts.push(`next tier T${m.next.tier} ${m.next.text.replace(/\n/g, " / ")} needs item level ${m.next.requiredLevel}${m.next.available ? "" : " (not possible on this item)"}`);
       out.push(`- [${kind}] ${lines}: ${parts.join("; ")}`);
     } else {
       out.push(`- [${kind}] ${lines}`);
     }
   }
 
-  if (report.upgrades.length) {
+  if (report.upgrades.length && !report.locked) {
     out.push("Upgrade options (engine-calculated change to the item's own DPS or total defence):");
     for (const u of report.upgrades) {
       out.push(`- ${u.label}: ${u.detail}; ${u.changePercent >= 0 ? "+" : ""}${u.changePercent}%${u.available ? "" : ` (unavailable: ${u.reason})`}`);
@@ -67,3 +68,38 @@ export function summarizeReport(report: ItemReport): string {
 }
 
 const round = (n: number): number => Math.round(n * 10) / 10;
+
+/**
+ * One line of facts about an item, for a question that holds many (decision 0016, amended by #86): name, base, class, item level,
+ * requirements, properties, the engine's DPS or defences, and every modifier with its tier where the engine knows it. No upgrade lists.
+ */
+export function compactReport(report: ItemReport): string {
+  const { item, base } = report;
+  const req = item.requirements;
+  const reqText = [req.level ? `level ${req.level}` : "", req.str ? `${req.str} Str` : "", req.dex ? `${req.dex} Dex` : "", req.int ? `${req.int} Int` : ""].filter(Boolean).join(", ");
+  const props = Object.entries(item.properties).map(([k, v]) => `${k} ${v}`);
+  const parts = [
+    `${[item.name, item.baseType].filter(Boolean).join(", ")} (${item.rarity} ${item.itemClass}${base && base.name !== item.baseType ? `, base ${base.name}` : ""})`,
+    item.itemLevel !== undefined ? `item level ${item.itemLevel}` : "",
+    item.quality !== undefined ? `quality ${item.quality}%` : "",
+    item.corrupted && !report.locked ? "corrupted" : "",
+    reqText ? `requires ${reqText}` : "",
+    ...props,
+  ];
+  if (report.weapon) {
+    const w = report.weapon.modeled;
+    parts.push(`DPS ${round(w.totalDps)} (${round(w.physicalDps)} physical, ${round(w.elementalDps)} elemental, ${w.attacksPerSecond} attacks/s)`);
+  }
+  if (report.defence) {
+    const d = report.defence.modeled;
+    parts.push(`defences ${d.armour} armour, ${d.evasion} evasion, ${d.energyShield} energy shield`);
+  }
+  if (report.locked) parts.push(report.locked.replace(/^This item is /, ""));
+  const mods = report.mods.map((r) => {
+    if (r.mod.unrevealed) return "unrevealed desecrated modifier";
+    const text = [r.mod.text, ...(r.mod.extraLines ?? [])].join(" / ");
+    return r.match ? `${text} (T${r.match.tier}/${r.match.tierCount})` : text;
+  });
+  if (mods.length) parts.push(`modifiers: ${mods.join("; ")}`);
+  return `${parts.filter(Boolean).join("; ")}.`;
+}

@@ -7,12 +7,19 @@ import { todayOf } from "../answer/patch";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
-import { resolveModel } from "../answer/models";
-import { makeToolRunner } from "../answer/tools";
+import { playerModel, resolveModel } from "../answer/models";
+import type { PickedItem } from "../answer/context";
+import type { GameDataIndex } from "../engine/data/gamedata";
+import type { MarketCardData } from "../engine/market";
+import { makeToolRunner, toolsFor } from "../answer/tools";
+import { gameTables } from "./gameTables";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
+import { getProfile } from "./profile";
 import { getSettings } from "./settings";
+import { getPatchNotes } from "./patchNotes";
 import { lookupBackends } from "./wiki";
+import { tradeEstimate } from "./trade";
 
 // The app's side of answering: which model and key, the player's lookups, and the log. The pipeline itself is src/answer/.
 
@@ -20,7 +27,7 @@ export { buildMessages };
 export type { Turn } from "../answer/prompt";
 
 /** POE2_MODEL overrides the setting, for trying a model without opening Settings. */
-export const currentModel = () => resolveModel(process.env.POE2_MODEL ?? getSettings().model);
+export const currentModel = () => process.env.POE2_MODEL ? resolveModel(process.env.POE2_MODEL) : playerModel(getSettings().model);
 
 /** True when the chosen model's provider has credentials: a saved key, an API key env var, or an `ant auth login` profile. */
 export function aiConfigured(): boolean {
@@ -29,11 +36,15 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "wiki" | "character" | "comparison" | "slotIds" | "compatNote" | "refLookup" | "onText"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
   gameVersion?: string;
+  /** The modifier data. Without it the Market card (decision 0025) isn't offered. */
+  index?: GameDataIndex;
+  /** The conversation's items by ref, for the Market tools and price checks (the default is the item added last in the latest question that had items). */
+  item?: (ref?: string) => PickedItem | { error: string } | undefined;
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -42,20 +53,23 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
   const settings = getSettings();
   const provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl });
   const { wiki, rates, patch } = lookupBackends();
+  const tables = gameTables();
   // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.
   const webSearch = settings.webSearch && model.capabilities.webSearch ? webSearchRequest(settings.webSearchMaxUses) : undefined;
   const freshness: Freshness = {
     today: todayOf(),
     gameVersion: o.gameVersion,
     patch: await patch(o.gameVersion),
+    notes: getPatchNotes()?.statusFor(o.gameVersion),
     search: webSearch ? webSearch.maxUses : model.capabilities.webSearch ? "setting" : "model",
   };
   const record = (r: { usage: AnswerResult["usage"]; rounds: number; lookups: unknown[]; ms: number }, failed?: boolean): void => {
-    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!o.facts, failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
+    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, item, ...rest } = o;
     void _gameVersion;
+    const marketCards = new Map<string, MarketCardData>();
     const result = await answer({
       ...rest,
       freshness,
@@ -67,7 +81,10 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate } }),
+      tools: toolsFor(!!tables, !!index),
+      marketCards,
+      gameDataVersion: tables?.gameVersion,
       onTool: (info) => log("lookup", info),
       onComponentDropped: (marker, why) => log("componentDropped", { marker, why }),
     });

@@ -1,5 +1,6 @@
 import type { LookupTrace } from "../answer/loop";
 import type { WebResult } from "../answer/types";
+import type { MarketCardData } from "../engine/market";
 import { engineValue, type EngineEnv } from "./engine";
 import type { CheckOutcome, CheckSpec, EvalCase } from "./types";
 
@@ -12,6 +13,10 @@ export interface Subject {
   lookups: LookupTrace[];
   /** The excerpts of the first, automatic wiki search, as the model saw them. */
   wikiText: string;
+  /** The game data entries of the first search, as the model saw them. */
+  dataText?: string;
+  /** The question had an item: its facts come from the engine, which builds them from the game data. */
+  itemFacts?: boolean;
   /** Pages the model's own web searches returned. Absent when none ran. */
   webResults?: WebResult[];
   /** Searches the provider ran. */
@@ -53,6 +58,7 @@ export function verdictOf(text: string): string {
 /** Titles the model could have read: named in the first search, asked for, or returned by a lookup. */
 function wasRead(title: string, s: Subject): boolean {
   const t = lower(title);
+  if (/^(market filters \()?game data/.test(t)) return !!s.dataText || !!s.itemFacts || s.lookups.some((l) => l.name === "query_game_data" || l.name === "market_filters" || l.name === "price_check");
   if (/^data:/.test(t)) return s.lookups.some((l) => l.name === "query_wiki_table" || l.name === "list_table_fields");
   if (/currency exchange/.test(t)) return s.lookups.some((l) => l.name === "currency_rate");
   if (lower(s.wikiText).includes(t)) return true;
@@ -102,6 +108,8 @@ export function describeCheck(spec: CheckSpec): string {
       return `used ${spec.any.join(" or ")}`;
     case "toolNotUsed":
       return `didn't use ${spec.any.join(" or ")}`;
+    case "notablesBeyond":
+      return `names a notable that isn't "${spec.access}"`;
     case "maxLookups":
       return `at most ${spec.n} lookups`;
     case "webSearchUsed":
@@ -116,6 +124,8 @@ export function describeCheck(spec: CheckSpec): string {
       return "cites no web page older than the current patch";
     case "component":
       return `used a ${spec.name} component`;
+    case "marketCard":
+      return `Market card${spec.slot ? ` for ${spec.slot}` : ""}${spec.stats?.length ? ` with ${spec.stats.join(", ")}` : ""}${spec.notStats?.length ? ` without ${spec.notStats.join(", ")}` : ""}${spec.maxPrice ? ` and max price ${spec.maxPrice}` : ""}${spec.noMaxPrice ? " and no max price" : ""}`;
     case "noComponent":
       return "used no component";
     case "maxWords":
@@ -149,7 +159,7 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       return { ok: !found.length, detail: found.length ? `contains ${JSON.stringify(found)}` : undefined };
     }
     case "matches":
-      return { ok: new RegExp(spec.pattern, spec.flags ?? "i").test(text) };
+      return { ok: new RegExp(spec.pattern, spec.flags ?? "i").test(text) || (!!spec.orComponent && Object.keys(s.components).some((k) => k.split(":")[0] === spec.orComponent)) };
     case "notMatches": {
       const m = new RegExp(spec.pattern, spec.flags ?? "i").exec(text);
       return { ok: !m, detail: m ? `matched "${m[0]}"` : undefined };
@@ -167,13 +177,19 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       return { ok: nums.some((n) => n >= spec.min && n <= spec.max), detail: `numbers: ${nums.slice(0, 12).join(", ") || "none"}` };
     }
     case "engineValue": {
-      const raw = await engineValue(spec.value, env.engine);
-      if (typeof raw !== "number") return { ok: false, detail: `${spec.value} isn't a number` };
-      const expected = spec.abs ? Math.abs(raw) : raw;
-      const tolerance = spec.tolerance ?? (spec.tolerancePct !== undefined ? Math.abs(expected) * (spec.tolerancePct / 100) : Math.max(0.6, Math.abs(expected) * 0.01));
-      const candidates = spec.pattern ? numbersMatching(text, spec.pattern) : numbersIn(text);
-      const near = candidates.some((n) => Math.abs(n - expected) <= tolerance);
-      return { ok: near, detail: `engine ${spec.value} = ${expected}${spec.pattern ? ` (looking for ${spec.pattern})` : ""}` };
+      // Several values separated by "|" are alternatives: the answer is right if it matches any of them.
+      const found: number[] = [];
+      let near = false;
+      for (const one of spec.value.split("|")) {
+        const raw = await engineValue(one, env.engine);
+        if (typeof raw !== "number") return { ok: false, detail: `${one} isn't a number` };
+        const expected = spec.abs ? Math.abs(raw) : raw;
+        found.push(expected);
+        const tolerance = spec.tolerance ?? (spec.tolerancePct !== undefined ? Math.abs(expected) * (spec.tolerancePct / 100) : Math.max(0.6, Math.abs(expected) * 0.01));
+        const candidates = spec.pattern ? numbersMatching(text, spec.pattern) : numbersIn(text);
+        if (candidates.some((n) => Math.abs(n - expected) <= tolerance)) near = true;
+      }
+      return { ok: near, detail: `engine ${spec.value} = ${found.join(" or ")}${spec.pattern ? ` (looking for ${spec.pattern})` : ""}` };
     }
     case "engineText": {
       const expected = String(await engineValue(spec.value, env.engine));
@@ -195,6 +211,12 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     case "toolNotUsed": {
       const used = s.lookups.map((l) => l.name).filter((n) => spec.any.includes(n));
       return { ok: !used.length, detail: used.length ? `used ${[...new Set(used)].join(", ")}` : undefined };
+    }
+    case "notablesBeyond": {
+      const rows = env.engine.tables?.rows("passives") ?? [];
+      const named = rows.filter((r) => r.kind === "notable" && new RegExp(`(^|[^A-Za-z])${String(r.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`, "i").test(text));
+      const other = named.filter((r) => r.access !== spec.access);
+      return { ok: other.length > 0, detail: `notables named: ${named.map((r) => `${r.name} (${r.access})`).join(", ") || "none"}` };
     }
     case "maxLookups":
       return { ok: s.lookups.length <= spec.n, detail: `${s.lookups.length} lookups` };
@@ -227,6 +249,19 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     case "component": {
       const names = Object.keys(s.components).map((k) => k.split(":")[0]);
       return { ok: names.includes(spec.name), detail: `components: ${names.join(", ") || "none"}` };
+    }
+    case "marketCard": {
+      const card = Object.values(s.components).find((c) => (c as { type?: string }).type === "market") as MarketCardData | undefined;
+      if (!card) return { ok: false, detail: `components: ${Object.keys(s.components).join(", ") || "none"}` };
+      const problems: string[] = [];
+      if (spec.slot && card.slot.toLowerCase() !== spec.slot.toLowerCase()) problems.push(`slot is ${card.slot}`);
+      for (const p of spec.stats ?? []) if (!card.rows.some((r) => new RegExp(p, "i").test(r.text))) problems.push(`no row for ${p}`);
+      for (const p of spec.notStats ?? []) if (card.rows.some((r) => new RegExp(p, "i").test(r.text))) problems.push(`has a row for ${p}`);
+      if (spec.maxPrice && !new RegExp(spec.maxPrice, "i").test(card.maxPrice ?? "")) problems.push(`max price is ${card.maxPrice ?? "none"}`);
+      if (spec.noMaxPrice && card.maxPrice) problems.push(`max price is ${card.maxPrice}`);
+      if (spec.searchName && card.searchName?.toLowerCase() !== spec.searchName.toLowerCase()) problems.push(`search name is ${card.searchName ?? "none"}`);
+      if (spec.minRows !== undefined && card.rows.length < spec.minRows) problems.push(`${card.rows.length} rows`);
+      return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${card.slot}: ${card.rows.map((r) => r.text).join("; ")}` };
     }
     case "noComponent":
       return { ok: !Object.keys(s.components).length, detail: `components: ${Object.keys(s.components).join(", ") || "none"}` };

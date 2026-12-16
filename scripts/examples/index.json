@@ -1,0 +1,112 @@
+[
+  {
+    "file": "magic-flask.txt",
+    "type": "magic flask (the maintainer's first report, with a reduced line)",
+    "source": "real copy from the game (live check)"
+  },
+  {
+    "file": "magic-life-flask.txt",
+    "type": "magic life flask",
+    "source": "real copy from the game (live check)"
+  },
+  {
+    "file": "magic-mana-flask.txt",
+    "type": "magic mana flask",
+    "source": "real copy from the game (live check)"
+  },
+  {
+    "file": "magic-charm1.txt",
+    "type": "magic charm (guard, charges per second; a built-in resistance above Requires)",
+    "source": "real copy from the game (live check)"
+  },
+  {
+    "file": "magic-charm2.txt",
+    "type": "magic charm (duration, reduced charges per use)",
+    "source": "real copy from the game (live check)"
+  },
+  {
+    "file": "magic-charm3.txt",
+    "type": "magic charm (mana when used, chance to gain a charge)",
+    "source": "real copy from the game (live check)"
+  },
+  {
+    "file": "magic-jewel.txt",
+    "type": "magic jewel",
+    "source": "constructed"
+  },
+  {
+    "file": "magic-gear.txt",
+    "type": "magic armour",
+    "source": "constructed on a real base of the game data"
+  },
+  {
+    "file": "normal-base.txt",
+    "type": "normal base",
+    "source": "constructed on a real base of the game data"
+  },
+  {
+    "file": "gem-skill.txt",
+    "type": "skill gem",
+    "source": "real capture (src/engine/gem/fixtures.ts), trimmed"
+  },
+  {
+    "file": "gem-support.txt",
+    "type": "support gem",
+    "source": "hand-written in the repo (src/engine/gem/fixtures.ts), marked plausible there"
+  },
+  {
+    "file": "waystone.txt",
+    "type": "rare waystone",
+    "source": "constructed"
+  },
+  {
+    "file": "tablet.txt",
+    "type": "rare tablet",
+    "source": "constructed"
+  },
+  {
+    "file": "rune.txt",
+    "type": "rune",
+    "source": "constructed"
+  },
+  {
+    "file": "soul-core.txt",
+    "type": "soul core",
+    "source": "constructed"
+  },
+  {
+    "file": "currency.txt",
+    "type": "currency on the exchange",
+    "source": "constructed"
+  },
+  {
+    "file": "rare-ring.txt",
+    "type": "rare ring with only low tiers (fallback filters)",
+    "source": "constructed"
+  },
+  {
+    "file": "rare-jewel.txt",
+    "type": "rare jewel",
+    "source": "constructed"
+  },
+  {
+    "file": "rare-weapon.txt",
+    "type": "rare weapon",
+    "source": "hand-written in the repo (src/engine/item/fixtures.ts)"
+  },
+  {
+    "file": "rare-weapon-elemental.txt",
+    "type": "rare weapon with an elemental damage line",
+    "source": "constructed"
+  },
+  {
+    "file": "unique-boots.txt",
+    "type": "unique",
+    "source": "hand-written in the repo (src/engine/market/pricefixtures.ts)"
+  },
+  {
+    "file": "bound-quest.txt",
+    "type": "item that can't be traded",
+    "source": "constructed"
+  }
+]

@@ -3,7 +3,7 @@ import { analyzeItem } from "./analyze";
 import { compareFacts, compareItems, itemCard, resolveMarker } from "./components";
 import { GameDataIndex } from "./data/gamedata";
 import type { GameData } from "./data/types";
-import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST } from "./item/fixtures";
+import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_OPEN, RARE_SWORD_SIMPLE, RARE_VEST } from "./item/fixtures";
 import { parseItem } from "./item/parse";
 import mini from "./testdata/mini-game-data.json";
 
@@ -29,8 +29,9 @@ describe("itemCard", () => {
   });
 
   it("includes the best upgrade only when asked", () => {
-    expect(itemCard(report(RARE_SWORD_SIMPLE)).best).toBeUndefined();
-    expect(itemCard(report(RARE_SWORD_SIMPLE), { withBest: true }).best).toMatchObject({ metric: "DPS" });
+    const changeable = RARE_SWORD_OPEN;
+    expect(itemCard(report(changeable)).best).toBeUndefined();
+    expect(itemCard(report(changeable), { withBest: true }).best).toMatchObject({ metric: "DPS" });
   });
 
   it("stays small", () => {

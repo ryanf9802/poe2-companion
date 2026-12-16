@@ -44,10 +44,15 @@ export function parseItem(raw: string): ParsedItem {
 
   // Gems have their own parser (src/engine/gem). Here only what every item has; the rest is kept, not read as mods.
   const isGem = /^Item Class:\s*.*\bGems?\s*$/m.test(text) || /^Rarity:\s*Gem\s*$/m.test(text);
+  // What is printed above the requirements or the item level is the base's own properties, whatever it looks like.
+  let gate: number | undefined;
   for (const section of sections) {
+    if (gate === undefined && /^(Item Level:|Requires?:|Requirements:)/.test(section[0]!)) gate = item.mods.length;
     if (isGem && !/^(Requires?:|Requirements:|Sockets:)/.test(section[0]!)) item.unknownLines.push(...section);
     else parseSection(section, item);
   }
+
+  if (gate) for (const m of item.mods.slice(0, gate)) if (m.kind === "explicit") m.property = true;
 
   return item;
 }
@@ -86,6 +91,10 @@ function parseSection(lines: string[], item: ParsedItem): void {
 
   if (lines.length === 1 && /^Corrupted$/i.test(first)) {
     item.corrupted = true;
+    return;
+  }
+  if (lines.length === 1 && /^Mirrored$/i.test(first)) {
+    item.mirrored = true;
     return;
   }
   if (lines.length === 1 && /^Unidentified$/i.test(first)) {

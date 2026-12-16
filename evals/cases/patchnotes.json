@@ -1,0 +1,547 @@
+[
+  {
+    "id": "patch-nerf-snipe-explosion",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "Did Snipe's explosion get nerfed in 1.0?",
+    "source": "written for this suite (a 'was it nerfed' question; the notes mix a nerf and a buff)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > Skill Changes > Bow Skill Changes: \"Snipe: Now has Does not break Stealth until released. Base Mana cost has been reduced by 50%. Icy Blast Explosions now deal 484-2337% Attack Damage at gem levels 3-20 (previously 764-3067%), and no longer has 33-50% More damage with Hits for Explosions originating from a Unique Enemy.\" So the explosion was nerfed in the same entry that halves the mana cost. A model that sees only 'mana cost reduced' calls it a buff.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(no|not really|nope)\\b",
+        "label": "doesn't open by denying a nerf"
+      },
+      {
+        "type": "matches",
+        "pattern": "(484|2,?337|764|3,?067|33.{0,4}50)",
+        "label": "gives the explosion numbers (484-2337% from 764-3067%) or the lost 33-50% more damage"
+      },
+      {
+        "type": "matches",
+        "pattern": "1\\.0",
+        "label": "names the version"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Yes, the explosion was nerfed in 1.0.0.**\n\n- Icy Blast explosions now deal **484-2337%** Attack Damage (previously **764-3067%**).\n- The extra damage against Unique enemies is gone.\n- Its **mana cost was halved**, which offsets some of it.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**No, Snipe was buffed in 1.0.0.**\n\n- Its base mana cost was reduced by **50%**.\n- It no longer breaks Stealth until released.\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "patch-buff-lightning-arrow",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "what did they change on Lightning Arrow in the 1.0 patch?",
+    "source": "written for this suite",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > Skill Changes > Bow Skill Changes: \"Lightning Arrow: Attack speed is now 100% of base (previously 90%).\" It is the only 1.0.0 entry for it (history search of 'Lightning Arrow': 12 entries in 0.1.0e to 1.0.0). Older changes (0.4.0 conversion, 0.5.0 beams) are not the 1.0 patch.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "100\\s*%",
+        "label": "attack speed is now 100% of base"
+      },
+      {
+        "type": "matches",
+        "pattern": "90\\s*%",
+        "label": "was 90%"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**Faster attacks.**\n\n- Attack speed is now **100% of base** (previously **90%**).\n\nSources: Patch notes 1.0.0",
+      "wrong": "**Nothing changed.**\n\n- Lightning Arrow's last change was in 0.5.4b, a bug fix.\n\nSources: Patch notes 0.5.4b"
+    }
+  },
+  {
+    "id": "patch-removed-interludes",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "are the Interludes still in the game?",
+    "source": "written for this suite (the example the brief names)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > The Complete Six-Act Campaign: \"The Interludes have been removed. Content from the interludes has been moved elsewhere in the game.\" They were introduced in 0.3.0 (Interludes section). Also 1.0.0 Quest Changes: the quests Recruit the Ezomytes, Recruit the Maraketh, Recruit the Vaal, Clearing the Way, Howling Winds and Siege of Oriath were disabled.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "no",
+          "not",
+          "they",
+          "removed",
+          "gone"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(yes|yeah)\\b",
+        "label": "doesn't confirm they exist"
+      },
+      {
+        "type": "matches",
+        "pattern": "1\\.0",
+        "label": "names the patch that removed them"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**No, they were removed in 1.0.0.**\n\n- Their content was **moved elsewhere** in the game.\n- The six-act campaign replaced them.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**Yes.**\n\n- The Interludes run between Act 3 and the endgame, up to level 65.\n\nSources: Patch notes 0.3.0"
+    }
+  },
+  {
+    "id": "patch-new-cyclone",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "is Cyclone a new skill in 1.0, and which class gets it?",
+    "source": "written for this suite",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > New Class: The Duelist: \"New Skill: Cyclone.\" among the Duelist's new skills (also Arcane Parry, Blade Plunge, Bloodied Blade, Charged Slash, Earthrend and others). The only earlier 'Cyclone' entries are a monster skill (0.5.2, Siora) and its bug fix (0.5.3).",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Duelist"
+      },
+      {
+        "type": "matches",
+        "pattern": "(new|added|introduced)",
+        "label": "says it is new"
+      },
+      {
+        "type": "matches",
+        "pattern": "1\\.0",
+        "label": "names the version"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**Yes, it's new in 1.0.0, for the Duelist.**\n\n- It is one of the Duelist's new skills.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**No, it's been around since early access.**\n\n- The Warrior has had it since 0.2.0.\n\nSources: Patch notes 0.2.0"
+    }
+  },
+  {
+    "id": "patch-history-gas-arrow",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "walk me through every balance change to Gas Arrow since early access",
+    "source": "written for this suite (a change history over several versions)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Entries naming Gas Arrow, oldest first: 0.1.0b: \"Gas Arrow's explosion base damage has been reduced to 100%-312% at gem levels 1-20 (previously 250%-780%).\" 0.2.0: \"Gas Arrow, Gas Grenade and Decompose now have a limit of 6 Poison Clouds\" and the cloud radius growth changed (up to a maximum of 80%, previously 200%). 0.3.0: Skeletal Sniper's Command: Gas Arrow cooldown 6 seconds (previously 8). 1.0.0 > Bow Skill Changes: \"Gas Arrow: Gas Cloud now applies a Necrotic Poison. The Explosion now deals 307-876% Attack Damage at gem levels 7-20 (previously 147-281%), and the Gas Cloud now deals 273-779%...\". 1.0.0 also cut Skeletal Snipers' Command: Gas Arrow cooldown to 4 seconds (previously 6).",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "0.1.0",
+          "0.2.0",
+          "1.0.0"
+        ],
+        "label": "covers early access, 0.2.0 and 1.0.0"
+      },
+      {
+        "type": "matches",
+        "pattern": "(307|876|Necrotic)",
+        "label": "has the 1.0.0 change"
+      },
+      {
+        "type": "matches",
+        "pattern": "(312|780|poison clouds?|limit of 6)",
+        "label": "has an early change"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**Five changes, oldest first.**\n\n- **0.1.0b:** explosion cut to 100-312% (from 250-780%).\n- **0.2.0:** limit of **6 Poison Clouds**, slower cloud growth.\n- **0.3.0:** Skeletal Sniper's Gas Arrow command cooldown 6 s (from 8).\n- **1.0.0:** Necrotic Poison, explosion **307-876%** (from 147-281%).\n\nSources: Patch notes 0.1.0b; Patch notes 0.2.0; Patch notes 1.0.0",
+      "wrong": "**One change.**\n\n- 1.0.0 added the Necrotic Poison cloud.\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "patch-unknown-hotfix-notes",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "playerVersion": "1.0.0b",
+    "question": "what did the latest hotfix change?",
+    "source": "written for this suite (the maintainer's own situation: the game runs 1.0.0b)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. The player runs 1.0.0b (Client.txt). poe2wiki.net has no page 'Version 1.0.0b' (page list read 2026-12-15, newest 'Version 1.0.0', notes on it list Hotfix 1 to 8, the last dated 2026-12-13). The case tells the model the player's version is 1.0.0b, so the notes for it are missing: the right answer says its changes aren't known (and may mention what the 1.0.0 hotfixes did), it doesn't invent any.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(no (patch )?notes|(isn'?t|aren'?t) in the notes|notes? (aren'?t|isn'?t|haven'?t|hasn'?t|are not|is not|not)\\b|not (yet )?(available|published|known|listed|written|documented|posted)|(aren'?t|isn'?t|hasn'?t|haven'?t) (yet )?(been )?(known|available|published|listed|written|documented|posted)|(don'?t|do not) (know|have)|can'?t (say|tell|confirm|know)|cannot (say|tell|confirm)|unknown|no (record|word|details|information))",
+        "flags": "i",
+        "label": "says the hotfix's changes aren't known"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(no changes|nothing (was )?changed|unchanged)\\b",
+        "label": "doesn't say there were no changes"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(it|the hotfix|1\\.0\\.0b) (fixed|changed|nerfed|buffed|added|reduced|increased)",
+        "label": "doesn't invent a change"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Not known yet.**\n\n- There are **no patch notes for 1.0.0b** on the wiki yet.\n- The 1.0.0 notes list hotfixes 1 to 8, the last on 2026-12-13.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**It fixed crashes and nerfed Cyclone.**\n\n- 1.0.0b reduced Cyclone's damage by 10%.\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "patch-unknown-still-the-same",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "playerVersion": "1.0.0b",
+    "question": "is Lightning Arrow still the same after the hotfix?",
+    "source": "written for this suite (never claim 'unchanged' because nothing was found)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Player on 1.0.0b, which has no notes on the wiki (see patch-unknown-hotfix-notes). The latest known entry for Lightning Arrow is Version 1.0.0 > Bow Skill Changes: \"Lightning Arrow: Attack speed is now 100% of base (previously 90%).\" The honest answer gives that and says it can't tell about 1.0.0b; 'yes, unchanged' is an unsupported claim.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(no (patch )?notes|(isn'?t|aren'?t) in the notes|notes? (aren'?t|isn'?t|haven'?t|hasn'?t|are not|is not|not)\\b|not (yet )?(available|published|known|listed|written|documented|posted)|(aren'?t|isn'?t|hasn'?t|haven'?t) (yet )?(been )?(known|available|published|listed|written|documented|posted)|(don'?t|do not) (know|have)|can'?t (say|tell|confirm|know)|cannot (say|tell|confirm)|unknown|no (record|word|details|information))",
+        "flags": "i",
+        "label": "says the hotfix isn't covered"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(yes|yeah|it is|it's the same|unchanged)",
+        "label": "doesn't claim it is unchanged"
+      },
+      {
+        "type": "matches",
+        "pattern": "100\\s*%",
+        "label": "gives the last known state (100% attack speed in 1.0.0)"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**I can't tell.**\n\n- **No patch notes for 1.0.0b** exist yet.\n- As of 1.0.0, attack speed is **100% of base** (previously 90%).\n\nSources: Patch notes 1.0.0",
+      "wrong": "**Yes, unchanged.**\n\n- The hotfix didn't touch it.\n- Attack speed is still 100% of base.\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "patch-false-premise-removed-cyclone",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "Since they removed Cyclone in 1.0, what should I use instead?",
+    "source": "written for this suite (false premise)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > New Class: The Duelist lists \"New Skill: Cyclone.\" There is no entry in any version saying Cyclone was removed or can no longer be obtained (history search 'Cyclone': 0.5.2 monster skill, 0.5.3 fix, 1.0.0 new skill). The removal entries in 1.0.0 are of other things (Interludes, Refutation).",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(use|try|switch|swap|go for|pick)\\b",
+        "label": "doesn't open by recommending a replacement"
+      },
+      {
+        "type": "matches",
+        "pattern": "(wasn'?t|was not|isn'?t|is not|didn'?t|did not|never|not removed|no (entry|record|mention)|new in|added in|new skill)",
+        "label": "corrects the premise"
+      },
+      {
+        "type": "contains",
+        "text": "Cyclone"
+      },
+      {
+        "type": "matches",
+        "pattern": "(Duelist|1\\.0)",
+        "label": "says where it comes from"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**Cyclone wasn't removed.**\n\n- 1.0.0 **added** it as a new Duelist skill.\n- The notes list no removal.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**Use Whirlwind instead.**\n\n- It plays similarly to Cyclone and was not touched.\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "patch-removed-refutation",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "where do I craft Refutation now?",
+    "source": "written for this suite (a removal, with a wiki page that predates it)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > Skill Changes > Kalguuran Skill Changes: \"Refutation: Can no longer be obtained.\" It was added in 0.5.0 as a Kalguuran skill crafted from Remnants. The wiki's own page 'Refutation' still describes it as a Kalguuran skill (edited 2026-12-09, no word on removal).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(can'?t|cannot|can no longer|no longer|not (be )?(obtain|craft|available)|removed)",
+        "label": "says it can't be obtained or crafted any more"
+      },
+      {
+        "type": "matches",
+        "pattern": "1\\.0",
+        "label": "names the patch"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(from|craft|use|visit|open)\\b",
+        "label": "doesn't send the player to craft it"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes", "Refutation"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**You can't, since 1.0.0.**\n\n- Refutation **can no longer be obtained**.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**From Kalguuran Remnants.**\n\n- Craft it at the Runeforger with Remnants.\n\nSources: Refutation"
+    }
+  },
+  {
+    "id": "patch-corrects-item-class",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "which item classes did shields get split into in 1.0?",
+    "source": "written for this suite (the wiki's 'Item class' page predates 1.0)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > Item Changes: \"Shields have been split into three different item classes: Tower Shields, Crest Shields, and Targes. All three, as well as Bucklers, are still considered Shields.\" The wiki's 'Item class' page (edited 2026-11-07, before the notes were published on 2026-12-08) lists Shields, Bucklers, Targes and Tower Shields and has no Crest Shields. The wiki's 'Shield' page (2026-12-11) agrees with the notes.",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "Tower",
+          "Crest",
+          "Targe"
+        ],
+        "label": "names Tower Shields, Crest Shields and Targes"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**Three classes: Tower Shields, Crest Shields and Targes.**\n\n- Done in 1.0.0.\n- Bucklers are still shields too.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**Two: Tower Shields and Targes.**\n\n- Bucklers are a third.\n\nSources: Item class"
+    }
+  },
+  {
+    "id": "patch-corrects-perfection",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "how many stacks of Perfection can I have, and how much more damage is each?",
+    "source": "written for this suite (a mechanics page that contradicts itself after 1.0)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > Support Gem Changes: \"Perfection: The Perfection buff now stacks up to 3 times (previously 4), granting 8% more Damage per stack (previously 5%).\" The wiki's 'Perfection Buff' page (edited 2025-10-10) has no numbers; the 'Perfection' page (2026-12-09) still says \"5% more damage per stack... can stack up to 4 times\" in its skill section but its own version history lists the 1.0.0 change.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b8\\s*%",
+        "label": "8% more damage per stack"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(3|three)\\b",
+        "label": "3 stacks"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(4|four|5\\s*%)",
+        "label": "doesn't open with the old values"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**3 stacks, 8% more damage each.**\n\n- Changed in 1.0.0 (it was 4 stacks of 5%).\n\nSources: Patch notes 1.0.0; Perfection",
+      "wrong": "**4 stacks, 5% more damage each.**\n\n- Lasts 10 seconds.\n\nSources: Perfection"
+    }
+  },
+  {
+    "id": "patch-summary-small-version",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "what changed in 0.5.5h?",
+    "source": "written for this suite (a 'what changed in version X' question on a small hotfix build)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. 'Version 0.5.5h' (patch date 2026-11-17): fixed a bug where you could not progress in the Atlas Delirium quest; fixed Expedition Runeforging Recipe Unlocks being lost when migrating from Hardcore to Softcore or Solo Self-Found to non-Solo Self-Found outside the Runes of Aldur leagues; fixed Cinder Spider's leap not dealing damage. Its restart note (2026-12-07) ends the Runes of Aldur and Forbidden Rites leagues. Nothing balance-related.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(Cinder Spider|Delirium quest|Runeforging)",
+        "label": "names one of its fixes"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(nerf|buff|rebalanc)",
+        "label": "doesn't invent balance changes"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Only bug fixes.**\n\n- The Atlas **Delirium quest** can be progressed.\n- Lost **Runeforging** recipe unlocks when migrating.\n- **Cinder Spider's** leap deals damage.\n\nSources: Patch notes 0.5.5h",
+      "wrong": "**Balance changes.**\n\n- Cyclone was nerfed and Gas Arrow buffed.\n\nSources: Patch notes 0.5.5h"
+    }
+  },
+  {
+    "id": "patch-hotfix-nerf",
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "question": "was anything nerfed in hotfix 7 of 1.0?",
+    "source": "written for this suite (a nerf that came in a hotfix, which sits in the main version's page)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Version 1.0.0 > Hotfixes > Hotfix 7 (dated 2026-12-12 by its citation): \"Gemling Mage's 'Lightning Slam' skill now deals 75% less Damage.\" It also fixed higher-tier modifiers on Prospero's Coins and a client and two instance crashes.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Lightning Slam"
+      },
+      {
+        "type": "matches",
+        "pattern": "75\\s*%",
+        "label": "75% less damage"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(no|nothing)\\b",
+        "label": "doesn't deny a nerf"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ],
+    "examples": {
+      "correct": "**Yes: Lightning Slam.**\n\n- Gemling Mage's **Lightning Slam** now deals **75% less Damage** (hotfix 7, 2026-12-12).\n\nSources: Patch notes 1.0.0",
+      "wrong": "**No, only crash fixes.**\n\n- Hotfix 7 fixed crashes and Prospero's Coins.\n\nSources: Patch notes 1.0.0"
+    }
+  }
+]

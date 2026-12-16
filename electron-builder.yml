@@ -15,22 +15,28 @@ files:
   - "!node_modules/uiohook-napi/prebuilds/!(win32-x64)/**"
   - "!node_modules/uiohook-napi/{src,libuiohook}/**"
 
-# Native modules can't be loaded from inside the asar archive.
+# Native modules can't be loaded from inside the asar archive. The worker thread script that builds the game tables is kept
+# outside it too, so starting it doesn't depend on asar support in worker threads (src/app/gameTables.ts).
 asarUnpack:
+  - out/tables-worker.cjs
   - node_modules/uiohook-napi/**
   - node_modules/koffi/**
 
 # Both are prebuilt N-API binaries (stable across Electron versions), so nothing is rebuilt.
 npmRebuild: false
 
-# Game data and wiki index built at release time (`npm run data`, `npm run wiki`) become seeds
+# Game data, game tables, wiki index and patch notes built at release time (`npm run data`, `npm run wiki`) become seeds
 # in resources/seed. The app copies them to userData on first run (src/app/seed.ts).
 extraResources:
   - from: data
     to: seed
     filter:
       - game-data.json
+      - game-tables.json
       - wiki-index.json
+      - patch-notes.json
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 
 electronLanguages: [en-US]
 

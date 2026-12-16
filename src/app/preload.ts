@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { GemPeek } from "../engine/profile";
-import type { ProfilePanelInfo, RecordingInfo } from "./profile";
+import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
+import type { ItemInfo, Seg } from "./question";
+import type { UpdateView } from "./updateLogic";
 
 export interface PanelSettings {
   hotkey: string;
@@ -11,6 +12,8 @@ export interface PanelSettings {
   showCompanionIcon: boolean;
   /** Search the web for meta questions. */
   webSearch: boolean;
+  /** Experimental: estimate gear prices from the trade site (off by default). */
+  tradeLookups: boolean;
   /** The model that answers (an id from the app's model list). */
   model: string;
 }
@@ -25,6 +28,8 @@ export interface ModelChoice {
 export interface AnswerEvent {
   /** "lookup": a wiki lookup is running (text says which). "final": the finished answer, replacing what was streamed. */
   type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final";
+  /** The page's number for the question this event belongs to (sent with `ask`). */
+  qid?: number;
   text?: string;
   sources?: { title: string; url: string }[];
   attribution?: string;
@@ -32,16 +37,22 @@ export interface AnswerEvent {
   components?: Record<string, ComponentData>;
 }
 
-/** The hovered item, as the question box shows it. */
-export interface Chip {
-  name: string;
-  rarity: string;
+/** A question to bring back with Up and Down: its content with the items as ids the box can ask with again. */
+export interface RecallItem {
+  q: string;
+  segs: Seg[];
+  items: ItemInfo[];
 }
 
-/** What Enter on an empty box shows for the item: its card and comparisons, from the engine alone. */
+/** What a price check shows as its question: "Price check: [item]". */
+export interface PriceCheckStarted {
+  segs: Seg[];
+  info: ItemInfo;
+}
+
+/** What Enter on an empty box shows for the item: its card, from the engine alone. */
 export interface Peek {
   blocks: ComponentData[];
-  profile: ProfilePanelInfo;
   gameVersion: string;
   /** A gem in the box shows this small card instead of the item blocks. */
   gem?: GemPeek;
@@ -56,15 +67,14 @@ interface Common {
   compatNotice?: string;
   /** The player's one-line build description; empty when not set. */
   build: string;
-  /** How many gear slots are recorded. */
-  /** Saved gear, e.g. "11 of 17", and the detected character. */
-  gear: { saved: number; slots: number; skills: number; who?: string };
+  /** The app's version and its update state (#94). */
+  update: UpdateView;
 }
 
 export type PanelState =
-  | (Common & { kind: "ask"; chip?: Chip; notice?: string })
+  | (Common & { kind: "ask" })
   | (Common & { kind: "settings" })
-  | (Common & { kind: "recording"; info: RecordingInfo });
+  | (Common & { kind: "report" });
 
 type Result = { ok: boolean; message?: string };
 
@@ -75,9 +85,9 @@ const api = {
   onFocusInput: (cb: () => void) => {
     ipcRenderer.on("focusInput", () => cb());
   },
-  /** The item arrived (or was dropped) after the box opened. */
-  onChip: (cb: (chip: Chip | undefined, notice?: string) => void) => {
-    ipcRenderer.on("chip", (_e, chip: Chip | undefined, notice?: string) => cb(chip, notice));
+  /** An item was copied: it goes into the box as a token. Or (no item, with a message) the copied item couldn't be read and nothing is added. */
+  onItem: (cb: (item: ItemInfo | undefined, notice?: string) => void) => {
+    ipcRenderer.on("item", (_e, item: ItemInfo | undefined, notice?: string) => cb(item, notice));
   },
   /** The panel opens: animate out of the icon, from this point in panel coordinates. */
   onReveal: (cb: (origin: { x: number; y: number }, anchor: "top" | "bottom") => void) => {
@@ -89,11 +99,14 @@ const api = {
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
-  ask: (question: string) => ipcRenderer.send("ask", question),
-  removeItem: () => ipcRenderer.send("removeItem"),
-  /** Whether the question box has text, so a late item doesn't change what the player is typing around. */
-  draft: (typed: boolean) => ipcRenderer.send("draft", typed),
-  peek: (): Promise<Peek | null> => ipcRenderer.invoke("peek"),
+  /** Send the box's content: text and items by id. */
+  ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
+  /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model. */
+  priceCheck: (ids: string[], qid: number): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids, qid),
+  /** The player typed in the box: a late item then doesn't go in. */
+  typing: () => ipcRenderer.send("typing"),
+  /** The card of the item added last among `ids` (else of the conversation's latest). */
+  peek: (ids: string[]): Promise<Peek | null> => ipcRenderer.invoke("peek", ids),
   hide: () => ipcRenderer.send("hide"),
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),
@@ -106,28 +119,36 @@ const api = {
   clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
-  historyRecall: (): Promise<string[]> => ipcRenderer.invoke("history:recall"),
-  historyCurrent: (): Promise<Thread | null> => ipcRenderer.invoke("history:current"),
-  historyNewThread: () => ipcRenderer.send("history:newThread"),
+  historyRecall: (): Promise<RecallItem[]> => ipcRenderer.invoke("history:recall"),
+  /** Ends the conversation. Resolves with the ids of the items copied during this opening: those still in the box stay. */
+  newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
-  wear: (slot: string): Promise<Result & { profile: ProfilePanelInfo }> => ipcRenderer.invoke("wear", slot),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
-  recordStart: () => ipcRenderer.send("recordStart"),
-  openGear: () => ipcRenderer.send("openGear"),
-  notMe: () => ipcRenderer.send("notMe"),
-  recordDone: () => ipcRenderer.send("recordDone"),
-  removeSkill: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSkill", name),
-  removeSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("removeSupport", skill, support),
-  addSupport: (skill: string, support: string): Promise<RecordingInfo> => ipcRenderer.invoke("addSupport", skill, support),
-  supportNames: (): Promise<string[]> => ipcRenderer.invoke("supportNames"),
-  /** While recording: the tier or name the player picked after a support was read unclearly. */
-  recordPick: (name: string): Promise<RecordingInfo> => ipcRenderer.invoke("recordPick", name),
-  /** The gem card's "Add to my skills" (a skill), or a support added to the named skill. */
-  addGem: (skill?: string): Promise<{ ok: boolean; message?: string; peek?: GemPeek }> => ipcRenderer.invoke("addGem", skill),
-  recordUndo: (): Promise<RecordingInfo> => ipcRenderer.invoke("recordUndo"),
+  /** An update is ready: restart into it now. */
+  installUpdate: () => ipcRenderer.send("installUpdate"),
+  /** Main asks for the unsent text just before an update restarts the app. */
+  onDraftRequest: (cb: () => void) => {
+    ipcRenderer.on("draft", () => cb());
+  },
+  sendDraft: (text: string) => ipcRenderer.send("draft", text),
+  /** After an update's restart: the conversation and unsent text to bring back, once. */
+  restoredSession: (): Promise<{ threadId?: string; text: string } | null> => ipcRenderer.invoke("session:restore"),
+  /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
+  reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
+  reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
+  reportShow: () => ipcRenderer.send("report:show"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };
+
+/** What the Report view got back: the report is saved (and copied to the clipboard), or why not. */
+export interface ReportResult {
+  ok: boolean;
+  message?: string;
+  name?: string;
+  where?: string;
+  copied?: boolean;
+}
 
 export type PanelApi = typeof api;
 

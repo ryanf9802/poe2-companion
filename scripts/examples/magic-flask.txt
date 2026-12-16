@@ -1,0 +1,18 @@
+Item Class: Life Flasks
+Rarity: Magic
+Undiluted Ultimate Life Flask of the Apprentice
+--------
+Recovers 920 Life over 2 (augmented) Seconds
+Consumes 8 (augmented) of 75 Charges on use
+Currently has 67 Charges
+--------
+Requires: Level 60
+--------
+Item Level: 60
+--------
+{ Prefix Modifier "Undiluted" (Tier: 5) }
+48(46-50)% increased Recovery rate
+{ Suffix Modifier "of the Apprentice" (Tier: 6) }
+16(17-15)% reduced Charges per use
+--------
+Right click to drink. Can only hold charges while in belt. Refill at Wells or by killing monsters.

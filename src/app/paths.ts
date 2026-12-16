@@ -1,11 +1,12 @@
 import { app } from "electron";
 import path from "node:path";
+import { testUserDataDir } from "./testMode";
 
 const appDir = app.getAppPath();
 
 // The app test (scripts/app-test) runs the app against a throwaway profile, so it never touches the player's
 // settings, key, history, gear or captures.
-const testUserData = process.env.POE2C_USER_DATA;
+const testUserData = testUserDataDir();
 if (testUserData) app.setPath("userData", testUserData);
 
 /**

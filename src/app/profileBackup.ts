@@ -1,0 +1,21 @@
+import { copyFile, constants } from "node:fs/promises";
+import path from "node:path";
+import { PROFILE_SCHEMA_VERSION, storedVersion } from "../engine/profile";
+
+/** The copy of a profile written before gear and skills were dropped (decision 0009). */
+export const OLD_PROFILE_FILE = "profile.v4.json";
+
+/**
+ * Before the first write of a newer profile, keep the old file as it was: its gear and skills are not migrated. An existing copy is
+ * never overwritten, so a later start can't replace it with something already trimmed. Resolves true when a copy was made.
+ */
+export async function keepOldProfile(file: string, text: string): Promise<boolean> {
+  const version = storedVersion(text);
+  if (version === undefined || version >= PROFILE_SCHEMA_VERSION) return false;
+  try {
+    await copyFile(file, path.join(path.dirname(file), OLD_PROFILE_FILE), constants.COPYFILE_EXCL);
+    return true;
+  } catch {
+    return false;
+  }
+}

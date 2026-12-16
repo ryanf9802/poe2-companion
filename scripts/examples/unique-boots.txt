@@ -1,0 +1,17 @@
+Item Class: Boots
+Rarity: Unique
+Bramblejack
+Leather Boots
+--------
+Evasion Rating: 48
+--------
+Item Level: 12
+--------
+{ Unique Modifier }
++20(15-25) to Evasion Rating
+{ Unique Modifier }
+10(5-15)% increased Movement Speed
+{ Unique Modifier }
+Adds 3 to 5 Fire Damage
+{ Unique Modifier }
++11(10-50)% to Fire Resistance

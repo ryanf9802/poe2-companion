@@ -7,13 +7,12 @@ import { GameDataIndex } from "../engine/data/gamedata";
 import type { GameData } from "../engine/data/types";
 import { RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
 import { parseItem } from "../engine/item/parse";
-import { createProfile, setSlot } from "../engine/profile";
 import mini from "../engine/testdata/mini-game-data.json";
-import { analyzeText, comparisonFacts, gearSlotIds, itemTerms, makeRefLookup } from "./context";
+import { itemTerms, makeRefLookup } from "./context";
 import { appendCost, readCosts } from "./costLog";
 import { makeRecord } from "./cost";
 import { AnswerError, answer, finishAnswer } from "./pipeline";
-import { buildMessages, SYSTEM_PROMPT } from "./prompt";
+import { buildMessages, SYSTEM_PROMPT, systemPromptFor } from "./prompt";
 import { ScriptedProvider } from "./providers/scripted";
 import { resolveModel } from "./models";
 import { NO_USAGE } from "./types";
@@ -22,20 +21,19 @@ const index = new GameDataIndex(mini as GameData);
 
 describe("buildMessages", () => {
   it("puts the engine's facts and the question in one message, with this turn's wiki excerpts", () => {
-    const [m] = buildMessages({ facts: "Item: X", history: [], question: "is it good", wiki: "excerpt", slotIds: ["weapon1"], compatNote: "App status: ok" });
+    const [m] = buildMessages({ items: [{ ref: "item1", name: "X", at: 0, facts: "Item: X", compact: "X" }], history: [], question: "is it good", wiki: "excerpt", compatNote: "App status: ok" });
     expect(m).toMatchObject({ role: "user" });
     const text = (m as { text: string }).text;
-    expect(text).toContain("<facts>\nItem: X\n</facts>");
-    expect(text).toContain("Slot ids that hold recorded gear (refs for components): weapon1.");
+    expect(text).toContain('<item ref="item1" name="X">\nItem: X\n</item>');
     expect(text).toMatch(/App status: ok\n\nExcerpts from poe2wiki.net[\s\S]*<wiki>\nexcerpt\n<\/wiki>\n\nQuestion: is it good$/);
   });
 
-  it("says when there is no hovered item, and puts the context before the first question of a thread only", () => {
+  it("says when there is no item, and puts the context before the first question of a thread only", () => {
     const msgs = buildMessages({ history: [{ role: "user", content: "q1" }, { role: "assistant", content: "a1" }], question: "q2" });
     expect(msgs).toHaveLength(3);
-    expect(msgs[0]).toEqual({ role: "user", text: 'The player isn\'t hovering an item (there is no ref "hovered").\n\nQuestion: q1' });
+    expect(msgs[0]).toEqual({ role: "user", text: "q1" });
     expect(msgs[1]).toEqual({ role: "assistant", text: "a1", toolCalls: [] });
-    expect(msgs[2]).toEqual({ role: "user", text: "Question: q2" });
+    expect(msgs[2]).toEqual({ role: "user", text: "No item is attached to this conversation (there are no item refs).\n\nQuestion: q2" });
   });
 
   it("keeps the system prompt's rules about tools and sources", () => {
@@ -46,15 +44,14 @@ describe("buildMessages", () => {
 
 describe("finishAnswer", () => {
   const sword = analyzeItem(parseItem(RARE_SWORD_ADVANCED), index);
-  const worn = setSlot(createProfile("Me", "Duelist", 40), "weapon1", RARE_SWORD_SIMPLE, Date.now());
-  const refLookup = makeRefLookup({ report: sword, profile: worn, index });
+  const refLookup = makeRefLookup([{ ref: "item1", name: "Morbid Saw", report: sword }]);
 
   it("splits the sources line and resolves components", () => {
-    const f = finishAnswer("**Yes.**\n\n[[compare:hovered,weapon1]]\n\n- gain\n\nSources: Waypoint; Data: areas", refLookup);
+    const f = finishAnswer("**Yes.**\n\n[[item:hovered]]\n\n- gain\n\nSources: Waypoint; Data: areas", refLookup);
     expect(f.text).not.toContain("Sources");
     expect(f.sources.map((s) => s.title)).toEqual(["Waypoint", "Data: areas"]);
-    expect(Object.keys(f.components)).toEqual(["compare:hovered,weapon1"]);
-    expect(f.components["compare:hovered,weapon1"]).toMatchObject({ type: "compare" });
+    expect(Object.keys(f.components)).toEqual(["item:hovered"]);
+    expect(f.components["item:hovered"]).toMatchObject({ type: "item" });
   });
 
   it("drops components it can't resolve and says why", () => {
@@ -76,8 +73,8 @@ describe("answer", () => {
     const r = await answer({
       provider,
       run: async () => "wiki text",
-      refLookup: makeRefLookup({ report: sword, profile: undefined, index }),
-      facts: "F",
+      refLookup: makeRefLookup([{ ref: "item1", name: "Sword", report: sword }]),
+      items: [{ ref: "item1", name: "Sword", at: 0, facts: "F", compact: "F" }],
       history: [],
       question: "q",
       onLookup: (l) => seen.push(l),
@@ -89,8 +86,8 @@ describe("answer", () => {
     expect(r.rounds).toBe(2);
     expect(r.lookups).toHaveLength(1);
     expect(seen).toEqual(['Searching the wiki for "sword"']);
-    expect(provider.requests[0]!.system).toBe(SYSTEM_PROMPT);
-    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate"]);
+    expect(provider.requests[0]!.system).toBe(systemPromptFor(false));
+    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate", "search_patch_notes"]);
   });
 
   it("keeps what was spent when it fails", async () => {
@@ -110,12 +107,19 @@ describe("item context", () => {
     expect(itemTerms(undefined)).toEqual([]);
   });
 
-  it("compares the hovered item with what is worn, but not with itself", () => {
-    const profile = setSlot(createProfile("Me", "Duelist", 40), "weapon1", RARE_SWORD_SIMPLE, Date.now());
-    const report = analyzeText(RARE_SWORD_ADVANCED, index);
-    expect(comparisonFacts(profile, report, RARE_SWORD_ADVANCED, index)).toMatch(/Morbid Saw .* against Morbid Saw/);
-    expect(comparisonFacts(profile, analyzeText(RARE_SWORD_SIMPLE, index), RARE_SWORD_SIMPLE, index)).toBeUndefined();
-    expect(gearSlotIds(profile)).toEqual(["weapon1"]);
+  it("knows the conversation's items by ref, and \"hovered\" while there is just one", () => {
+    const report = analyzeItem(parseItem(RARE_SWORD_ADVANCED), index);
+    const lookup = makeRefLookup([{ ref: "item1", name: "Sword", report }]);
+    expect(lookup("item1")).toMatchObject({ label: "Sword" });
+    expect(lookup("hovered")).toMatchObject({ label: "Sword" });
+    expect(lookup("weapon1")).toBeUndefined();
+    expect(lookup("item2")).toBeUndefined();
+    const two = makeRefLookup([{ ref: "item1", name: "A", report }, { ref: "item2", name: "B", report }]);
+    expect(two("hovered")).toBeUndefined();
+    expect(two("item2")).toMatchObject({ label: "B" });
+    expect(makeRefLookup([{ ref: "item1", name: "Gem" }])("item1")).toBeUndefined();
+    const twins = makeRefLookup([{ ref: "item1", name: "Saw", report }, { ref: "item2", name: "Saw", report }]);
+    expect([twins("item1")?.label, twins("item2")?.label]).toEqual(["Saw (first)", "Saw (second)"]);
   });
 });
 

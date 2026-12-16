@@ -1,9 +1,14 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-/** Data files an installer can ship as seeds (built at release time by `npm run data` and `npm run wiki`). */
-export const SEED_FILES = ["game-data.json", "wiki-index.json"];
+/** Data files an installer can ship as seeds (built at release time by `npm run data`, which builds both game files, and `npm run wiki`). */
+export const SEED_FILES = ["game-data.json", "game-tables.json", "wiki-index.json", "patch-notes.json"];
 const MARKER = "seed-version.txt";
+
+/** The app version that ran last (the seed marker, written at every start), or undefined on a first install. Read it before `seedData` rewrites it. */
+export async function lastRunVersion(dataDir: string): Promise<string | undefined> {
+  return (await readFile(path.join(dataDir, MARKER), "utf8").catch(() => "")).trim() || undefined;
+}
 
 /**
  * Copy the seeds bundled with the installer into the writable data folder (decision 0014).

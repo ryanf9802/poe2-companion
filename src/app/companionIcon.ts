@@ -3,6 +3,7 @@ import path from "node:path";
 import { clampToArea, displayFor, iconState, isSavedPosition, resolvePosition, STATE_LABELS, toSaved, DragTracker, VisibilityGate, type DisplayInfo, type IconInputs, type IconState } from "./companionIconLogic";
 import { growsUp, panelPlacement, panelTopFor } from "./panelPlacement";
 import type { Platform } from "./platform";
+import { panelSize, placePanelWindow } from "./panelSize";
 import { paths } from "./paths";
 import { getSettings, saveSettings } from "./settings";
 import { registerTestCommand, setSimulatedCursor } from "./testPlatform";
@@ -22,7 +23,7 @@ export interface IconHost {
   platform: Platform;
   panel(): BrowserWindow | undefined;
   /** What the app is doing right now. */
-  inputs(): { recording: boolean; answer: IconInputs["answer"]; panelOpen: boolean };
+  inputs(): { answer: IconInputs["answer"]; panelOpen: boolean };
   /** Is the game or the panel the active window? */
   inUse(): boolean;
   /** Click on the icon: open the panel on the question box (or the unread answer), or close it. */
@@ -78,6 +79,11 @@ export function panelTop(height: number): number {
   return panelTopFor(height, bounds, workAreaOfIcon());
 }
 
+/** The panel's left edge beside the icon, at its intended width. Pure: it doesn't count as opening the panel. */
+export function panelLeft(): number {
+  return panelPlacement(bounds, panelSize(), workAreaOfIcon()).x;
+}
+
 /** Does the panel open upward from where the icon is now? */
 export function panelGrowsUp(): boolean {
   return growsUp(bounds, workAreaOfIcon());
@@ -91,7 +97,7 @@ export function noteAnswer(type: string): void {
 
 function currentState(): { state: IconState; open: boolean } {
   const inp = host.inputs();
-  const state = iconState({ recording: inp.recording, answer: inp.answer, problem, ...override });
+  const state = iconState({ answer: inp.answer, problem, ...override });
   return { state, open: inp.panelOpen };
 }
 
@@ -125,10 +131,10 @@ function place(rect: Rectangle): void {
 function followWithPanel(): void {
   const panel = host.panel();
   if (!panel || !host.inputs().panelOpen) return;
-  const [width, height] = panel.getSize() as [number, number];
-  const p = panelPlacement(bounds, { width, height }, workAreaOfIcon());
-  panel.setBounds({ x: p.x, y: p.y, width, height });
-  host.panelMoved(p.origin, height);
+  const size = panelSize();
+  const p = panelPlacement(bounds, size, workAreaOfIcon());
+  placePanelWindow(panel, p.x, p.y);
+  host.panelMoved(p.origin, size.height);
 }
 
 function dragTo(pos: { x: number; y: number }): void {

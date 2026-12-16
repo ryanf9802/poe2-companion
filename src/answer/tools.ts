@@ -1,42 +1,69 @@
+import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
+import type { GameDataIndex } from "../engine/data/gamedata";
+import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
 import { describeRate, type ExchangeRates } from "../engine/exchange";
+import type { ItemReport } from "../engine/analyze";
+import type { PriceOutcome } from "../engine/trade/service";
+import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
+import type { ParsedGem } from "../engine/gem/types";
+import type { PickedItem } from "./context";
+import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
+import type { PatchNotes } from "../engine/patchnotes/notes";
+import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
 import type { ToolCall, ToolDef } from "./types";
 
 const str = (description: string) => ({ type: "string" as const, description });
 
-export const WIKI_TOOLS: ToolDef[] = [
-  {
-    name: "search_wiki",
-    description: "Search poe2wiki.net. Returns matching sections of text and the titles of other matching pages. Use short keyword queries, not sentences.",
-    parameters: { type: "object", properties: { query: str("Keywords, e.g. \"glory banner\"") }, required: ["query"] },
-  },
-  {
-    name: "read_wiki_page",
-    description: "Read one poe2wiki.net page in full, by exact title.",
-    parameters: { type: "object", properties: { title: str("Page title, e.g. \"Waypoint\"") }, required: ["title"] },
-  },
-  {
-    name: "query_wiki_table",
-    description: `Query the wiki's structured data with SQL-like parts. Best for counting, listing, comparing and filtering ("how many", "which", "highest"). Booleans are 1 or 0. Rows can include unused entries (names starting with "[DNT"), hideouts and several variants of one thing, so list names before trusting a count. Tables:\n${Object.entries(WIKI_TABLES).map(([name, about]) => `- ${name}: ${about}`).join("\n")}`,
-    parameters: {
-      type: "object",
-      properties: {
-        table: { type: "string", enum: Object.keys(WIKI_TABLES) },
-        fields: str('Comma-separated, e.g. "name,act" or "act,COUNT(*)=n"'),
-        where: str('e.g. "has_waypoint=1 AND act=2" or "name LIKE \'%Banner%\'"'),
-        group_by: str("Optional"),
-        order_by: str("Optional"),
-        limit: { type: "integer", description: "Default 100, at most 200" },
-      },
-      required: ["table", "fields"],
+/** Wiki tables the game data replaces completely (decision 0022): with the game tables loaded they aren't offered, and a call for one is turned away. */
+export const REPLACED_WIKI_TABLES: Record<string, string> = {
+  areas: "areas",
+  skill_gems: "skills",
+  ascendancy_classes: "ascendancies",
+  augments: "augments",
+};
+
+function wikiTools(withGameData: boolean): ToolDef[] {
+  const names = Object.keys(WIKI_TABLES).filter((t) => !withGameData || !Object.hasOwn(REPLACED_WIKI_TABLES, t));
+  return [
+    {
+      name: "search_wiki",
+      description: "Search poe2wiki.net. Returns matching sections of text and the titles of other matching pages. Use short keyword queries, not sentences.",
+      parameters: { type: "object", properties: { query: str("Keywords, e.g. \"glory banner\"") }, required: ["query"] },
     },
-  },
-  {
-    name: "list_table_fields",
-    description: "List every field of a wiki table, when the ones in query_wiki_table's description aren't enough.",
-    parameters: { type: "object", properties: { table: { type: "string", enum: Object.keys(WIKI_TABLES) } }, required: ["table"] },
-  },
-];
+    {
+      name: "read_wiki_page",
+      description: "Read one poe2wiki.net page in full, by exact title.",
+      parameters: { type: "object", properties: { title: str("Page title, e.g. \"Waypoint\"") }, required: ["title"] },
+    },
+    {
+      name: "query_wiki_table",
+      description: `Query the wiki's structured data with SQL-like parts. ${
+        withGameData ? "These tables can be behind the current game version: for counts, lists and stats use query_game_data, which wins when they disagree. " : ""
+      }Best for counting, listing, comparing and filtering ("how many", "which", "highest"). Booleans are 1 or 0. Rows can include unused entries (names starting with "[DNT"), hideouts and several variants of one thing, so list names before trusting a count. Tables:\n${names.map((name) => `- ${name}: ${WIKI_TABLES[name]}`).join("\n")}`,
+      parameters: {
+        type: "object",
+        properties: {
+          table: { type: "string", enum: names },
+          fields: str('Comma-separated, e.g. "name,act" or "act,COUNT(*)=n"'),
+          where: str('e.g. "has_waypoint=1 AND act=2" or "name LIKE \'%Banner%\'"'),
+          group_by: str("Optional"),
+          order_by: str("Optional"),
+          limit: { type: "integer", description: "Default 100, at most 200" },
+        },
+        required: ["table", "fields"],
+      },
+    },
+    {
+      name: "list_table_fields",
+      description: "List every field of a wiki table, when the ones in query_wiki_table's description aren't enough.",
+      parameters: { type: "object", properties: { table: { type: "string", enum: names } }, required: ["table"] },
+    },
+  ];
+}
+
+/** Without the game tables the wiki's own tables are all there is. */
+export const WIKI_TOOLS: ToolDef[] = wikiTools(false);
 
 export const RATE_TOOL: ToolDef = {
   name: "currency_rate",
@@ -54,13 +81,99 @@ export const RATE_TOOL: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [...WIKI_TOOLS, RATE_TOOL];
+/** The tables as the model reads them: what each holds and every field with its type and meaning. Generated from the definitions in tables.ts. */
+export function gameDataDescription(): string {
+  return TABLE_NAMES.map((table) => {
+    const def = TABLE_DEFS[table];
+    const fields = Object.entries(def.fields as Record<string, { type: string; about: string }>)
+      .map(([name, f]) => `${name} (${f.type}: ${f.about})`)
+      .join("; ");
+    return `- ${table}: ${def.about}\n  Fields: ${fields}`;
+  }).join("\n");
+}
+
+export const GAME_DATA_TOOL: ToolDef = {
+  name: "query_game_data",
+  description:
+    `The game's own current data for the player's game version, held locally and exact. Use it first for counts, lists, stats, levels, costs, requirements and definitions. The tool does the counting, filtering and sorting: never count rows yourself. ` +
+    `Two ways to use it. (1) name: look one thing up by its exact name (give table when you know it; without table every table is searched and each hit says which one it came from) (any case, apostrophes optional, "II" or "2" for tiers, plural fine) and get its whole entry; a gem's entry has its description, numbers at levels 1, 10 and 20, quality and the game's recommended supports, and when the player saved that skill, also which sockets are free and which recommended supports aren't in it yet. ` +
+    `(2) where, fields, sort, limit, count and group_by to filter and list rows, count them (count: true), or count them per value of a field (group_by). Rows shown are capped and the result says when it was cut; use count or group_by for totals. ` +
+    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value), isEmpty and hasValue (the field is empty, or filled; no value: use isEmpty for "has no ascendancy" or "no effect text"). All conditions must hold. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
+    `Tables:\n${gameDataDescription()}`,
+  parameters: {
+    type: "object",
+    properties: {
+      table: { type: "string", enum: [...TABLE_NAMES] },
+      name: str("Exact name for a one-entry lookup, in the given table or, with no table, in every table. Ignores the other settings."),
+      where: {
+        type: "array",
+        description: "Conditions that must all hold",
+        items: {
+          type: "object",
+          properties: {
+            field: { type: "string" },
+            op: { type: "string", enum: [...OPS] },
+            value: { description: "Text, number or true/false. Not used by isTrue" },
+          },
+          required: ["field", "op"],
+        },
+      },
+      fields: { type: "array", items: { type: "string" }, description: "Fields to show (name is always useful). Default: name and a few summary fields" },
+      sort: str('A field, with "-" in front for descending, e.g. "-level"'),
+      limit: { type: "integer", description: "Rows to show. Default 25, at most 100" },
+      count: { type: "boolean", description: "Only the number of matching rows" },
+      group_by: str("A field: count the matching rows per value of it (a list field counts each item)"),
+    },
+    required: [],
+  },
+};
+
+const ITEM_PARAM = str('The ref of the item (item1, item2...) the player means, when the question holds or names several. Leave out for the item added last in the latest question that had items; the result says which one was used.');
+
+export const MARKET_TOOL: ToolDef = {
+  name: "market_filters",
+  description:
+    "What to type into the in-game Market to find gear: item category, max level, max price and 3 to 5 stat filters with a minimum each, worked out from the game's modifier data, the player's level and the item attached to the question. " +
+    "Use it when the player wants to find, buy or replace an item, or asks what stats to look for on a slot. You choose which stats fit the question and the build, most important first, and the slot unless an item is attached; the app works out every number and compares with the attached item. " +
+    "It never knows what is for sale or what anything costs. The result says which marker line to put in your answer, and lists the stats that can roll on that slot: if a stat you named didn't match, or you want others, call it again.",
+  parameters: {
+    type: "object",
+    properties: {
+      slot: str('One of helmet, bodyArmour, gloves, boots, amulet, ring, belt, weapon, offhand. Leave out when an item is attached and the player wants a better one of that kind.'),
+      item_class: str('Only for a weapon or off-hand with no item attached, or when no slot fits: the kind of item, e.g. "Bow", "Two Hand Sword", "Shield"'),
+      stats: { type: "array", items: { type: "string" }, description: 'The stats to ask for, 3 to 5, most important first, in plain words ("life", "fire resistance", "movement speed") or as the app lists them. Leave out to use the app\'s default order for the slot.' },
+      budget_amount: { type: "number", description: "Only if the player gave a price limit: the number" },
+      budget_currency: str('Only with budget_amount: the currency as the player said it, e.g. "Divine Orb", "Exalted Orb"'),
+      item: ITEM_PARAM,
+    },
+    required: [],
+  },
+};
+
+export const PRICE_TOOL: ToolDef = {
+  name: "price_check",
+  description:
+    "Price check of an item the player added: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes the item's ref when there are several, else no input. " +
+    "It knows a price only when the result says \"Estimate\", and then that is the only price you may state. Otherwise it knows no price or what is for sale: say which stats make the item valuable and which are filler, never a price.",
+  parameters: { type: "object", properties: { item: ITEM_PARAM } },
+};
+
+/** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
+export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+}
+
+export const TOOLS: ToolDef[] = toolsFor(false);
 
 /** What the panel shows while a lookup runs. */
 export function describeLookup(name: string, input: Record<string, unknown>): string {
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
+  if (name === "market_filters") return "Working out the Market filters";
+  if (name === "price_check") return "Checking the item's modifiers";
+  if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
+  if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
 
@@ -70,9 +183,95 @@ export type ToolRunner = (call: ToolCall) => Promise<string>;
 export interface ToolBackends {
   wiki: WikiLookup;
   rates: ExchangeRates;
+  /** The patch notes, when loaded. A function, because the app can add a version in the background. */
+  notes?: () => PatchNotes | undefined;
+  /** The game tables, when the app has the file. */
+  tables?: GameTables;
+  /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
+  market?: MarketBackend;
+  /** The class and ascendancy names the game log gave (for which passives are options). */
+  playerClasses?: () => string[];
+  /** What the player has said in this conversation, so a support they named is marked as already in use. */
+  playerText?: () => string;
 }
 
-export function makeToolRunner({ wiki, rates }: ToolBackends): ToolRunner {
+export interface MarketBackend {
+  index: GameDataIndex;
+  /** The character's level, when the log has shown it. */
+  level?: () => number | undefined;
+  /** The cards this answer's tool calls made, by the id the marker names. */
+  cards: Map<string, MarketCardData>;
+  /** The one item the answer is about, for a backend with no refs. */
+  hovered?: () => ItemReport | undefined;
+  /** The gem the answer is about, which has no report, for a price check. */
+  hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
+  /** The items of the conversation: the one with this ref, or with none given the item added last in the latest question that had items. */
+  item?: (ref?: string) => PickedItem | { error: string } | undefined;
+  /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
+  estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
+}
+
+/** The item a tool call is about: from the backend's refs when it has them, else its one hovered item. */
+function itemFor(backend: MarketBackend, ref: unknown): { report?: ItemReport; gem?: { gem: ParsedGem; gameVersion: string }; label?: string; note: string } {
+  const wanted = typeof ref === "string" && ref.trim() ? ref.trim() : undefined;
+  if (backend.item) {
+    const picked = backend.item(wanted);
+    if (picked && "error" in picked) throw new Error(picked.error);
+    return picked ? { report: picked.report, gem: picked.gem, label: picked.label, note: picked.note ? `${picked.note}\n` : "" } : { note: "" };
+  }
+  const report = backend.hovered?.();
+  return { report, gem: report ? undefined : backend.hoveredGem?.(), note: "" };
+}
+
+/** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
+export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>, itemRef?: unknown): Promise<string> {
+  const { report, gem, note } = itemFor(backend, itemRef);
+  if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check.");
+  const r = report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion);
+  if ("message" in r) return note + priceMessageFacts(r.message);
+  let card: MarketCardData;
+  let unlisted = "";
+  if ("currency" in r) {
+    // On the exchange: its rate. Not listed there (a rune, a soul core, an omen...): searched by name like any other item.
+    let rate: string | undefined;
+    try {
+      rate = currency ? await currency(r.currency.name, r.currency.amount) : "Use currency_rate for its rate.";
+    } catch (err) {
+      if (!r.fallback || !NOT_LISTED.test(err instanceof Error ? err.message : "")) throw err;
+    }
+    if (rate !== undefined) return note + priceMessageFacts(`Currency, no modifiers. ${rate}`);
+    card = r.fallback!;
+    unlisted = "The currency exchange has no market for it, so it is searched by name. ";
+  } else card = r.card;
+  const id = `p${backend.cards.size + 1}`;
+  const outcome = await backend.estimate?.(card);
+  backend.cards.set(id, outcome?.kind === "estimate" ? { ...card, collapsed: true } : card);
+  return note + unlisted + priceFacts(card, id, outcome);
+}
+
+/** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */
+export function runMarketTool(backend: MarketBackend, input: Record<string, unknown>): string {
+  const slot = typeof input.slot === "string" ? input.slot.trim() : "";
+  const stats = Array.isArray(input.stats) ? input.stats.filter((s): s is string => typeof s === "string") : typeof input.stats === "string" ? input.stats.split(",") : [];
+  const amount = typeof input.budget_amount === "number" ? input.budget_amount : undefined;
+  const currency = typeof input.budget_currency === "string" ? input.budget_currency : "";
+  const { report, label, note } = itemFor(backend, input.item);
+  const plan = planMarket(
+    { ...(slot ? { slot } : {}), itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined },
+    { index: backend.index, level: backend.level?.(), baseline: baselineOf(report, label) },
+  );
+  if ("error" in plan) throw new Error(`${plan.error} Kinds of item: ${marketClasses(backend.index).join(", ")}.`);
+  const id = `m${backend.cards.size + 1}`;
+  backend.cards.set(id, plan.card);
+  return note + marketFacts(plan, id);
+}
+
+/** One query_game_data call. playerClasses: the class and ascendancy names the game log gave, for which passives are options. */
+export function runGameData(tables: GameTables, input: Record<string, unknown>, playerClasses: () => string[] = () => [], playerText: () => string = () => ""): string {
+  return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
+}
+
+export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -89,15 +288,62 @@ export function makeToolRunner({ wiki, rates }: ToolBackends): ToolRunner {
         const amount = typeof input.amount === "number" && input.amount > 0 ? input.amount : 1;
         return describeRate(await rates.rate(need("have"), need("want"), typeof input.league === "string" && input.league ? input.league : undefined), amount);
       }
-      case "list_table_fields":
+      case "search_patch_notes":
+        return runPatchNotesTool(notes?.(), input);
+      case "list_table_fields": {
+        refuseReplaced(tables, need("table"));
         return wiki.tableFields(need("table"));
+      }
       case "query_wiki_table": {
+        refuseReplaced(tables, need("table"));
         const opt = (key: string) => (typeof input[key] === "string" && input[key] ? (input[key] as string) : undefined);
         const q: TableQuery = { table: need("table"), fields: need("fields"), where: opt("where"), group_by: opt("group_by"), order_by: opt("order_by"), limit: typeof input.limit === "number" ? input.limit : undefined };
         return wiki.table(q);
+      }
+      case "price_check": {
+        if (!market) throw new Error("The modifier data isn't loaded on this PC.");
+        return runPriceCheck(
+          market,
+          async (name, amount) => {
+            const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
+            return describeRate(await rates.rate(name, other), amount);
+          },
+          input.item,
+        );
+      }
+      case "market_filters": {
+        if (!market) throw new Error("The modifier data isn't loaded on this PC.");
+        return runMarketTool(market, input);
+      }
+      case "query_game_data": {
+        if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
+        return runGameData(tables, input, playerClasses, playerText);
       }
       default:
         throw new Error(`Unknown tool ${call.name}`);
     }
   };
+}
+
+function refuseReplaced(tables: GameTables | undefined, table: string): void {
+  const replacement = tables && REPLACED_WIKI_TABLES[table];
+  if (replacement) throw new Error(`The wiki's ${table} table is out of date. Use query_game_data with table "${replacement}" instead.`);
+}
+
+/** The model's input as a query. Loose about shapes a model plausibly sends (a single condition, a field as a string); strict about meaning, which the query checks. */
+function gameQuery(input: Record<string, unknown>): QueryInput {
+  const q: QueryInput = { table: String(input.table ?? "") };
+  if (typeof input.name === "string") q.name = input.name;
+  const where = input.where;
+  if (Array.isArray(where)) q.where = where as QueryInput["where"];
+  else if (where && typeof where === "object") q.where = [where as NonNullable<QueryInput["where"]>[number]];
+  else if (where !== undefined) throw new Error('where must be a list of {field, op, value}, e.g. [{"field":"act","op":"equals","value":2}].');
+  const fields = input.fields;
+  if (Array.isArray(fields)) q.fields = fields.map(String);
+  else if (typeof fields === "string" && fields.trim()) q.fields = fields.split(",").map((f) => f.trim()).filter(Boolean);
+  if (typeof input.sort === "string") q.sort = input.sort;
+  if (typeof input.limit === "number") q.limit = input.limit;
+  if (typeof input.count === "boolean") q.count = input.count;
+  if (typeof input.group_by === "string") q.group_by = input.group_by;
+  return q;
 }

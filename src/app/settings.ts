@@ -1,7 +1,7 @@
 import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_MODEL_ID } from "../answer/models";
+import { DEFAULT_MODEL_ID, resolveModel } from "../answer/models";
 
 export interface Settings {
   /**
@@ -19,6 +19,11 @@ export interface Settings {
   webSearch: boolean;
   /** Searches allowed per question. No setting in the panel: edit settings.json. Unset means the default in models.json. */
   webSearchMaxUses?: number;
+  /**
+   * Experimental, off by default (decision 0027): estimate gear prices from the trade site's search endpoints, which GGG doesn't
+   * document and whose terms of use don't allow. Read at every request, so changing it needs no restart.
+   */
+  tradeLookups: boolean;
   /** The model that answers: an id from src/answer/models.json. */
   model: string;
   /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */
@@ -30,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showDetails: false,
   showCompanionIcon: true,
   webSearch: true,
+  tradeLookups: false,
   model: DEFAULT_MODEL_ID,
 };
 
@@ -43,6 +49,8 @@ export async function loadSettings(): Promise<Settings> {
     current = { ...DEFAULT_SETTINGS, ...saved };
     // Alt+` was the default before 0.1; move anyone still on it to the new default.
     if (current.hotkey === "Alt+`") current.hotkey = DEFAULT_SETTINGS.hotkey;
+    // A model the app no longer offers.
+    if (resolveModel(current.model).offered === false) current.model = DEFAULT_MODEL_ID;
   } catch {
     current = { ...DEFAULT_SETTINGS };
   }

@@ -1,17 +1,26 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
-import { wikiContextFor } from "../answer/knowledge";
+import { followUpHints } from "../answer/followUp";
+import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
+import { placeHint } from "../engine/place";
+import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
+import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
-import type { ToolRunner } from "../answer/tools";
+import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
+import { withEstimate } from "../engine/trade/answer";
+import { recordedService } from "../engine/trade/recorded";
+import type { PriceService } from "../engine/trade/service";
+import { isPriceQuestion, priceAnswer, type MarketCardData } from "../engine/market";
+import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { NO_USAGE, addUsage } from "../answer/types";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { WikiSearch } from "../engine/wiki/search";
-import { resolveItem, usesWeb, versionFits } from "./cases";
+import { usesWeb, versionFits } from "./cases";
 import { runChecks, type Subject } from "./checks";
-import { buildCaseContext, type CaseContext } from "./engine";
+import { buildCaseContext, caseHistory, caseItemPicker, type CaseContext } from "./engine";
 import type { Judge } from "./judge";
 import type { Tape } from "./tape";
 import type { CheckOutcome, EvalCase } from "./types";
@@ -21,8 +30,12 @@ export interface RunEnv {
   search?: WikiSearch;
   /** The real tools; the run wraps them with its tape. */
   tools: ToolRunner;
+  /** The game tables. Without them the case runs as the app does without the file: the wiki tools only. query_game_data is answered here, from the case's own saved skills, and isn't recorded on the tape (local and exact). */
+  tables?: GameTables;
   gameVersion: string;
   wikiVersion?: string;
+  /** The official patch notes (decision 0024): the first search for questions about changes, corrections next to old wiki pages, and the system's status line. */
+  notes?: PatchNotes;
   /** The current major patch and its release date (from the wiki's versions table), told to the model and used to judge stale sources. */
   patch?: PatchInfo;
 }
@@ -166,7 +179,26 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index)));
     return ctx;
   };
-  const tools = cfg.tape.wrap(cfg.env.tools);
+  const wikiTools = cfg.tape.wrap(cfg.env.tools);
+  const services = new Map<string, PriceService>();
+  const serviceOf = (c: EvalCase): PriceService | undefined => {
+    if (!c.trade) return undefined;
+    let s = services.get(c.id);
+    if (!s) services.set(c.id, (s = recordedService(c.trade)));
+    return s;
+  };
+  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
+    call.name === "query_game_data" && cfg.env.tables
+      ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
+      : call.name === "market_filters"
+        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
+        : call.name === "price_check"
+          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount), call.input?.item)
+          : wikiTools(call);
+  const rateText = async (name: string, amount: number): Promise<string> => {
+    const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
+    return wikiTools({ id: "price", name: "currency_rate", input: { have: name, want: other, amount } });
+  };
   const budget = new Budget(cfg.maxCost, () => cfg.judge?.cost() ?? 0);
   const providers = new Map<string, Provider>();
   const providerOf = (m: ModelInfo): Provider => {
@@ -185,11 +217,43 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, status: "skipped", reason, sources: [], components: [], lookups: [], rounds: 0, usage: NO_USAGE, cost: null, ms: 0, checks: [], passed: null,
   });
 
+  async function instantAttempt(c: EvalCase, m: ModelInfo, run: number): Promise<Attempt> {
+    const started = Date.now();
+    const ctx = contextOf(c);
+    const cards = new Map<string, MarketCardData>();
+    const tools = runnerFor(c, ctx, cards);
+    const r = ctx.report ? (await withEstimate(priceAnswer(ctx.report), serviceOf(c))).answer : undefined;
+    let text = r?.text ?? "**There is no item to price check.**";
+    if (r?.currency) text = `**${await rateText(r.currency.name, r.currency.amount)}**`;
+    const components = r?.components ?? {};
+    const subject: Subject = { text, sources: [], components, lookups: [{ name: "price_check", input: {}, ms: 0, chars: text.length, output: text }], wikiText: "" };
+    const checks = await runChecks(c, subject, {
+      today,
+      patchDate: cfg.env.patch?.date,
+      engine: {
+        context: ctx,
+        tables: cfg.env.tables,
+        gameVersion: cfg.env.gameVersion,
+        wikiVersion: cfg.env.wikiVersion,
+        rate: async (have, want) => rateFrom(await tools({ id: "eval", name: "currency_rate", input: { have, want } })),
+      },
+      judge: cfg.judge ? (rubric, s) => cfg.judge!.grade(c.question, rubric, s) : undefined,
+    });
+    const scored = checks.filter((k) => k.scored);
+    return {
+      caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, status: "done", reason: "no model: the engine's price check", answer: text, sources: [], components: Object.keys(components),
+      lookups: [{ name: "price_check", input: {}, ms: 0, chars: text.length }], rounds: 0, stop: "instant", usage: NO_USAGE, cost: 0, ms: Date.now() - started, checks,
+      passed: scored.length ? scored.every((k) => k.ok === true) : null,
+    };
+  }
+
   async function attempt(c: EvalCase, m: ModelInfo, run: number): Promise<Attempt> {
     if (!cfg.ignoreVersion && !versionFits(c.gameVersion, cfg.env.gameVersion)) {
       return skipped(c, m, run, `written for game version ${c.gameVersion}, data is ${cfg.env.gameVersion}`);
     }
     if (refused.has(m.id)) return skipped(c, m, run, "the provider refused the key");
+    // A question that is only a price question is answered by the engine, as in the app: no model, no cost.
+    if ((c.item || c.items?.length) && isPriceQuestion(c.question)) return instantAttempt(c, m, run);
     const web = usesWeb(c, cfg.web ?? "auto") && m.capabilities.webSearch;
     const budgetKey = `${m.id}${web ? ":web" : ""}`;
     const estimate = budget.tryStart(budgetKey, cfg.estimate(m, web));
@@ -201,8 +265,14 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     let actual: number | null = null;
     try {
       const ctx = contextOf(c);
-      const itemText = c.item ? resolveItem(c.item) : undefined;
-      const wiki = wikiContextFor(cfg.env.search, c.question, itemTerms(itemText));
+      const player = c.playerVersion ?? cfg.env.gameVersion;
+      const hist = caseHistory(c, ctx);
+      const hints = followUpHints({ question: ctx.question, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: ctx.latest.map((i) => i.name).slice(0, 3) });
+      const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
+      const gameData = gameDataContextFor(cfg.env.tables, c.question, hints.prior);
+      const marketCards = new Map<string, MarketCardData>();
+      const tools = runnerFor(c, ctx, marketCards);
+      const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
       let error: string | undefined;
@@ -212,18 +282,21 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
+            tools: toolsFor(!!cfg.env.tables, true),
+            marketCards,
+            gameDataVersion: cfg.env.tables?.gameVersion,
+            gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
-            facts: ctx.facts,
-            history: (c.history ?? []).flatMap((t) => [
-              { role: "user" as const, content: t.q },
-              { role: "assistant" as const, content: t.a },
-            ]),
-            question: c.question,
+            refNames: ctx.items.map((i) => ({ ref: i.ref, name: i.name })),
+            ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
+            alias: ctx.alias,
+            now: ctx.now,
+            question: ctx.question,
             wiki: wiki?.text,
+            patchNotes,
             character: ctx.character,
-            comparison: ctx.comparison,
-            slotIds: ctx.slotIds,
-            freshness: { today, gameVersion: cfg.env.gameVersion, patch: cfg.env.patch, ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
+            place: ctx.place,
+            freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,
             onSourceDropped: (title) => dropped.push(title),
           }),
@@ -246,7 +319,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         sources: result.sources,
         components: result.components,
         lookups: result.lookups,
-        wikiText: wiki?.text ?? "",
+        wikiText: `${wiki?.text ?? ""}\n${patchNotes ?? ""}`,
+        dataText: gameData?.text,
+        itemFacts: ctx.items.length > 0,
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,
@@ -257,6 +332,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         patchDate: cfg.env.patch?.date,
         engine: {
           context: ctx,
+          tables: cfg.env.tables,
           gameVersion: cfg.env.gameVersion,
           wikiVersion: cfg.env.wikiVersion,
           rate: async (have, want) => rateFrom(await tools({ id: "eval", name: "currency_rate", input: { have, want } })),

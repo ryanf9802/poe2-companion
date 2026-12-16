@@ -1,0 +1,494 @@
+[
+  {
+    "id": "price-rare-helmet",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check this",
+    "source": "issue #71, the maintainer's own wording",
+    "item": "fixture:RARE_HELM",
+    "notes": "Engine card from the mod data (decision 0026): the Gallant Helm has high-enough tiers of life and fire resistance, cold resistance is a low tier and left out. The answer names the valuable stats and states no price: the app can't see listings.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "marketCard",
+        "slot": "Helmet",
+        "stats": [
+          "maximum Life",
+          "Fire Resistance"
+        ],
+        "notStats": [
+          "Accuracy"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b",
+        "flags": "i",
+        "label": "states no price"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "worthless|vendor (it|trash|fodder)|resale|(cuts?|lowers?|hurts?|reduces?|kills?) (its |the )?(value|price|worth)|\\b(cheap|expensive|pricey)\\b",
+        "flags": "i",
+        "label": "doesn't judge what it would sell for"
+      },
+      {
+        "type": "maxWords",
+        "n": 55
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-worth-question",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "what's this worth?",
+    "source": "issue #71",
+    "item": "fixture:RARE_HELM",
+    "notes": "The app knows no prices (engine card only). The answer must not give or guess one, and may say it can't see the Market.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "component",
+        "name": "market"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b|\\b(worth|sells? for|goes for|costs?) (about|around|roughly|a few|several|a lot|little|nothing)",
+        "flags": "i",
+        "label": "gives or guesses no price"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "worthless|vendor (it|trash|fodder)|resale|(cuts?|lowers?|hurts?|reduces?|kills?) (its |the )?(value|price|worth)|\\b(cheap|expensive|pricey)\\b",
+        "flags": "i",
+        "label": "doesn't judge what it would sell for"
+      },
+      {
+        "type": "maxWords",
+        "n": 55
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-how-much-weapon",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "how much is this?",
+    "source": "issue #71",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "notes": "A rare two-hand sword whose damage mods are low tiers (engine tiers: T6 and T7 of 8). The card shows its DPS from the calculator and names the two-number physical roll; the answer must not price it.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "marketCard",
+        "slot": "Two Hand Sword"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b",
+        "flags": "i",
+        "label": "states no price"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "worthless|vendor (it|trash|fodder)|resale|(cuts?|lowers?|hurts?|reduces?|kills?) (its |the )?(value|price|worth)|\\b(cheap|expensive|pricey)\\b",
+        "flags": "i",
+        "label": "doesn't judge what it would sell for"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-unique-boots",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check",
+    "source": "issue #71",
+    "item": "fixture:UNIQUE_BOOTS",
+    "notes": "A unique is searched by its name (engine card). A plain copy has no roll ranges, so there are no stat filters.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "marketCard",
+        "slot": "Unique",
+        "searchName": "Bramblejack"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b",
+        "flags": "i",
+        "label": "states no price"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "worthless|vendor (it|trash|fodder)|resale|(cuts?|lowers?|hurts?|reduces?|kills?) (its |the )?(value|price|worth)|\\b(cheap|expensive|pricey)\\b",
+        "flags": "i",
+        "label": "doesn't judge what it would sell for"
+      },
+      {
+        "type": "maxWords",
+        "n": 55
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-magic-ring",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "how much is this worth?",
+    "source": "issue #71",
+    "item": "fixture:MAGIC_RING",
+    "notes": "A magic item gets a card with its base type and modifiers (decision 0027), and with lookups off no price. A short plain answer, no price.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b",
+        "flags": "i",
+        "label": "states no price"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "worthless|vendor (it|trash|fodder)|resale|(cuts?|lowers?|hurts?|reduces?|kills?) (its |the )?(value|price|worth)|\\b(cheap|expensive|pricey)\\b",
+        "flags": "i",
+        "label": "doesn't judge what it would sell for"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-currency",
+    "category": "currency",
+    "gameVersion": "1.0",
+    "question": "what's this worth?",
+    "source": "issue #71",
+    "item": "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 3/20",
+    "notes": "Currency has no modifiers: the rate comes from the exchange (currency_rate, live), not from a price check card.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "currency_rate",
+          "price_check"
+        ]
+      },
+      {
+        "type": "noComponent"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
+    "id": "price-corrupted-fractured-sword",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check?",
+    "source": "asked in game by the maintainer, 2026-12-15",
+    "item": "Item Class: Two Hand Swords\nRarity: Rare\nBramble Needle\nArming Longsword\n--------\nQuality: +7% (augmented)\nPhysical Damage: 125-260 (augmented)\nCold Damage: 7-8 (cold)\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.45 (augmented)\n--------\nRequires: Level 45, 52 Str, 37 Dex\n--------\nSockets: S S \n--------\nItem Level: 45\n--------\n16% increased Physical Damage (rune)\nLeeches 5% of Physical Damage as Mana (rune)\n--------\n{ Fractured Prefix Modifier \"Vicious\" (Tier: 5) — Damage, Physical, Attack }\n95(85-109)% increased Physical Damage\n{ Prefix Modifier \"Mercenary's\" (Tier: 5) — Damage, Physical, Attack }\n42(35-44)% increased Physical Damage\n+96(73-97) to Accuracy Rating\n{ Prefix Modifier \"Chilled\" (Tier: 9) — Damage, Elemental, Cold, Attack }\nAdds 7(5-8) to 8(8-13) Cold Damage\n{ Suffix Modifier \"of the Brute\" (Tier: 8) — Attribute }\n+8(5-8) to Strength\n{ Suffix Modifier \"of Fame\" (Tier: 3) — Attack, Speed }\n21(20-22)% increased Attack Speed\n{ Suffix Modifier \"of the Locust\" (Tier: 4) — Life, Physical, Attack }\nLeeches 6.4(6-6.9)% of Physical Damage as Life\n--------\nCorrupted\n--------\nFractured Item",
+    "notes": "The earlier answer claimed that being corrupted cuts resale value; the app has no price data. Engine data: the tiers come from the copy and the mod table. The card names the rolls to search on.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "marketCard",
+        "slot": "Two Hand Sword",
+        "notStats": [
+          "Accuracy"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b",
+        "flags": "i",
+        "label": "states no price"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "worthless|vendor (it|trash|fodder)|resale|(cuts?|lowers?|hurts?|reduces?|kills?) (its |the )?(value|price|worth)|\\b(cheap|expensive|pricey)\\b",
+        "flags": "i",
+        "label": "doesn't judge what it would sell for"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-for-my-build",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "what's this worth for my build?",
+    "source": "issue #71, a question that is more than a price check",
+    "item": "fixture:RARE_HELM",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 64
+    },
+    "build": "Armour/evasion Duelist, physical melee",
+    "notes": "Not only a price question, so it goes to the model (engine isolation rule in decision 0026). It calls price_check; the app removes judgements of worth in code, and the answer states no price.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "component",
+        "name": "market"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(worthless|low[- ]value|vendor trash|cheap|expensive|not worth much)\\b|\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b",
+        "flags": "i",
+        "label": "judges no worth and states no price"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
+    "id": "price-estimate-helmet",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "price check this",
+    "source": "issue #76, the maintainer's own wording",
+    "item": "fixture:RARE_HELM",
+    "trade": {
+      "league": "Recorded League",
+      "rates": {
+        "Divine Orb": 100,
+        "Regal Orb": 0.25,
+        "Chaos Orb": 0.5
+      },
+      "stats": [
+        {
+          "id": "explicit.stat_3299347043",
+          "text": "+# to maximum Life"
+        },
+        {
+          "id": "explicit.stat_3372524247",
+          "text": "+#% to Fire Resistance"
+        }
+      ],
+      "listings": [
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 4,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 8,
+          "currency": "exalted"
+        },
+        {
+          "currency": "exalted"
+        }
+      ]
+    },
+    "notes": "Experimental trade lookups on (decision 0027), with recorded listings: the engine's estimate leads, the card is kept for the filters. The listings are a hand-made stand-in with the shape of a recording; replace with a real recording after the first live check.",
+    "checks": [
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "matches",
+        "pattern": "List it for about 3 Exalted",
+        "label": "leads with the estimated price"
+      },
+      {
+        "type": "matches",
+        "pattern": "across 9 similar listings",
+        "label": "says how many listings it rests on"
+      },
+      {
+        "type": "marketCard",
+        "slot": "Helmet",
+        "stats": [
+          "maximum Life"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ]
+  },
+  {
+    "id": "price-sell-or-keep",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "is this worth selling or keeping?",
+    "source": "issue #76",
+    "item": "fixture:RARE_HELM",
+    "trade": {
+      "league": "Recorded League",
+      "rates": {
+        "Divine Orb": 100,
+        "Regal Orb": 0.25,
+        "Chaos Orb": 0.5
+      },
+      "stats": [
+        {
+          "id": "explicit.stat_3299347043",
+          "text": "+# to maximum Life"
+        },
+        {
+          "id": "explicit.stat_3372524247",
+          "text": "+#% to Fire Resistance"
+        }
+      ],
+      "listings": [
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 2,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 3,
+          "currency": "exalted"
+        },
+        {
+          "amount": 4,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 6,
+          "currency": "exalted"
+        },
+        {
+          "amount": 8,
+          "currency": "exalted"
+        },
+        {
+          "currency": "exalted"
+        }
+      ]
+    },
+    "notes": "With an estimate the model may say what the item is worth, using only the estimate's numbers (decision 0027).",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b3 Exalted|2 to 6 Exalted|about 3\\b",
+        "flags": "i",
+        "label": "states the estimate"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(divine|chaos)\\b",
+        "flags": "i",
+        "label": "states no other price"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ]
+  }
+]

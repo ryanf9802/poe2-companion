@@ -96,3 +96,23 @@ Item Level: 12
 10% increased Movement Speed
 --------
 "A sample of flavour text."`;
+
+/** A Str/Dex (armour and evasion) helmet on a real base: what a level 64 character might be wearing. */
+export const RARE_HELM = `Item Class: Helmets
+Rarity: Rare
+Doom Crown
+Gallant Helm
+--------
+Armour: 169
+Evasion Rating: 153
+--------
+Requires: Level 61, 62 Str, 62 Dex
+--------
+Item Level: 62
+--------
++78 to maximum Life
++22% to Fire Resistance
++9% to Cold Resistance`;
+
+/** RARE_SWORD_SIMPLE without the corruption: the same item, with upgrades to offer. */
+export const RARE_SWORD_OPEN = RARE_SWORD_SIMPLE.replace("\n--------\nCorrupted", "");

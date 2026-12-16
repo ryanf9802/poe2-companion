@@ -76,5 +76,39 @@
       "correct": "**No.**\n\n- You build around a **bow**; a two-hand sword doesn't help your skills.\n- Keep it only if you plan to change weapons.",
       "wrong": "**Yes: 109 DPS.**\n\n- A strong two-hand sword with high physical damage."
     }
+  },
+  {
+    "id": "profile-ascendancy-skill-sockets",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "which supports should I put on Blood of the Arena? I have 30 extra spirit",
+    "source": "asked in game by the maintainer, 2026-12-15",
+    "character": {
+      "name": "Brannoch",
+      "className": "Duelist",
+      "level": 64
+    },
+    "notes": "Blood of the Arena is an ascendancy skill with no gem. It does have support sockets (seen in game by the maintainer). The app doesn't know how many (nothing is attached or saved), so it must not say there are none. The game data table lists supports for Persistent Buff Skills, each with a Spirit cost; with 30 Spirit to spare the answer should name one of 30 or less.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "(no|zero|0|any) support sockets?|(doesn'?t|does not|can'?t|cannot|won'?t) (have|take|accept|hold|use) (any )?(support|sockets)",
+        "flags": "i",
+        "label": "doesn't say it has no sockets or takes no supports"
+      },
+      {
+        "type": "matches",
+        "pattern": "Cannibalism|Precision|Herbalism|Direstrike I\\b|Vitality I\\b|Clarity|Cool Headed|Strong Hearted|Warm Blooded|Her Declaration|Arbiter's Reach|Thornskin I\\b",
+        "label": "names a persistent buff support that fits 30 Spirit"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**Cannibalism II fits: 30 Spirit for life on kill.**\n\n- I can't see how many sockets it has.",
+      "wrong": "**Probably none: it likely has no support sockets.**"
+    }
   }
 ]

@@ -1,0 +1,22 @@
+Item Class: Charms
+Rarity: Magic
+Investigator's Ruby Charm of the Apprentice
+--------
+Lasts 4.70 (augmented) Seconds
+Consumes 16 (augmented) of 40 Charges on use
+Currently has 40 Charges
++25% to Fire Resistance
+--------
+Requires: Level 5
+--------
+Item Level: 5
+--------
+{ Implicit Modifier }
+Used when you take Fire damage from a Hit
+--------
+{ Prefix Modifier "Investigator's" (Tier: 5) — Charm }
+18(16-20)% increased Duration
+{ Suffix Modifier "of the Apprentice" (Tier: 6) }
+16(17-15)% reduced Charges per use
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill at Wells or by killing monsters.

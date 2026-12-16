@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { clampToArea, DEFAULT_POSITION, DragTracker, iconState, isSavedPosition, resolvePosition, toSaved, VisibilityGate, type DisplayInfo, type IconInputs } from "./companionIconLogic";
 
-const base: IconInputs = { recording: false, answer: "none", problem: false };
+const base: IconInputs = { answer: "none", problem: false };
 const SIZE = 56;
 const main: DisplayInfo = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
 const second: DisplayInfo = { id: 2, workArea: { x: 1920, y: -100, width: 2560, height: 1340 } };
@@ -10,7 +11,6 @@ describe("iconState", () => {
   it("is idle with nothing going on", () => expect(iconState(base)).toBe("idle"));
   it("is thinking while an answer is coming", () => expect(iconState({ ...base, answer: "waiting" })).toBe("thinking"));
   it("shows an unread answer as ready", () => expect(iconState({ ...base, answer: "unread" })).toBe("ready"));
-  it("shows recording over everything", () => expect(iconState({ recording: true, answer: "waiting", problem: true })).toBe("recording"));
   it("shows a failed question over a ready answer (a failure also leaves one unread)", () => expect(iconState({ ...base, answer: "unread", problem: true })).toBe("problem"));
 });
 
@@ -134,5 +134,14 @@ describe("VisibilityGate", () => {
     g.update(false);
     expect(g.update(false)).toBe(false);
     expect(g.update(true)).toBe(true);
+  });
+});
+
+describe("icon page", () => {
+  it("has no native tooltip, which could stay up over the game", () => {
+    const html = readFileSync(new URL("./renderer/icon.html", import.meta.url), "utf8");
+    const body = html.slice(html.indexOf("<body"));
+    expect(body).toContain('id="icon"');
+    expect(body).not.toMatch(/<title|\stitle=/);
   });
 });

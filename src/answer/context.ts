@@ -1,11 +1,12 @@
 import { analyzeItem, type ItemReport } from "../engine/analyze";
-import { compareFacts, compareItems, type RefLookup } from "../engine/components";
+import type { RefLookup } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { parseItem } from "../engine/item/parse";
-import { equippedFor, profileSummary, SLOT_LABELS, SLOTS, type GearEntry, type Profile, type SlotId } from "../engine/profile";
+import type { ParsedGem } from "../engine/gem/types";
+import { profileSummary, type Profile } from "../engine/profile";
 import { summarizeReport } from "../engine/summary";
 
-// What the app and the eval runner both tell the model about an item and the player's saved gear.
+// What the app and the eval runner both tell the model about an item and the player's character.
 
 /** The item's name and base type: weaker wiki search hints beside the question itself. Empty when the text isn't an item. */
 export function itemTerms(itemText: string | undefined): string[] {
@@ -24,37 +25,63 @@ export function analyzeText(itemText: string, index: GameDataIndex): ItemReport 
 
 export const factsOf = (report: ItemReport): string => summarizeReport(report);
 
-/** Gear the item in the box could replace, not counting the same item. */
-export function wornComparisons(profile: Profile | undefined, report: ItemReport | undefined, itemText: string | undefined): Array<{ slot: SlotId; entry: GearEntry }> {
-  if (!profile || !report || !itemText) return [];
-  return equippedFor(profile, report.item.itemClass).filter((e) => e.entry.raw !== itemText);
+/** An item of the conversation as components and tools see it: its ref, name and, for anything but a gem, the engine's analysis. */
+export interface RefItem {
+  ref: string;
+  name: string;
+  report?: ItemReport;
+  /** A gem has no report, but a price check can still be made of it. */
+  gem?: { gem: ParsedGem; gameVersion: string };
+  /** When it was copied (epoch ms). */
+  at?: number;
 }
 
-/** The engine's comparison text for the model, so its verdict matches the component the player sees. */
-export function comparisonFacts(profile: Profile | undefined, report: ItemReport | undefined, itemText: string | undefined, index: GameDataIndex | undefined): string | undefined {
-  if (!report || !index) return undefined;
-  const parts = wornComparisons(profile, report, itemText)
-    .slice(0, 2)
-    .map(({ slot, entry }) => compareFacts(compareItems(report, analyzeItem(entry.item, index), { a: "This", b: "Worn", slot: SLOT_LABELS[slot] })));
-  return parts.length ? parts.join("\n\n") : undefined;
-}
-
-/** Reports for the refs a component may name: "hovered" or a gear slot id. */
-export function makeRefLookup(o: { report: ItemReport | undefined; profile: Profile | undefined; index: GameDataIndex | undefined }): RefLookup {
+/**
+ * Reports for the refs a component may name: the conversation's items by ref (item1, item2...), and "hovered" while there is just one.
+ * An item that is a gem, or can't be analysed, has no component.
+ */
+export function makeRefLookup(items: readonly RefItem[]): RefLookup {
+  const alias = items.length === 1 ? items[0] : undefined;
   return (ref) => {
-    if (ref === "hovered") return o.report && { report: o.report, label: "This" };
-    const slot = SLOTS.find((s) => s === ref);
-    const entry = slot && o.profile?.gear[slot];
-    return entry && o.index && slot ? { report: analyzeItem(entry.item, o.index), label: SLOT_LABELS[slot] } : undefined;
+    const found = ref === "hovered" ? alias : items.find((i) => i.ref === ref);
+    if (!found?.report) return undefined;
+    // Items that share a name are told apart in words the player can match to their question: "Doom Saw (first)", "Doom Saw (second)".
+    const same = items.filter((i) => i.name.toLowerCase() === found.name.toLowerCase());
+    const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+    return { report: found.report, label: same.length > 1 ? `${found.name} (${ordinals[same.indexOf(found)] ?? same.indexOf(found) + 1})` : found.name };
   };
-}
-
-/** Slot ids that hold recorded gear: the refs a component may use besides "hovered". */
-export function gearSlotIds(profile: Profile | undefined): SlotId[] {
-  return SLOTS.filter((s) => profile?.gear[s]);
 }
 
 /** The character block of the prompt. */
 export function characterText(profile: Profile | undefined): string | undefined {
   return profile ? profileSummary(profile) || undefined : undefined;
+}
+
+/** The item a tool call is about, and what the result tells the model about the choice. */
+export interface PickedItem extends RefItem {
+  /** How the Market card names it as the baseline: "this item" when the conversation has one item, else its name. */
+  label: string;
+  /** Set when there is more than one item in play: which one was used and why. */
+  note?: string;
+}
+
+/**
+ * The item for a tool call. A given ref names it ("hovered" while there is just one item); without one it is `fallback`, the item added last
+ * in the latest question that had items. When the conversation holds several items the result names the one used and the others of that question.
+ */
+export function pickItem(items: readonly RefItem[], latest: readonly string[], fallback: string | undefined, requested?: string): PickedItem | { error: string } | undefined {
+  if (!items.length) return requested ? { error: `The player hasn't added any item, so there is no ${requested}.` } : undefined;
+  const many = items.length > 1;
+  const label = (i: RefItem): string => (many ? i.name : "this item");
+  if (requested) {
+    const found = requested === "hovered" && !many ? items[0] : items.find((i) => i.ref === requested);
+    if (!found) return { error: `There is no item ${requested}. The items are: ${items.map((i) => `${i.ref} (${i.name})`).join(", ")}.` };
+    return { ...found, label: label(found), ...(many ? { note: `Item used: ${found.ref} "${found.name}".` } : {}) };
+  }
+  const found = items.find((i) => i.ref === fallback) ?? items.at(-1)!;
+  const others = latest.filter((r) => r !== found.ref).map((r) => items.find((i) => i.ref === r)).filter((i): i is RefItem => !!i);
+  const note = many
+    ? `Item used: ${found.ref} "${found.name}", the item added last${others.length ? `. The question also holds ${others.map((i) => `${i.ref} "${i.name}"`).join(", ")}: if the player meant one of those, call again with item set to its ref` : ""}.`
+    : undefined;
+  return { ...found, label: label(found), ...(note ? { note } : {}) };
 }

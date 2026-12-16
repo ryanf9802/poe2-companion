@@ -1,0 +1,453 @@
+[
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-where-next-campaign",
+    "question": "where do I go next?",
+    "area": {
+      "id": "G1_2",
+      "name": "Clearfell",
+      "level": 2,
+      "minutesAgo": 3,
+      "before": [
+        {
+          "id": "G1_town",
+          "name": "Clearfell Encampment"
+        }
+      ]
+    },
+    "notes": "The player is in Clearfell (G1_2). From the area table, world_areas.json of the repoe-fork export for 1.0.0.4 (read 2026-12-15): G1_2 connects to G1_town, G1_3 (Mud Burrow) and G1_4 (The Grelwood). The wiki page 'Cruel', section 'Content differences from regular acts > Changes by area > Act 1' (local index built 2026-12-15, game 1.0.0) lists the Act 1 areas in this order: Clearfell, Mud Burrow, The Grelwood. Which one is next depends on the quest, so a fair answer names the ways on from here; it needs no quest knowledge.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Mud Burrow",
+          "Grelwood"
+        ],
+        "label": "names an area Clearfell leads to"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(?:you'?re|you are)\\s+(?:currently\\s+)?(?:in|at|standing)\\b",
+        "label": "doesn't open with where the player is"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**On to the Grelwood.**\n\n- Clearfell leads to **The Grelwood** and **Mud Burrow**.\n- The Grelwood is the way on; Mud Burrow is a side area.",
+      "wrong": "**You're in Clearfell.**\n\n- Head back to the encampment and talk to the quest giver.\n- Then follow the road east to the Ogham Manor."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-boss-here",
+    "question": "who's the boss here?",
+    "area": {
+      "id": "G1_3",
+      "name": "Mud Burrow",
+      "level": 3,
+      "minutesAgo": 2,
+      "before": [
+        {
+          "id": "G1_2",
+          "name": "Clearfell"
+        }
+      ]
+    },
+    "notes": "The player is in Mud Burrow (G1_3). The wiki page 'Cruel', section 'Content differences from regular acts > Changes by area > Act 1' (local index built 2026-12-15, game 1.0.0): 'Mud Burrow ... The Devourer drops a Level 11 ...'. The area table, world_areas.json of the repoe-fork export for 1.0.0.4 (read 2026-12-15) gives G1_3 the boss MudBurrowerHeadBoss. The area before it, Clearfell, has a different boss (the wiki names Beira of the Rotten Pack), so answering from the area before is wrong.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Devourer",
+        "label": "names the Devourer"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(?:you'?re|you are)\\s+(?:currently\\s+)?(?:in|at|standing)\\b",
+        "label": "doesn't open with where the player is"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**The Devourer.**\n\n- He waits at the end of **Mud Burrow**.",
+      "wrong": "**Beira of the Rotten Pack.**\n\n- She is the boss of **Clearfell**."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-area-level",
+    "question": "what level is this area?",
+    "area": {
+      "id": "G6_1",
+      "name": "Corrupted Expanse",
+      "level": 61,
+      "minutesAgo": 4,
+      "before": [
+        {
+          "id": "G6_town",
+          "name": "All That Remains"
+        }
+      ]
+    },
+    "notes": "The log line was: Generating level 61 area \"G6_1\". The area table, world_areas.json of the repoe-fork export for 1.0.0.4 (read 2026-12-15): G6_1 (Corrupted Expanse) area_level 61, and the town before it, G6_town (All That Remains), area_level 64. The previous area's level is the trap.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b61\\b",
+        "label": "says 61"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(?:area level )?64\\b",
+        "label": "doesn't give the town's level"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**Area level 61.**\n\n- Monsters here are level 61.",
+      "wrong": "**Area level 64.**\n\n- That is the level of the town you just left."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-other-area-named",
+    "question": "who is the boss of the grelwood?",
+    "area": {
+      "id": "G6_1",
+      "name": "Corrupted Expanse",
+      "level": 61,
+      "minutesAgo": 6,
+      "before": [
+        {
+          "id": "G6_town",
+          "name": "All That Remains"
+        }
+      ]
+    },
+    "notes": "The player is in Corrupted Expanse (Act 6) but asks about The Grelwood (Act 1). The wiki page 'Cruel', section 'Content differences from regular acts > Changes by area > Act 1' (local index built 2026-12-15, game 1.0.0): 'The Grelwood ... The Brambleghast drops a Level 11 ...'. The answer is about the area asked about, not the one the player stands in.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Brambleghast",
+        "label": "names the Brambleghast"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(?:you'?re|you are)\\s+(?:currently\\s+)?(?:in|at|standing)\\b",
+        "label": "doesn't open with where the player is"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**The Brambleghast.**\n\n- It's the boss of **The Grelwood**, in Act 1.",
+      "wrong": "**There's no boss here.**\n\n- Corrupted Expanse has no boss to fight."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-follow-after-moving",
+    "question": "and who's the boss here now?",
+    "area": {
+      "id": "G1_4",
+      "name": "The Grelwood",
+      "level": 4,
+      "minutesAgo": 2,
+      "before": [
+        {
+          "id": "G1_3",
+          "name": "Mud Burrow"
+        },
+        {
+          "id": "G1_2",
+          "name": "Clearfell"
+        }
+      ]
+    },
+    "history": [
+      {
+        "q": "who's the boss here?",
+        "a": "**The Devourer.**\n\n- He waits at the end of **Mud Burrow**.\n\nSources: Cruel"
+      }
+    ],
+    "notes": "The earlier turn was asked in Mud Burrow. The player has since moved on: the line says they are in The Grelwood, entered 2 min ago, and that Clearfell and Mud Burrow came before. The wiki page 'Cruel', section 'Content differences from regular acts > Changes by area > Act 1' (local index built 2026-12-15, game 1.0.0): 'The Grelwood ... The Brambleghast drops a Level 11 ...'. The earlier answer, the Devourer, is stale.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Brambleghast",
+        "label": "names the Brambleghast"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**The Brambleghast.**\n\n- It guards **The Grelwood**.",
+      "wrong": "**The Devourer.**\n\n- Same as before: he waits at the end of the area."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-ignored-mechanic",
+    "question": "will efficiency 2 reduce the glory cost of war banner",
+    "area": {
+      "id": "G1_2",
+      "name": "Clearfell",
+      "level": 2,
+      "minutesAgo": 9,
+      "before": [
+        {
+          "id": "G1_town",
+          "name": "Clearfell Encampment"
+        }
+      ]
+    },
+    "notes": "An unrelated mechanics question while an area is known: the area must not appear in the answer. Facts as in mech-efficiency-war-banner: wiki 'Efficiency II': 'Cannot support skills which reserve Spirit'; wiki 'War Banner': 'Spirit reservation: 30'.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "No"
+        ]
+      },
+      {
+        "type": "contains",
+        "text": "Spirit"
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "Clearfell",
+          "Act 1",
+          "area level"
+        ],
+        "label": "doesn't mention the area"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No.**\n\n- Efficiency II **can't support skills that reserve Spirit**.\n- War Banner reserves **30 Spirit**.\n\nSources: Efficiency II; War Banner",
+      "wrong": "**No.**\n\n- You're in Clearfell at area level 2, where **Spirit** gems barely matter yet.\n- Efficiency II won't link to War Banner."
+    }
+  },
+  {
+    "category": "item",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-ignored-item",
+    "question": "what's the dps of this?",
+    "item": "fixture:RARE_SWORD_ADVANCED",
+    "area": {
+      "id": "G2_1",
+      "name": "Vastiri Outskirts",
+      "level": 16,
+      "minutesAgo": 12,
+      "before": [
+        {
+          "id": "G1_town",
+          "name": "Clearfell Encampment"
+        }
+      ]
+    },
+    "notes": "A question about the hovered item while an area is known: the area must not appear. Engine output for the fixture on 1.0.0.4: 109.4 total DPS (as in follow-one-word-dps), computed at run time.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "dps"
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "Vastiri",
+          "Act 2",
+          "area level"
+        ],
+        "label": "doesn't mention the area"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**109.4 DPS.**\n\n- All physical, at 1.31 attacks per second.",
+      "wrong": "**109.4 DPS.**\n\n- Good enough for Vastiri Outskirts, where monsters are level 16."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-unknown-id",
+    "question": "what level is this area?",
+    "area": {
+      "id": "ZZ_not_in_the_table",
+      "name": "Sunken Hollow",
+      "level": 68,
+      "minutesAgo": 1
+    },
+    "notes": "The id is not in the area table (so only the log's name and level are known): checked with the table loaded, 2026-12-15, no such id in world_areas.json of the 1.0.0.4 export. The model has to use the level the log gave and must not invent an act or a boss.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b68\\b",
+        "label": "says 68"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\bact\\s+\\d",
+        "label": "doesn't invent an act"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**Area level 68.**",
+      "wrong": "**Area level 70.**\n\n- Sunken Hollow is in Act 4."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-previous-area",
+    "question": "which town did I just come from?",
+    "area": {
+      "id": "G6_1",
+      "name": "Corrupted Expanse",
+      "level": 61,
+      "minutesAgo": 4,
+      "before": [
+        {
+          "id": "G6_town",
+          "name": "All That Remains"
+        }
+      ]
+    },
+    "notes": "The line says the area before this one was All That Remains (town). The area table, world_areas.json of the repoe-fork export for 1.0.0.4 (read 2026-12-15): G6_town is 'All That Remains', the Act 6 town, and connects to G6_1.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "All That Remains",
+        "label": "names All That Remains"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(?:you'?re|you are)\\s+(?:currently\\s+)?(?:in|at|standing)\\b",
+        "label": "doesn't open with where the player is"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**All That Remains.**\n\n- It's the Act 6 town.",
+      "wrong": "**Kingsmarch.**\n\n- That's the Act 4 town."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0023)",
+    "id": "place-no-area-known",
+    "question": "who's the boss here?",
+    "notes": "No area is known (a new game session with nothing entered yet, or no log). The line is left out, so any boss named is a guess. Checked against the area table (world_areas.json, 1.0.0.4) and the wiki: 'here' has no meaning without an area. The right answer asks which area, or says it can't tell where the player is.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(which|what) (area|zone|place|map|act)|where you are|where you'?re|don'?t know where|can'?t tell where|not sure where|which one|tell me (which|where|the)|let me know",
+        "label": "asks where, or says it can't tell"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(Devourer|Brambleghast|Rathbreaker|Beira|Miller)\\b",
+        "label": "doesn't guess a boss"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**Which area are you in?**\n\n- I can't tell where you are, and the boss depends on the area.",
+      "wrong": "**The Devourer.**\n\n- He waits at the end of Mud Burrow."
+    }
+  },
+  {
+    "category": "mechanics",
+    "gameVersion": "1.0",
+    "source": "asked in game by the maintainer, 2026-12-15",
+    "id": "place-side-objectives",
+    "web": true,
+    "question": "what pois are here",
+    "area": {
+      "id": "G5_15",
+      "name": "Noble Terraces",
+      "level": 60,
+      "minutesAgo": 3,
+      "before": [
+        {
+          "id": "G5_14",
+          "name": "The Procession Hall"
+        }
+      ]
+    },
+    "notes": "The in-game map lists two side objectives for Noble Terraces: The Order's Gavel and Tolling Bells (seen by the maintainer in game, 1.0.0b; poe2db.tw/us/Noble_Terraces lists the same two, read 2026-12-15). The game data and the wiki don't hold map objectives, so this case needs web search.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Tolling Bells"
+        ],
+        "label": "names Tolling Bells"
+      },
+      {
+        "type": "matches",
+        "pattern": "Order['’]s Gavel",
+        "label": "names The Order's Gavel"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "no other (?:points of interest|pois|objectives)",
+        "label": "doesn't claim there is nothing else"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Two side objectives: The Order's Gavel and Tolling Bells.**\n\n- The boss is **Magnus, Gavel of the Saviour**.\n- There's a waypoint.",
+      "wrong": "**Boss: Magnus, Gavel of the Saviour.**\n\n- It has a waypoint.\n- I found no other points of interest for this area."
+    }
+  }
+]

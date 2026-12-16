@@ -150,18 +150,36 @@ export class WikiLookup {
 
 /** Split a trailing "Sources: A; B" line off an answer. Titles starting "Data:" name a table. */
 export function splitSources(answer: string): { text: string; sources: { title: string; url: string }[] } {
-  const m = /\n*^[*_]*(?:Sources?:[*_]*[ \t]*(?=\S)|(?=Data:))(.+?)[*_]*\s*$/im.exec(answer);
-  if (!m || m.index + m[0].length < answer.trimEnd().length) return { text: answer.trim(), sources: [] };
-  const sources = m[1]!
+  // Usually one last line, but a model may put each kind of source on its own: "Sources: Combo", then "Game data".
+  const SOURCE_LINE = /^[*_\s-]*(?:Sources?:[*_]*\s*(\S.*?)|(Data:.+?|Game data(?: [\d.]+)?))[*_.\s]*$/i;
+  const lines = answer.trimEnd().split("\n");
+  const named: string[] = [];
+  while (lines.length > 1) {
+    const last = lines[lines.length - 1]!;
+    const m = SOURCE_LINE.exec(last);
+    if (!m && last.trim()) break;
+    if (m) named.unshift(m[1] ?? m[2]!);
+    lines.pop();
+  }
+  const text = lines.join("\n").trim();
+  if (!named.length) return { text: answer.trim(), sources: [] };
+  const sources = named
+    .join(";")
+    .replace(/\.\s+(?=Game data\b)/gi, ";")
     .split(";")
     .map((t) => t.replace(/[*_[\]]/g, "").replace(/\.$/, "").trim())
+    // "Patch notes 0.2.0, 0.3.0 and 1.0.0" is three pages.
+    .flatMap((t) => (/^Patch notes \d/i.test(t) ? [...t.matchAll(/\d+\.\d+\.\d+[a-z]?/g)].map((m) => `Patch notes ${m[0]}`) : [t]))
     .filter((t) => t && !/^(none|n\/a|-|engine|your (saved )?(gear|profile|build))\b/i.test(t))
     // "Data:" must name a real table; anything else ("Data: engine facts") isn't something we can link to.
     .filter((t) => !/^Data:/i.test(t) || /^Data:\s*currency exchange$/i.test(t) || Object.hasOwn(WIKI_TABLES, t.replace(/^Data:\s*/i, "").trim()))
     .map((title) => {
       if (/^(Data:\s*)?(GGG )?Currency Exchange$/i.test(title)) return { title: "Currency Exchange (GGG)", url: EXCHANGE_DOCS };
+      // "Patch notes 1.0.0" is the wiki's "Version 1.0.0" page (decision 0024).
+      const notes = /^Patch notes (\d+\.\d+\.\d+[a-z]?)$/i.exec(title)?.[1];
+      if (notes) return { title, url: pageUrl(`Version ${notes}`) };
       const table = /^Data:\s*(\w+)$/i.exec(title)?.[1];
       return { title, url: table ? pageUrl(`Special:CargoTables/${table}`) : pageUrl(title) };
     });
-  return { text: answer.slice(0, m.index).trim(), sources };
+  return { text, sources };
 }

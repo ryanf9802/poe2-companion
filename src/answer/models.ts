@@ -56,7 +56,13 @@ export function resolveModel(id: string | undefined): ModelInfo {
   };
 }
 
+/** The model that answers the player: the saved one, or the default when that one is no longer offered. */
+export function playerModel(id: string | undefined): ModelInfo {
+  const m = resolveModel(id);
+  return m.offered === false ? resolveModel(undefined) : m;
+}
+
 /** What the Settings list needs: no prices. */
 export function listModels(): Array<{ id: string; label: string; provider: ProviderId }> {
-  return MODELS.map((m) => ({ id: m.id, label: m.label, provider: m.provider }));
+  return MODELS.filter((m) => m.offered !== false).map((m) => ({ id: m.id, label: m.label, provider: m.provider }));
 }

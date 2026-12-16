@@ -39,8 +39,8 @@ icon.addEventListener("contextmenu", (e) => e.preventDefault());
 window.iconApi.onState(({ state, open, label }) => {
   document.body.dataset.state = state;
   document.body.dataset.open = String(open);
+  // Screen readers only. No <title> or title attribute: its native tooltip can stay up over the game after the cursor has left.
   icon.setAttribute("aria-label", label);
   document.title = label;
-  document.getElementById("tip")!.textContent = label;
 });
 window.iconApi.ready();

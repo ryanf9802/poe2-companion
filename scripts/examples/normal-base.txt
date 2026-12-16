@@ -1,0 +1,12 @@
+Item Class: Body Armours
+Rarity: Normal
+Leather Vest
+--------
+Quality: +20% (augmented)
+Evasion Rating: 98 (augmented)
+--------
+Requires: Level 20, 30 Dex
+--------
+Sockets: S S
+--------
+Item Level: 82

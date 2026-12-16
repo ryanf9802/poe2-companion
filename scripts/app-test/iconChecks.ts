@@ -1,10 +1,11 @@
 // App test checks for the companion icon and for where the panel opens from it. Called once from run.ts with its helpers.
 // The icon is driven through its own page with synthetic pointer events (never real mouse input), over the simulated desktop.
 import path from "node:path";
-import { MAGIC_RING, RARE_SWORD_ADVANCED } from "../../src/engine/item/fixtures";
+import { PANEL_WIDTH } from "../../src/app/panelSize";
+import { RARE_SWORD_ADVANCED } from "../../src/engine/item/fixtures";
 
 interface Rect { x: number; y: number; width: number; height: number }
-interface PanelLook { open: boolean; recording: boolean; active: string; text: string; bounds: Rect; workArea: Rect }
+interface PanelLook { open: boolean; active: string; text: string; bounds: Rect; workArea: Rect }
 interface IconLook { state: string; open: boolean; visible: boolean; opacity: number; bounds: Rect; workArea: Rect; problem: boolean }
 
 export interface IconTestContext {
@@ -14,7 +15,7 @@ export interface IconTestContext {
   look(): Promise<PanelLook>;
   press(): Promise<void>;
   click(selector: string): Promise<boolean>;
-  restart(): Promise<void>;
+  restart(args?: string[]): Promise<void>;
   out: string;
 }
 
@@ -147,17 +148,6 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
   await sleep(500);
   check("opening the panel clears it", (await icon()).state !== "problem", await icon());
 
-  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
-  await press();
-  await click("#qGear");
-  await click("#recordGear");
-  await sleep(500);
-  i = await icon();
-  check("recording gear shows on the icon", i.state === "recording" && (await look()).recording, i);
-  await shot("recording");
-  await click("#doneRec");
-  await sleep(500);
-  check("and clears when it ends", (await icon()).state !== "recording", await icon());
   await send("clickGame");
   await sleep(4500);
 
@@ -207,4 +197,53 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
   check("the icon is where it was left", i.visible && i.bounds.x === placed.x && i.bounds.y === placed.y, { placed, now: i.bounds });
   await send("iconRehome");
   check("and when the screen changes it is put back in the same relative place", near((await icon()).bounds.y, placed.y), await icon());
+
+  for (const scale of [1.25, 1.5]) {
+    console.log(`\nDragging the icon with the panel open at ${scale * 100}% scaling`);
+    await t.restart([`--force-device-scale-factor=${scale}`]);
+    await send("clickGame");
+    await sleep(600);
+    await clickIcon();
+    await sleep(500);
+    p = await look();
+    check("the panel is open", p.open, p);
+    const first = { w: p.bounds.width, h: p.bounds.height };
+    const widths = new Set<number>();
+    const heights: number[] = [];
+    // Many small steps, down and up the screen, so the panel is placed from both halves, on each side.
+    const c0 = centre((await icon()).bounds);
+    await send("iconDown", c0);
+    await sleep(150);
+    for (let n = 1; n <= 120; n++) {
+      const f = n / 120;
+      await send("iconMove", { x: c0.x + 900 * Math.sin(f * Math.PI * 2), y: c0.y + 300 * Math.sin(f * Math.PI * 4) });
+      const b = (await look()).bounds;
+      widths.add(b.width);
+      heights.push(b.height);
+    }
+    await send("iconUp", c0);
+    await sleep(250);
+    // Without any drag: the panel open for a while, as a short view and as a long item answer.
+    const still = new Set<string>();
+    const sample = async (ms: number) => {
+      for (let n = 0; n < ms / 250; n++) {
+        const b = (await look()).bounds;
+        still.add(`${b.width}`);
+        await sleep(250);
+      }
+    };
+    await sample(3000);
+    await send("clickGame");
+    await sleep(300);
+    await send("hover", { x: 1500, y: 400, arg: RARE_SWORD_ADVANCED });
+    await press();
+    await sample(4000);
+    check(`with no drag the width stays put (${[...still].join(", ")})`, [...still].every((x) => Math.abs(Number(x) - PANEL_WIDTH) <= 1), [...still]);
+    // At a fractional scale the window may read back a pixel off, but it must stay within that and never creep.
+    const w = [...widths];
+    check(`the width stays put over 120 drag steps (${w.join(", ")} after ${first.w})`, Math.min(...w) >= PANEL_WIDTH - 1 && Math.max(...w) <= PANEL_WIDTH + 1, { first, widths: w });
+    // The height is the page's own request (its text wraps a little differently at each position), so it may take a few values, but it doesn't climb.
+    check(`and the height stays within the page's own few values (${[...new Set(heights)].join(", ")} after ${first.h})`, Math.max(...heights) - Math.min(...heights) <= 10 && Math.max(...heights) <= first.h + 1, { first, heights: [...new Set(heights)] });
+  }
+  await t.restart();
 }

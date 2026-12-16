@@ -1,0 +1,121 @@
+{
+  "note": "Trimmed to the shape the second live check reported for the fetch response (decision 0027): price, indexed, item.extended numbers and explicit modifiers. No seller, account or real listing ids; the ids and times here are placeholders, and the numbers are examples within the ranges seen, not copies of listings.",
+  "weapon": {
+    "result": [
+      {
+        "id": "listing-1",
+        "listing": {
+          "indexed": "2026-12-15T10:00:00Z",
+          "price": {
+            "type": "~price",
+            "amount": 1,
+            "currency": "exalted"
+          }
+        },
+        "item": {
+          "extended": {
+            "dps": 330.2,
+            "pdps": 261.5,
+            "edps": 68.7
+          },
+          "explicitMods": [
+            "+25% to Critical Damage Bonus",
+            "18% increased Attack Speed"
+          ]
+        }
+      },
+      {
+        "id": "listing-2",
+        "listing": {
+          "indexed": "2026-12-15T09:00:00Z",
+          "price": {
+            "type": "~price",
+            "amount": 2,
+            "currency": "exalted"
+          }
+        },
+        "item": {
+          "extended": {
+            "dps": 301.4,
+            "pdps": 228.9,
+            "edps": 72.5
+          },
+          "explicitMods": [
+            "12% increased Attack Speed"
+          ]
+        }
+      },
+      {
+        "id": "listing-3",
+        "listing": {
+          "indexed": "2026-12-14T20:00:00Z",
+          "price": {
+            "type": "~price",
+            "amount": 3,
+            "currency": "exalted"
+          }
+        },
+        "item": {
+          "extended": {
+            "dps": 290.0,
+            "pdps": 240.1,
+            "edps": 49.9
+          },
+          "explicitMods": []
+        }
+      }
+    ]
+  },
+  "armour": {
+    "result": [
+      {
+        "id": "listing-4",
+        "listing": {
+          "indexed": "2026-12-15T08:00:00Z",
+          "price": {
+            "type": "~price",
+            "amount": 1,
+            "currency": "exalted"
+          }
+        },
+        "item": {
+          "extended": {
+            "ar": 190,
+            "ev": 170
+          },
+          "explicitMods": []
+        }
+      },
+      {
+        "id": "listing-5",
+        "listing": {
+          "indexed": "2026-12-15T07:00:00Z",
+          "price": {
+            "type": "~price",
+            "amount": 4,
+            "currency": "exalted"
+          }
+        },
+        "item": {
+          "extended": {
+            "ar": 229,
+            "ev": 206
+          },
+          "explicitMods": []
+        }
+      },
+      {
+        "id": "listing-6",
+        "listing": {
+          "indexed": "2026-12-15T06:00:00Z"
+        },
+        "item": {
+          "extended": {
+            "ar": 200,
+            "ev": 180
+          }
+        }
+      }
+    ]
+  }
+}

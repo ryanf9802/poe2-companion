@@ -1,13 +1,18 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createProvider } from "../answer/providers";
-import { loadWikiSearch } from "../answer/knowledge";
+import { loadGameTables, loadWikiSearch } from "../answer/knowledge";
 import { makeToolRunner } from "../answer/tools";
+import { loadPatchNotes } from "../answer/patchNotes";
 import { JUDGE_MODEL_ID, PROVIDER_NAMES, DEFAULT_MODEL_ID, resolveModel } from "../answer/models";
 import type { ModelInfo, Provider, ProviderId } from "../answer/types";
 import { createLookups } from "../answer/knowledge";
 import { GameDataIndex } from "../engine/data/gamedata";
 import type { GameData } from "../engine/data/types";
+import { GameTables } from "../engine/data/tablesQuery";
+import { areaLookupFrom, setAreaLookup } from "../engine/place";
+import type { GameTablesFile } from "../engine/data/tables";
+import miniTables from "../engine/testdata/mini-game-tables.json";
 import mini from "../engine/testdata/mini-game-data.json";
 import { CaseError, loadCases, selectCases, usesWeb } from "./cases";
 import { estimateAnswer, estimateRun } from "./estimate";
@@ -148,6 +153,19 @@ async function loadIndex(root: string, fake: boolean, print: (l: string) => void
   }
 }
 
+/** The game tables: the real file, else (in a fake run) the small test data, else none, and the run goes on the way the app does without them. */
+async function loadTables(root: string, fake: boolean, print: (l: string) => void): Promise<GameTables | undefined> {
+  const tables = await loadGameTables(path.join(root, "data"));
+  setAreaLookup(tables && areaLookupFrom(tables));
+  if (tables) return tables;
+  if (fake) {
+    print("No game tables in data/: using the small test data (fake run).");
+    return new GameTables(miniTables as unknown as GameTablesFile);
+  }
+  print("No game tables in data/ (`npm run data` builds them): cases that need them will fail, and the rest run on the wiki alone.");
+  return undefined;
+}
+
 /** Run the evals. Returns the exit code. */
 export async function runCli(argv: string[], io: CliIo): Promise<number> {
   const { print } = io;
@@ -195,7 +213,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     const index = await loadIndex(io.root, args.fake, print);
     const search = await loadWikiSearch(path.join(io.root, "data"));
+    const tables = await loadTables(io.root, args.fake, print);
     const lookups = createLookups(search, io.appVersion);
+    const notes = await loadPatchNotes(path.join(io.root, "data"));
     // The current major patch's release date, told to the model and used to spot stale sources. One wiki request, not made in a fake run.
     const patch = args.fake || !webCases ? undefined : await lookups.patch(index.data.gameVersion);
     if (webCases && !args.fake) print(patch?.date ? `Current patch ${patch.version}, released ${patch.date} (from the wiki).` : "The wiki didn't give the current patch's release date: the stale-source check can't run.");
@@ -212,7 +232,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       maxCost: args.fake ? undefined : args.maxCost,
       makeProvider,
       judge: judgeModel ? makeJudge(makeProvider(judgeModel), judgeModel) : undefined,
-      env: { index, search, tools: args.fake ? fakeTools : makeToolRunner(lookups), gameVersion: index.data.gameVersion, wikiVersion: search?.meta.latestVersion, patch },
+      env: { index, search, tables, tools: args.fake ? fakeTools : makeToolRunner({ ...lookups, tables, notes: () => notes }), notes, gameVersion: index.data.gameVersion, wikiVersion: search?.meta.latestVersion, patch },
       tape,
       ignoreVersion: args.ignoreVersion || args.fake,
       estimate: args.fake ? () => 0 : estimateAnswer,

@@ -1,3 +1,4 @@
+import { COULDNT_CONFIRM, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
 
@@ -25,6 +26,18 @@ export interface LoopOptions {
   effort?: Effort;
   /** Offer the provider's web search (decision 0021). */
   webSearch?: WebSearchRequest;
+  /**
+   * The question needs a lookup first (src/answer/lookupKind.ts). A model that answers with no lookup and no web search is asked
+   * once more to look it up; small models often ignore the prompt's instruction to search.
+   */
+  requireLookup?: boolean;
+  /**
+   * A screen-location question (or a pushback on one) with the web search offered: an answer that says it couldn't confirm, with no web
+   * search made, is asked once to search the web first.
+   */
+  webIfUnconfirmed?: boolean;
+  /** A recommendation about instilling: asked once to look at ordinary notables too if only the instil-exclusive ones were searched. */
+  considerOrdinaryNotables?: boolean;
   /** A web search is starting (its query, when known). */
   onWebSearch?: (query: string) => void;
   onText?: (delta: string) => void;
@@ -67,6 +80,9 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   const warnings: string[] = [];
   let rounds = 0;
   let pauses = 0;
+  let nudged = false;
+  let webNudged = false;
+  let ordinaryNudged = false;
   try {
     for (let round = 0; ; round++) {
       const reply = await o.provider.chat({
@@ -91,6 +107,28 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         pauses++;
         messages.push(message);
         round--;
+        continue;
+      }
+      // Answered without looking anything up, when the question needs a lookup: ask once more, keeping what it said out of the answer.
+      if (o.requireLookup && !nudged && reply.stop === "answered" && !message.toolCalls.length && !lookups.length && !webResults.size && !usage.searches) {
+        nudged = true;
+        warnings.push("answered without a lookup; asked again");
+        o.onLookup?.("Looking it up");
+        messages.push(message, { role: "user", text: LOOKUP_NUDGE });
+        continue;
+      }
+      if (o.considerOrdinaryNotables && !ordinaryNudged && reply.stop === "answered" && !message.toolCalls.length && onlyOffTreeLooked(lookups)) {
+        ordinaryNudged = true;
+        warnings.push("looked only at instil-exclusive notables; asked again");
+        o.onLookup?.("Checking ordinary notables");
+        messages.push(message, { role: "user", text: ORDINARY_NOTABLES_NUDGE });
+        continue;
+      }
+      if (o.webIfUnconfirmed && o.webSearch && !webNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && COULDNT_CONFIRM.test(message.text)) {
+        webNudged = true;
+        warnings.push("couldn't confirm a screen location without the web; asked again");
+        o.onLookup?.("Searching the web");
+        messages.push(message, { role: "user", text: WEB_NUDGE });
         continue;
       }
       if (!message.toolCalls.length || (reply.stop !== "wants_tools" && reply.stop !== "paused") || round >= MAX_LOOKUP_ROUNDS) {

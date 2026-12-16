@@ -1,10 +1,9 @@
 /** The companion icon's pure logic: its state, click versus drag, where it lives, and when it shows. No Electron here. */
 import type { Rect } from "./panelPlacement";
 
-export type IconState = "idle" | "thinking" | "ready" | "recording" | "problem";
+export type IconState = "idle" | "thinking" | "ready" | "problem";
 
 export interface IconInputs {
-  recording: boolean;
   /** The last question: still coming, finished and not yet read, or nothing waiting. */
   answer: "none" | "waiting" | "unread";
   /** The last question failed and the panel hasn't been opened since. */
@@ -13,7 +12,6 @@ export interface IconInputs {
 
 /** What the player sees at a glance. The order is what matters most right now. */
 export function iconState(i: IconInputs): IconState {
-  if (i.recording) return "recording";
   if (i.problem) return "problem";
   if (i.answer === "waiting") return "thinking";
   if (i.answer === "unread") return "ready";
@@ -24,7 +22,6 @@ export const STATE_LABELS: Record<IconState, string> = {
   idle: "poe2c",
   thinking: "poe2c: thinking",
   ready: "poe2c: answer ready",
-  recording: "poe2c: recording gear",
   problem: "poe2c: the last question failed",
 };
 

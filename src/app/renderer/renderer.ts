@@ -1,21 +1,29 @@
 import type { ComponentData, CompareData, ItemCardData } from "../../engine/components";
+import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
+import { KEY_PAGES } from "../links";
+import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
 import {
-  arrowTakenByRecall,
   filterThreads,
   freshRecall,
+  moveHighlight,
   recallNewer,
   recallOlder,
   relativeTime,
+  threadArea,
+  threadLabel,
   type HistoryTurn,
+  type Recall,
   type Thread,
+  type ThreadItem,
 } from "../history";
-import { filterSupports } from "../../engine/gem/supports";
-import type { GemPeek } from "../../engine/profile/skills";
-import type { ProfilePanelInfo, RecordingInfo } from "../profile";
+import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
+import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
+import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
-import type { AnswerEvent, Chip, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import { updateBar, versionLine } from "./updateText";
+import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
   interface Window {
@@ -27,35 +35,58 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const root = $<HTMLElement>("root");
 const header = $<HTMLElement>("header");
 const compat = $<HTMLElement>("compat");
+const updateEl = $<HTMLElement>("update");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, model: "" };
+let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];
 let build = "";
-let gear: PanelState["gear"] = { saved: 0, slots: 0, skills: 0 };
-let recordingActive = false;
 let aiReady = false;
 let wikiReady = false;
-let view: "ask" | "settings" | "recording" | "history" | undefined;
-/** The hovered item, shown as a chip in the question box. */
-let chip: Chip | undefined;
+let view: "ask" | "settings" | "history" | "report" | undefined;
+/**
+ * What the page knows of each item it has shown: in the box, in the conversation, in a recalled question. An item is its id (main's registry);
+ * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
+ */
+const infos = new Map<string, ItemInfo>();
+const nameOf = (id: string): string => infos.get(id)?.name ?? "item";
+/** Where the conversation was scrolled to when the box was last on screen: coming back from another view restores it. */
+let askScroll = 0;
+let askAtBottom = true;
+let restoreUntil = 0;
 let notice = "";
 let thread: HTMLElement | undefined;
+/**
+ * A turn of the conversation on screen. The wiki's licence line belongs to the answer while it is shown, and isn't saved.
+ * `segs` has its items by the keys of `held` (ids for a question asked here, refs for one resumed from history); `held` lists them with name and capture time.
+ */
+type LiveTurn = HistoryTurn & { qid?: number; attribution?: string; held?: Record<string, { name: string; rarity: string; at: number }> };
+/**
+ * The answer on its way, kept whether or not the question box is on screen (the player may be in Settings or History while it
+ * arrives): the box draws it into `streamingEl` when there is one.
+ */
+let answering = false;
 let streamingEl: HTMLElement | undefined;
+/** Questions are numbered as they are asked; an answer's events carry the number, so one that arrives late (after the next question began) is told apart. */
+let nextQid = 0;
+let streamQid = 0;
 let streamingText = "";
+let streamingNote = "";
+let streamingFinal = false;
 let streamingComponents: HistoryTurn["components"];
 let returnTo: PanelState | undefined;
 // Question history (see "history" section below).
-let convo: HistoryTurn[] = [];
-let recent: string[] = [];
-let recall = freshRecall();
-let resumedItem: string | undefined;
-let histView: "list" | "detail" | undefined;
+let convo: LiveTurn[] = [];
+/** Questions to bring back with Up and Down, newest first. */
+let recent: Seg[][] = [];
+let recall: Recall<Seg[]> = freshRecall();
+let histView: "list" | undefined;
 let histFrom: PanelState | undefined;
 let histThreads: Thread[] = [];
 let histQuery = "";
-let histOpenThread: Thread | undefined;
+/** The highlighted row of the history list: Enter picks it. */
+let histAt = 0;
 
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -68,7 +99,7 @@ function setHeader(name: string, sub: string, rarity = ""): void {
   header.innerHTML = `<div class="title"><div class="name">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
     <button class="icon" id="hist" title="History (Ctrl+H)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.5 1.5"/></svg></button><button class="icon" id="gear" title="Settings (Ctrl+,)">⚙</button><button class="icon" id="close" title="Close (Esc)">×</button>`;
   $("hist").onclick = () => void openHistoryView();
-  $("gear").onclick = () => openSettingsView();
+  $("gear").onclick = () => void openSettingsView();
   $("close").onclick = () => window.panel.hide();
 }
 
@@ -93,8 +124,9 @@ function cardHtml(d: ItemCardData): string {
   const hidden = d.mods.length - d.top;
   const main = d.main.length ? `<div class="summary">${d.main.map((t) => `<span><b>${esc(t.split(" ")[0]!)}</b> ${esc(t.split(" ").slice(1).join(" "))}</span>`).join("")}</div>` : "";
   const best = d.best ? `<div class="best"><span class="gain">+${d.best.gain}% ${esc(d.best.metric)}</span><div class="label">Best upgrade</div>${esc(d.best.label)}</div>` : "";
+  const locked = d.locked ? `<div class="hint">${esc(d.locked)}</div>` : "";
   const all = hidden > 0 ? `<button class="linkbtn showall" data-n="${d.mods.length}">Show all ${d.mods.length} mods</button>` : "";
-  return `<div class="icard rarity-${esc(d.rarity)}${settings.showDetails ? " open" : ""}"><div class="ihead"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.sub)}</div></div>${main}${best}${mods}${all}</div>`;
+  return `<div class="icard rarity-${esc(d.rarity)}${settings.showDetails ? " open" : ""}"><div class="ihead"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.sub)}</div></div>${main}${best}${locked}${mods}${all}</div>`;
 }
 
 const num = (n: number, unit: string): string => `${n}${unit}`;
@@ -112,9 +144,67 @@ function compareHtml(d: CompareData): string {
   return `<div class="cmp"><div class="cmp-cap">${esc(cap)}</div><div class="cmp-grid"><span></span><span class="h">${esc(d.a.col)}</span><span class="h">${esc(d.b.col)}</span><span class="h"></span>${rows}</div></div>`;
 }
 
-function componentHtml(d: ComponentData): string {
-  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : "";
+/** What the row says about the baseline item, and where the minimum came from. */
+function marketNote(r: MarketRow, baseline = "yours"): string {
+  const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
+  if (r.basis === "item") {
+    // A price check: the item's own roll, and the range or tier it came from.
+    const where = r.range ? `rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : `rolled ${r.current}`;
+    return [where, r.tierCount ? `T${r.tier} of ${r.tierCount}` : ""].filter(Boolean).join(" \u00b7 ");
+  }
+  const why = r.basis === "capped" ? `${baseline} is at the top for your level` : r.basis === "yours" ? `one above ${baseline}` : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;
+  return [why, own].filter(Boolean).join(" \u00b7 ");
 }
+
+/** The Market card: every number is the engine's. A Copy button puts the stat text on the clipboard; nothing is typed in the game. */
+function marketHtml(d: MarketCardData): string {
+  const named = d.searchName
+    ? `<div class="mkt-name"><button class="mcopy" data-copy="${esc(d.searchName)}" title="Copy, then paste into the Market's item name search">Copy</button><span>Search by name: <b>${esc(d.searchName)}</b></span></div>`
+    : d.trade?.type
+      ? `<div class="mkt-name"><button class="mcopy" data-copy="${esc(d.trade.type)}" title="Copy, then paste into the Market's item search">Copy</button><span>Search for: <b>${esc(d.trade.type)}</b></span></div>`
+      : "";
+  const facts = d.facts?.length ? `<div class="mkt-facts">${d.facts.map(esc).join(" \u00b7 ")}</div>` : "";
+  const head = [
+    `<span><b>${esc(d.category)}</b></span>`,
+    d.base ? `<span>${esc(d.base.label)}</span>` : "",
+    d.maxLevel !== undefined ? `<span>Level \u2264 <b>${d.maxLevel}</b></span>` : "",
+    d.maxPrice ? `<span>Max price <b>${esc(d.maxPrice)}</b></span>` : "",
+  ].join("");
+  const rows = d.rows
+    .map(
+      (r, i) =>
+        `${r.need === "nice" && d.rows[i - 1]?.need === "must" ? `<div class="mkt-more">Too many results? Add:</div>` : ""}<div class="mkt-row ${r.need}"><button class="mcopy" data-copy="${esc(r.text)}" title="Copy, then paste into the Market's stat search">Copy</button><span class="stat">${esc(r.text)}</span><span class="min">${r.negative ? "\u2264" : "\u2265"} ${r.min}<small>${esc(marketNote(r, d.baseline))}</small></span></div>`,
+    )
+    .join("");
+  const pseudo = d.pseudo
+    ? `<div class="mkt-line">Or one filter: <button class="mcopy" data-copy="${esc(d.pseudo.text)}">Copy</button> <b>${esc(d.pseudo.text)}</b> \u2265 ${d.pseudo.min} (counts any mix; the Market's wording isn't verified)</div>`
+    : "";
+  const loosen = d.loosen.length ? `<div class="mkt-line"><b>No results?</b> ${d.loosen.map(esc).join(" \u00b7 ")}</div>` : "";
+  const two = d.twoNumber?.length
+    ? `<div class="mkt-line"><b>Also rolls, no minimum</b> (two numbers: add it by name without a value, higher is better): ${d.twoNumber.map(esc).join("; ")}</div>`
+    : "";
+  const left = d.leftOut?.length ? `<div class="mkt-line"><b>Left out:</b> ${d.leftOut.map(esc).join("; ")}</div>` : "";
+  const notes = d.notes.map((n) => `<div class="mkt-line">${esc(n)}</div>`).join("");
+  const card = `<div class="mkt">${named}<div class="mkt-head">${head}</div>${facts}<div class="mkt-rows">${rows}</div>${two}${pseudo}${loosen}${left}${notes}</div>`;
+  // Under a price the filters are one click away, not in the way.
+  return d.collapsed ? `<details class="mkt-fold"><summary>Show filters</summary>${card}</details>` : card;
+}
+
+function componentHtml(d: ComponentData): string {
+  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : d.type === "market" ? marketHtml(d) : "";
+}
+
+document.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".mcopy");
+  if (!btn?.dataset.copy) return;
+  window.panel.copy(btn.dataset.copy);
+  btn.textContent = "Copied";
+  btn.classList.add("done");
+  setTimeout(() => {
+    btn.textContent = "Copy";
+    btn.classList.remove("done");
+  }, 1500);
+});
 
 // "Show all N mods" on any card.
 document.addEventListener("click", (e) => {
@@ -137,72 +227,203 @@ function formatAnswer(text: string, components: HistoryTurn["components"], final
     .join("");
 }
 
-// ---------- equipped gear (profile) ----------
-
-/** One compact line: what you wear in the matching slot(s), and a "Wearing this" action. */
-function renderWear(info: ProfilePanelInfo | undefined, message = ""): void {
-  const box = document.getElementById("wear");
-  if (!box) return;
-  const recordLink = `<button class="linkbtn" id="recordGear" title="Hover each piece and press ${esc(settings.hotkey)}">Record gear</button>`;
-  const wireRecord = (): void => {
-    document.getElementById("recordGear")?.addEventListener("click", () => window.panel.recordStart());
-  };
-  if (!info || !info.choices.length) {
-    box.innerHTML = info ? `<div>${recordLink}</div>` : "";
-    wireRecord();
-    return;
-  }
-  const lines = info.equipped.map((e) => {
-    const age = `synced ${esc(e.ageText)}${e.stale ? ` · <span class="no">may be outdated</span>` : ""}`;
-    return e.sameAsThis ? `<div class="hint">Wearing this (${esc(e.label)}) · ${age}</div>` : `<div class="hint">Worn, ${esc(e.label)}: ${age}</div>`;
-  });
-  const worn = info.equipped.some((e) => e.sameAsThis);
-  const buttons = worn
-    ? ""
-    : `<span class="hint">Wearing this?</span> ${info.choices
-        .map((c) => `<button class="linkbtn wearbtn" data-slot="${c.slot}">${info.choices.length > 1 ? esc(c.label) : "Yes, save"}</button>`)
-        .join(" · ")}`;
-  box.innerHTML = `${lines.join("")}<div>${buttons}${buttons ? " · " : ""}${recordLink}${message ? ` <span class="no">${esc(message)}</span>` : ""}</div>`;
-  wireRecord();
-  box.querySelectorAll<HTMLButtonElement>(".wearbtn").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const res = await window.panel.wear(b.dataset.slot!);
-        renderWear(res.profile, res.ok ? "" : (res.message ?? "Couldn't save."));
-      }),
-  );
-}
-
 // ---------- the question box ----------
 
-const SHORTCUTS = { history: "Ctrl+H", gear: "Ctrl+G", settings: "Ctrl+," };
+const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
 
-function renderChip(): void {
-  const slot = document.getElementById("chipSlot");
-  if (!slot) return;
-  const removable = !convo.length && resumedItem === undefined;
-  slot.innerHTML = chip
-    ? `<span class="chip rarity-${esc(chip.rarity)}" id="chip"><span class="cname" title="${esc(chip.name)}">${esc(chip.name)}</span>${removable ? `<button id="chipX" title="Remove item" aria-label="Remove item">×</button>` : `<span style="width:5px"></span>`}</span>`
-    : "";
-  const x = document.getElementById("chipX");
-  if (x) {
-    x.onclick = () => {
-      window.panel.removeItem();
-      chip = undefined;
-      document.getElementById("peek")?.remove();
-      renderChip();
-      updatePlaceholder();
-      document.getElementById("question")?.focus();
-    };
+// The box is a contenteditable with text and item tokens. While it is on screen the DOM is its content; `boxSegs` and `boxSel` hold it when it is not
+// (Settings or History is up) and its caret between visits. The caret is kept as a position (a token counts one), so it survives the box being
+// concealed, unfocused or drawn again.
+let boxSegs: Seg[] = [];
+let boxSel: Sel = { start: 0, end: 0 };
+/** Changes made by this file (an item arriving) aren't the player typing. */
+let programmatic = false;
+
+const liveBox = (): HTMLElement | null => (view === "ask" ? document.getElementById("question") : null);
+const currentSegs = (): Seg[] => {
+  const el = liveBox();
+  return el ? readSegs(el) : boxSegs;
+};
+const currentSel = (): Sel => {
+  const el = liveBox();
+  return (el && readSel(el)) || boxSel;
+};
+
+/** Item ids of the conversation's latest question that had items (what a question with no item in it is about), by key into its `held`. */
+function latestHeld(): { turn: LiveTurn; keys: string[] } | undefined {
+  for (let i = convo.length - 1; i >= 0; i--) {
+    const keys = Object.keys(convo[i]!.held ?? {});
+    if (keys.length) return { turn: convo[i]!, keys };
   }
-  updatePlaceholder();
+  return undefined;
 }
+
+/** Something an item action (price check, Enter on an empty box) can act on: an item in the box, or one in the conversation. */
+const hasItemTarget = (): boolean => itemIds(currentSegs()).length > 0 || !!latestHeld();
+
+/** The placeholder, and the controls that need an item, follow the box. */
+function refreshBox(): void {
+  const el = liveBox();
+  if (!el) return;
+  const segs = readSegs(el);
+  el.classList.toggle("empty", !hasContent(el));
+  el.dataset.placeholder = hasItemTarget() ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
+  const price = document.getElementById("qPrice");
+  if (price) price.hidden = !hasItemTarget();
+  refreshAbout(segs);
+  markSelected(el);
+}
+
+/** Under the box, when it holds no item: which items a follow-up is about, if the conversation doesn't already show it right above. */
+function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
+  const host = document.getElementById("about");
+  if (!host) return;
+  const latest = latestHeld();
+  const visible = !latest || latest.turn === convo[convo.length - 1];
+  if (itemIds(segs).length || !latest || visible) {
+    host.innerHTML = "";
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  host.innerHTML = `Follow-ups are about ${latest.keys.map((k) => staticTokenHtml(latest.turn.held![k]!)).join(" ")}`;
+}
+
+/** Put content in the box (loading a recalled question, a new thread): no undo step, the caret at the end unless told. */
+function setBox(segs: Seg[], sel: Sel = { start: units(segs), end: units(segs) }): void {
+  boxSegs = normalize(segs);
+  boxSel = sel;
+  const el = liveBox();
+  if (!el) return;
+  setSegs(el, boxSegs, (id) => infos.get(id));
+  if (document.activeElement === el) writeSel(el, sel);
+  refreshBox();
+  revealCaret(el);
+}
+
+/** Keep the model in step with the DOM after the player edited. */
+function syncBox(): void {
+  const el = liveBox();
+  if (!el) return;
+  boxSegs = readSegs(el);
+  boxSel = readSel(el) ?? boxSel;
+  refreshBox();
+}
+
+/** An item was copied: it goes into the box at the caret (or where the caret last was), replacing a selection. Not twice; at most 24; and a forgotten set is replaced. */
+function addItem(info: ItemInfo): void {
+  infos.set(info.id, info);
+  const segs = currentSegs();
+  const plan = planAdd(segs, info.id, (id) => infos.get(id)?.at, info.at);
+  if (plan.action === "skip") {
+    if (plan.why === "full") setNotice(`The question already holds ${MAX_ITEMS} items.`);
+    refreshBox();
+    return;
+  }
+  const sel = plan.replaceAll ? { start: 0, end: units(segs) } : currentSel();
+  const el = liveBox();
+  programmatic = true;
+  try {
+    if (el) {
+      boxSegs = insertItem(el, info, sel, plan, segs);
+      boxSel = readSel(el) ?? boxSel;
+    } else {
+      const next = addItemAtModel(segs, sel, info.id, plan);
+      boxSegs = next.segs;
+      boxSel = next.sel;
+    }
+  } finally {
+    programmatic = false;
+  }
+  setNotice("");
+  refreshBox();
+  document.getElementById("peek")?.remove();
+}
+const addItemAtModel = (segs: Seg[], sel: Sel, id: string, plan: Extract<ReturnType<typeof planAdd>, { action: "insert" }>) => addItemAtPure(segs, sel, id, plan);
 
 function updatePlaceholder(): void {
-  const input = document.getElementById("question") as HTMLInputElement | null;
-  if (!input) return;
-  input.placeholder = chip ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
+  refreshBox();
 }
+
+/** The hotkey must never type into the box: the key is still delivered to the focused window. */
+function isHotkey(e: KeyboardEvent): boolean {
+  const acc = toAccelerator(e);
+  return !!acc && acc === settings.hotkey && !/^[A-Za-z0-9]$/.test(acc);
+}
+
+function focusBox(): void {
+  const el = liveBox();
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  writeSel(el, boxSel);
+  revealCaret(el);
+}
+
+function wireBox(el: HTMLElement): void {
+  el.addEventListener("input", () => {
+    if (!programmatic) window.panel.typing();
+    recall = freshRecall();
+    syncBox();
+  });
+  el.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (isHotkey(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sendBox();
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const at = caretLine(el);
+    if (!arrowTakenByRecall(e.key, at.line, at.lines, at.collapsed)) return;
+    e.preventDefault();
+    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, currentSegs()) : recallNewer(recall, recent);
+    recall = res.recall;
+    if (res.value !== undefined) setBox(res.value);
+  });
+  // Pasted and dropped text is plain, on one line.
+  const plain = (text: string): void => {
+    const one = text.replace(/\s*[\r\n]+\s*/g, " ");
+    if (one) insertText(el, one);
+  };
+  el.addEventListener("paste", (e) => {
+    e.preventDefault();
+    plain(e.clipboardData?.getData("text/plain") ?? "");
+  });
+  el.addEventListener("drop", (e) => {
+    e.preventDefault();
+    plain(e.dataTransfer?.getData("text/plain") ?? "");
+  });
+  el.addEventListener("dragstart", (e) => e.preventDefault());
+  // No bold or italic from a shortcut.
+  el.addEventListener("beforeinput", (e) => {
+    if (e.inputType.startsWith("format")) e.preventDefault();
+  });
+  // A click on a token selects it (Backspace and Delete then remove it; typing replaces it).
+  el.addEventListener("mousedown", (e) => {
+    const tok = (e.target as HTMLElement | null)?.closest<HTMLElement>(".tok");
+    if (!tok || !el.contains(tok)) return;
+    e.preventDefault();
+    window.panel.focus();
+    el.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNode(tok);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  });
+}
+
+document.addEventListener("selectionchange", () => {
+  const el = liveBox();
+  if (!el) return;
+  const sel = readSel(el);
+  if (sel) boxSel = sel;
+  markSelected(el);
+});
 
 function renderAsk(): void {
   view = "ask";
@@ -210,37 +431,42 @@ function renderAsk(): void {
   header.hidden = true;
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
-  content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qGear">Gear and gems${keyHint(SHORTCUTS.gear)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button></div>
-    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
+  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
+    <div class="about" id="about" hidden></div>
+    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
   $("qHist").onclick = () => void openHistoryView();
-  $("qGear").onclick = () => window.panel.openGear();
-  $("qSettings").onclick = () => openSettingsView();
-  document.getElementById("toSettings")?.addEventListener("click", openSettingsView);
+  $("qSettings").onclick = () => void openSettingsView();
+  $("qNew").onclick = () => void newThread();
+  $("qPrice").onclick = () => void priceCheck();
+  document.getElementById("toSettings")?.addEventListener("click", () => void openSettingsView());
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
-  const input = $<HTMLInputElement>("question");
-  renderChip();
-  initThreadUI(input);
-  input.addEventListener("input", () => window.panel.draft(!!input.value.trim()));
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
-    if (input.value.trim()) submit(input.value);
-    else if (chip) void showPeek();
-  });
+  const box = $("question");
+  setSegs(box, boxSegs, (id) => infos.get(id));
+  wireBox(box);
+  initThreadUI();
   setupScrollHint();
+  refreshBox();
   // Not typeable until the main process has handed the panel focus (a few tenths of a second after the key press).
   if (root.dataset.ready !== "1") root.dataset.ready = "0";
-  else input.focus();
+  else focusBox();
 }
 
-/** Enter with an empty box: the item card, best upgrade and comparisons, straight from the engine. No AI involved. */
-async function showPeek(): Promise<void> {
-  const res: Peek | null = await window.panel.peek();
+/** Enter in the box: a question with text is sent; only items (or nothing) shows the card of the item added last. */
+function sendBox(): void {
+  const segs = currentSegs();
+  if (hasText(segs)) submit(segs);
+  else if (hasItemTarget()) void showPeek(itemIds(segs));
+}
+
+/** Enter with no text: the item card and best upgrade, straight from the engine. No AI involved. */
+async function showPeek(ids: string[]): Promise<void> {
+  const res: Peek | null = await window.panel.peek(ids);
   if (!res || !thread) return;
   document.getElementById("peek")?.remove();
   const box = document.createElement("div");
@@ -249,19 +475,17 @@ async function showPeek(): Promise<void> {
   if (res.gem) {
     box.innerHTML = gemCardHtml(res.gem);
     thread.appendChild(box);
-    wireGemCard(box, res.gem);
     thread.scrollTop = 0;
     return;
   }
-  box.innerHTML = `${res.blocks.map(componentHtml).join("")}<div id="wear" class="wear"></div><div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
+  box.innerHTML = `${res.blocks.map(componentHtml).join("")}<div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
   thread.appendChild(box);
-  renderWear(res.profile);
   thread.scrollTop = 0;
 }
 
 // ---------- the gem card (Enter on an empty box with a gem as the chip) ----------
 
-function gemCardHtml(g: GemPeek, message = ""): string {
+function gemCardHtml(g: GemPeek): string {
   const stats = [
     g.level ? `<span><b>${esc(g.level)}</b> level</span>` : "",
     g.quality !== undefined ? `<span><b>${g.quality > 0 ? "+" : ""}${g.quality}%</b> quality</span>` : "",
@@ -271,30 +495,8 @@ function gemCardHtml(g: GemPeek, message = ""): string {
   ].join("");
   const needs = [g.requires, g.weapons.join(", ")].filter(Boolean).join(" \u00b7 ");
   const kind = g.kind === "support" ? "Support gem" : g.kind === "skill" ? "Skill gem" : "Gem";
-  const owned = g.owned
-    ? `<div class="hint">One of your skills \u00b7 saved ${esc(g.owned.age)}${g.owned.stale ? ` \u00b7 <span class="no">may be outdated</span>` : ""}<br>Supports: ${g.owned.supports.length ? esc(g.owned.supports.join(", ")) : "none recorded"}${g.sockets ? ` \u00b7 ${g.owned.free} free socket${g.owned.free === 1 ? "" : "s"}` : ""}</div>`
-    : "";
-  let actions = "";
-  if (g.kind === "skill") actions = `<button class="btn" id="addGem">${g.owned ? "Update saved skill" : "Add to my skills"}</button>`;
-  else if (g.kind === "support")
-    actions = g.targets.length
-      ? `<span class="hint">Add to:</span>${g.targets.map((t) => `<button class="btn addTo" data-skill="${esc(t.name)}"${t.has ? " disabled" : ""}>${esc(t.name)}${t.has ? " (has it)" : ""}</button>`).join("")}`
-      : `<span class="hint">Save a skill first (Gear and gems, then Record).</span>`;
   return `<div class="icard gemcard rarity-Gem open"><div class="ihead"><div class="name">${esc(g.name)}</div><div class="sub">${kind}${g.tags.length ? ` \u00b7 ${esc(g.tags.join(", "))}` : ""}</div></div>
-    ${stats ? `<div class="summary">${stats}</div>` : ""}${needs ? `<div class="hint">Requires ${esc(needs)}</div>` : ""}${owned}
-    <div class="gemacts">${actions}</div><div class="hint" id="gemMsg">${message ? `<span class="no">${esc(message)}</span>` : ""}</div></div>`;
-}
-
-function wireGemCard(box: HTMLElement, g: GemPeek): void {
-  const run = async (skill?: string): Promise<void> => {
-    const res = await window.panel.addGem(skill);
-    const next = res.peek ?? g;
-    box.innerHTML = gemCardHtml(next, res.ok ? "" : (res.message ?? "Couldn't save."));
-    if (res.ok) document.getElementById("gemMsg")!.innerHTML = `<span class="ok">Saved.</span>`;
-    wireGemCard(box, next);
-  };
-  document.getElementById("addGem")?.addEventListener("click", () => void run());
-  box.querySelectorAll<HTMLButtonElement>(".addTo").forEach((b) => (b.onclick = () => void run(b.dataset.skill)));
+    ${stats ? `<div class="summary">${stats}</div>` : ""}${needs ? `<div class="hint">Requires ${esc(needs)}</div>` : ""}</div>`;
 }
 
 /** Replace `hostId`'s content with a tiny build input. Enter or leaving the field saves; Esc cancels. */
@@ -335,22 +537,54 @@ function offerBuild(question: string): void {
   $("saveAsBuild").onclick = () => openBuildInput("buildOffer", question);
 }
 
-function submit(question: string): void {
-  if (!thread) return;
-  noteQuestion(question);
+/** The items a question holds, as the conversation keeps them. */
+const heldOf = (ids: readonly string[]): NonNullable<LiveTurn["held"]> => Object.fromEntries(ids.map((id) => [id, { name: nameOf(id), rarity: infos.get(id)?.rarity ?? "", at: infos.get(id)?.at ?? 0 }]));
+
+/** Price check of the item added last (in the box, else in the conversation): the main process answers with a Market card, no model involved. */
+async function priceCheck(): Promise<void> {
+  if (!thread || !hasItemTarget()) return;
+  const qid = ++nextQid;
+  const started = await window.panel.priceCheck(itemIds(currentSegs()), qid);
+  if (!started || !thread) return;
+  infos.set(started.info.id, started.info);
   document.getElementById("peek")?.remove();
+  const turn = noteQuestion(started.segs, heldOf(itemIds(started.segs)));
+  turn.qid = qid;
   const block = document.createElement("div");
   block.className = "qa";
-  block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
+  block.dataset.q = String(qid);
+  block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">\u2026</div>`;
   thread.appendChild(block);
+  beginAnswer(block, qid);
+  thread.scrollTop = thread.scrollHeight;
+}
+
+/** An answer is on its way to this question's block. */
+function beginAnswer(block: HTMLElement, qid: number): void {
+  answering = true;
+  streamQid = qid;
   streamingEl = block.querySelector(".a") as HTMLElement;
   streamingText = "";
+  streamingNote = "";
+  streamingFinal = false;
   streamingComponents = undefined;
-  const input = document.getElementById("question") as HTMLInputElement | null;
-  if (input) input.value = "";
-  window.panel.draft(false);
-  renderChip();
-  window.panel.ask(question);
+}
+
+function submit(segs: Seg[]): void {
+  if (!thread) return;
+  document.getElementById("peek")?.remove();
+  const turn = noteQuestion(segs, heldOf(itemIds(segs)));
+  const qid = ++nextQid;
+  turn.qid = qid;
+  const block = document.createElement("div");
+  block.className = "qa";
+  block.dataset.q = String(qid);
+  block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">…</div>`;
+  thread.appendChild(block);
+  beginAnswer(block, qid);
+  window.panel.ask(segs, qid);
+  // Sending uses up the set: the box is empty, and the next item starts a new one.
+  setBox([]);
   thread.scrollTop = thread.scrollHeight;
 }
 
@@ -359,13 +593,24 @@ function submit(question: string): void {
 const nearBottom = (): boolean => !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24;
 
 function updateScrollHint(): void {
+  // Coming back from another view: the window is still being fitted, so put the conversation back where it was until it settles.
+  if (thread && performance.now() < restoreUntil) thread.scrollTop = askAtBottom ? thread.scrollHeight : askScroll;
   const hint = document.getElementById("moreHint");
   if (hint && thread) hint.hidden = thread.scrollHeight - thread.clientHeight < 4 || nearBottom();
 }
 
 function setupScrollHint(): void {
   if (!thread) return;
-  thread.addEventListener("scroll", updateScrollHint);
+  const t = thread;
+  // The player taking over ends the restoring.
+  for (const type of ["wheel", "pointerdown", "keydown"]) t.addEventListener(type, () => (restoreUntil = 0), { passive: true });
+  t.addEventListener("scroll", () => {
+    if (performance.now() >= restoreUntil) {
+      askScroll = t.scrollTop;
+      askAtBottom = nearBottom();
+    }
+    updateScrollHint();
+  });
   $("moreHint").onclick = () => thread!.scrollTo({ top: thread!.scrollHeight, behavior: "smooth" });
 }
 
@@ -388,11 +633,26 @@ function toAccelerator(e: KeyboardEvent): string | undefined {
   return [...mods, key].join("+");
 }
 
-function openSettingsView(): void {
+/** The state that shows the question box, for coming back to it from another view. */
+function askState(): PanelState | undefined {
+  return state ? ({ ...state, kind: "ask" } as PanelState) : undefined;
+}
+
+async function openSettingsView(): Promise<void> {
   if (view === "settings") return;
   returnTo = view === "history" ? histFrom : state;
   window.panel.focus();
   renderSettings();
+}
+
+/** Report a problem: from Settings, the tray (a "report" state) or the link under an answer. */
+function openReportView(about?: ReportAbout): void {
+  if (view !== "report") returnTo = view === "history" ? histFrom : view === "settings" ? returnTo : state;
+  window.panel.focus();
+  view = "report";
+  histView = undefined;
+  setHeader("Report a problem", "poe2c");
+  renderReportView(content, about, () => (returnTo ? render(returnTo) : window.panel.hide()));
 }
 
 /** The provider of the model chosen in Settings. */
@@ -401,6 +661,7 @@ function modelProvider(): ModelChoice["provider"] {
 }
 
 function renderSettings(message = ""): void {
+  if (view === "ask") syncBox();
   histView = undefined;
   view = "settings";
   setHeader("Settings", "poe2c");
@@ -408,15 +669,12 @@ function renderSettings(message = ""): void {
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
-    <div class="hint">The app's only hotkey. It opens the question box, with the item you're hovering if there is one; press it again to close.
+    <div class="hint">The app's only hotkey. It opens the question box; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
     <h2>Your build</h2>
     <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
     <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
-    <h2>Gear and gems</h2>
-    <div class="row"><button class="btn" id="openGear">Gear and gems</button><span class="hint">${gear.saved || gear.skills ? `${gear.saved} of ${gear.slots} slots, ${gear.skills} skill${gear.skills === 1 ? "" : "s"} saved` : "Nothing saved yet"}${gear.who ? ` · ${esc(gear.who)}` : ""}</span></div>
-    <div class="hint">What you're wearing and the skills with their supports, so answers fit them.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
@@ -425,12 +683,23 @@ function renderSettings(message = ""): void {
     <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
-      : `<div class="hint" style="margin-bottom:6px">Paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
+      : `<div class="hint" style="margin-bottom:6px">Item cards, the best upgrade and price checks work without a key. To ask questions in your own words, paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
+           <button class="linkbtn" id="getKey" style="text-decoration:underline">Get a key</button> from your account there; the account needs some credit, and an answer costs about a cent or less. The key is checked, then stored encrypted on this PC.</div>
          <div class="row"><input type="password" id="apiKey" placeholder="${modelProvider() === "openai" ? "sk-…" : "sk-ant-…"}" /><button class="btn" id="saveKey">Save</button></div>`}
     <div class="hint" id="costLine" style="margin-top:6px"></div>
+    <details class="experimental"${settings.tradeLookups ? " open" : ""}>
+      <summary>Experimental</summary>
+      <label class="check"><input type="checkbox" id="tradeLookups" ${settings.tradeLookups ? "checked" : ""}/> Estimate gear prices from the trade site</label>
+      <div class="hint warn">Uses trade site endpoints GGG doesn't document, which their terms of use don't allow. Use at your own risk.
+        When you price check an item, the app sends the search filters for that item (its category and a few modifier values) and nothing about your account.
+        It isn't affiliated with or endorsed by Grinding Gear Games.</div>
+    </details>
+    <h2>About</h2>
+    <div class="hint" id="versionLine">${esc(versionLine(state?.update))}</div>
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
-    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
+    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button> <button class="linkbtn" id="toReport" style="margin-left:12px">Report a problem</button></div>
   </div>`;
+  $("toReport").onclick = () => openReportView();
 
   void window.panel.costSummary().then((line) => {
     const el = document.getElementById("costLine");
@@ -477,7 +746,6 @@ function renderSettings(message = ""): void {
       buildField.blur();
     }
   });
-  $("openGear").onclick = () => window.panel.openGear();
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -488,6 +756,10 @@ function renderSettings(message = ""): void {
   $<HTMLInputElement>("webSearch").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ webSearch: (e.target as HTMLInputElement).checked })).settings;
   };
+  $<HTMLInputElement>("tradeLookups").onchange = async (e) => {
+    settings = (await window.panel.saveSettings({ tradeLookups: (e.target as HTMLInputElement).checked })).settings;
+  };
+  document.getElementById("getKey")?.addEventListener("click", () => window.panel.openLink(KEY_PAGES[modelProvider()]));
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
     if (!value) return;
@@ -504,168 +776,55 @@ function renderSettings(message = ""): void {
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
 }
 
-// ---------- gear and gems (and recording them) ----------
-
-let knownSupports: string[] | undefined;
-
-function skillHtml(s: RecordingInfo["skills"][number], recording: boolean): string {
-  const sups = s.supports
-    .map((x, i) => `<span class="sup">${i ? "\u00b7 " : ""}${esc(x)}${recording ? "" : `<button class="x rmsup" data-skill="${esc(s.name)}" data-sup="${esc(x)}" title="Remove ${esc(x)}" aria-label="Remove ${esc(x)}"></button>`}</span>`)
-    .join(" ");
-  const over = s.sockets > 0 && s.supports.length > s.sockets;
-  const meta = `Lv ${s.level ?? "?"}${s.sockets ? ` \u00b7 <span${over ? ` class="over"` : ""}>${s.supports.length}/${s.sockets}</span>` : ""}`;
-  const act = recording
-    ? ""
-    : `<span class="act"><button class="linkbtn addsup" data-skill="${esc(s.name)}" title="Add a support to ${esc(s.name)}">+ support</button><button class="x rmskill" data-skill="${esc(s.name)}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}"></button></span>`;
-  return `<div class="skill ${s.state}${s.target ? " target" : ""}${s.stale ? " stale" : ""}" data-skill="${esc(s.name)}" title="Saved ${esc(s.age)}">${act}<span class="sname">${esc(s.name)}</span> <span class="smeta">${meta}</span>${sups ? ` <span class="sups">${sups}</span>` : ""}</div>`;
-}
-
-function renderRecording(info: RecordingInfo): void {
-  view = "recording";
-  const key = `<kbd>${esc(settings.hotkey)}</kbd>`;
-  const saved = info.rows.filter((r) => r.name).length;
-  const fresh = info.rows.filter((r) => r.state === "new").length + info.skills.filter((s) => s.state === "new").length;
-  const skillsLabel = `${info.skills.length} skill${info.skills.length === 1 ? "" : "s"}`;
-  setHeader(
-    info.active ? "Recording gear and gems" : (info.summary ?? "Gear and gems"),
-    info.active ? `${fresh} saved this time` : (info.who ?? `${saved} of ${info.rows.length} slots saved${info.skills.length ? ` \u00b7 ${skillsLabel}` : ""}`),
-  );
-  const rows = info.rows
-    .map((r) => `<div class="slot ${r.state}"><span>${esc(r.label)}</span><b>${r.state === "new" ? "\u2713 " : ""}${r.name ? esc(r.name) : r.state === "unused" ? "two-hander" : "\u2013"}</b></div>`)
-    .join("");
-  const top = info.active
-    ? `<div class="rechint">Hover each piece you're wearing and press ${key}. Any order.<br>Press on a skill, then on each of its supports.${info.target ? ` Supports go to <b>${esc(info.target)}</b>.` : ""}</div>`
-    : "";
-  const skills =
-    info.skills.length || info.active
-      ? `<div class="skhead">Skills</div>${info.skills.length ? info.skills.map((s) => skillHtml(s, info.active)).join("") : `<div class="hint">None yet. Press on a skill gem first.</div>`}`
-      : "";
-  const note = info.message
-    ? `<div class="no">${esc(info.message)}</div>`
-    : info.active && info.lastSaved
-      ? `<div class="yes">Saved ${esc(info.lastSaved.name)} as ${esc(info.lastSaved.label)}</div>`
-      : "";
-  const warn = info.note ? `<div class="hint">${esc(info.note)}</div>` : "";
-  const choose = info.choose?.length ? `<div class="choose">${info.choose.map((n) => `<button class="btn pick" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : "";
-  const actions = info.active
-    ? `<button class="btn" id="doneRec">Done</button>${info.canUndo ? `<button class="btn" id="undoRec">Undo last</button>` : ""}<span class="hint">Esc also finishes</span>`
-    : `<button class="btn" id="recordGear">${saved || info.skills.length ? "Update gear and gems" : "Record gear and gems"}</button>${info.who ? `<button class="linkbtn" id="notMe" title="Use this if the app picked up someone else's character">Not your character?</button>` : ""}`;
-  content.className = "";
-  content.innerHTML = `${top}<div class="slots">${rows}</div>${skills}${note}${warn}${choose}<div class="gearactions">${actions}</div>`;
-  const on = (id: string, run: () => void): void => document.getElementById(id)?.addEventListener("click", run);
-  on("doneRec", () => window.panel.recordDone());
-  on("recordGear", () => window.panel.recordStart());
-  on("notMe", () => window.panel.notMe());
-  on("undoRec", () => void window.panel.recordUndo().then(renderRecording));
-  content.querySelectorAll<HTMLButtonElement>(".pick").forEach((b) => (b.onclick = () => void window.panel.recordPick(b.dataset.name!).then(renderRecording)));
-  content.querySelectorAll<HTMLButtonElement>(".rmsup").forEach((b) => (b.onclick = () => void window.panel.removeSupport(b.dataset.skill!, b.dataset.sup!).then(renderRecording)));
-  content.querySelectorAll<HTMLButtonElement>(".addsup").forEach((b) => (b.onclick = () => openSupportPicker(b.dataset.skill!)));
-  content.querySelectorAll<HTMLButtonElement>(".rmskill").forEach((b) => {
-    // Two clicks: the first asks, so a slip doesn't lose a skill and its supports.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    b.onclick = () => {
-      if (b.dataset.sure) {
-        void window.panel.removeSkill(b.dataset.skill!).then(renderRecording);
-        return;
-      }
-      b.dataset.sure = "1";
-      b.textContent = "Remove?";
-      b.style.opacity = "1";
-      b.style.color = "var(--bad)";
-      timer = setTimeout(() => {
-        delete b.dataset.sure;
-        b.textContent = "";
-        b.style.opacity = "";
-        b.style.color = "";
-      }, 3000);
-      void timer;
-    };
-  });
-}
-
-/** "+ support" on a skill: a small list of every known support, filtered as you type. Arrows and Enter work. */
-async function openSupportPicker(skill: string): Promise<void> {
-  window.panel.focus();
-  document.getElementById("picker")?.remove();
-  knownSupports = await window.panel.supportNames();
-  const row = [...content.querySelectorAll<HTMLElement>(".skill")].find((el) => el.dataset.skill === skill);
-  if (!row) return;
-  const box = document.createElement("div");
-  box.id = "picker";
-  box.className = "picker";
-  box.innerHTML = `<input type="text" id="pickInput" placeholder="Support for ${esc(skill)}: type a name, Enter to add" autocomplete="off" /><div class="picklist" id="pickList"></div>`;
-  row.after(box);
-  const input = $<HTMLInputElement>("pickInput");
-  const list = $("pickList");
-  let shown: string[] = [];
-  let at = 0;
-  const paint = (): void => {
-    shown = filterSupports(knownSupports!, input.value, 6);
-    at = Math.min(at, Math.max(0, shown.length - 1));
-    list.innerHTML = !shown.length && input.value.trim() ? `<div class="hint" style="padding:2px 6px">No known support matches. Enter saves \u201c${esc(input.value.trim())}\u201d as typed.</div>` : shown.map((n, i) => `<button class="pickitem${i === at ? " on" : ""}" data-name="${esc(n)}">${esc(n)}</button>`).join("");
-    list.querySelectorAll<HTMLButtonElement>(".pickitem").forEach((b) => (b.onclick = () => void add(b.dataset.name!)));
-  };
-  const add = async (name: string): Promise<void> => {
-    renderRecording(await window.panel.addSupport(skill, name));
-    void openSupportPicker(skill);
-  };
-  input.addEventListener("input", () => {
-    at = 0;
-    paint();
-  });
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      at = (at + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length);
-      paint();
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      // A name the list doesn't know (or no list at all) is saved as typed.
-      const name = shown[at] ?? (input.value.trim() || undefined);
-      if (name) void add(name);
-    } else if (e.key === "Escape") {
-      e.stopPropagation();
-      box.remove();
-    }
-  });
-  paint();
-  input.focus();
-}
-
 // ---------- history: arrow-key recall, thread display, history view ----------
 
-function turnHtml(t: HistoryTurn, collapsed: boolean): string {
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div><div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div></div>`;
+/** A question with its items in place, as small tokens; an older question, saved with one item and no place for it, is plain text. */
+function questionHtml(t: LiveTurn): string {
+  if (!t.segs) return esc(t.q);
+  return t.segs.map((s) => ("item" in s ? (t.held?.[s.item] ? staticTokenHtml(t.held[s.item]!) : esc(`[${s.item}]`)) : esc(s.t))).join("");
 }
 
-/** Wire up the question box: Up/Down recall, the current thread's earlier turns, and the "New" control. */
-function initThreadUI(input: HTMLInputElement): void {
+/** Under an older question that was about an item with no place in its text. */
+const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys(t.held).length ? `<div class="qitem">About ${Object.values(t.held).map(staticTokenHtml).join(" ")}</div>` : "");
+
+function turnHtml(t: LiveTurn, collapsed: boolean): string {
+  const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
+  return `<div class="qa${collapsed ? " collapsed" : ""}"${t.qid ? ` data-q="${t.qid}"` : ""}><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
+}
+
+/** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
+function paintStreaming(): void {
+  if (!streamingEl?.isConnected) return;
+  streamingEl.innerHTML = streamingNote
+    ? `<span class="hint">${esc(streamingNote)}\u2026</span>`
+    : streamingFinal
+      ? formatAnswer(streamingText, streamingComponents, true)
+      : streamingText
+        ? formatAnswer(streamingText, undefined, false)
+        : "\u2026";
+}
+
+/** Wire up the conversation under the box: recall's questions, the earlier turns, and the "New" control. */
+function initThreadUI(): void {
   if (!thread) return;
   recall = freshRecall();
   void window.panel.historyRecall().then((list) => {
-    recent = list;
-  });
-  input.addEventListener("input", () => (recall = freshRecall()));
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    if (!arrowTakenByRecall(e.key, input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0)) return;
-    e.preventDefault();
-    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, input.value) : recallNewer(recall, recent);
-    recall = res.recall;
-    if (res.value !== undefined) {
-      input.value = res.value;
-      input.setSelectionRange(res.value.length, res.value.length);
-    }
+    for (const e of list) for (const i of e.items) infos.set(i.id, i);
+    recent = list.map((e) => e.segs);
   });
 
   const bar = document.getElementById("threadbar");
   if (bar) bar.className = "threadbar";
   thread.innerHTML = convo.map((t, i) => turnHtml(t, i < convo.length - 1)).join("");
-  const last = convo[convo.length - 1];
-  if (last && !last.a) {
+  // An answer that arrived while another view was up is drawn as far as it got.
+  if (answering && convo.length) {
     streamingEl = thread.querySelector(".qa:last-child .a") as HTMLElement;
-    streamingText = "";
+    paintStreaming();
   }
+  thread.querySelectorAll<HTMLButtonElement>(".sources button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
+  // Back from another view: the conversation is where it was.
+  restoreUntil = performance.now() + 600;
+  updateScrollHint();
   thread.onclick = (e) => {
     const qa = (e.target as HTMLElement).closest(".qa");
     if (qa && qa !== thread?.lastElementChild && (e.target as HTMLElement).closest(".q")) qa.classList.toggle("collapsed");
@@ -677,25 +836,52 @@ function refreshThreadBar(): void {
   const bar = document.getElementById("threadbar");
   if (!bar) return;
   bar.innerHTML = convo.length
-    ? `<span>Thread \u00b7 ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (the item stays)">New</button>`
+    ? `<span>Thread · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
     : "";
-  renderChip();
-  document.getElementById("newThread")?.addEventListener("click", () => {
-    window.panel.historyNewThread();
-    convo = [];
-    streamingEl = undefined;
-    if (thread) thread.innerHTML = "";
-    refreshThreadBar();
-    document.getElementById("question")?.focus();
-  });
+  refreshBox();
+  document.getElementById("newThread")?.addEventListener("click", () => void newThread());
 }
 
-function noteQuestion(question: string): void {
+/**
+ * Ctrl+N and "New", from any view: the conversation, unsent text and any answer on its way are let go (an answer on its way is still saved
+ * to its own thread's history). The items copied while the panel was opened stay in the box, and nothing else does. The cursor goes to the box.
+ */
+async function newThread(): Promise<void> {
+  const before = currentSegs();
+  convo = [];
+  answering = false;
+  streamingEl = undefined;
+  askScroll = 0;
+  askAtBottom = true;
+  recall = freshRecall();
+  const fresh = await window.panel.newThread();
+  const kept = keptOnNewThread(before, new Set(fresh));
+  notice = "";
+  if (view !== "ask") {
+    thread = undefined;
+    boxSegs = kept;
+    boxSel = { start: units(kept), end: units(kept) };
+    renderAsk();
+  } else {
+    setBox(kept);
+    if (thread) thread.innerHTML = "";
+    document.getElementById("notice")?.remove();
+    refreshThreadBar();
+  }
+  focusBox();
+}
+
+/** A question asked: it joins the conversation with its items in place. */
+function noteQuestion(segs: Seg[], held: NonNullable<LiveTurn["held"]>): LiveTurn {
   thread?.querySelectorAll(".qa").forEach((el) => el.classList.add("collapsed"));
-  convo.push({ q: question, a: "", at: Date.now() });
-  recent = [question, ...recent.filter((q) => q !== question)];
+  const hasItems = Object.keys(held).length > 0;
+  const q = plainText(segs, nameOf);
+  const turn: LiveTurn = { q, a: "", at: Date.now(), ...(hasItems ? { segs, held } : {}) };
+  convo.push(turn);
+  recent = [segs, ...recent.filter((r) => plainText(r, nameOf) !== q)];
   recall = freshRecall();
   refreshThreadBar();
+  return turn;
 }
 
 function finishTurn(): void {
@@ -711,6 +897,7 @@ async function openHistoryView(): Promise<void> {
   window.panel.focus();
   histThreads = await window.panel.historyThreads();
   histQuery = "";
+  histAt = 0;
   renderHistoryList();
 }
 
@@ -723,26 +910,39 @@ function closeHistory(): void {
 }
 
 function historyEscape(): void {
-  if (histView === "detail") renderHistoryList();
-  else if (histQuery) {
+  if (histQuery) {
     histQuery = "";
+    histAt = 0;
     renderHistoryList();
   } else closeHistory();
 }
 
 function renderHistoryList(): void {
+  if (view === "ask") syncBox();
   histView = "list";
   view = "history";
-  histOpenThread = undefined;
   setHeader("History", `${histThreads.length} saved thread${histThreads.length === 1 ? "" : "s"}`);
   content.className = "";
-  content.innerHTML = `<div class="hist"><div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button></div>
+  content.innerHTML = `<div class="hist"><div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button><span class="hint">Enter or a click picks up the conversation</span></div>
     <input type="text" id="histFilter" placeholder="Filter questions and answers" autocomplete="off" value="${esc(histQuery)}" /><div id="histRows"></div></div>`;
   $("hback").onclick = () => closeHistory();
   const filter = $<HTMLInputElement>("histFilter");
   filter.oninput = () => {
     histQuery = filter.value;
+    histAt = 0;
     renderHistoryRows();
+  };
+  filter.onkeydown = (e) => {
+    const list = filterThreads(histThreads, histQuery);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      histAt = moveHighlight(histAt, e.key, list.length);
+      renderHistoryRows();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const picked = list[histAt];
+      if (picked) void resumeThread(picked.id);
+    }
   };
   renderHistoryRows();
   setTimeout(() => filter.focus(), 20);
@@ -752,70 +952,103 @@ function renderHistoryRows(): void {
   const rows = $("histRows");
   const list = filterThreads(histThreads, histQuery);
   const now = Date.now();
+  histAt = list.length ? Math.min(histAt, list.length - 1) : 0;
   rows.innerHTML = list.length
     ? list
-        .map((t) => {
-          const meta = [t.item, `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
-          return `<div class="hrow" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div></div>`;
+        .map((t, i) => {
+          const meta = [threadLabel(t) ?? threadArea(t), `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
+          return `<div class="hrow${i === histAt ? " on" : ""}" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div></div>`;
         })
         .join("")
     : `<div class="empty">${histQuery ? "No matches." : "No questions asked yet."}</div>`;
   rows.querySelectorAll<HTMLElement>(".hrow").forEach((el) => {
-    el.onclick = () => {
-      const t = histThreads.find((x) => x.id === el.dataset.id);
-      if (t) renderHistoryDetail(t);
-    };
+    el.onclick = () => void resumeThread(el.dataset.id!);
   });
+  rows.querySelector(".hrow.on")?.scrollIntoView({ block: "nearest" });
 }
 
-function renderHistoryDetail(t: Thread): void {
-  histView = "detail";
-  view = "history";
-  histOpenThread = t;
-  setHeader(t.item ?? "Conversation", `${t.turns.length} question${t.turns.length === 1 ? "" : "s"} \u00b7 ${relativeTime(t.updated, Date.now())}`);
-  content.className = "";
-  content.innerHTML = `<div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button>${aiReady ? `<button class="btn" id="cont">Continue this thread</button>` : `<span class="hint">Add an API key in Settings to continue.</span>`}</div>
-    ${t.turns.map((turn) => `<div class="qa"><div class="q">${esc(turn.q)}</div><div class="a answer">${formatAnswer(turn.a, turn.components, true)}</div>${sourcesHtml(turn.sources)}</div>`).join("")}`;
-  $("hback").onclick = () => renderHistoryList();
-  content.querySelectorAll<HTMLButtonElement>(".sources button").forEach((b) => (b.onclick = () => window.panel.openLink(b.dataset.url!)));
-  document.getElementById("cont")?.addEventListener("click", async () => {
-    const resumed = histOpenThread && (await window.panel.historyResume(histOpenThread.id));
-    if (!resumed) return;
-    convo = resumed.turns.map((x) => ({ ...x }));
-    resumedItem = resumed.item ?? "Conversation";
-    histFrom = undefined;
-    chip = { name: resumedItem, rarity: "" };
-    notice = "";
-    render({ kind: "ask", aiReady, models, wikiReady, settings, build, gear, compatNotice: compat.hidden ? undefined : compat.textContent ?? undefined });
-  });
+/**
+ * A conversation was picked in the list (a click, or Enter on the highlighted row): straight to the question box with that thread
+ * resumed: its answers and components with the items in the questions, scrolled to the end, the cursor in the box. Unsent text stays in the box.
+ * A question with no item in it is then about the thread's latest items, as it was before the thread was closed.
+ */
+async function resumeThread(id: string): Promise<void> {
+  const resumed = await window.panel.historyResume(id);
+  if (!resumed) return;
+  convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+  answering = false;
+  streamingEl = undefined;
+  askAtBottom = true;
+  recall = freshRecall();
+  histFrom = undefined;
+  histView = undefined;
+  notice = "";
+  if (view === "ask") syncBox();
+  const next = askState();
+  if (next) render(next);
+  else renderAsk();
+  root.dataset.ready = "1";
+  focusBox();
 }
+
+/** A saved turn as the conversation shows it: its items (by ref) with their names. */
+function heldOfThread(t: HistoryTurn, items: readonly ThreadItem[]): LiveTurn {
+  const held: NonNullable<LiveTurn["held"]> = {};
+  for (const h of t.items ?? []) {
+    const item = items.find((i) => i.ref === h.ref);
+    if (item) held[h.ref] = { name: item.name, rarity: item.rarity, at: h.at };
+  }
+  return { ...t, ...(Object.keys(held).length ? { held } : {}) };
+}
+
 // ---------- wiring ----------
+
+/** The quiet update line (#94): an update waiting with its restart button, or "Updated to X" once. */
+function showUpdateBar(next: PanelState): void {
+  const bar = updateBar(next.update);
+  updateEl.hidden = !bar;
+  if (!bar) return;
+  updateEl.innerHTML = `${esc(bar.text)}${bar.restart ? ` ·<button class="linkbtn" id="restartNow">Restart now</button>` : ""}`;
+  document.getElementById("restartNow")?.addEventListener("click", () => window.panel.installUpdate());
+}
+
+// Before an update restarts the app, main asks for the unsent text (items in the box are not kept). After it, the conversation and text come back once.
+window.panel.onDraftRequest(() => window.panel.sendDraft(currentSegs().map((s) => ("t" in s ? s.t : "")).join("")));
+void window.panel.restoredSession().then(async (saved) => {
+  if (!saved) return;
+  if (saved.threadId) {
+    const resumed = await window.panel.historyResume(saved.threadId);
+    if (resumed) convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+  }
+  if (saved.text) boxSegs = normalize([{ t: saved.text }]);
+});
 
 function render(next: PanelState): void {
   state = next;
-  histView = undefined;
   settings = next.settings;
   build = next.build;
-  gear = next.gear;
   aiReady = next.aiReady;
   models = next.models;
   wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
   compat.hidden = !next.compatNotice;
+  showUpdateBar(next);
+  // Already on the question box: leave it exactly as it is (the conversation, an answer arriving, scroll, unsent text).
+  if (next.kind === "ask" && view === "ask") {
+    updatePlaceholder();
+    return;
+  }
+  histView = undefined;
   thread = undefined;
   streamingEl = undefined;
   if (next.kind === "settings") {
-    recordingActive = false;
     renderSettings();
     return;
   }
-  if (next.kind === "recording") {
-    recordingActive = next.info.active;
-    view = "recording";
-    renderRecording(next.info);
+  if (next.kind === "report") {
+    openReportView();
     return;
   }
-  recordingActive = false;
   renderAsk();
 }
 
@@ -826,30 +1059,26 @@ function setNotice(text: string): void {
 }
 
 window.panel.onState((s) => {
-  if (s.kind !== "settings") {
-    // A new item or an empty hotkey press starts a fresh thread in main; mirror that here.
-    convo = [];
-    resumedItem = undefined;
-  }
+  // The panel opening on the box brings back what the player left (the conversation, its item, unsent text); only Ctrl+N or a restart empties it.
   if (s.kind === "ask") {
-    chip = s.chip;
-    notice = s.notice ?? "";
+    notice = "";
+    document.getElementById("notice")?.remove();
     root.dataset.ready = "0";
+    // Not typeable until main hands focus over: the box may still hold the cursor from the last time.
+    const typing = document.activeElement;
+    if (typing instanceof HTMLElement && typing.id === "question") typing.blur();
   }
   render(s);
 });
-window.panel.onChip((c, n) => {
-  chip = c;
-  if (view === "ask") {
-    renderChip();
-    setNotice(n ?? "");
-  } else notice = n ?? "";
+window.panel.onItem((info, n) => {
+  // An item that couldn't be read arrives with a message and nothing to add.
+  if (info) addItem(info);
+  else if (view === "ask") setNotice(n ?? "");
+  else if (n) notice = n;
 });
 window.panel.onFocusInput(() => {
   root.dataset.ready = "1";
-  // Reopened on a conversation: keep it as it is, links and all. Only if the player had wandered off to another view, come back to it.
-  if (state?.kind === "ask" && view !== "ask") renderAsk();
-  document.getElementById("question")?.focus();
+  focusBox();
 });
 window.panel.onReveal((origin, anchor) => {
   root.style.setProperty("--ox", `${origin.x}px`);
@@ -862,14 +1091,18 @@ window.panel.onConceal(() => root.classList.remove("open"));
 /** The "Source:" line under an answer. A saved answer's licence line is left out: the wiki's is shown with the answer when it is given. */
 function sourcesInner(sources: { title: string; url: string }[], attribution = ""): string {
   return `Source: ${sources
-    .map((s) => `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>`)
+    // The game data has no page to open: it shows its version as plain text.
+    .map((s) => (s.url ? `<button class="linkbtn" data-url="${esc(s.url)}" title="${esc(s.url)}">${esc(s.title)}</button>` : `<span>${esc(s.title)}</span>`))
     .join(", ")}${attribution ? `<div>${esc(attribution)}</div>` : ""}`;
 }
 
-const sourcesHtml = (sources: { title: string; url: string }[] | undefined): string => (sources?.length ? `<div class="sources">${sourcesInner(sources)}</div>` : "");
-
 function renderSources(e: AnswerEvent): void {
-  if (!streamingEl?.parentElement || !e.sources?.length) return;
+  const last = convo[convo.length - 1];
+  if (last && e.sources?.length) {
+    last.sources = e.sources;
+    last.attribution = e.attribution;
+  }
+  if (!streamingEl?.isConnected || !streamingEl.parentElement || !e.sources?.length) return;
   const box = document.createElement("div");
   box.className = "sources";
   box.innerHTML = sourcesInner(e.sources, e.attribution);
@@ -877,31 +1110,61 @@ function renderSources(e: AnswerEvent): void {
   streamingEl.parentElement.appendChild(box);
 }
 
+// The answer's events are kept even when the box isn't on screen (Settings or History is up): the box draws them when it returns.
+/** An event of an answer to an earlier question than the one on its way: it belongs to that question's turn, and never to the current one. */
+function lateAnswer(e: AnswerEvent): void {
+  const turn = convo.find((t) => t.qid === e.qid);
+  if (!turn) return;
+  if (e.type === "final") {
+    turn.a = e.text ?? "";
+    if (e.components && Object.keys(e.components).length) turn.components = e.components;
+    const el = thread?.querySelector(`.qa[data-q="${e.qid}"] .a`);
+    if (el) el.innerHTML = turn.a ? formatAnswer(turn.a, turn.components, true) : "…";
+  } else if (e.type === "sources" && e.sources?.length) {
+    turn.sources = e.sources;
+    turn.attribution = e.attribution;
+  }
+}
+
 window.panel.onAnswer((e) => {
-  if (!streamingEl) return;
+  if (e.qid !== undefined && e.qid !== streamQid) return lateAnswer(e);
+  if (!answering) return;
   // Follow the streaming text only while the player is at the bottom of it.
   const follow = nearBottom();
-  if (e.type === "done") {
-    finishTurn();
-    if (streamingText) streamingEl.innerHTML = formatAnswer(streamingText, streamingComponents, true);
-    offerBuild(convo[convo.length - 1]?.q ?? "");
-  } else if (e.type === "error") convo.pop();
-  if (e.type === "sources") {
+  const last = convo[convo.length - 1];
+  const shown = !!streamingEl?.isConnected;
+  if (e.type === "start") {
+    // Nothing to draw: the question already shows its items.
+  } else if (e.type === "sources") {
     renderSources(e);
   } else if (e.type === "lookup") {
     streamingText = "";
-    streamingEl.innerHTML = `<span class="hint">${esc(e.text ?? "")}\u2026</span>`;
+    streamingNote = e.text ?? "";
+    paintStreaming();
   } else if (e.type === "final") {
     streamingText = e.text ?? "";
     streamingComponents = e.components;
-    streamingEl.innerHTML = formatAnswer(streamingText, streamingComponents, true);
+    streamingNote = "";
+    streamingFinal = true;
+    paintStreaming();
   } else if (e.type === "delta" && e.text) {
     streamingText += e.text;
-    streamingEl.innerHTML = formatAnswer(streamingText, undefined, false);
+    streamingNote = "";
+    paintStreaming();
   } else if (e.type === "error") {
-    streamingEl.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
-  } else if (e.type === "done" && !streamingText) {
-    streamingEl.textContent = "(no answer)";
+    answering = false;
+    convo.pop();
+    if (shown) {
+      streamingEl!.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
+      streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? "", e.text ?? "Error"));
+    }
+  } else if (e.type === "done") {
+    answering = false;
+    finishTurn();
+    if (shown && streamingText) streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true);
+    else if (shown) streamingEl!.textContent = "(no answer)";
+    if (shown) streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? ""));
+    if (shown) offerBuild(last?.q ?? "");
   }
   if (follow && thread) thread.scrollTop = thread.scrollHeight;
   updateScrollHint();
@@ -916,29 +1179,29 @@ document.addEventListener(
   },
   true,
 );
-window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}` }));
+document.addEventListener("click", (e) => {
+  const about = aboutFromClick(e.target);
+  if (about) openReportView(about);
+});
+window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}`, stack: (e.error as Error | undefined)?.stack?.split("\n").slice(0, 6).join(" | ") }));
 window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection", { reason: String(e.reason) }));
 
 document.addEventListener("keydown", (e) => {
   const recordingKey = !!document.querySelector(".key.recording");
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
-  if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey && !recordingActive) {
+  if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "g" ? () => window.panel.openGear() : k === "," ? () => openSettingsView() : undefined;
+    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && hasItemTarget() ? () => void priceCheck() : undefined;
     if (run) {
       e.preventDefault();
       run();
       return;
     }
   }
-  if (e.key === "Escape") window.panel.log("escape", { history: !!histView, recording: recordingActive });
+  if (e.key === "Escape") window.panel.log("escape", { history: !!histView });
   if (e.key === "Escape" && histView) {
     e.preventDefault();
     historyEscape();
-    return;
-  }
-  if (e.key === "Escape" && recordingActive) {
-    window.panel.recordDone();
     return;
   }
   if (e.key === "Escape" && !recordingKey) window.panel.hide();
@@ -969,3 +1232,68 @@ function fit(): void {
 new MutationObserver(fit).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
 new ResizeObserver(updateScrollHint).observe(root);
 window.addEventListener("load", fit);
+
+// The app test's way into the box: it reads and edits through the same commands the keyboard would trigger (a synthetic key event never edits).
+(window as unknown as { __box: unknown }).__box = {
+  segs: () => currentSegs(),
+  text: () => plainText(currentSegs(), nameOf),
+  sel: () => currentSel(),
+  items: () => itemIds(currentSegs()).map((id) => infos.get(id)),
+  select: (start: number, end = start) => {
+    const el = liveBox();
+    if (!el) return false;
+    el.focus({ preventScroll: true });
+    writeSel(el, { start, end });
+    boxSel = { start, end };
+    return true;
+  },
+  /** What select-all and typing over the text does, with the items kept: the box's items, each followed by a space, then the text. */
+  fill: (text: string) => {
+    const items = currentSegs().flatMap((x): Seg[] => ("item" in x ? [x, { t: " " }] : []));
+    setBox([...items, ...(text ? [{ t: text }] : [])]);
+    liveBox()?.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  /** Select everything and delete: the items go too. */
+  clear: () => {
+    setBox([]);
+    liveBox()?.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  type: (text: string) => {
+    const el = liveBox();
+    if (!el) return false;
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    insertText(el, text);
+    return true;
+  },
+  command: (name: "backspace" | "delete" | "undo" | "redo" | "left" | "right" | "extendLeft" | "extendRight") => {
+    const el = liveBox();
+    if (!el) return false;
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    const sel = window.getSelection()!;
+    switch (name) {
+      case "backspace": return document.execCommand("delete");
+      case "delete": return document.execCommand("forwardDelete");
+      case "undo": return document.execCommand("undo");
+      case "redo": return document.execCommand("redo");
+      case "left": return (sel.modify("move", "backward", "character"), true);
+      case "right": return (sel.modify("move", "forward", "character"), true);
+      case "extendLeft": return (sel.modify("extend", "backward", "character"), true);
+      case "extendRight": return (sel.modify("extend", "forward", "character"), true);
+    }
+  },
+  clickToken: (index: number) => {
+    const tok = liveBox()?.querySelectorAll<HTMLElement>(".tok")[index];
+    if (!tok) return false;
+    tok.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    return true;
+  },
+  paste: (text: string) => {
+    const el = liveBox();
+    if (!el) return false;
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    data.setData("text/html", `<b>${text}</b>`);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    return true;
+  },
+};

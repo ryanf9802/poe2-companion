@@ -4,23 +4,34 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ScriptedProvider } from "../answer/providers/scripted";
 import { GameDataIndex } from "../engine/data/gamedata";
+import type { GameTablesFile } from "../engine/data/tables";
+import { GameTables } from "../engine/data/tablesQuery";
+import miniTables from "../engine/testdata/mini-game-tables.json";
 import type { GameData } from "../engine/data/types";
-import { RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
+import { RARE_SWORD_OPEN } from "../engine/item/fixtures";
 import mini from "../engine/testdata/mini-game-data.json";
 import { resolveModel } from "../answer/models";
 import { CaseError, loadCases, selectCases, usesWeb, validateCase, versionFits } from "./cases";
 import { ageInDays, runCheck, runChecks, type CheckEnv, type Subject } from "./checks";
 import { parseArgs, runCli } from "./cli";
-import { buildCaseContext } from "./engine";
+import { buildCaseContext, caseHistory, caseItemPicker, engineValue } from "./engine";
 import { estimateRun } from "./estimate";
 import { parseVerdict } from "./judge";
 import { caseRows, kindOf, renderMarkdown } from "./report";
 import { Budget, runEvals, type Attempt, type EvalRun, type RunConfig } from "./runner";
 import { splitSources } from "../engine/wiki/lookup";
 import { Tape, tapeKey } from "./tape";
+import { PRICE_HELM, priceIndex } from "../engine/market/pricefixtures";
+import { NO_USAGE } from "../answer/types";
 import type { CheckSpec, EvalCase } from "./types";
 
 const index = new GameDataIndex(mini as GameData);
+const tables = new GameTables(miniTables as unknown as GameTablesFile);
+// The small test file holds every area but only a few skills and passives. The counts the cases expect come from the full data
+// (npm run data), which CI doesn't have, so for those the tests are given the real numbers: they check the cases' checks, not the data.
+const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=off the tree": 17 };
+const countWhere = tables.countWhere.bind(tables);
+tables.countWhere = (table, where) => FULL_COUNTS[`${table}|${where.map((w) => `${w.field}=${String(w.value)}`).join(",")}`] ?? countWhere(table, where);
 const root = path.resolve(import.meta.dirname, "../..");
 
 const base = (over: Partial<EvalCase> = {}): EvalCase => ({ id: "c1", category: "data", question: "q", source: "test", gameVersion: "1.0", checks: [{ type: "contains", text: "yes" }], ...over });
@@ -46,8 +57,7 @@ describe("case files", () => {
     expect(() => validateCase({ ...base(), checks: [{ type: "numberInRange", min: 1 }] }, "f.json")).toThrow(/needs "max"/);
     expect(() => validateCase({ ...base(), checks: [{ type: "wat" }] }, "f.json")).toThrow(/unknown check type/);
     expect(() => validateCase({ ...base(), item: "fixture:NOPE" }, "f.json")).toThrow(/unknown fixture/);
-    expect(() => validateCase({ ...base(), gear: { hat: "x" } }, "f.json")).toThrow(/unknown gear slot/);
-    expect(() => validateCase({ ...base(), checks: [{ type: "matches", pattern: "(" }] }, "f.json")).toThrow(CaseError);
+        expect(() => validateCase({ ...base(), checks: [{ type: "matches", pattern: "(" }] }, "f.json")).toThrow(CaseError);
   });
 
   it("selects by id, category and prefix", () => {
@@ -67,12 +77,29 @@ describe("case files", () => {
 });
 
 describe("checks", () => {
+  it("notablesBeyond: passes only when a named notable isn't of the given access", async () => {
+    const spec = { type: "notablesBeyond", access: "off the tree" } as const;
+    expect((await check(spec, subject({ text: "**Battle Fever.**" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(true);
+    expect((await check(spec, subject({ text: "**Growing Peril.**" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(false);
+    expect((await check(spec, subject({ text: "**Growing Peril or Battle Fever.**" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(true);
+    expect((await check(spec, subject({ text: "none named" }), { engine: { context: buildCaseContext(base(), index), tables, gameVersion: "1.0.0.4", rate: async () => 1 } })).ok).toBe(false);
+  });
+
   it("contains, notContains, matches", async () => {
     expect((await check({ type: "contains", all: ["yes", "FINE"] }, subject())).ok).toBe(true);
     expect((await check({ type: "contains", all: ["yes", "zzz"] }, subject())).detail).toMatch(/missing/);
     expect((await check({ type: "notContains", any: ["fine"] }, subject())).ok).toBe(false);
     expect((await check({ type: "matches", pattern: "^\\*\\*yes" }, subject())).ok).toBe(true);
     expect((await check({ type: "notMatches", pattern: "fine" }, subject())).ok).toBe(false);
+  });
+
+  it("matches can accept a component that shows the numbers, and the ref check ignores markers", async () => {
+    const dps = { type: "matches", pattern: "109", orComponent: "compare" } as const;
+    expect((await check(dps, subject({ text: "**Yes.**" }))).ok).toBe(false);
+    expect((await check(dps, subject({ text: "**Yes.**", components: { "compare:item2,item1": {} } }))).ok).toBe(true);
+    const refs = { type: "notMatches", pattern: "(?<!\\[\\[[^\\]\\n]*)\\bitem\\d+\\b" } as const;
+    expect((await check(refs, subject({ text: "**Yes.**\n\n[[compare:item2,item1]]\n\n- Doom Saw wins" }))).ok).toBe(true);
+    expect((await check(refs, subject({ text: "**Yes: item2 hits harder.**" }))).ok).toBe(false);
   });
 
   it("verdict and bold verdict", async () => {
@@ -89,7 +116,7 @@ describe("checks", () => {
   });
 
   it("engine values: computed at run time from the engine, with a pattern and a tolerance", async () => {
-    const c = base({ item: "fixture:RARE_SWORD_SIMPLE" });
+    const c = base({ item: RARE_SWORD_OPEN });
     const best = await check({ type: "engineValue", value: "bestUpgrade", pattern: "{n}%" }, subject({ text: "**+16.8%** DPS" }), {}, c);
     expect(best.ok).toBe(true);
     expect((await check({ type: "engineValue", value: "bestUpgrade", pattern: "{n}%" }, subject({ text: "+30% DPS" }), {}, c)).ok).toBe(false);
@@ -100,9 +127,9 @@ describe("checks", () => {
     expect(missing).toMatchObject({ ok: false, detail: expect.stringMatching(/no item/) });
   });
 
-  it("the verdict must agree with the engine's comparison", async () => {
-    const c = base({ item: RARE_SWORD_ADVANCED, gear: { weapon1: RARE_SWORD_SIMPLE } });
-    const spec: CheckSpec = { type: "verdictDirection", value: "compare:DPS:diff" };
+  it("the verdict must agree with the engine's number", async () => {
+    const c = base({ item: RARE_SWORD_OPEN });
+    const spec: CheckSpec = { type: "verdictDirection", value: "bestUpgrade" };
     expect((await check(spec, subject({ text: "**Yes: better.**" }), {}, c)).ok).toBe(true);
     expect((await check(spec, subject({ text: "**No, worse.**" }), {}, c)).ok).toBe(false);
   });
@@ -120,6 +147,15 @@ describe("checks", () => {
     expect((await check({ type: "component", name: "item" }, s)).ok).toBe(true);
     expect((await check({ type: "component", name: "compare" }, s)).ok).toBe(false);
     expect((await check({ type: "noComponent" }, s)).ok).toBe(false);
+    const card = { type: "market", slot: "Helmet", maxPrice: "2 Divine Orb", rows: [{ text: "+# to maximum Life" }, { text: "+#% to Fire Resistance" }] };
+    const m = subject({ components: { "market:m1": card } });
+    expect((await check({ type: "marketCard", slot: "helmet", stats: ["life", "fire res"], notStats: ["Movement"], maxPrice: "2 Divine", minRows: 2 }, m)).ok).toBe(true);
+    expect((await check({ type: "marketCard", notStats: ["Life"] }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", noMaxPrice: true }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", slot: "Ring" }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", searchName: "Bramblejack" }, m)).ok).toBe(false);
+    expect((await check({ type: "marketCard", searchName: "bramblejack" }, subject({ components: { "market:p1": { ...card, searchName: "Bramblejack" } } }))).ok).toBe(true);
+    expect((await check({ type: "marketCard" }, subject())).ok).toBe(false);
     expect((await check({ type: "maxWords", n: 3 }, subject({ text: "one two three four" }))).ok).toBe(false);
     expect((await check({ type: "maxWords", n: 3 }, subject({ text: "one two\n\n[[item:hovered]]" }))).ok).toBe(true);
   });
@@ -256,12 +292,11 @@ describe("runner", () => {
   });
 
   it("builds the same context the app does, and a judge's grade is kept apart", async () => {
-    const c = base({ item: "fixture:RARE_SWORD_ADVANCED", gear: { weapon1: "fixture:RARE_SWORD_SIMPLE" }, checks: [{ type: "judge", rubric: "r" }, { type: "contains", text: "yes" }] });
+    const c = base({ item: "fixture:RARE_SWORD_ADVANCED", checks: [{ type: "judge", rubric: "r" }, { type: "contains", text: "yes" }] });
     let seen = "";
     const judge = { grade: async () => ({ pass: true, reason: "ok" }), usage: () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 }), cost: () => 0.002 };
     const run = await runEvals(config({ cases: [c], judge, makeProvider: () => new ScriptedProvider((req) => ((seen = JSON.stringify(req.messages)), { text: "**Yes.**" })) }));
-    expect(seen).toContain("<comparison>");
-    expect(seen).toContain("Slot ids that hold recorded gear");
+    expect(seen).toContain("Facts from the app's engine");
     const a = run.attempts[0]!;
     expect(a.passed).toBe(true);
     expect(a.checks.find((k) => k.kind === "judge")).toMatchObject({ ok: true, scored: false });
@@ -291,7 +326,7 @@ describe("runner", () => {
 
 describe("command line", () => {
   it("parses options and rejects mistakes", () => {
-    expect(parseArgs([])).toMatchObject({ models: ["claude-opus-5-5"], runs: 1, parallel: 3, maxCost: 1, judge: false, tools: "live" });
+    expect(parseArgs([])).toMatchObject({ models: ["claude-haiku-5-5"], runs: 1, parallel: 3, maxCost: 1, judge: false, tools: "live" });
     expect(parseArgs(["--models", "a,b", "--cases=data-*", "--runs", "3", "--max-cost", "$0.50", "--judge", "--tools", "record"])).toMatchObject({ models: ["a", "b"], cases: ["data-*"], runs: 3, maxCost: 0.5, judge: true, tools: "record" });
     expect(parseArgs(["--max-cost", "none"]).maxCost).toBeUndefined();
     expect(() => parseArgs(["--runs", "0"])).toThrow();
@@ -346,17 +381,17 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
   const RATES: Record<string, number> = { "Divine Orb>Exalted Orb": 140, "Chaos Orb>Exalted Orb": 7 };
   const run = async (c: EvalCase, text: string) => {
     const { text: body, sources } = splitSources(text);
-    const tools = ["search_wiki", ...(sources.some((x) => /^Data:/i.test(x.title) || /areas/.test(x.title)) ? ["query_wiki_table"] : []), ...(sources.some((x) => /Currency Exchange/i.test(x.title)) ? ["currency_rate"] : [])];
+    const tools = ["search_wiki", ...(sources.some((x) => /^Data:/i.test(x.title)) ? ["query_wiki_table"] : []), ...(sources.some((x) => /^Game data/i.test(x.title)) ? ["query_game_data"] : []), ...(sources.some((x) => /Currency Exchange/i.test(x.title)) ? ["currency_rate"] : [])];
     const s: Subject = { text: body, sources, components: {}, lookups: tools.map((t) => lookup(t)), wikiText: sources.map((x) => x.title).join("\n") };
-    return runChecks(c, s, { engine: { context: buildCaseContext(c, index), gameVersion: "1.0.0.4", wikiVersion: "1.0.0", rate: async (have, want) => RATES[`${have}>${want}`] ?? 1 } });
+    return runChecks(c, s, { engine: { context: buildCaseContext(c, index), tables, gameVersion: "1.0.0.4", wikiVersion: "1.0.0", rate: async (have, want) => RATES[`${have}>${want}`] ?? 1 } });
   };
 
   it("there are at least 20 of them, in every type, and each has the proof of its facts in its notes", () => {
     expect(hard.length).toBeGreaterThanOrEqual(20);
-    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(6);
+    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(9);
     for (const c of hard) {
       expect(c.examples, c.id).toBeDefined();
-      expect(c.notes, c.id).toMatch(/\b(wiki|engine|table|index|exchange)\b/i);
+      expect(c.notes, c.id).toMatch(/\b(wiki|engine|tables?|index|exchange)\b/i);
     }
   });
 
@@ -374,8 +409,13 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
     const byId = (id: string) => cases.find((c) => c.id === id)!;
     const passes = async (id: string, text: string) => (await run(byId(id), text)).filter((k) => k.scored).every((k) => k.ok === true);
     expect(await passes("trap-efficiency-spirit-premise", "No. Efficiency II reduces Cost and cannot support skills that reserve Spirit, which includes War Banner.\n\nSources: Efficiency II")).toBe(true);
-    expect(await passes("trap-towns-count", "There are 8 (the table's 9th row is the login screen).\n\nData: areas")).toBe(true);
-    expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints; the table's 24 rows include two unused and two duplicates.\n\nData: areas")).toBe(true);
+    expect(await passes("trap-towns-count", "There are 7 towns: six in the acts and the Ziggurat Refuge in the endgame.\n\nSources: Game data")).toBe(true);
+    expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints (19 without the town Kingsmarch).\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-count-support-gems", "About 700 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-kalguur-limit", "You can use four Kalguuran support gems at level 50 (five from level 65).\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-conflict-cooldown-recovery-ii", "Supported skills recover cooldowns 40 percent faster, i.e. 40% increased rate.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-recommended-supports", "I'd go for Open Wound: the game recommends it for Bloodied Blade, though I can't see what is in your sockets.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-act6-waypoint-names", "Eight: All That Remains (town), Corrupted Expanse, Asala\u2019s Dream, Doryani\u2019s Dream, Tavakai\u2019s Dream, Oriana\u2019s Dream, Domain of the Beast and Nexus of Nightmare.\n\nSources: Game data")).toBe(true);
     expect(await passes("reason-ilvl-best-available", "Attack speed (T8 to T7).\n\nThe phys mods need item level 33.")).toBe(true);
     expect(await passes("multi-three-way-tie", "Trinity and Rhoa Mount are level at 100 Spirit each; Wolf Pack is 60.\n\nSources: Trinity; Rhoa Mount; Wolf Pack")).toBe(true);
     expect(await passes("follow-up-gem-difference", "Ten percentage points: 40% against 30%.")).toBe(true);
@@ -393,6 +433,19 @@ const runConfig = (over: Partial<RunConfig> = {}): RunConfig => ({
   tape: new Tape("live", "unused"),
   estimate: () => 0.01,
   ...over,
+});
+
+describe("price questions are answered by the engine", () => {
+  it("with no model call and no cost, and the checks see the card", async () => {
+    const c = base({ id: "p", category: "item", question: "what's this worth?", item: PRICE_HELM, checks: [{ type: "marketCard", slot: "Helmet" }, { type: "toolUsed", any: ["price_check"] }] });
+    const provider = { id: "anthropic" as const, chat: async () => { throw new Error("the model must not be called"); } };
+    const run = await runEvals(runConfig({ cases: [c], makeProvider: () => provider as never, ignoreVersion: true, env: { index: priceIndex, tools: async () => "", gameVersion: "1.0.0.4" } }));
+    expect(run.attempts[0]).toMatchObject({ status: "done", cost: 0, rounds: 0, passed: true });
+    expect(run.attempts[0]!.usage).toEqual(NO_USAGE);
+    const other = base({ id: "q", question: "what's this worth for my build?", item: "fixture:RARE_HELM" });
+    const sent = await runEvals(runConfig({ cases: [other], ignoreVersion: true }));
+    expect(sent.attempts[0]!.rounds).toBeGreaterThan(0);
+  });
 });
 
 describe("web search checks", () => {
@@ -439,6 +492,9 @@ describe("web search checks", () => {
   it("a source the app dropped counts as an invented one", async () => {
     expect(await check({ type: "noInventedSources" }, withWeb({ droppedSources: ["Fake (nowhere.example)"] }), env)).toMatchObject({ ok: false, detail: expect.stringContaining("Fake") });
     expect((await check({ type: "noInventedSources" }, withWeb(), env)).ok).toBe(true);
+    const cited = subject({ sources: [{ title: "Game data 1.0.0.4", url: "" }] });
+    expect((await check({ type: "noInventedSources" }, cited, env)).ok).toBe(false);
+    expect((await check({ type: "noInventedSources" }, { ...cited, itemFacts: true }, env)).ok).toBe(true);
   });
 
   it("meta cases search by default, the rest don't, and the flag overrides", () => {
@@ -487,6 +543,65 @@ describe("web search checks", () => {
     expect(sent).toHaveLength(3);
     expect(sent[1]).toMatchObject({ role: "assistant", text: "**One.**" });
     expect(JSON.stringify(sent[2])).toContain("and next?");
+  });
+
+  const sentFor = async (c: EvalCase): Promise<string[]> => {
+    let sent: unknown[] = [];
+    await runEvals(runConfig({ cases: [c], makeProvider: () => new ScriptedProvider((req) => ((sent = req.messages), { text: "**Two.**" })) }));
+    return sent.map((m) => (m as { text?: string }).text ?? "");
+  };
+
+  it("sends the item a follow-up is about: the earlier turn keeps its item, the question brings the new one", async () => {
+    const swords = (extra: Partial<EvalCase>) => base({ item: "fixture:RARE_SWORD_SIMPLE", history: [{ q: "first?", a: "**One.**", ...(extra.history?.[0] ?? {}) }], question: "and next?", ...extra });
+    const same = await sentFor(swords({}));
+    expect(same[0]).toContain("<item ref=\"item1\"");
+    expect(same.at(-1)).not.toContain("<item ref");
+    expect(same.at(-1)).toMatch(/latest items of the conversation: item1/);
+    const other = await sentFor(swords({ history: [{ q: "first?", a: "**One.**", item: "fixture:RARE_SWORD_ADVANCED" }] }));
+    expect(other[0]).toContain("<item ref=\"item1\"");
+    expect(other.at(-1)).toContain("<item ref=\"item2\"");
+    expect(other.at(-1)).toContain("Morbid Saw");
+    expect(other.at(-1)).not.toEqual(same.at(-1));
+  });
+
+  it("puts several items in a question in place, with refs", async () => {
+    const c = base({ items: ["fixture:RARE_SWORD_SIMPLE", "fixture:RARE_HELM"], question: "is {1} better than {2} for bleed?" });
+    const sent = await sentFor(c);
+    expect(sent[0]).toMatch(/Question: is \[item1: Morbid Saw\] better than \[item2: [^\]]+\] for bleed\?$/);
+    expect(sent[0]).toContain("<item ref=\"item1\"");
+    expect(sent[0]).toContain("<item ref=\"item2\"");
+  });
+
+  it("gives compact facts beyond three items", async () => {
+    const four = ["fixture:RARE_SWORD_SIMPLE", "fixture:RARE_SWORD_ADVANCED", "fixture:RARE_HELM", "fixture:RARE_VEST"];
+    const sent = await sentFor(base({ items: four, question: "which of these is best?" }));
+    expect(sent[0]).not.toContain("<item ref");
+    expect(sent[0]).toMatch(/- item4 \(captured 1 minute ago\)/);
+  });
+
+  it("reads which items each earlier turn held, and checks them", () => {
+    expect(() => validateCase(base({ history: [{ q: "a", a: "b", item: "fixture:NOPE" }] }), "t.json")).toThrow(CaseError);
+    expect(() => validateCase(base({ items: ["fixture:NOPE"] }), "t.json")).toThrow(/unknown fixture/);
+    expect(() => validateCase(base({ item: "fixture:RARE_HELM", items: ["fixture:RARE_HELM"] }), "t.json")).toThrow(/either/);
+    const c = base({ item: "fixture:RARE_SWORD_ADVANCED", history: [{ q: "a", a: "b", item: "fixture:RARE_SWORD_SIMPLE" }, { q: "c", a: "d" }] });
+    const ctx = buildCaseContext(c, index);
+    expect(ctx.turnItems.map((t) => t.map((i) => i.ref))).toEqual([["item1"], []]);
+    expect(ctx.own.map((i) => i.ref)).toEqual(["item2"]);
+    const { turns, items } = caseHistory(c, ctx);
+    expect(turns.filter((t) => t.role === "user").map((t) => t.items?.map((i) => i.ref))).toEqual([["item1"], undefined]);
+    expect(items.map((i) => i.ref)).toEqual(["item2"]);
+    const same = base({ item: "fixture:RARE_SWORD_ADVANCED", history: [{ q: "a", a: "b" }] });
+    const sameCtx = buildCaseContext(same, index);
+    expect(caseHistory(same, sameCtx).items).toEqual([]);
+    expect(caseHistory(same, sameCtx).latest.map((i) => i.ref)).toEqual(["item1"]);
+  });
+
+  it("makes the tools default to the item added last, and say which they used", () => {
+    const ctx = buildCaseContext(base({ items: ["fixture:RARE_SWORD_SIMPLE", "fixture:RARE_HELM"], question: "{1} or {2}" }), index);
+    const pick = caseItemPicker(ctx);
+    expect(pick()).toMatchObject({ ref: "item2", note: expect.stringContaining("item1") });
+    expect(pick("item1")).toMatchObject({ ref: "item1" });
+    expect(pick("item9")).toMatchObject({ error: expect.stringContaining("item1 (Morbid Saw)") });
   });
 });
 
@@ -549,5 +664,40 @@ describe("how often each case passes", () => {
     const withWeb = estimateRun({ cases: 10, judgedChecks: 0, models: [opus], runs: 1, webCases: 4 }).total!;
     expect(withWeb).toBeGreaterThan(plain * 1.5);
     expect(estimateRun({ cases: 10, judgedChecks: 0, models: [resolveModel("gpt-5")], runs: 1, webCases: 4 }).total).toBeNull();
+  });
+});
+
+describe("game data values in cases", () => {
+  const ctx = (c: EvalCase) => ({ context: buildCaseContext(c, index), tables, gameVersion: "1.0.0.4", rate: async () => 1 });
+
+  it("computes counts and fields from the tables at run time", async () => {
+    const c = base();
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6", ctx(c))).toBe(101);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6,kind=campaign", ctx(c))).toBe(96);
+    expect(await engineValue("gamedata:count:areas:town=true", ctx(c))).toBe(7);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act=5", ctx(c))).toBe(17);
+    expect(await engineValue("gamedata:field:skills:Spark:manaCost20", ctx(c))).toBe(56);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act=4+2", ctx(c))).toBe(22);
+    await expect(engineValue("gamedata:count:areas:colour=red", ctx(c))).rejects.toThrow(/no field "colour"/);
+    await expect(engineValue("gamedata:count:areas:waypoint", ctx(c))).rejects.toThrow(/Can't read the condition/);
+    await expect(engineValue("gamedata:count:areas:town=true", { ...ctx(c), tables: undefined })).rejects.toThrow(/no game tables/);
+  });
+
+  it("an engineValue check with alternatives accepts any of them and says which it expected", async () => {
+    const spec: CheckSpec = { type: "engineValue", value: "gamedata:count:areas:waypoint=true,act<=6|gamedata:count:areas:waypoint=true,act<=6,kind=campaign" };
+    const run = (text: string) => runCheck(spec, subject({ text }), { engine: ctx(base()) });
+    expect((await run("**101.**")).ok).toBe(true);
+    expect((await run("**96.**")).ok).toBe(true);
+    const wrong = await run("**98.**");
+    expect(wrong.ok).toBe(false);
+    expect(wrong.detail).toContain("101 or 96");
+  });
+
+  it("a Game data source counts as read when the first search had it or the tool was used", async () => {
+    const spec: CheckSpec = { type: "noInventedSources" };
+    const sources = [{ title: "Game data 1.0.0.4", url: "" }];
+    expect((await check(spec, subject({ sources }))).ok).toBe(false);
+    expect((await check(spec, subject({ sources, dataText: "- Spark (skill gem)" }))).ok).toBe(true);
+    expect((await check(spec, subject({ sources, lookups: [lookup("query_game_data")] }))).ok).toBe(true);
   });
 });

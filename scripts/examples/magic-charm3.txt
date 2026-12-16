@@ -1,0 +1,22 @@
+Item Class: Charms
+Rarity: Magic
+Drizzling Stone Charm of the Doctor
+--------
+Lasts 3 Seconds
+Consumes 20 of 40 Charges on use
+Currently has 40 Charges
+Cannot be Stunned
+--------
+Requires: Level 20
+--------
+Item Level: 27
+--------
+{ Implicit Modifier }
+Used when you become Stunned
+--------
+{ Prefix Modifier "Drizzling" (Tier: 8) — Charm, Mana }
+Recover 16(16-24) Mana when Used
+{ Suffix Modifier "of the Doctor" (Tier: 2) }
+28(26-30)% Chance to gain a charge when you kill an enemy
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill at Wells or by killing monsters.

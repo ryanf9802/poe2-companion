@@ -1,5 +1,6 @@
 import { DEFENCE_STATS, DPS_STATS, type ItemReport, type ModReport } from "./analyze";
 import { templateOf } from "./data/gamedata";
+import type { MarketCardData } from "./market/types";
 
 // Visual components for answers. The model only names them (see markers.ts); every number here comes from the engine.
 // The data is small and plain JSON, so it is saved with an answer and an old answer keeps the numbers it was given.
@@ -31,6 +32,8 @@ export interface ItemCardData {
   top: number;
   /** The best available upgrade, when asked for. */
   best?: { label: string; gain: number; metric: string };
+  /** Set for an item normal currency can't change: no upgrade is offered. */
+  locked?: string;
 }
 
 export interface CompareRow {
@@ -53,7 +56,7 @@ export interface CompareData {
   rows: CompareRow[];
 }
 
-export type ComponentData = ItemCardData | CompareData;
+export type ComponentData = ItemCardData | CompareData | MarketCardData;
 
 const TOP_MODS = 4;
 export const MAX_COMPARE_ROWS = 8;
@@ -98,7 +101,7 @@ export function itemCard(report: ItemReport, opts: { withBest?: boolean } = {}):
         ...(m?.rollPercent !== undefined ? { roll: m.rollPercent } : {}),
       };
     });
-  const best = opts.withBest ? report.upgrades.find((u) => u.available && u.changePercent > 0) : undefined;
+  const best = opts.withBest && !report.locked ? report.upgrades.find((u) => u.available && u.changePercent > 0) : undefined;
   return {
     type: "item",
     name: item.name ?? item.baseType,
@@ -108,6 +111,7 @@ export function itemCard(report: ItemReport, opts: { withBest?: boolean } = {}):
     main: mainStats(report),
     mods: ranked,
     top: ranked.length <= TOP_MODS + 1 ? ranked.length : TOP_MODS,
+    ...(report.locked ? { locked: report.locked } : {}),
     ...(best ? { best: { label: best.label, gain: best.changePercent, metric: report.weapon ? "DPS" : "defence" } } : {}),
   };
 }
@@ -269,15 +273,19 @@ export function compareFacts(c: CompareData): string {
 
 // ---------- resolving markers ----------
 
-/** Look up the report a ref points at: "hovered" or a gear slot id. */
+/** Look up the report a ref points at: an item of the conversation ("item1", ...), "hovered" while there is just one, or a slot id. `label` is the item's name. */
 export type RefLookup = (ref: string) => { report: ItemReport; label: string } | undefined;
 
 /**
  * Data for one marker, or undefined when it can't be drawn (unknown name, unknown ref, wrong argument count).
  * `onDrop` hears why, for the log.
  */
-export function resolveMarker(name: string, args: string[], lookup: RefLookup, onDrop?: (why: string) => void): ComponentData | undefined {
+export function resolveMarker(name: string, args: string[], lookup: RefLookup, onDrop?: (why: string) => void, market?: ReadonlyMap<string, MarketCardData>): ComponentData | undefined {
   const drop = (why: string): undefined => (onDrop?.(why), undefined);
+  if (name === "market") {
+    const card = args.length === 1 ? market?.get(args[0]!) : undefined;
+    return card ?? drop(`no market card ${args.join(",") || "(none)"}`);
+  }
   if (name === "item") {
     if (args.length !== 1) return drop(`item takes one ref, got ${args.length}`);
     const found = lookup(args[0]!);
@@ -288,6 +296,11 @@ export function resolveMarker(name: string, args: string[], lookup: RefLookup, o
     const a = lookup(args[0]!);
     const b = lookup(args[1]!);
     if (!a || !b) return drop(`no item for ${!a ? args[0] : args[1]}`);
+    // Two items of the conversation are compared under their own names (with their refs when the names are the same).
+    if (args.every((r) => /^item\d+$/.test(r))) {
+      const same = a.label === b.label;
+      return compareItems(a.report, b.report, { a: same ? `${a.label} (${args[0]})` : a.label, b: same ? `${b.label} (${args[1]})` : b.label });
+    }
     const hovered = args[0] === "hovered" || args[1] === "hovered";
     const col = (ref: string, label: string): string => (ref === "hovered" ? "This" : hovered ? "Worn" : label);
     return compareItems(a.report, b.report, { a: col(args[0]!, a.label), b: col(args[1]!, b.label), slot: args[1] === "hovered" ? undefined : b.label });

@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import * as gemFixtures from "../engine/gem/fixtures";
 import * as fixtures from "../engine/item/fixtures";
-import { SLOTS } from "../engine/profile";
 import { CATEGORIES, type CheckSpec, type CheckType, type EvalCase } from "./types";
 
 // Cases live in evals/cases/*.json: each file is an array of cases.
@@ -21,12 +21,14 @@ const REQUIRED: Record<CheckType, string[]> = {
   toolUsed: ["any"],
   toolNotUsed: ["any"],
   maxLookups: ["n"],
+  notablesBeyond: ["access"],
   webSearchUsed: [],
   webSearchNotUsed: [],
   maxSearches: ["n"],
   minWebSources: ["n"],
   noStaleSources: [],
   component: ["name"],
+  marketCard: [],
   noComponent: [],
   maxWords: ["n"],
   sourceNamed: ["any"],
@@ -44,7 +46,7 @@ function fail(where: string, message: string): never {
 export function resolveItem(text: string, where = "item"): string {
   if (!text.startsWith("fixture:")) return text;
   const name = text.slice("fixture:".length);
-  const value = (fixtures as Record<string, unknown>)[name];
+  const value = (fixtures as Record<string, unknown>)[name] ?? (gemFixtures as Record<string, unknown>)[name];
   if (typeof value !== "string") fail(where, `unknown fixture "${name}"`);
   return value;
 }
@@ -72,13 +74,16 @@ export function validateCase(raw: unknown, file: string): EvalCase {
       }
     }
   }
+  if (c.area !== undefined && (typeof c.area?.id !== "string" || !c.area.id || !Number.isInteger(c.area.level) || (c.area.before ?? []).some((b) => typeof b?.id !== "string"))) fail(where, '"area" needs an "id" and an integer "level"');
   if (c.item !== undefined) resolveItem(c.item, where);
-  if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string"))) fail(where, '"history" must be a list of { q, a }');
+  if (c.items !== undefined && (!Array.isArray(c.items) || !c.items.length || c.items.length > 24 || c.items.some((i) => typeof i !== "string"))) fail(where, '"items" must be a list of 1 to 24 item texts');
+  for (const i of c.items ?? []) resolveItem(i, where);
+  if (c.items && c.item) fail(where, 'use either "item" or "items"');
+  for (const t of c.history ?? []) for (const i of t.items ?? []) resolveItem(i, where);
+  if (c.trade !== undefined && (!c.trade?.league || !c.trade.rates || !Array.isArray(c.trade.stats) || !Array.isArray(c.trade.listings))) fail(where, '"trade" needs "league", "rates", "stats" and "listings"');
+  if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string" || (t.item !== undefined && typeof t.item !== "string") || (t.items !== undefined && !Array.isArray(t.items))))) fail(where, '"history" must be a list of { q, a, item?, items? }');
+  for (const t of c.history ?? []) if (t.item !== undefined) resolveItem(t.item, where);
   if (c.examples !== undefined && (typeof c.examples?.correct !== "string" || typeof c.examples?.wrong !== "string" || !c.examples.correct || !c.examples.wrong)) fail(where, '"examples" needs "correct" and "wrong" answers');
-  for (const [slot, text] of Object.entries(c.gear ?? {})) {
-    if (!(SLOTS as readonly string[]).includes(slot)) fail(where, `unknown gear slot "${slot}"`);
-    resolveItem(text, where);
-  }
   return c as unknown as EvalCase;
 }
 

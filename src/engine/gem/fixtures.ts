@@ -34,6 +34,30 @@ Enemies with Blood Loss you kill explode
 --------
 Skills can be managed in the Skills Panel.`;
 
+/**
+ * Plausible (hand-written in the layout of the real Bloodied Blade copy): Sandblast at level 14 with 3 support sockets, as in the
+ * conversation of #98. The tags and numbers are not checked against a real copy.
+ */
+export const GEM_SANDBLAST = `Item Class: Skill Gems
+Rarity: Gem
+Sandblast
+--------
+Attack, Sword, Melee, Strike, AoE, Sustained, Physical, Duration, Conditional
+Level: 14 (augmented)
+13 Levels from Gem
++1 Level from Global Modifiers (augmented)
+Quality: +0%
+Cost: 30 Mana
+--------
+Requires: Level 52, 51 Str, 51 Dex
+Requires: One Hand Sword, Two Hand Sword
+--------
+Sockets: G G G
+--------
+Strike the ground with your sword, kicking up a blast of sand that deals damage in a cone and blinds enemies.
+--------
+Skills can be managed in the Skills Panel.`;
+
 /** Real: an attack with a cost, level 14 split into 13 from the gem and +1 from global modifiers, and two weapon types. */
 export const GEM_BLOODIED_BLADE = `Item Class: Skill Gems
 Rarity: Gem
@@ -117,8 +141,3 @@ Uncut Skill Gem
 Item Level: 5
 --------
 Right click this item then left click a gem to combine them.`;
-
-/** A made-up skill with the real layout, for tests that need many different skills. */
-export function fakeSkill(name: string, level = 10): string {
-  return GEM_BLOODIED_BLADE.replace(/Bloodied Blade/g, name).replace(/^Level: 14.*$/m, `Level: ${level}`).replace(/^\d+ Levels from Gem\n\+1 Level.*\n/m, "");
-}

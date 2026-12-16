@@ -1,0 +1,13 @@
+Item Class: Rings
+Rarity: Rare
+Doom Loop
+Iron Ring
+--------
+Requires: Level 20
+--------
+Item Level: 45
+--------
++22 to maximum Life
++9% to Fire Resistance
++8% to Cold Resistance
++30 to Accuracy Rating

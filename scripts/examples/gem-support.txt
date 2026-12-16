@@ -1,0 +1,14 @@
+Item Class: Support Gems
+Rarity: Gem
+Efficiency II
+--------
+Support
+Level: 1
+--------
+Requires: Level 24
+--------
+Supports any skill, making it cost less. Cannot support skills which reserve Spirit.
+--------
+Supported Skills have 25% less Cost
+--------
+Skills can be managed in the Skills Panel.

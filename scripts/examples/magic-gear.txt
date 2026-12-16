@@ -1,0 +1,12 @@
+Item Class: Helmets
+Rarity: Magic
+Stalwart Wrapped Greathelm of the Whelpling
+--------
+Armour: 120
+--------
+Requires: Level 24, 40 Str
+--------
+Item Level: 40
+--------
++48 to maximum Life
++9% to Fire Resistance

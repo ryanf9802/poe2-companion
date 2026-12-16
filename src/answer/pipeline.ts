@@ -1,11 +1,20 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
+import { estimateInResult } from "../engine/trade/service";
+import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
-import { buildMessages, SYSTEM_PROMPT, type PromptInput } from "./prompt";
+import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
-import type { Effort, Provider, StopReason, Usage, WebResult, WebSearchRequest } from "./types";
+import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
+import { nameRefs, type NamedRef } from "./refNames";
+
+/** The source the model names for anything it took from the game data. It has no page to link to: it shows the version. */
+export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$|\(\s*(the )?game ?data\b[^)]*\)\s*$/i;
+/** Wiki tables the game data replaces (decision 0022). */
+const REPLACED_TABLE = /^Data:\s*(areas|skill_gems|ascendancy_classes|augments|skills|keywords|passives|ascendancies|uniques|classes|emotions)$/i;
 
 export interface FinishedAnswer {
   /** The answer without its sources line. */
@@ -22,25 +31,58 @@ export function finishAnswer(
   onDropped?: (marker: string, why: string) => void,
   webResults: readonly WebResult[] = [],
   onSourceDropped?: (title: string) => void,
+  gameDataVersion?: string,
+  marketCards?: ReadonlyMap<string, MarketCardData>,
 ): FinishedAnswer {
   const split = splitSources(raw);
+  // "Data: areas" is how wiki tables are named; a table the game data has replaced can only mean the game data.
+  const fromGameData = (title: string): boolean => GAME_DATA_SOURCE.test(title) || (!!gameDataVersion && REPLACED_TABLE.test(title));
   const text = split.text;
-  // A web page links to the URL of the search result it names, never to anything the model wrote.
-  const sources = linkWebSources(split.sources, webResults, onSourceDropped);
+  // The game data is named as "Game data" and shown with its version, without a link. A web page links to the URL of the search result it names, never to anything the model wrote.
+  const sources = linkWebSources(
+    split.sources.filter((s) => !fromGameData(s.title)),
+    webResults,
+    onSourceDropped,
+  );
+  if (split.sources.some((s) => fromGameData(s.title))) sources.unshift({ title: gameDataVersion ? `Game data ${gameDataVersion}` : "Game data", url: "" });
   const components: Record<string, ComponentData> = {};
-  if (refLookup) {
-    for (const m of findMarkers(text)) {
-      const data = resolveMarker(m.name, m.args, refLookup, (why) => onDropped?.(m.key, why));
-      if (data) components[m.key] = data;
-    }
+  const noRefs: RefLookup = () => undefined;
+  for (const m of findMarkers(text)) {
+    // Item and compare components need refs; a market card needs only the tool's own cards.
+    if (!refLookup && m.name !== "market") continue;
+    const data = resolveMarker(m.name, m.args, refLookup ?? noRefs, (why) => onDropped?.(m.key, why), marketCards);
+    if (data) components[m.key] = data;
   }
+  if (Object.values(components).some((c) => c.type === "market")) return { text: withoutFilterAdvice(text), sources, components };
   return { text, sources, components };
+}
+
+/**
+ * The Market card says when to add a filter and when to loosen one, from the engine. Models often repeat it the wrong way
+ * round ("add cold resistance if the results are too few"), so sentences about the number of results are left to the card.
+ */
+export function withoutFilterAdvice(text: string): string {
+  const about = /\btoo (?:few|many|thin)\b|\b(?:results?|listings?) (?:is|are|look|looks|gets?) (?:too )?(?:few|many|thin|scarce|empty)\b|\bif (?:nothing|no results?|there(?:'s| is| are) (?:nothing|no))\b|\bloosen\b/i;
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s*\[\[/.test(line) || !about.test(line)) {
+      out.push(line);
+      continue;
+    }
+    const [, bullet = "", rest = ""] = /^(\s*(?:[-*]|\d+\.)\s+)?(.*)$/.exec(line) ?? [];
+    // A sentence ends at . ! or ? before a space, or at a semicolon: "Add fire resistance; add cold only if results are thin."
+    const kept = rest.split(/(?<=[.!?]\**)\s+|;\s+/).filter((s) => s && !about.test(s)).join(" ");
+    if (kept) out.push(bullet + kept);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export interface AnswerOptions extends PromptInput {
   provider: Provider;
   run: ToolRunner;
   refLookup?: RefLookup;
+  /** The conversation's items: their refs in the answer's text are replaced by names (the player never sees refs). */
+  refNames?: NamedRef[];
   effort?: Effort;
   /** Offer the provider's web search. Leave out when it is off or the model can't search. */
   webSearch?: WebSearchRequest;
@@ -53,6 +95,12 @@ export interface AnswerOptions extends PromptInput {
   onLookup?: (label: string) => void;
   onTool?: (info: { name: string; input: unknown; ms: number; chars: number; error?: string }) => void;
   onComponentDropped?: (marker: string, why: string) => void;
+  /** The tools to offer. Default: the wiki and the exchange rate. With the game tables, includes query_game_data (and the prompt says to use it first). */
+  tools?: ToolDef[];
+  /** The game version of the game tables, shown on a "Game data" source. */
+  gameDataVersion?: string;
+  /** The cards the market_filters tool made during this answer, by the id its marker names. */
+  marketCards?: ReadonlyMap<string, MarketCardData>;
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -75,12 +123,17 @@ export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "
 /** One question, start to finish: the prompt, the tool loop, the sources and the components. The app and the eval runner both call this. */
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   const started = Date.now();
+  // A screen-location question or a pushback gets a note, and a lookup is required before the answer (decision 0022).
+  const lookup = o.lookup ?? lookupKindOf(o.question, o.history);
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: SYSTEM_PROMPT,
-      messages: buildMessages(o),
-      tools: TOOLS,
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
+      messages: buildMessages({ ...o, lookup }),
+      requireLookup: !!lookup,
+      considerOrdinaryNotables: isInstilRecommendation(o.question),
+      webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
+      tools: o.tools ?? TOOLS,
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,
       effort: o.effort ?? "medium",
@@ -90,7 +143,15 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onLookup: o.onLookup,
       onTool: o.onTool,
     });
-    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped);
+    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, o.marketCards);
+    if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
+    // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
+    const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
+    if (priced.length) {
+      const card = [...(o.marketCards?.values() ?? [])].find((c) => c.name);
+      const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
+      finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
+    }
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);

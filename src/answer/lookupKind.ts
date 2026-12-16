@@ -1,0 +1,111 @@
+import type { Turn } from "./prompt";
+
+// Questions where the model must look something up before it answers (decision 0022, amended for #88). Small models skip the
+// lookup and describe the game from memory; for these two kinds that is how invented screen locations happen, so the app
+// detects them in code, tells the model, and the loop asks again if it answers without having looked anything up.
+
+/** Words that make "where do I find X" a question about the world, not the interface. */
+const WORLD = /\b(waypoints?|boss(?:es)?|vendors?|npcs?|towns?|hideouts?|stash(?:es)?|portals?|quests?|acts?\s*\d|farm(?:ing)?|dropped?|drops?|spawns?|zones?|areas?|maps?|league|atlas|shops?|merchants?|trade|price|currency|craft(?:ing)?|unique|rune|essence|ritual|breach|abyss|delirium|expedition)\b/i;
+/** Parts of the interface. */
+const UI_NOUN = /\b(panel|tab|menu|screen|window|button|tooltip|interface|ui|hud|character sheet|stats? (?:page|sheet|panel)|inventory screen|setting|settings|option|options|toggle|hotkey|keybind|icon|bar|overlay)\b/i;
+
+/** "Where do I see my stun threshold", "which tab shows X", "how do I open the X panel": about the interface, not the world. */
+export function isScreenLocationQuestion(question: string): boolean {
+  const q = question.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!q) return false;
+  if (/\bwhich (?:button|tab|menu|screen|panel|window|key|hotkey|setting|option|icon|section)\b/.test(q)) return true;
+  if (/\bhow (?:do|can|would|should) i (?:open|bring up|pull up|access|toggle|turn on|turn off|enable|disable)\b.*\b(?:panel|tab|menu|screen|window|sheet|page|setting|settings|option|interface|ui)\b/.test(q)) return true;
+  const where = /\bwhere\b(?:'s| is| are| do| can| would| should| could| to| does| did|\s+(?:i|you|we|it|my|the|a))/.test(q);
+  if (!where) return false;
+  // "where do I see/check/view ...": looking at a number or a state on screen.
+  if (/\bwhere (?:do|can|would|should|could|to|does|did)?\s*(?:i|you|we)?\s*(?:go to |have to |need to |)(?:see|view|check|read|look at|look up|tell|find out|monitor|track)\b/.test(q) && !WORLD.test(q)) return true;
+  if (/\bwhere (?:is|are|does|do|can|would|will|should)\b.*\b(?:shown|displayed|listed|visible|show up|appear)\b/.test(q) && !WORLD.test(q)) return true;
+  // An interface noun with "where", or "where do I find my ...".
+  if (UI_NOUN.test(q) && /\bwhere\b/.test(q) && !/\b(?:waypoint|boss|vendor)\b/.test(q)) return true;
+  if (/\bwhere (?:do|can|would|should) (?:i|you) (?:find|get|locate) (?:my|the) /.test(q) && !WORLD.test(q)) return /\bmy (?:current |total |actual )?(?:stats?|attributes?|resistances?|stun|threshold|spirit|life|mana|energy shield|armou?r|evasion|block|dps|damage|crit|level|exp|experience|gems?|skills?|passives?|points)\b/.test(q);
+  return false;
+}
+
+const PUSHBACK: RegExp[] = [
+  /\bi (?:do not|don't|dont|can't|cant|cannot|can not|couldn't|could not|still can't|still don't) (?:see|find|get|have) (?:it|that|this|them|one|any|the|a|an|such|anything)\b/,
+  /\b(?:it|that|this|they)(?:'s| is| isn't| is not|'re| are| aren't| are not) not (?:there|here|showing|shown|visible|in the game|a thing|right|correct|true|how it works)\b/,
+  /\b(?:it|that|this|there)(?: isn't| is not| doesn't| does not| doesn't exist| is no)(?: there| here| exist| show| appear| work)\b/,
+  /\b(?:that'?s|that is|this is|you'?re|you are|thats|youre) (?:wrong|incorrect|not right|not correct|not true|false|mistaken|making (?:it|that|this) up|lying|hallucinating)\b/,
+  /\bare you (?:sure|certain)\b/,
+  /\b(?:is|was) that (?:right|correct|true|accurate|really)\b/,
+  /\b(?:you sure|really\?|no it'?s not|no it isn'?t|nope)\b/,
+  /\bdoesn'?t (?:work|exist|look right|seem right|match)\b/,
+  /\bthere(?:'s| is) no (?:such|button|tab|menu|option|panel|setting)\b/,
+  /\bnot what i (?:see|get|have)\b/,
+  /\bthat'?s not (?:there|what|how|true|right)\b/,
+  /\bno such (?:thing|option|tab|button|menu)\b/,
+];
+
+/** A reply that doubts or denies the last answer ("I don't see it", "that's wrong", "are you sure"). Only with an earlier answer to doubt. */
+export function isPushback(question: string, history: readonly Pick<Turn, "role">[]): boolean {
+  if (!history.some((t) => t.role === "assistant")) return false;
+  const q = question.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!q || q.length > 220) return false;
+  if (/^(?:what|why|how|which|who)(?:'s| is| are| do| does| did| can| should)? (?:is |are )?wrong with\b/.test(q)) return false;
+  return PUSHBACK.some((re) => re.test(q));
+}
+
+/** An answer that says it couldn't find or confirm something. */
+export const COULDNT_CONFIRM = /\b(?:couldn'?t|could not|can'?t|cannot|can not|unable to|not able to|didn'?t|did not|don'?t|do not|no source|no page|nothing)\b[^.\n]{0,80}\b(?:confirm|find|verify|locate|say|know|show|list|state|mention)|\b(?:isn'?t|not|un)\s?(?:confirmed|documented|verified)\b/i;
+
+/** True when an earlier question of the thread asked where something is shown on screen: a pushback is then about that. */
+export function threadIsAboutScreen(history: readonly Pick<Turn, "role" | "content">[]): boolean {
+  return history.some((t) => t.role === "user" && isScreenLocationQuestion(t.content));
+}
+
+const INSTIL_WORD = /\b(?:instil|instill|instilled|instilling|instils|instills|anoint\w*)\b/i;
+const RECOMMEND = /\b(?:best|better|good|great|recommend\w*|should i|which|what (?:notable|passive)s?|suggest\w*|worth|pick|choose|right for|ideal|optimal|top)\b/i;
+const INFORMATION = /\b(?:how many|how does|how do (?:i|you|they)? ?\w* ?work|what is|what are|what does|how much)\b/i;
+
+/** "Which notable should I instil", "best notable to anoint for my build": a recommendation, not a count or "how does it work". */
+export function isInstilRecommendation(question: string): boolean {
+  const q = question.toLowerCase();
+  if (!INSTIL_WORD.test(q) || !RECOMMEND.test(q)) return false;
+  return !INFORMATION.test(q) || /\b(?:best|recommend\w*|should i|suggest\w*)\b/.test(q);
+}
+
+/**
+ * True when the passives queries made so far looked only at the notables that exist nowhere but through instilling (`access` equal
+ * to "off the tree"): ordinary tree notables can be instilled too, so a recommendation has to consider them as well. False when
+ * there were no passives queries or any of them wasn't limited to those.
+ */
+export function onlyOffTreeLooked(lookups: ReadonlyArray<{ name: string; input: Record<string, unknown> }>): boolean {
+  const passives = lookups.filter((l) => l.name === "query_game_data" && String(l.input.table ?? "").toLowerCase() === "passives" && !(typeof l.input.name === "string" && l.input.name.trim()));
+  if (!passives.length) return false;
+  return passives.every((l) => {
+    const where = Array.isArray(l.input.where) ? l.input.where : l.input.where && typeof l.input.where === "object" ? [l.input.where] : [];
+    return (where as Array<Record<string, unknown>>).some((c) => String(c.field ?? "").toLowerCase() === "access" && /^off[ -]?(the )?tree$/i.test(String(c.value ?? "").trim()));
+  });
+}
+
+/** Asked once, when a recommendation about instilling was made from the 17 instil-exclusive notables alone. */
+export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer.";
+
+export type LookupKind = "screen" | "pushback";
+
+export function lookupKindOf(question: string, history: readonly Pick<Turn, "role">[]): LookupKind | undefined {
+  // A pushback about a screen location is both; the note for it covers screens too.
+  if (isPushback(question, history)) return "pushback";
+  if (isScreenLocationQuestion(question)) return "screen";
+  return undefined;
+}
+
+const SCREEN_NOTE = `This question asks where something is shown on the game's screen. Search before you answer: the wiki (search_wiki, read_wiki_page) and, if you have it, the web. State a screen location (a panel, tab, menu or button) only if a source you read says so, and name it the way that source does. If no source you read says where it is shown, begin the answer by saying that you couldn't confirm where the game shows it, then give what you do know (what it is, how it is worked out). Never describe steps through the interface from memory.`;
+
+const PUSHBACK_NOTE = `The player is doubting or disputing your last answer. Don't defend it or take it back from memory: look it up again first (the wiki, the game data and, if you have it, the web), then say what the sources show. If they back the player, say so plainly. If you can't find a source for what you said earlier, say that you can't confirm it and that you shouldn't have stated it as fact. Don't swap in a new unsourced claim, and never describe screen locations or menu steps you haven't read in a source.`;
+
+/** The block put in front of the question (decision 0022). */
+export function lookupNote(kind: LookupKind): string {
+  return `<lookup_required>\n${kind === "screen" ? SCREEN_NOTE : PUSHBACK_NOTE}\n</lookup_required>`;
+}
+
+/** Asked once, when a screen-location answer says it couldn't confirm and the web search that was offered wasn't used. */
+export const WEB_NUDGE = "You haven't searched the web yet, and the web search is available. Search it now for where the game shows this. Then answer from what you read: state a screen location only if a source says so, and a forum or guide post about an older version of the game must be marked with its date or version in your answer. If nothing confirms it, keep saying that you couldn't confirm it, and give no steps through the interface.";
+
+/** Asked once more when the model answered without looking anything up, for the kinds above. */
+export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note. Do not repeat the earlier answer.";

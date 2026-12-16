@@ -55,6 +55,10 @@ export interface WikiHit {
   /** Short excerpt around the best-matching sentences. */
   snippet: string;
   score: number;
+  /** The share of the query's weight (idf times term weight) found in this section or its page title: 1 when every term is there. */
+  coverage: number;
+  /** The page's title is mostly (60% of its weight) made of words of the query. */
+  titled: boolean;
   revisionTimestamp: string;
   license: string;
   attribution: string;
@@ -250,10 +254,42 @@ export class WikiSearch {
     return hits.sort((a, b) => b.score - a.score);
   }
 
+  /**
+   * Titles of pages the text names outright (as search() guarantees a place to), most distinctive first. Used to tell a question that
+   * names its own subject from one that leans on the conversation.
+   */
+  named(text: string): string[] {
+    const matched = new Map<number, number>();
+    for (const term of new Set(tokenize(text))) {
+      for (const p of this.titlePostings.get(term) ?? []) matched.set(p, (matched.get(p) ?? 0) + this.idf(term));
+    }
+    const out: Array<{ title: string; total: number }> = [];
+    for (const [p, m] of matched) {
+      const total = this.titleTerms[p]!.reduce((sum, t) => sum + this.idf(t), 0);
+      if (m / total > 0.99 && total >= NAMED_MIN_FRACTION * Math.log(this.chunks.length + 1)) out.push({ title: this.data.pages[p]!.title, total });
+    }
+    return out.sort((a, b) => b.total - a.total).map((o) => o.title);
+  }
+
   private toHit(ci: number, score: number, weights: Map<string, number>): WikiHit {
     const c = this.chunks[ci]!;
     const page = this.data.pages[c.page]!;
     const section = page.sections[c.section]!;
+    let found = 0;
+    let all = 0;
+    let titleFound = 0;
+    let titleAll = 0;
+    const queryTitleTerms = this.titleTerms[c.page]!;
+    for (const t of queryTitleTerms) {
+      const w = this.idf(t);
+      titleAll += w;
+      if (weights.has(t)) titleFound += w;
+    }
+    for (const [term, weight] of weights) {
+      const w = weight * this.idf(term);
+      all += w;
+      if (c.terms.has(term)) found += w;
+    }
     return {
       title: page.title,
       url: page.url,
@@ -261,6 +297,8 @@ export class WikiSearch {
       text: section.text,
       snippet: makeSnippet(section.text, new Set(weights.keys())),
       score: Math.round(score * 100) / 100,
+      titled: titleAll > 0 && titleFound / titleAll >= 0.6,
+      coverage: all ? Math.round((found / all) * 100) / 100 : 0,
       revisionTimestamp: page.revisionTimestamp,
       license: page.license,
       attribution: page.attribution,

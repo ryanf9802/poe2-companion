@@ -1,4 +1,4 @@
-import type { SlotId } from "../engine/profile";
+import type { RecordedTrade } from "../engine/trade/recorded";
 
 export const CATEGORIES = ["item", "mechanics", "build", "currency", "data", "meta"] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -14,7 +14,8 @@ export type CheckSpec = Base &
   (
     | { type: "contains"; text?: string; any?: string[]; all?: string[] }
     | { type: "notContains"; any: string[] }
-    | { type: "matches"; pattern: string; flags?: string }
+    /** `orComponent`: a component of that name in the answer counts too (it shows the numbers the pattern looks for). */
+    | { type: "matches"; pattern: string; flags?: string; orComponent?: "item" | "compare" }
     | { type: "notMatches"; pattern: string; flags?: string }
     /** The first line (the verdict) starts with one of these words, ignoring bold and punctuation. */
     | { type: "verdict"; startsWith: string[] }
@@ -23,7 +24,9 @@ export type CheckSpec = Base &
     | { type: "numberInRange"; min: number; max: number }
     /**
      * A number matching a value the engine computes at run time ("dps", "bestUpgrade", "compare:DPS:pct", "tier:Physical",
-     * "rate:Divine Orb:Exalted Orb:3"). A value may end in "+N" to add N ("rate:Divine Orb:Exalted Orb:3+200").
+     * "rate:Divine Orb:Exalted Orb:3", "gamedata:count:areas:waypoint=true,act<=6", "gamedata:field:skills:Spark:manaCost20").
+     * A value may end in "+N" to add N ("rate:Divine Orb:Exalted Orb:3+200"), and several values separated by "|" are alternatives:
+     * the answer matches if any of them does (a count that is fairly 96 or 101, depending on whether side areas are counted).
      * `tolerance` is in the value's own units, `tolerancePct` a share of it (for live rates that differ slightly by path).
      */
     | { type: "engineValue"; value: string; tolerance?: number; tolerancePct?: number; abs?: boolean; pattern?: string }
@@ -34,6 +37,8 @@ export type CheckSpec = Base &
     | { type: "toolUsed"; any: string[] }
     | { type: "toolNotUsed"; any: string[] }
     | { type: "maxLookups"; n: number }
+    /** The answer names at least one notable passive whose `access` isn't this (so an answer that names only the passives of one access fails). */
+    | { type: "notablesBeyond"; access: string }
     /** The model's own web search ran at least `min` times (default 1). Only meaningful in cases that offer it. */
     | { type: "webSearchUsed"; min?: number }
     | { type: "webSearchNotUsed" }
@@ -42,7 +47,12 @@ export type CheckSpec = Base &
     | { type: "minWebSources"; n: number }
     /** No cited web page is older than the current major patch (by the age the search reports). Pages with no age pass, and are noted. */
     | { type: "noStaleSources" }
-    | { type: "component"; name: "item" | "compare" }
+    | { type: "component"; name: "item" | "compare" | "market" }
+    /**
+     * The Market card the answer placed (decision 0025): for this slot, with a row matching each pattern in `stats`
+     * (case-insensitive, against the row's text), none matching `notStats`, and the max price the player gave.
+     */
+    | { type: "marketCard"; slot?: string; stats?: string[]; notStats?: string[]; maxPrice?: string; noMaxPrice?: boolean; minRows?: number; searchName?: string }
     | { type: "noComponent" }
     | { type: "maxWords"; n: number }
     /** The sources line names at least one of these pages (or tables, "Data: areas"). */
@@ -63,18 +73,31 @@ export interface EvalCase {
   source: string;
   /** Item text in the game's copy format, or "fixture:NAME" for a sample from src/engine/item/fixtures.ts. */
   item?: string;
-  /** Saved gear by slot, same formats. */
-  gear?: Partial<Record<SlotId, string>>;
+  /**
+   * Several items in one question, in the same formats as "item". The question writes them as {1}, {2}... (their position here), which the runner
+   * turns into [item1: Name] as the app would send them; a question with no {n} is about the latest items. Takes the place of "item".
+   */
+  items?: string[];
   /** The player's one-line build. */
   build?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
-  /** Earlier turns of the conversation, oldest first. The question is a follow-up to them. */
-  history?: { q: string; a: string }[];
+  /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */
+  area?: { id: string; level: number; name?: string; minutesAgo?: number; before?: { id: string; name?: string }[]; deaths?: number };
+  /**
+   * Earlier turns of the conversation, oldest first. The question is a follow-up to them. A turn's "item" (same formats as "item") is the item
+   * it was about when that isn't the case's own item: the player hovered another one mid-conversation. Without one, a turn is about the item
+   * of the turn before it, the first about the case's item.
+   */
+  history?: { q: string; a: string; item?: string; items?: string[] }[];
   /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */
   web?: boolean;
   /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */
   examples?: { correct: string; wrong: string };
+  /** Listings recorded earlier (decision 0027): the price check then has a trade estimate, with no request to the trade site. */
+  trade?: RecordedTrade;
+  /** The game version the player runs, when it isn't the data's: "1.0.0b", a hotfix the patch notes don't cover yet. */
+  playerVersion?: string;
   /** The game data version the case was written for (a prefix, like "1.0"). Cases for another version are skipped. */
   gameVersion: string;
   checks: CheckSpec[];

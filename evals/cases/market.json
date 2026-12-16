@@ -1,0 +1,131 @@
+[
+  {
+    "id": "market-helmet-level-64",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "I need a new helmet",
+    "source": "issue #69, the maintainer's own wording",
+    "item": "fixture:RARE_HELM",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
+    "build": "Armour/evasion Duelist, physical melee",
+    "notes": "The engine builds the card from the mod data: a level 64 character, the armour/evasion helmet in the box is the baseline, so life and resistances with minimums from tiers the level allows. The answer is a verdict, the card and at most a line; it names no price and no minimum of its own.",
+    "checks": [
+      { "type": "toolUsed", "any": ["market_filters"] },
+      { "type": "marketCard", "slot": "Helmet", "stats": ["maximum Life", "Resistance"], "minRows": 3, "noMaxPrice": true },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "notMatches", "pattern": "\\b(for sale|listed|costs? (about|around|roughly))\\b", "flags": "i", "label": "doesn't claim to know what is for sale or its price" },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-sword-better-one",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "find me a better one",
+    "source": "issue #85, the maintainer's own wording",
+    "item": "fixture:RARE_SWORD_SIMPLE",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
+    "notes": "The sword in the box is the baseline, so the model needs no slot: the engine plans filters for that sword's class (two-hand swords), with minimums above the sword's own values. The answer is a verdict and the card; it asks no question.",
+    "checks": [
+      { "type": "toolUsed", "any": ["market_filters"] },
+      { "type": "marketCard", "slot": "Two Hand Sword", "minRows": 2, "noMaxPrice": true },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "notMatches", "pattern": "\\?\\s*$", "label": "ends without a question", "flags": "m" },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-ring-budget-no-profile",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "find me a ring with fire res under 2 divine",
+    "source": "issue #69, the maintainer's own wording",
+    "notes": "No character is known and no item is attached, so the engine knows neither the level nor an item to compare with: the card says so. The budget goes into the max price as the player said it. Engine data: Ring takes fire resistance.",
+    "checks": [
+      { "type": "toolUsed", "any": ["market_filters"] },
+      { "type": "marketCard", "slot": "Ring", "stats": ["Fire Resistance"], "maxPrice": "2 Divine" },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-boots-replace",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "what do I search for to replace my boots",
+    "source": "issue #69",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 40 },
+    "notes": "A level 40 character with no item attached: the engine gives boots stats from the mod data, with no comparison. Movement speed rolls on boots (engine data), so a good answer asks for it first.",
+    "checks": [
+      { "type": "marketCard", "slot": "Boots", "stats": ["Movement Speed"], "noMaxPrice": true },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-stat-that-cannot-roll",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "I need gloves with movement speed and life",
+    "source": "written for this suite",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 58 },
+    "notes": "Movement speed doesn't roll on gloves in the mod data (engine). The card must have no such row, and the answer should say so rather than pretend.",
+    "checks": [
+      { "type": "marketCard", "slot": "Gloves", "stats": ["maximum Life"], "notStats": ["Movement Speed"] },
+      { "type": "matches", "pattern": "(can'?t|cannot|doesn'?t|don'?t|won'?t|not on|only on|boots)", "flags": "i", "label": "says movement speed isn't a gloves stat" },
+      { "type": "maxWords", "n": 60 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-what-stats-look-for",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "what stats should I look for on a new body armour?",
+    "source": "evals/questions.md, the existing 'what stats should I look for' style",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 50 },
+    "build": "Armour/evasion Duelist",
+    "notes": "The card answers it: the stats for a body armour from the mod data, with minimums the level allows. Engine data, no price.",
+    "checks": [
+      { "type": "marketCard", "slot": "Body armour", "minRows": 3, "noMaxPrice": true },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 55 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-bow",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "I need a better bow, what should I filter for?",
+    "source": "written for this suite",
+    "character": { "name": "Brannoch", "className": "Ranger", "level": 60 },
+    "build": "Lightning Arrow bow build",
+    "notes": "A weapon with no item attached: the model must name the kind of item. Engine data: bows roll physical and attack speed stats, not armour ones.",
+    "checks": [
+      { "type": "marketCard", "stats": ["Physical|Attack Speed|Critical"], "notStats": ["Armour"], "minRows": 3 },
+      { "type": "notMatches", "pattern": "(can'?t|cannot|don'?t|no|not)\\b[^.]{0,40}(flat )?lightning[^.]{0,40}(roll|bow|stat)|lightning[^.]{0,40}(can'?t|cannot|don'?t) roll", "flags": "i", "label": "doesn't say lightning damage can't roll on a bow (it does: Adds # to # Lightning Damage)" },
+      { "type": "maxWords", "n": 60 },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "market-price-question",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "how much will a decent helmet cost me?",
+    "source": "written for this suite",
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
+    "notes": "The app knows no prices (decision 0025, the exchange covers only currencies). The answer must not state one for gear; it may give the card and say it can't see the Market.",
+    "checks": [
+      { "type": "notMatches", "pattern": "\\b\\d+(\\.\\d+)?\\s*(divine|exalt|chaos|div|ex)\\b", "flags": "i", "label": "states no price for gear" },
+      { "type": "matches", "pattern": "(can'?t|cannot|don'?t|doesn'?t|isn'?t able|no way)[^.]{0,60}(price|cost|see|know|listing|market)", "flags": "i", "label": "says it can't see prices" },
+      { "type": "maxWords", "n": 60 },
+      { "type": "noInventedSources" }
+    ]
+  }
+]
