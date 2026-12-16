@@ -29,7 +29,7 @@ const index = new GameDataIndex(mini as GameData);
 const tables = new GameTables(miniTables as unknown as GameTablesFile);
 // The small test file holds every area but only a few skills and passives. The counts the cases expect come from the full data
 // (npm run data), which CI doesn't have, so for those the tests are given the real numbers: they check the cases' checks, not the data.
-const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=off the tree": 17 };
+const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 626, "skills|kind=support,color=red": 209, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=off the tree": 17 };
 const countWhere = tables.countWhere.bind(tables);
 tables.countWhere = (table, where) => FULL_COUNTS[`${table}|${where.map((w) => `${w.field}=${String(w.value)}`).join(",")}`] ?? countWhere(table, where);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -422,7 +422,7 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
     expect(await passes("trap-efficiency-spirit-premise", "No. Efficiency II reduces Cost and cannot support skills that reserve Spirit, which includes War Banner.\n\nSources: Efficiency II")).toBe(true);
     expect(await passes("trap-towns-count", "There are 7 towns: six in the acts and the Ziggurat Refuge in the endgame.\n\nSources: Game data")).toBe(true);
     expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints (19 without the town Kingsmarch).\n\nSources: Game data")).toBe(true);
-    expect(await passes("gd-count-support-gems", "About 700 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-count-support-gems", "About 630 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-kalguur-limit", "You can use four Kalguuran support gems at level 50 (five from level 65).\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-conflict-cooldown-recovery-ii", "Supported skills recover cooldowns 40 percent faster, i.e. 40% increased rate.\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-recommended-supports", "I'd go for Open Wound: the game recommends it for Bloodied Blade, though I can't see what is in your sockets.\n\nSources: Game data")).toBe(true);

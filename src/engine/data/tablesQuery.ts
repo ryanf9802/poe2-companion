@@ -306,7 +306,8 @@ export class GameTables {
   /** How many rows match. For the evals, which compute their expected numbers from the data instead of writing them down. */
   countWhere(table: TableName, where: Condition[]): number {
     const conditions = where.map((c) => this.checkCondition(table, c));
-    return this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))).length;
+    // Rows the game can't give any more aren't counted (the same as in a query), unless the condition asks for them.
+    return this.removedScope(this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))), conditions).rows.length;
   }
 
   /** One field of the entry with this name. */
@@ -525,7 +526,7 @@ export class GameTables {
   private sourcesBlock(row: Row, compact = false): string {
     if (row.removed || nameKey(String(row.name)) !== "bleeding") return "";
     const segments = (r: Row): string[] => String(r.stats ?? r.text ?? "").split(/;|\||\n/);
-    const gives = (r: Row): boolean => segments(r).some((s) => /\b(inflicts? Bleeding|Aggravate Bleeding on Hit\b|chance to (inflict )?Bleed)/i.test(s) && !/cannot|increased chance|more chance|calculated/i.test(s) && (r.kind !== "support" || !/\bwhen\b|\bif\b/i.test(s)));
+    const gives = (r: Row): boolean => !/cannot inflict Bleeding/i.test(String(r.stats ?? "")) && segments(r).some((s) => /\b(inflicts? Bleeding|Aggravate Bleeding on Hit\b|chance to (inflict )?Bleed)/i.test(s) && !/cannot|increased chance|more chance|calculated/i.test(s) && (r.kind !== "support" || !/\bwhen\b|\bif\b/i.test(s)));
     const scales = (r: Row): boolean => !gives(r) && segments(r).some((s) => /bleed/i.test(s) && !/immune|cannot inflict/i.test(s));
     const live = (t: TableName): Row[] => this.tables[t].filter((r) => !r.removed);
     const list = (names: string[], n: number): string => `${names.slice(0, n).join(", ")}${names.length > n ? ` and ${names.length - n} more` : ""}`;

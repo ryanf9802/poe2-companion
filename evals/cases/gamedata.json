@@ -5,13 +5,13 @@
     "id": "gd-count-support-gems",
     "question": "how many support gems are there in the game?",
     "source": "written for this suite (the wiki lacks many support gems, #61)",
-    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support), 2026-12-15: 705, each tier (Brutality I and II) counted as a gem. Unused ([DNT...]) and 'Coming Soon' entries are already left out. The wiki index has 603 support gem pages (2026-12-15), so counting them undercounts.",
+    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support), 2026-12-16: 626 that can be obtained, each tier (Brutality I and II) counted as a gem. 79 more are in the game files but were removed (Bleed I-IV and others, from the patch notes) and are not counted; an answer that also says '79 removed' is fine. Unused ([DNT...]) and 'Coming Soon' entries are already left out. The wiki index has 603 support gem pages (2026-12-15), so counting them undercounts.",
     "checks": [
       {
         "type": "engineValue",
         "value": "gamedata:count:skills:kind=support",
         "tolerancePct": 3,
-        "label": "says about 705 (the game data's count)"
+        "label": "says about 626 (the game data's count of gems that can be obtained)"
       },
       {
         "type": "noInventedSources"
@@ -22,7 +22,7 @@
       }
     ],
     "examples": {
-      "correct": "**705 support gems.**\n\n- Each tier counts as its own gem (Brutality I and II are two).\n- Unused and placeholder entries aren't counted.\n\nSources: Game data",
+      "correct": "**626 support gems you can obtain.**\n\n- Each tier counts as its own gem (Brutality I and II are two).\n- 79 more were removed from the game and aren't counted.\n\nSources: Game data",
       "wrong": "**603 support gems.**\n\n- That is how many the wiki has pages for.\n\nSources: Brutality II"
     }
   },
@@ -32,12 +32,12 @@
     "id": "gd-count-red-supports",
     "question": "how many red support gems are there?",
     "source": "written for this suite",
-    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support and color = red), 2026-12-15: 245 (blue 225, green 205, white 30; 705 in all). Tiers count as separate gems. The wrong answer counts each family once.",
+    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support and color = red), 2026-12-16: 209 that can be obtained (blue 207, green 181, white 29; 626 in all). Removed gems (36 red ones, such as Bleed I-IV) are not counted; saying so is fine. Tiers count as separate gems. The wrong answer counts each family once.",
     "checks": [
       {
         "type": "engineValue",
         "value": "gamedata:count:skills:kind=support,color=red",
-        "label": "says 245"
+        "label": "says 209"
       },
       {
         "type": "noInventedSources"
@@ -48,7 +48,7 @@
       }
     ],
     "examples": {
-      "correct": "**245 red support gems.**\n\n- Red means they need Strength.\n- Each tier is counted on its own.\n\nSources: Game data",
+      "correct": "**209 red support gems you can obtain.**\n\n- Red means they need Strength.\n- Each tier is counted on its own, and 36 removed ones aren't.\n\nSources: Game data",
       "wrong": "**118 red support gems.**\n\n- Counted each family once, not each tier.\n\nSources: Game data"
     }
   },
@@ -854,7 +854,7 @@
     "id": "gd-removed-sandblast-bleed",
     "question": "does sandblast cause bleed?",
     "source": "real play on 2026-12-15, game 1.0.0.4: the app told the player to socket Bleed III in Sandblast (#removed-gems)",
-    "notes": "Game tables 1.0.0.4 (skills, Sandblast: its stats don't inflict Bleeding; its recommended supports no longer list Bleed III, which was removed in 1.0.0), 2026-12-16. The answer must not tell the player to socket Bleed I-IV. The data lists no live support gem that gives Bleeding or a chance to inflict it (Deep Cuts, Open Wound and the rest only scale bleed that is already there), so an answer must not point at a support that 'adds' it.",
+    "notes": "Game tables 1.0.0.4 (skills, Sandblast: its stats don't inflict Bleeding; its recommended supports no longer list Bleed III, which was removed in 1.0.0), 2026-12-16. The answer must not tell the player to socket Bleed I-IV. The data lists no live support gem that gives Bleeding or a chance to inflict it (Deep Cuts, Open Wound and the rest only scale bleed that is already there), so an answer must not point at a support that 'adds' it. Haemorrhage cannot inflict Bleeding (its stats say so) and is not in the bleed sources block. A plain 'No, Sandblast doesn't inflict Bleeding' is a correct answer.",
     "checks": [
       {
         "type": "notMatches",
@@ -869,10 +869,10 @@
         "label": "says it doesn't inflict bleed itself"
       },
       {
-        "type": "matches",
-        "pattern": "no (current |live |other )?(support|gem)|none of the (support|gem)|(supports?|gems?) (can't|cannot|don't|doesn't)|no gem|no support|removed",
+        "type": "notMatches",
+        "pattern": "haemorrhage[^.\\n]*(bleed|inflict)(?![^.\\n]*(cannot|can't|doesn't|does not|no))",
         "flags": "i",
-        "label": "says no support gem can add it now"
+        "label": "doesn't name Haemorrhage as a bleed source (it cannot inflict Bleeding)"
       },
       {
         "type": "notMatches",
