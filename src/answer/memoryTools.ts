@@ -188,15 +188,42 @@ function context(b: MemoryBackend, attached: Array<{ text: string }>): RememberC
   return { now: b.now(), ...(character ? { character } : {}), playerMessages: b.playerMessages.map(normalizeTokens), attached: attached.map((a) => a.text) };
 }
 
+type Raw = Record<string, unknown>;
+
+/**
+ * What a remember call proposes, read generously: a list may arrive as an array, as one object or as JSON text; a skill or an equipment slot may stand
+ * in the facts list (place "skill", "equipment.helmet"); the older shape (entries with a section and a key) is read too.
+ */
+export function readLists(input: Record<string, unknown>): { facts: Raw[]; skills: Raw[]; equipment: Raw[] } {
+  const arr = (v: unknown): Raw[] => {
+    let x = v;
+    if (typeof x === "string") {
+      try {
+        x = JSON.parse(x) as unknown;
+      } catch {
+        return [];
+      }
+    }
+    if (Array.isArray(x)) return x.filter((e): e is Raw => !!e && typeof e === "object" && !Array.isArray(e));
+    return x && typeof x === "object" ? [x as Raw] : [];
+  };
+  const legacy = arr(input.entries);
+  const kindOf = (e: Raw): string => text(e.section);
+  const loose = arr(input.facts);
+  // A call with one fact written straight into the input is a fact.
+  if (!loose.length && (input.place !== undefined || input.quote !== undefined) && !input.skills && !input.equipment) loose.push(input);
+  const isSkill = (e: Raw): boolean => text(e.place) === "skill" || text(e.place) === "skills";
+  const isEquipment = (e: Raw): boolean => text(e.place).startsWith("equipment");
+  return {
+    facts: [...loose.filter((e) => !isSkill(e) && !isEquipment(e)), ...legacy.filter((e) => kindOf(e) !== "equipment" && kindOf(e) !== "skills")],
+    skills: [...arr(input.skills), ...loose.filter(isSkill).map((e) => ({ ...e, name: text(e.name) || text(e.value) })), ...legacy.filter((e) => kindOf(e) === "skills")],
+    equipment: [...arr(input.equipment), ...loose.filter(isEquipment), ...legacy.filter((e) => kindOf(e) === "equipment")],
+  };
+}
+
 /** One remember call. The result is what the model reads, so it says what happened and nothing else. */
 export function runRemember(input: Record<string, unknown>, b: MemoryBackend): string {
-  const arr = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
-  // The older shape (a list of entries with a section and a key) is still read: the app test and old callers use it.
-  const legacy = arr(input.entries);
-  const kindOf = (e: Record<string, unknown>): string => text(e.section);
-  const facts = [...arr(input.facts), ...legacy.filter((e) => kindOf(e) !== "equipment" && kindOf(e) !== "skills")];
-  const skills = [...arr(input.skills), ...legacy.filter((e) => kindOf(e) === "skills")];
-  const equipment = [...arr(input.equipment), ...legacy.filter((e) => kindOf(e) === "equipment")];
+  const { facts, skills, equipment } = readLists(input);
   if (!facts.length && !skills.length && !equipment.length) throw new Error('"facts", "skills" or "equipment" is required: a list of what to save.');
   if (facts.length + skills.length + equipment.length > 40) throw new Error("Too many entries in one call (at most 40).");
   const attached = b.items();

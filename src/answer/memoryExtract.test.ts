@@ -55,11 +55,11 @@ describe("extractMemory", () => {
     expect(provider.requests[0]).toMatchObject({ allowTools: true });
     expect((req as { forceTool?: string }).forceTool).toBe("remember");
     const sent = (req.messages[0] as { text: string }).text;
-    expect(sent).toContain("Already in memory:\nCharacter: Bob");
-    expect(sent).toContain("Latest message of the player:\nI'm a bleed Duelist, how does it scale?");
+    expect(sent).toContain("<already_in_memory>\nCharacter: Bob\n</already_in_memory>");
+    expect(sent).toContain("<player_message>\nI'm a bleed Duelist, how does it scale?\n</player_message>");
     // At most the previous two messages go along.
     expect(sent).not.toContain("- a\n");
-    expect(sent).toContain("- b\n- I use Sword Slash with Fortify");
+    expect(sent).toContain("- b\n- I use Sword Slash with Fortify\n</earlier_player_messages>");
     expect(Object.keys(entriesOf(file(), { scope: "character", name: "Bob" }))).toEqual(["build:archetype"]);
     expect(describeChanges(b.changes)?.text).toBe("Remembered: 1 build detail");
   });
@@ -118,5 +118,59 @@ describe("what an extraction reports", () => {
     expect(Object.keys(entriesOf(file(), { scope: "character", name: "Bob" }))).toEqual(["build:archetype"]);
     const none = await extractMemory({ provider: new ScriptedProvider([{ text: "Sure" }]), backend: backend(["I play Monk"]).b, question: "I play Monk", previous: [] });
     expect(none.detail).toMatchObject({ called: false, proposals: [] });
+  });
+});
+
+describe("the variants and the probe", () => {
+  const flat = (facts: unknown[]) => [{ toolCalls: [{ name: "remember", input: { facts } }] }];
+  it("offers four variants that share the reader: three lists, all required, a flat list, a flat list with examples", async () => {
+    const { EXTRACT_VARIANTS } = await import("./memoryExtract");
+    expect(Object.keys(EXTRACT_VARIANTS)).toEqual(["a", "b", "c", "d"]);
+    expect(EXTRACT_VARIANTS.a!.tool.parameters.required).toBeUndefined();
+    expect(EXTRACT_VARIANTS.b!.tool.parameters.required).toEqual(["facts", "skills", "equipment"]);
+    expect(EXTRACT_VARIANTS.c!.tool.parameters.required).toEqual(["facts"]);
+    expect(EXTRACT_VARIANTS.d!.system).toContain("Examples:");
+    expect(EXTRACT_VARIANTS.c!.system).not.toContain("Examples:");
+    const place = (EXTRACT_VARIANTS.c!.tool.parameters.properties.facts as { items: { properties: { place: { enum: string[] } }; required: string[] } }).items;
+    expect(place.required).toEqual(["place", "value", "quote"]);
+    expect(place.properties.place.enum).toEqual(expect.arrayContaining(["skill", "equipment.helmet", "build.archetype"]));
+  });
+
+  it("the flat variant's skill and equipment facts, and lists sent as one object or as text, are read", async () => {
+    const m = "on Sandblast I have magnified area 2 and prolonged duration 2";
+    const t = backend([m]);
+    const r = await extractMemory({ variant: "c", provider: new ScriptedProvider(flat([{ place: "skill", value: "Sandblast", supports: ["Magnified Area 2"], quote: m }])), backend: t.b, question: m, previous: [] });
+    expect(r.detail?.saved).toEqual(["Sandblast"]);
+    const one = backend(["I play Monk"]);
+    await extractMemory({ provider: new ScriptedProvider([{ toolCalls: [{ name: "remember", input: { facts: { place: "build.archetype", value: "Monk", quote: "I play Monk" } } }] }]), backend: one.b, question: "I play Monk", previous: [] });
+    expect(Object.keys(entriesOf(one.file(), { scope: "character", name: "Bob" }))).toEqual(["build:archetype"]);
+    const text = backend(["I play Monk"]);
+    await extractMemory({ provider: new ScriptedProvider([{ toolCalls: [{ name: "remember", input: { facts: JSON.stringify([{ place: "build.archetype", value: "Monk", quote: "I play Monk" }]) } }] }]), backend: text.b, question: "I play Monk", previous: [] });
+    expect(Object.keys(entriesOf(text.file(), { scope: "character", name: "Bob" }))).toEqual(["build:archetype"]);
+  });
+
+  it("records the raw tool input exactly as received, also when nothing was proposed", async () => {
+    const empty = await extractMemory({ provider: new ScriptedProvider([{ toolCalls: [{ name: "remember", input: { weird: true } }] }]), backend: backend(["I play Monk"]).b, question: "I play Monk", previous: [] });
+    expect(empty.detail).toMatchObject({ called: true, raw: { weird: true }, proposals: [] });
+  });
+
+  it("the probe prints raw input, proposals, saved and refused for each message, and a score per variant", async () => {
+    const { runExtractProbe, PROBE_CASES } = await import("../evals/extractProbe");
+    const { resolveModel } = await import("./models");
+    const lines: string[] = [];
+    const cases = PROBE_CASES.filter((c) => ["monk", "no-hypothetical", "gear-helmet"].includes(c.id));
+    const provider = new ScriptedProvider((req) => {
+      const text = (req.messages[0] as { text: string }).text;
+      if (text.includes("I play a Monk")) return { toolCalls: [{ name: "remember", input: { facts: [{ place: "build.archetype", value: "Monk", quote: "I play a Monk with a quarterstaff" }] } }], usage: { input: 300, output: 40 } };
+      return { toolCalls: [{ name: "remember", input: {} }], usage: { input: 300, output: 5 } };
+    });
+    const scores = await runExtractProbe({ provider, model: resolveModel("claude-haiku-5-5"), variants: ["a", "c"], runs: 1, cases, print: (l) => lines.push(l) });
+    const out = lines.join("\n");
+    expect(out).toContain("[a] monk: PASS");
+    expect(out).toContain("raw tool input: {\"facts\":[{\"place\":\"build.archetype\"");
+    expect(out).toContain("[a] gear-helmet: FAIL");
+    expect(out).toContain("[c] no-hypothetical: PASS");
+    expect(out).toMatch(/variant a: 2\/3 passed/);
+    expect(scores.map((s) => s.pass)).toEqual([2, 2]);
   });
 });

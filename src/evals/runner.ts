@@ -186,7 +186,8 @@ export function describeExtraction(x: NonNullable<Attempt["extraction"]>): strin
   const d = x.detail;
   if (!d) return `extraction (${x.model}): no call`;
   const proposals = d.proposals.map((p) => JSON.stringify(p)).join("; ") || "none";
-  return `extraction (${x.model}): ${d.called ? `call made, stop ${d.stop ?? "?"}` : "NO remember call in the reply"}; proposals: ${proposals}; saved: ${d.saved.join(", ") || "nothing"}; refused: ${d.refused.map((r) => `${r.label} (${r.reason.slice(0, 90)})`).join("; ") || "nothing"}`;
+  const raw = d.called ? `raw input: ${JSON.stringify(d.raw ?? null).slice(0, 700)}` : `no call, reply text: ${JSON.stringify(d.text ?? "").slice(0, 300)}`;
+  return `extraction (${x.model}): ${d.called ? `call made, stop ${d.stop ?? "?"}` : "NO remember call in the reply"}; ${raw}; proposals read: ${proposals}; saved: ${d.saved.join(", ") || "nothing"}; refused: ${d.refused.map((r) => `${r.label} (${r.reason.slice(0, 90)})`).join("; ") || "nothing"}`;
 }
 
 export async function runEvals(cfg: RunConfig): Promise<EvalRun> {

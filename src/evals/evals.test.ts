@@ -783,7 +783,7 @@ describe("memory cases (decision 0028)", async () => {
     expect(a.extraction!.detail!.proposals).toHaveLength(2);
     expect(a.extraction!.detail!.saved).toEqual(["Archetype"]);
     expect(a.extraction!.detail!.refused[0]).toMatchObject({ label: "Main skill" });
-    expect(describeExtraction(a.extraction!)).toMatch(/proposals: .*saved: Archetype; refused: Main skill \(/);
+    expect(describeExtraction(a.extraction!)).toMatch(/raw input: .*proposals read: .*saved: Archetype; refused: Main skill \(/);
     const failing = await run("memory-told-monk-in-passing", [{ text: "**Cold.**" }], {}, () => {
       throw new Error("400 thinking can't be combined with a forced tool");
     });

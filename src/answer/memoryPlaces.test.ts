@@ -152,8 +152,11 @@ describe("the schema", () => {
   });
 
   it("the extraction prompt names the places it must fill", () => {
-    expect(EXTRACT_SYSTEM).toMatch(/none of the three may be left out/);
+    expect(EXTRACT_SYSTEM).toMatch(/None of the three may be left out/);
     expect(EXTRACT_SYSTEM).toMatch(/two facts/);
+    // It says to save what is said, and what the message to read is: it must not read as "usually save nothing".
+    expect(EXTRACT_SYSTEM).toMatch(/every such statement is saved/);
+    expect(EXTRACT_SYSTEM).toMatch(/<player_message>/);
   });
 });
 
