@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import shapes from "./testdata/fetch-shapes.json";
-import { MAX_LISTINGS, TradeClient, TradeError, tradeUserAgent, type StatsCache } from "./client";
+import { DOWN_WAIT_MS, MAX_LISTINGS, TradeClient, TradeError, tradeUserAgent, type StatsCache } from "./client";
 
 interface Call {
   url: string;
   init: RequestInit;
 }
 
-function harness(replies: Array<{ status?: number; headers?: Record<string, string>; body?: unknown } | Error>, o: { enabled?: () => boolean; store?: { load: () => Promise<StatsCache | undefined>; save: (c: StatsCache) => Promise<void> } } = {}) {
+function harness(replies: Array<{ status?: number; headers?: Record<string, string>; body?: unknown; text?: string } | Error>, o: { enabled?: () => boolean; store?: { load: () => Promise<StatsCache | undefined>; save: (c: StatsCache) => Promise<void> } } = {}) {
   const calls: Call[] = [];
   let t = 0;
   const sleeps: number[] = [];
@@ -21,7 +21,7 @@ function harness(replies: Array<{ status?: number; headers?: Record<string, stri
       calls.push({ url, init });
       const r = replies.shift() ?? { body: {} };
       if (r instanceof Error) throw r;
-      return new Response(JSON.stringify(r.body ?? {}), { status: r.status ?? 200, headers: r.headers });
+      return new Response(r.text ?? JSON.stringify(r.body ?? {}), { status: r.status ?? 200, headers: r.headers });
     }) as typeof fetch,
   });
   return { client, calls, sleeps, advance: (ms: number) => (t += ms) };
@@ -92,6 +92,60 @@ describe("TradeClient", () => {
     expect(h.calls).toHaveLength(2);
   });
 
+  describe("when the trade site isn't answering", () => {
+    const page = { status: 405, headers: { "content-type": "text/html" }, text: "<html><head><title>405 Not Allowed</title></head><body><center><h1>405 Not Allowed</h1></center><hr><center>openresty</center></body></html>" };
+
+    it("calls a 405 with a page, a 5xx and an HTML or non-JSON reply 'down', with no status for the player", async () => {
+      for (const reply of [page, { status: 502, text: "Bad gateway" }, { status: 503, headers: { "content-type": "text/html" }, text: "<!doctype html><p>busy" }, { status: 200, headers: { "content-type": "text/html" }, text: "<html>maintenance</html>" }, { status: 200, text: "not json at all" }]) {
+        const h = harness([reply]);
+        const err = await h.client.begin().search("L", {}).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(TradeError);
+        expect(err).toMatchObject({ kind: "down", message: "the trade site seems to be down right now" });
+        expect((err as Error).message).not.toMatch(/\d{3}|openresty|html/i);
+      }
+    });
+
+    it("reports the status and whether it was HTML to the log, never the body", async () => {
+      const seen: unknown[] = [];
+      const h = harness([page]);
+      const logged = new TradeClient({ userAgent: "x", enabled: () => true, onRequest: (i) => seen.push(i), fetchImpl: (async () => new Response(page.text, { status: 405, headers: page.headers })) as typeof fetch });
+      await logged.begin().search("L", {}).catch(() => undefined);
+      expect(seen).toEqual([expect.objectContaining({ method: "POST", status: 405, html: true })]);
+      expect(JSON.stringify(seen)).not.toContain("openresty");
+      void h;
+    });
+
+    it("leaves that endpoint alone for five minutes, says so, then tries normally; no retry loop", async () => {
+      const h = harness([page, search]);
+      await expect(h.client.begin().search("L", {})).rejects.toMatchObject({ kind: "down" });
+      h.advance(60_000);
+      const again = await h.client.begin().search("L", {}).catch((e: unknown) => e);
+      expect(again).toMatchObject({ kind: "down" });
+      expect((again as Error).message).toMatch(/trying again in about 4 minutes/);
+      expect(h.calls).toHaveLength(1);
+      h.advance(DOWN_WAIT_MS);
+      expect((await h.client.begin().search("L", {})).total).toBe(2);
+      expect(h.calls).toHaveLength(2);
+    });
+
+    it("only the failing endpoint waits, and 429, 403 and offline keep their own handling", async () => {
+      const h = harness([page, { body: { result: [] } }]);
+      await expect(h.client.begin().search("L", {})).rejects.toMatchObject({ kind: "down" });
+      await expect(h.client.begin().fetch("L", "q", ["a"])).resolves.toEqual([]);
+      const limited = harness([{ status: 429, headers: { "retry-after": "30" } }]);
+      await expect(limited.client.begin().search("L", {})).rejects.toMatchObject({ kind: "rate_limited" });
+      const blocked = harness([{ status: 403, text: "<html>forbidden</html>", headers: { "content-type": "text/html" } }]);
+      await expect(blocked.client.begin().search("L", {})).rejects.toMatchObject({ kind: "blocked" });
+      const offline = harness([new Error("fetch failed")]);
+      await expect(offline.client.begin().search("L", {})).rejects.toMatchObject({ kind: "offline" });
+    });
+
+    it("keeps a JSON error as the ordinary failure", async () => {
+      const h = harness([{ status: 400, body: { error: { message: "Invalid query" } } }]);
+      await expect(h.client.begin().search("L", {})).rejects.toMatchObject({ kind: "failed", message: expect.stringContaining("400: Invalid query") });
+    });
+  });
+
   it("stops for good on 403", async () => {
     const h = harness([{ status: 403 }, search]);
     await expect(h.client.begin().search("L", {})).rejects.toMatchObject({ kind: "blocked" });
@@ -101,7 +155,7 @@ describe("TradeClient", () => {
   });
 
   it("does not retry: an error is one request", async () => {
-    const h = harness([{ status: 500 }, new Error("down")]);
+    const h = harness([{ status: 400 }, new Error("down")]);
     await expect(h.client.begin().search("L", {})).rejects.toMatchObject({ kind: "failed" });
     await expect(h.client.begin().search("L", {})).rejects.toMatchObject({ kind: "offline" });
     expect(h.calls).toHaveLength(2);

@@ -520,6 +520,9 @@ async function tradeChecks(): Promise<void> {
   l = await scenario("limited", "price-estimate-limited");
   check("rate limited: it says how long to wait and shows the filters", /No price: .*Try again in 42 seconds/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
 
+  l = await scenario("down", "price-estimate-down");
+  check("the trade site not answering: it says so with no status code, and still shows the filters", /No price: the trade site seems to be down right now/.test(l.text) && !/\b(405|5\d\d)\b/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
+
   // The question and the model's tool give the same estimate.
   // A magic flask: with lookups on it is priced from its base type and modifiers (matched on the site's own stat list).
   await send("tradeScenario", { arg: "normal" });

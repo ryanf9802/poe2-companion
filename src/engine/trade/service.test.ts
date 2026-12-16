@@ -99,6 +99,19 @@ describe("PriceService", () => {
     expect(priceText(o)).toMatch(/Try again in 42 seconds/);
   });
 
+  it("says the trade site seems to be down, with no status code, and never keeps that as a price", async () => {
+    const api = new FakeApi([], [], new TradeError("down", "the trade site seems to be down right now"));
+    let begun = 0;
+    const begin = api.begin.bind(api);
+    api.begin = () => (begun++, begin());
+    const s = service(api);
+    const o = await s.check(card);
+    expect(o).toMatchObject({ kind: "none", reason: "the trade site seems to be down right now" });
+    expect(priceText(o)).toBe("**No price: the trade site seems to be down right now.** The filters to search by hand are below.");
+    await s.check(card);
+    expect(begun).toBe(2);
+  });
+
   it("keeps the same item's result for 10 minutes and only that", async () => {
     let t = 0;
     const api = new FakeApi([9, 9], ex([2, 2, 3, 3, 4, 5, 6, 6, 8]));
