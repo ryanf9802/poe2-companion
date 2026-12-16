@@ -1,0 +1,29 @@
+# 0028: Memory: what the player says about themselves, in fixed places
+
+- **Status:** accepted
+- **Date:** 2026-12-15
+- **Issue:** #87
+- **Supersedes:** [0009](0009-character-profile.md) where they differ: the one-line build and its input are gone; what the player says about themselves is memory.
+
+## Context
+
+With the gear screen gone ([0009](0009-character-profile.md), #85) the companion knew only a one-line build. Players do say things that matter ("this is my gear", "I'm a bleed Duelist", "I play solo self-found"), and a question about an item should be answered with them in mind. The danger is the opposite one: a fact that is no longer true (a helmet swapped yesterday) or never was (an item only hovered) treated as current. Free notes would drift. So memory is structured, only the player's own words can fill it, and old values are withheld.
+
+## Decision
+
+- **Structure.** Every entry has a fixed place; saving to a place replaces it; what fits nowhere isn't saved. Companion (all characters): Preferences (league, trade or solo, hardcore, budget, answer style). Character: Build (archetype, ascendancy, main skill, defences, playstyle), Equipment (17 slots, two weapon sets), Skills (a skill plus its weapon set, with supports), Passive tree (keystones, notables, goals), Goals (budget, content, an upgrade wanted per slot). An entry has its value (for items and gems the copied text), when it was learned, the character's level then, and whether it was shown or told. The engine is `src/engine/memory/`; the file is `memory.json` in the app's data folder, replaced atomically with the previous one kept as `memory.json.bak`.
+- **Only the player's words save.** The model has two tools, `remember` and `forget`, which take structured entries (sections and keys are enums). The app checks in code that each entry quotes the player's own messages of the thread (items written as `[item1]`, never the model's text, an item's text or anything it read), that for equipment and skills the quote reads as a claim about their own setup ("this is my current helmet"; a question, a negation or a request doesn't), and takes the item text from the attached item by ref, never from the model. Hovering or asking about an item is never a save. `forget` works on an entry or a section of the current character or the companion, again on the player's quoted words; wiping a whole character or all memory is possible only in the Memory screen.
+- **A save the model might skip is made in code.** When the message plainly says the items are the player's ("this is my gear", "I swapped to this", "remember these") and holds no question about them, the app saves them itself before the model answers, with the same checks, and tells the model what it saved. This was chosen over a one-time nudge: it is certain with any model, costs no extra call, and every other kind of save (build facts told in passing) still goes through the model's `remember`. Items in a sentence that asks something, two gems of one name, and support gems are left to the model.
+- **Ages.** Equipment and skills (and a skill's supports, which carry their own date) are *recent* for 24 hours and 2 levels, *aging* up to 7 days and 5 levels, then *old*. Recent values go to the model with their date; aging ones as "last seen", to be named with their age and checked; old ones are withheld (the model learns only that something old is on file and may ask the player to hover it again, when it matters). The app never compares with an old one. Build, passives and goals carry their date always. What is attached to the question always wins.
+- **Baseline.** When no item of the kind is attached, a market filter may compare with a *recent* remembered item, and the card says so ("your helmet, shown 2 hours ago").
+- **What the player sees.** Under the answer: "Remembered: helmet, boots, 2 skills" or "Forgot: helmet", with Undo while it is the latest answer; the line stays with the turn in history without a working Undo. It is made from what the app saved. A sentence in which the model says it remembered or forgot something that wasn't is taken out of the answer, and the line says nothing was saved.
+- **The Memory screen** (Ctrl+M, a button in the quick row showing the played character's name quietly): a tab for the companion and one for the character; every entry with its age, old ones marked, Forget on each, Forget section, and wipes of a character, the preferences or everything, each with one inline confirmation. It works without an AI key. The character is the log's, or the player's choice ("Playing: X": a known name or a new one), which holds until the log shows a level-up for another name known to be the player's. Saving to the wrong character is the main risk, hence the name on the button.
+- **Files that can't be used.** A memory file from a newer version, or one that can't be read, is left exactly as it is; memory is off for that session and the screen says so.
+- **First run.** The profile's build text (current and parked characters) moves into memory as the Build archetype, dated by the profile file's modification time, once: only when `memory.json` doesn't exist. The profile (schema 6) no longer has `build`; a v5 profile is kept as `profile.v5.json` before it is rewritten.
+- **What goes to the AI provider.** The memory block (ages included, old values left out) is part of the prompt, like the character before. The player's own quotes stay on the PC.
+
+## Consequences
+
+- Answers fit the player without a settings field; the cost is that memory leaves the PC with each question, and the README says so.
+- A model that never calls `remember` loses build facts told in passing; gear said plainly is safe. Evals (`evals/cases/memory.json`) watch both.
+- Undo is for the latest answer only, by design: a later change may have replaced the same place.

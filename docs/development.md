@@ -45,6 +45,10 @@ Notes:
 | `npm run costs` | Print what answers cost, averaged by model, from the app's cost log |
 | `npm run dist`, `dist:dir` | Build the installer, or just the unpacked app; see [releasing.md](releasing.md) |
 
+## Memory
+
+Memory ([decision 0028](decisions/0028-memory.md)) is `src/engine/memory/` (the places, ages, quote and claim checks, `remember` and `forget`, no Electron), `src/answer/memoryTools.ts` (the model's tools, saving "this is my gear" in code, the answer's memory line and the correction of claims), `src/app/memoryFiles.ts` (the file, the first-run move of the old build text; tests run it on a temp folder) and `src/app/memory.ts` (the app's one copy, the character being played). The file is `memory.json` in the app's data folder; `memoryPath()` in `src/app/memory.ts` is its path. In the app test, `@remember {...}` and `@forget {...}` at the start of a scripted reply stand for the model's tool call, as `@market` does. Eval cases give `memory: { tools: true, entries: [...] }` (entries are saved through the engine at the case's clock minus their age; `now` sets the clock) and check the result with `memoryHas`, `memoryLacks`, `memoryUnchanged` and `memoryLine`; see `evals/cases/memory.json`.
+
 ## Game data
 
 Game numbers live in `data/` (gitignored, built or downloaded, never hand-written; [decision 0003](decisions/0003-versioned-game-data.md)). `npm run data` builds `game-data.json` and `game-tables.json` (the second downloads about 65 MB), `npm run wiki` builds `wiki-index.json` and `patch-notes.json`. A packaged app ships them as seeds and refreshes them itself. Tables and their rules: [0022](decisions/0022-game-data-tables.md); patch notes: [0024](decisions/0024-patch-notes.md).

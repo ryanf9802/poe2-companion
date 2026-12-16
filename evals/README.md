@@ -4,7 +4,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 
 ## Cases
 
-`cases/*.json`: arrays of cases. A case has a question, optional hovered `item` (the item attached to the question) or several `items` (the question writes them as `{1}`, `{2}`, which the runner turns into `[item1: Name]` as the app sends them; a question with none is about the latest items), a `build`, a `character`, earlier turns in `history` (a turn may name the `item` or `items` it held: `follow-item-changed-mid-thread`), the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
+`cases/*.json`: arrays of cases. A case has a question, optional hovered `item` (the item attached to the question) or several `items` (the question writes them as `{1}`, `{2}`, which the runner turns into `[item1: Name]` as the app sends them; a question with none is about the latest items), a `memory` (what the app remembers, and whether the case offers the remember and forget tools; see [development.md](../docs/development.md#memory)), a `character`, earlier turns in `history` (a turn may name the `item` or `items` it held: `follow-item-changed-mid-thread`), the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
 
 | File | What it is |
 |---|---|

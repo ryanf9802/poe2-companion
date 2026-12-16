@@ -1619,7 +1619,7 @@ async function main(): Promise<void> {
   await send("box", { arg: "type:this is my current helmet" });
   await askScripted("", "**Nice helmet.**\n\nI've saved it to memory.");
   await sleep(300);
-  let l2 = await look();
+  let l2: Look;
   const helmet = memFile().characters.Nadoros?.entries["equipment:helmet"];
   check("'this is my current helmet' with an item saves it, shown, with the app's copy of the item and the player's words", !!helmet && helmet.source === "shown" && /Doom Crown/.test(helmet.value) && /this is my current helmet/.test(helmet.quote ?? ""), helmet);
   check("the line under the answer says what the app saved, with Undo", (await memLine()) === "Remembered: helmet \u00b7 Undo", await memLine());
