@@ -31,6 +31,8 @@ async function main(): Promise<void> {
   const tablesFile = path.join(outDir, "game-tables.json");
   await writeTablesFile(tables, tablesFile);
   console.log(`Wrote ${tablesFile}: game ${tables.gameVersion}, ${Object.entries(tables.tables).map(([k, v]) => `${v.length} ${k}`).join(", ")}`);
+  const pt = tables.passiveText;
+  if (pt) console.log(`  passives: effect text for ${pt.total - pt.none} of ${pt.total} (${pt.fromPob} from Path of Building tree ${pt.pobVersion ?? "-"}, ${pt.rebuilt} rebuilt from item mods, ${pt.none} none; ${pt.disagreements} where its numbers differ from the export's)${pt.note ? `; ${pt.note}` : ""}`);
   for (const [table, rules] of Object.entries(tables.dropped)) {
     for (const [rule, n] of Object.entries(rules)) console.log(`  ${table}: dropped ${n} (${rule})`);
   }

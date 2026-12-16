@@ -4,15 +4,16 @@ import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../e
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
+import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
 
 /** The source the model names for anything it took from the game data. It has no page to link to: it shows the version. */
-export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$/i;
+export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$|\(\s*(the )?game ?data\b[^)]*\)\s*$/i;
 /** Wiki tables the game data replaces (decision 0022). */
-const REPLACED_TABLE = /^Data:\s*(areas|skill_gems|ascendancy_classes|augments|skills|keywords|passives|ascendancies|uniques|classes)$/i;
+const REPLACED_TABLE = /^Data:\s*(areas|skill_gems|ascendancy_classes|augments|skills|keywords|passives|ascendancies|uniques|classes|emotions)$/i;
 
 export interface FinishedAnswer {
   /** The answer without its sources line. */
@@ -119,11 +120,16 @@ export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "
 /** One question, start to finish: the prompt, the tool loop, the sources and the components. The app and the eval runner both call this. */
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   const started = Date.now();
+  // A screen-location question or a pushback gets a note, and a lookup is required before the answer (decision 0022).
+  const lookup = o.lookup ?? lookupKindOf(o.question, o.history);
   try {
     const loop = await runLoop({
       provider: o.provider,
       system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
-      messages: buildMessages(o),
+      messages: buildMessages({ ...o, lookup }),
+      requireLookup: !!lookup,
+      considerOrdinaryNotables: isInstilRecommendation(o.question),
+      webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
       tools: o.tools ?? TOOLS,
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,

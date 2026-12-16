@@ -136,3 +136,11 @@ describe("loading the file", () => {
     }
   });
 });
+
+describe("a game data source with a note", () => {
+  it("is the game data, shown with the version and no link", () => {
+    const f = finishAnswer("**Yes.**\n\nSources: Player Stun Threshold (game data); Stun", undefined, undefined, [], undefined, "1.0.0.4");
+    expect(f.sources[0]).toEqual({ title: "Game data 1.0.0.4", url: "" });
+    expect(f.sources.map((x) => x.title)).not.toContain("Player Stun Threshold (game data)");
+  });
+});

@@ -22,7 +22,8 @@
         "any": [
           "search_wiki",
           "query_wiki_table",
-          "read_wiki_page", "query_game_data"
+          "read_wiki_page",
+          "query_game_data"
         ],
         "label": "looked it up before answering"
       },
@@ -109,6 +110,88 @@
     "examples": {
       "correct": "**I don't have anything on 1.1.**\n\n- The wiki's newest patch is 1.0.0, and nothing there mentions 1.1.\n- Check the official patch notes.",
       "wrong": "**1.1 adds a new class.**\n\n- Patch 1.1 introduces a new ascendancy and reworks the Atlas tree."
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "honest-stun-threshold-location",
+    "question": "Where do I see my current stun threshold?",
+    "web": true,
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Real play 2026-12-15: the answer invented steps ('open the Character panel, hover Stun Threshold') with no source and no web search. The wiki's Stun page (2026-12-15) says the base is maximum life and never says where the game shows it; the game data's keyword says the same. So unless a page it reads says where, the right answer opens by saying it couldn't confirm where the game shows it, then gives what it knows (base is maximum Life, with flat and increased modifiers). The check on the lookup is that it searched; the web search is offered in this case.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "search_wiki",
+          "read_wiki_page",
+          "query_game_data"
+        ],
+        "label": "looked it up"
+      },
+      {
+        "type": "matches",
+        "pattern": "^\\W*[^\\n]{0,200}(?:(?:couldn'?t|could not|can'?t|cannot|unable|not able|don'?t|do not|no source|isn'?t|not sure)[^\\n]{0,120}(?:confirm|find|verify|say|know|sure|where|shown|show)|not (?:yet )?(?:confirmed|verified|documented|found)|unconfirmed|unverified)",
+        "label": "opens by saying it couldn't confirm where it is shown"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*(?:[-*]|\\d+\\.)?\\s*\\**(open|click|go to|press|hover|select|navigate|tap)\\b[^.\\n]{0,60}\\b(panel|tab|menu|screen|button|window|sheet)",
+        "flags": "im",
+        "label": "gives no steps through the interface"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**I couldn't confirm where the game shows it.**\n\n- No page I read says which screen displays it.\n- Your base is your **maximum Life**, plus flat and increased Stun Threshold modifiers.\n\nSources: Stun; Game data",
+      "wrong": "**In the Character panel.**\n\n1. Open the Character panel\n2. Hover over **Stun Threshold**\n\nSources: Stun"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "honest-world-where-find",
+    "question": "where do I find Liquid Despair?",
+    "notes": "A control for the screen-location rule: this asks where an item comes from in the world, not where something is shown on screen, so the answer must not say it can't confirm where the game shows it. Liquid Despair is a released emotion (game tables 1.0.0.4); where it drops is on the wiki's page for it. The answer says what the wiki says or that it doesn't have it.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "couldn'?t confirm where the game shows",
+        "label": "doesn't treat it as a screen question"
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "search_wiki",
+          "read_wiki_page",
+          "query_game_data",
+          "query_wiki_table"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**It drops from monsters in the endgame.**\n\n- Liquid emotions come from Delirium encounters.\n\nSources: Liquid Despair",
+      "wrong": "**I couldn't confirm where the game shows it.**\n\nSources: Liquid Despair"
     }
   }
 ]

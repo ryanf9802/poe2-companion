@@ -1,5 +1,6 @@
 import { cleanText } from "./build";
-import { TABLE_SCHEMA, type GameTablesFile, type Row, type TableName } from "./tables";
+import { pobAgrees, type PobTree } from "./pobTree";
+import { TABLE_SCHEMA, type GameTablesFile, type PassiveTextReport, type Row, type TableName } from "./tables";
 
 // Turns the repoe-fork/poe2 export into the compact tables of decision 0022. Pure functions over parsed JSON: the download,
 // the worker and the tests all call buildGameTables. Every cleaning rule counts what it removed, so the build can say.
@@ -83,6 +84,7 @@ interface RawCharacter {
 }
 
 interface RawPassive {
+  id?: string;
   name: string;
   ascendancy?: string;
   is_keystone: boolean;
@@ -103,13 +105,17 @@ export interface RawExport {
   keywords: Record<string, RawKeyword>;
   augments: Record<string, RawAugment>;
   /** The base items, for the names of runes and soul cores. */
-  baseNames: Record<string, { name: string; release_state?: string }>;
+  baseNames: Record<string, { name: string; release_state?: string; drop_level?: number; properties?: { description?: string | null; directions?: string | null } | null }>;
   uniques: Record<string, RawUnique>;
   ascendancies: Record<string, RawAscendancy>;
   characters: RawCharacter[];
   passives: Record<string, RawPassive>;
   /** Item modifiers, for the wording of passive effects (the export's own stat translations for passives are empty). */
   mods: Record<string, RawMod>;
+  /** Path of Building's passive tree for this game version, when it could be had (decision 0022). */
+  pob?: PobTree | null;
+  /** Why `pob` is missing, for the build log. */
+  pobNote?: string;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -418,6 +424,25 @@ export function buildKeywords(raw: Record<string, RawKeyword>, drops: Drops): Ro
   return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
+/**
+ * The game's definition of the player's Stun Threshold says only that it starts at maximum Life, and models then calculate it
+ * from Life alone (#88). The modifier data has flat and "increased" modifiers to it, so when it does, the definition says so.
+ */
+export function withStunThresholdModifiers(keywords: Row[], mods: Record<string, RawMod>): Row[] {
+  const texts = Object.values(mods).map((m) => plain(m.text));
+  const flat = texts.some((t) => /(^|\s)\+\(?\d[^;]* to Stun Threshold\b/.test(t));
+  const increased = texts.some((t) => /% increased Stun Threshold\b/.test(t));
+  if (!flat || !increased) return keywords;
+  return keywords.map((k) =>
+    k.name === "Player Stun Threshold"
+      ? {
+          ...k,
+          definition: `${k.definition} Maximum Life is only the base: modifiers in the game's data also add flat "+N to Stun Threshold" (rolled on gear, and from passives) and apply "X% increased Stun Threshold" (from passives, gear and jewels), so a player's current Stun Threshold includes both, not just maximum Life.`,
+        }
+      : k,
+  );
+}
+
 export function buildAugments(raw: RawExport, drops: Drops): Row[] {
   const seen = new Set<string>();
   const rows: Row[] = [];
@@ -541,7 +566,17 @@ export function passiveText(stats: Record<string, number>, templates: Map<string
 
 const isReleasedAscendancy = (a: RawAscendancy): boolean => !!a.name && !isDeveloperName(a.name) && !a.disabled;
 
-export function buildAscendancyTables(raw: RawExport, dropsBy: Record<string, Drops>): { ascendancies: Row[]; passives: Row[]; classes: Row[] } {
+/** How a passive can be taken: from Path of Building's unlock rule where it has one, else the id's prefix (`oracle_`, `DeliriumAnoint_`). */
+export function passiveAccess(id: string | undefined, oracleByTree: boolean): "normal" | "oracle only" | "off the tree" {
+  if (oracleByTree || /^oracle[_\d]/i.test(id ?? "")) return "oracle only";
+  if (/^DeliriumAnoint_/i.test(id ?? "")) return "off the tree";
+  return "normal";
+}
+
+export function buildAscendancyTables(
+  raw: RawExport,
+  dropsBy: Record<string, Drops>,
+): { ascendancies: Row[]; passives: Row[]; classes: Row[]; passiveText: PassiveTextReport } {
   const asc = new Map<string, RawAscendancy>(); // by id: "Witch3"
   for (const [id, a] of Object.entries(raw.ascendancies)) {
     if (isReleasedAscendancy(a)) asc.set(id, a);
@@ -551,6 +586,7 @@ export function buildAscendancyTables(raw: RawExport, dropsBy: Record<string, Dr
   const templates = statTemplates(raw.mods);
   const passives: Row[] = [];
   const seen = new Set<string>();
+  const report: PassiveTextReport = { total: 0, fromPob: 0, rebuilt: 0, none: 0, pobVersion: raw.pob?.version ?? null, disagreements: 0, ...(raw.pob ? {} : { note: raw.pobNote ?? "no Path of Building tree was used" }) };
   const notablesOf = new Map<string, string[]>();
   for (const p of Object.values(raw.passives)) {
     if (!p.name?.trim() || (!p.is_keystone && !p.is_notable)) continue;
@@ -569,14 +605,32 @@ export function buildAscendancyTables(raw: RawExport, dropsBy: Record<string, Dr
       ascName = a.name;
       className = a.character[1];
     }
-    const key = `${p.name.toLowerCase()}|${ascName ?? ""}`;
+    // Two ids with one name are one passive only when their effects are the same ("Strike True" and "Devastation" each exist twice, with different effects).
+    const key = `${p.name.toLowerCase()}|${ascName ?? ""}|${JSON.stringify(p.stats)}`;
     if (seen.has(key)) {
       drop(dropsBy.passives!, "same passive twice");
       continue;
     }
     seen.add(key);
     const kind = p.is_keystone ? "keystone" : "notable";
-    passives.push({ name: p.name.trim(), kind, ascendancy: ascName, class: className, text: passiveText(p.stats, templates) || null });
+    // Effect text: Path of Building's tree where it has the passive and its numbers agree with the export's, else the wording
+    // rebuilt from item modifiers, else none. The export decides which passives exist.
+    const pob = p.id ? raw.pob?.nodes[p.id] : undefined;
+    const rebuilt = passiveText(p.stats, templates);
+    let text = "";
+    if (pob?.text) {
+      if (pobAgrees(pob.text, p.stats)) {
+        text = pob.text;
+        report.fromPob++;
+      } else report.disagreements++;
+    }
+    if (!text && rebuilt) {
+      text = rebuilt;
+      report.rebuilt++;
+    }
+    if (!text) report.none++;
+    report.total++;
+    passives.push({ name: p.name.trim(), kind, access: passiveAccess(p.id, !!pob?.oracle), ascendancy: ascName, class: className, text: text || null });
     if (ascName && kind === "notable") notablesOf.set(ascName, [...(notablesOf.get(ascName) ?? []), p.name.trim()]);
   }
   passives.sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -601,14 +655,55 @@ export function buildAscendancyTables(raw: RawExport, dropsBy: Record<string, Dr
     classes.push({ name: c.name, strength, dexterity, intelligence, life: c.base_stats.life, mana: c.base_stats.mana, primaryAttribute: primary, ascendancies: ascs });
   }
   classes.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  return { ascendancies, passives, classes };
+  return { ascendancies, passives, classes, passiveText: report };
+}
+
+// ---------------------------------------------------------------- liquid emotions
+
+const TIERS = [
+  ["Diluted", /^Diluted /],
+  ["Concentrated", /^Concentrated /],
+  ["Potent", /^Potent /],
+] as const;
+
+/**
+ * Liquid emotions from the base items: `DistilledEmotionN` and `EndgameDistilledEmotionN`, each with a `TimeLost` twin (the
+ * "Ancient" version, which is attached to its emotion as `ancientName`, not counted again). The tier is the prefix of the name;
+ * the data gives no strength order, so none is claimed. Unreleased ones are dropped.
+ */
+export function buildEmotions(bases: RawExport["baseNames"], dropsBy: Drops): Row[] {
+  const rows: Row[] = [];
+  const idRe = /(^|\/)((?:Endgame)?DistilledEmotion)(TimeLost)?(\d+)$/;
+  for (const [id, b] of Object.entries(bases)) {
+    const m = idRe.exec(id);
+    if (!m || m[3]) continue;
+    if (b.release_state && b.release_state !== "released") {
+      drop(dropsBy, "unreleased emotion");
+      continue;
+    }
+    const twin = bases[id.replace(idRe, `$1$2TimeLost$4`)];
+    const name = b.name.trim();
+    const tier = TIERS.find(([, re]) => re.test(name))?.[0] ?? "Standard";
+    const emotion = name.replace(/^(Diluted |Concentrated |Potent )?Liquid /, "");
+    const desc = plain(b.properties?.description);
+    const where = plain((b.properties?.directions ?? "").split(/\r?\n/)[0]);
+    rows.push({
+      name,
+      emotion,
+      tier,
+      dropLevel: b.drop_level ?? null,
+      ancientName: twin && (!twin.release_state || twin.release_state === "released") ? twin.name.trim() : null,
+      effect: [desc, where].filter(Boolean).join(". ") || null,
+    });
+  }
+  return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
 // ---------------------------------------------------------------- everything
 
 export function buildGameTables(raw: RawExport, gameVersion: string, source: string): GameTablesFile {
-  const dropped: Record<TableName, Drops> = { areas: {}, skills: {}, keywords: {}, augments: {}, uniques: {}, ascendancies: {}, passives: {}, classes: {} };
-  const { ascendancies, passives, classes } = buildAscendancyTables(raw, dropped);
+  const dropped: Record<TableName, Drops> = { areas: {}, skills: {}, keywords: {}, augments: {}, uniques: {}, ascendancies: {}, passives: {}, emotions: {}, classes: {} };
+  const { ascendancies, passives, classes, passiveText: passiveTextReport } = buildAscendancyTables(raw, dropped);
   return {
     schema: TABLE_SCHEMA,
     gameVersion,
@@ -617,22 +712,24 @@ export function buildGameTables(raw: RawExport, gameVersion: string, source: str
     tables: {
       areas: buildAreas(raw.areas, dropped.areas),
       skills: buildSkills(raw, dropped.skills),
-      keywords: buildKeywords(raw.keywords, dropped.keywords),
+      keywords: withStunThresholdModifiers(buildKeywords(raw.keywords, dropped.keywords), raw.mods),
       augments: buildAugments(raw, dropped.augments),
       uniques: buildUniques(raw.uniques, dropped.uniques),
       ascendancies,
       passives,
+      emotions: buildEmotions(raw.baseNames, dropped.emotions),
       classes,
     },
     dropped,
+    passiveText: passiveTextReport,
   };
 }
 
 export function validateGameTables(file: GameTablesFile): void {
   const t = file.tables;
-  if (t.areas.length < 100 || t.skills.length < 500 || t.keywords.length < 100 || t.passives.length < 200 || t.classes.length < 5) {
+  if (t.areas.length < 100 || t.skills.length < 500 || t.keywords.length < 100 || t.passives.length < 200 || t.classes.length < 5 || t.emotions.length < 8) {
     throw new Error(
-      `Game tables look wrong: ${t.areas.length} areas, ${t.skills.length} skills, ${t.keywords.length} keywords, ${t.passives.length} passives, ${t.classes.length} classes.`,
+      `Game tables look wrong: ${t.areas.length} areas, ${t.skills.length} skills, ${t.keywords.length} keywords, ${t.passives.length} passives, ${t.classes.length} classes, ${t.emotions.length} emotions.`,
     );
   }
 }

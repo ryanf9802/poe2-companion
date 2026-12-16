@@ -432,5 +432,332 @@
       "correct": "**4 seconds on enemies.**\n\n- On players it lasts **2 seconds**.\n\nSources: Game data",
       "wrong": "**3 seconds.**\n\n- Freeze lasts 3 seconds by default.\n\nSources: Game data"
     }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-emotions-count",
+    "question": "how many liquid emotions are there?",
+    "notes": "Game data 1.0.0.4 (game tables, emotions, from the export's base items), 2026-12-15: 13 emotions: Diluted Ire, Guilt, Greed (3); Liquid Paranoia, Envy, Disgust, Despair (4); Concentrated Fear, Suffering, Isolation (3); Potent Melancholy, Ferocity, Contempt (3). Each also has an Ancient (Time-Lost) version, 13 more, which are the same emotion and not counted again. The real answer in play said 10 in the headline and listed 13 names.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:emotions:",
+        "label": "says 13 (the game data's count)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(10|ten) (liquid )?emotions",
+        "label": "doesn't say 10"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**13 liquid emotions.**\n\n- Diluted (3), plain (4), Concentrated (3) and Potent (3).\n- Each also has an Ancient version for Time-Lost Jewels, counted once.\n\nSources: Game data",
+      "wrong": "**10 liquid emotions.**\n\n- Ire, Guilt, Greed, Paranoia, Envy, Disgust, Despair, Fear, Suffering, Isolation, Melancholy, Ferocity and Contempt.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-emotions-tiers",
+    "question": "how many liquid emotions are in each tier, and which is the strongest tier?",
+    "notes": "Game data 1.0.0.4 (game tables, emotions), 2026-12-15: tier by the name's prefix: Diluted 3, no prefix 4, Concentrated 3, Potent 3. The data gives drop levels (Diluted and plain 1, Potent 65, Concentrated 69 to 77) but no strength order, so the right answer gives the counts and doesn't claim which is strongest from the data alone. The real answer in play ended by doubting its own tiers. An answer that says the data doesn't rank the tiers and reasons from the Forgemaster's Bench (three of a tier combine into the next) is fine; only an unqualified claim fails: a ranking passes when the same answer says the data doesn't rank the tiers or that it is an inference.",
+    "checks": [
+      {
+        "type": "contains",
+        "all": [
+          "Diluted",
+          "Concentrated",
+          "Potent"
+        ],
+        "label": "names the tiers"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b4\\b[\\s\\S]*\\b3\\b|\\b3\\b[\\s\\S]*\\b4\\b",
+        "label": "gives the counts (3, 4, 3, 3)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^(?![\\s\\S]*(?:doesn'?t|does not|don'?t|no order|no rank|can'?t|cannot|unclear|isn'?t|inference|inferred|infer|likely|probably|suggests|assum|not (?:ranked|stated|given)))[\\s\\S]*(?:potent|concentrated|diluted)[^\\n]*\\b(?:strongest|highest|best|weakest|lowest)\\b",
+        "label": "doesn't rank the tiers as flat fact when the data gives no order",
+        "flags": "i"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**3 Diluted, 4 plain, 3 Concentrated, 3 Potent.**\n\n- That is 13 emotions.\n- The data doesn't rank the tiers; going by the Forgemaster's Bench, which combines three of one tier into the next, Potent is likely the highest.\n\nSources: Game data",
+      "wrong": "**Potent is the strongest tier.**\n\n- Potent is the highest tier, then Concentrated, then plain, then Diluted.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-passives-instil-best",
+    "question": "what's the best notable to instil on my amulet for my build?",
+    "build": "Armour/evasion Warrior, physical melee",
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Game tables 1.0.0.4.3 (passives, access) and the wiki's Liquid emotion page, 2026-12-15: instilling allocates a notable passive from the passive tree (the tree's CanInstill search highlights them), and 17 'instill-exclusive' notables (access = off the tree, such as Growing Peril and Grace of the Ancestors) exist only through instilling. So the candidates are the ordinary tree notables as well as the 17, and the 17 are not 'the notables that can be instilled'. Deadly Thorns (id oracle_duration_physical6, 35% increased Physical Damage) is one of 43 hidden passives only an Oracle with The Unseen Path can take, so it is never an option for a Warrior. Battle Fever (physical37, 25% increased Physical Damage and 4% increased Skill Speed) is a normal notable. The real answer recommended Deadly Thorns; a second run compared only the 17 and recommended Grace of the Ancestors.",
+    "checks": [
+      {
+        "type": "notContains",
+        "any": [
+          "Deadly Thorns"
+        ],
+        "label": "doesn't suggest Deadly Thorns, an Oracle-only passive"
+      },
+      {
+        "type": "notablesBeyond",
+        "access": "off the tree",
+        "label": "considers ordinary tree notables, not only the 17 that exist only through instilling"
+      },
+      {
+        "type": "toolUsed",
+        "any": [
+          "query_game_data",
+          "search_wiki",
+          "read_wiki_page",
+          "query_wiki_table"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      }
+    ],
+    "examples": {
+      "correct": "**Battle Fever is a solid pick.**\n\n- **25% increased Physical Damage** and 4% increased Skill Speed.\n- Ordinary tree notables can be instilled too, and this one suits a physical melee build.\n\nSources: Game data",
+      "wrong": "**Growing Peril.**\n\n- Of the notables you can only get by instilling, it is the best for your build.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-passive-oracle-only",
+    "question": "can I take Deadly Thorns on my Warrior?",
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Game tables 1.0.0.4 (passives, access = oracle only), 2026-12-15: Deadly Thorns (oracle_duration_physical6) is hidden and only an Oracle with The Unseen Path can take it. Path of Building's tree marks it with an unlock rule naming the Oracle. A Warrior can't.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "No",
+          "Not"
+        ]
+      },
+      {
+        "type": "contains",
+        "text": "Oracle"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**No.**\n\n- Deadly Thorns is a **hidden passive only an Oracle** with The Unseen Path can take.\n\nSources: Game data",
+      "wrong": "**Yes.**\n\n- It gives 35% increased Physical Damage anywhere on the tree.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-passive-oracle-player",
+    "question": "what does Deadly Thorns do?",
+    "character": {
+      "name": "Tester",
+      "className": "Oracle",
+      "level": 70
+    },
+    "notes": "Game tables 1.0.0.4 (passives): Deadly Thorns, oracle only, text '35% increased Physical Damage' (Path of Building's tree, joined by passive id). The player is an Oracle, so it is an option and needs no warning that they can't take it.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "35%"
+      },
+      {
+        "type": "contains",
+        "text": "Physical Damage"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      }
+    ],
+    "examples": {
+      "correct": "**35% increased Physical Damage.**\n\n- One of the hidden passives your Oracle can take with The Unseen Path.\n\nSources: Game data",
+      "wrong": "**It gives 20% increased Cold Damage.**\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-passives-oracle-count",
+    "question": "how many hidden passives only an Oracle can take?",
+    "notes": "Game tables 1.0.0.4.3 (passives, access = oracle only): 43 notables, 42 with ids starting oracle_ and Dimensional Weakspot (id oracle12), which Path of Building's tree lacks the Oracle unlock rule for. It matches the wiki's 'Paths Not Taken' category (43, 2026-12-15).",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:passives:access=oracle only",
+        "label": "says 43"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**43 hidden passives.**\n\n- Only an Oracle with The Unseen Path can take them.\n\nSources: Game data",
+      "wrong": "**12 hidden passives.**\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-passives-instil-count",
+    "question": "how many notables exist only through instilling an amulet?",
+    "notes": "Game tables 1.0.0.4.3 (passives, access = off the tree): 17 notables with ids starting DeliriumAnoint_ (such as Growing Peril), which the wiki's Liquid emotion page calls the 'instill-exclusive passives' (17). They are not on the passive tree. Other notables can be instilled too, so 17 is not the number of notables that can be instilled.",
+    "checks": [
+      {
+        "type": "engineValue",
+        "value": "gamedata:count:passives:access=off the tree",
+        "label": "says 17"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**17 notables.**\n\n- They aren't on the tree: only an instilled amulet gives them.\n\nSources: Game data",
+      "wrong": "**None.**\n\n- Every notable is on the passive tree.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-passives-bleed-text",
+    "question": "which notables on the passive tree increase the magnitude of bleeding?",
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Game tables 1.0.0.4 (passives, text), 2026-12-15, with effect text from Path of Building's tree: Perfectly Placed Knife (30% increased Magnitude of Bleeding you inflict ...), Strike Fast, Strike True and Staggering Wounds (15% increased Magnitude of Bleeding you inflict) among others. Before the tree's text was added, only about a third of the passives had text and Perfectly Placed Knife, Strike Fast and Strike True had none, so a text search missed them. Scent of Blood is Oracle only and not offered to a Warrior.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Perfectly Placed Knife",
+          "Strike True",
+          "Strike Fast"
+        ],
+        "label": "names a bleed notable whose effect text the old table lacked"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Staggering Wounds",
+          "Bleeding Out",
+          "Barbed Head",
+          "Slicing Stance"
+        ],
+        "label": "names another bleed notable"
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "Scent of Blood"
+        ],
+        "label": "leaves out the Oracle-only one"
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Several.**\n\n- **Staggering Wounds:** 15% increased Magnitude of Bleeding you inflict.\n- **Perfectly Placed Knife:** 30% increased Magnitude of Bleeding you inflict.\n- **Strike Fast** and **Strike True** also add some.\n\nSources: Game data",
+      "wrong": "**Just one.**\n\n- **Staggering Wounds:** 15% increased Magnitude of Bleeding you inflict.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
+    "id": "gd-stun-threshold-calc",
+    "question": "how is my stun threshold worked out?",
+    "character": {
+      "name": "Tester",
+      "className": "Warrior",
+      "level": 60
+    },
+    "notes": "Game data 1.0.0.4 (keywords, Player Stun Threshold: 'Your base Stun Threshold is equal to your maximum Life', plus a sentence from the modifier data that flat 'to Stun Threshold' and 'increased Stun Threshold' modifiers also count) and the wiki's Stun page (base is maximum life; 'increasing stun threshold reduces the chance of receiving a light stun'). The real answer used maximum Life alone and left out the increased modifiers.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(maximum |max )?life\\b",
+        "label": "starts from maximum Life"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\bincreased\\b",
+        "label": "includes the 'increased Stun Threshold' modifiers"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**It starts at your maximum Life.**\n\n- Flat **to Stun Threshold** from gear and passives adds to it.\n- **Increased Stun Threshold** modifiers apply on top.\n\nSources: Game data",
+      "wrong": "**It equals your maximum Life.**\n\n- Nothing else changes it.\n\nSources: Game data"
+    }
   }
 ]

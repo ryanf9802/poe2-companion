@@ -98,7 +98,7 @@ export const GAME_DATA_TOOL: ToolDef = {
     `The game's own current data for the player's game version, held locally and exact. Use it first for counts, lists, stats, levels, costs, requirements and definitions. The tool does the counting, filtering and sorting: never count rows yourself. ` +
     `Two ways to use it. (1) name: look one thing up by its exact name (any case, apostrophes optional, "II" or "2" for tiers, plural fine) and get its whole entry; a gem's entry has its description, numbers at levels 1, 10 and 20, quality and the game's recommended supports, and when the player saved that skill, also which sockets are free and which recommended supports aren't in it yet. ` +
     `(2) where, fields, sort, limit, count and group_by to filter and list rows, count them (count: true), or count them per value of a field (group_by). Rows shown are capped and the result says when it was cut; use count or group_by for totals. ` +
-    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value). All conditions must hold. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
+    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value), isEmpty and hasValue (the field is empty, or filled; no value: use isEmpty for "has no ascendancy" or "no effect text"). All conditions must hold. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
     `Tables:\n${gameDataDescription()}`,
   parameters: {
     type: "object",
@@ -189,6 +189,8 @@ export interface ToolBackends {
   tables?: GameTables;
   /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
   market?: MarketBackend;
+  /** The class and ascendancy names the game log gave (for which passives are options). */
+  playerClasses?: () => string[];
 }
 
 export interface MarketBackend {
@@ -262,12 +264,12 @@ export function runMarketTool(backend: MarketBackend, input: Record<string, unkn
   return note + marketFacts(plan, id);
 }
 
-/** One query_game_data call. */
-export function runGameData(tables: GameTables, input: Record<string, unknown>): string {
-  return tables.query(gameQuery(input));
+/** One query_game_data call. playerClasses: the class and ascendancy names the game log gave, for which passives are options. */
+export function runGameData(tables: GameTables, input: Record<string, unknown>, playerClasses: () => string[] = () => []): string {
+  return tables.query(gameQuery(input), { playerClasses: playerClasses() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -313,7 +315,7 @@ export function makeToolRunner({ wiki, rates, tables, notes, market }: ToolBacke
       }
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
-        return runGameData(tables, input);
+        return runGameData(tables, input, playerClasses);
       }
       default:
         throw new Error(`Unknown tool ${call.name}`);

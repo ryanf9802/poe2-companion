@@ -106,6 +106,8 @@ export function describeCheck(spec: CheckSpec): string {
       return `used ${spec.any.join(" or ")}`;
     case "toolNotUsed":
       return `didn't use ${spec.any.join(" or ")}`;
+    case "notablesBeyond":
+      return `names a notable that isn't "${spec.access}"`;
     case "maxLookups":
       return `at most ${spec.n} lookups`;
     case "webSearchUsed":
@@ -207,6 +209,12 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     case "toolNotUsed": {
       const used = s.lookups.map((l) => l.name).filter((n) => spec.any.includes(n));
       return { ok: !used.length, detail: used.length ? `used ${[...new Set(used)].join(", ")}` : undefined };
+    }
+    case "notablesBeyond": {
+      const rows = env.engine.tables?.rows("passives") ?? [];
+      const named = rows.filter((r) => r.kind === "notable" && new RegExp(`(^|[^A-Za-z])${String(r.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`, "i").test(text));
+      const other = named.filter((r) => r.access !== spec.access);
+      return { ok: other.length > 0, detail: `notables named: ${named.map((r) => `${r.name} (${r.access})`).join(", ") || "none"}` };
     }
     case "maxLookups":
       return { ok: s.lookups.length <= spec.n, detail: `${s.lookups.length} lookups` };
