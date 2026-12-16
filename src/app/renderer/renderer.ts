@@ -59,13 +59,16 @@ let thread: HTMLElement | undefined;
  * A turn of the conversation on screen. The wiki's licence line belongs to the answer while it is shown, and isn't saved.
  * `segs` has its items by the keys of `held` (ids for a question asked here, refs for one resumed from history); `held` lists them with name and capture time.
  */
-type LiveTurn = HistoryTurn & { attribution?: string; held?: Record<string, { name: string; rarity: string; at: number }> };
+type LiveTurn = HistoryTurn & { qid?: number; attribution?: string; held?: Record<string, { name: string; rarity: string; at: number }> };
 /**
  * The answer on its way, kept whether or not the question box is on screen (the player may be in Settings or History while it
  * arrives): the box draws it into `streamingEl` when there is one.
  */
 let answering = false;
 let streamingEl: HTMLElement | undefined;
+/** Questions are numbered as they are asked; an answer's events carry the number, so one that arrives late (after the next question began) is told apart. */
+let nextQid = 0;
+let streamQid = 0;
 let streamingText = "";
 let streamingNote = "";
 let streamingFinal = false;
@@ -538,22 +541,26 @@ const heldOf = (ids: readonly string[]): NonNullable<LiveTurn["held"]> => Object
 /** Price check of the item added last (in the box, else in the conversation): the main process answers with a Market card, no model involved. */
 async function priceCheck(): Promise<void> {
   if (!thread || !hasItemTarget()) return;
-  const started = await window.panel.priceCheck(itemIds(currentSegs()));
+  const qid = ++nextQid;
+  const started = await window.panel.priceCheck(itemIds(currentSegs()), qid);
   if (!started || !thread) return;
   infos.set(started.info.id, started.info);
   document.getElementById("peek")?.remove();
   const turn = noteQuestion(started.segs, heldOf(itemIds(started.segs)));
+  turn.qid = qid;
   const block = document.createElement("div");
   block.className = "qa";
+  block.dataset.q = String(qid);
   block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">\u2026</div>`;
   thread.appendChild(block);
-  beginAnswer(block);
+  beginAnswer(block, qid);
   thread.scrollTop = thread.scrollHeight;
 }
 
 /** An answer is on its way to this question's block. */
-function beginAnswer(block: HTMLElement): void {
+function beginAnswer(block: HTMLElement, qid: number): void {
   answering = true;
+  streamQid = qid;
   streamingEl = block.querySelector(".a") as HTMLElement;
   streamingText = "";
   streamingNote = "";
@@ -565,12 +572,15 @@ function submit(segs: Seg[]): void {
   if (!thread) return;
   document.getElementById("peek")?.remove();
   const turn = noteQuestion(segs, heldOf(itemIds(segs)));
+  const qid = ++nextQid;
+  turn.qid = qid;
   const block = document.createElement("div");
   block.className = "qa";
+  block.dataset.q = String(qid);
   block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">…</div>`;
   thread.appendChild(block);
-  beginAnswer(block);
-  window.panel.ask(segs);
+  beginAnswer(block, qid);
+  window.panel.ask(segs, qid);
   // Sending uses up the set: the box is empty, and the next item starts a new one.
   setBox([]);
   thread.scrollTop = thread.scrollHeight;
@@ -775,7 +785,7 @@ const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"${t.qid ? ` data-q="${t.qid}"` : ""}><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
 }
 
 /** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
@@ -1076,7 +1086,23 @@ function renderSources(e: AnswerEvent): void {
 }
 
 // The answer's events are kept even when the box isn't on screen (Settings or History is up): the box draws them when it returns.
+/** An event of an answer to an earlier question than the one on its way: it belongs to that question's turn, and never to the current one. */
+function lateAnswer(e: AnswerEvent): void {
+  const turn = convo.find((t) => t.qid === e.qid);
+  if (!turn) return;
+  if (e.type === "final") {
+    turn.a = e.text ?? "";
+    if (e.components && Object.keys(e.components).length) turn.components = e.components;
+    const el = thread?.querySelector(`.qa[data-q="${e.qid}"] .a`);
+    if (el) el.innerHTML = turn.a ? formatAnswer(turn.a, turn.components, true) : "…";
+  } else if (e.type === "sources" && e.sources?.length) {
+    turn.sources = e.sources;
+    turn.attribution = e.attribution;
+  }
+}
+
 window.panel.onAnswer((e) => {
+  if (e.qid !== undefined && e.qid !== streamQid) return lateAnswer(e);
   if (!answering) return;
   // Follow the streaming text only while the player is at the bottom of it.
   const follow = nearBottom();

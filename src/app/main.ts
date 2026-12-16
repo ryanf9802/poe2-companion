@@ -765,7 +765,8 @@ ipcMain.handle("costSummary", async () => formatCostLine(summarizeRecent(await r
 // While recording a new hotkey in settings, the current one must not fire.
 ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
-function answerSender(event: { sender: Electron.WebContents }, id: number) {
+/** `qid` is the page's number for the question: every event of its answer carries it, so a late event of an earlier answer is never taken for this one's. */
+function answerSender(event: { sender: Electron.WebContents }, id: number, qid?: number) {
   return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
@@ -777,7 +778,7 @@ function answerSender(event: { sender: Electron.WebContents }, id: number) {
       answerState = "unread";
       startReading();
     }
-    event.sender.send("answer", payload);
+    event.sender.send("answer", qid === undefined ? payload : { ...payload, qid });
   };
 }
 
@@ -785,10 +786,10 @@ function answerSender(event: { sender: Electron.WebContents }, id: number) {
  * A price check (decision 0026): the item in the box as a Market card, from the engine alone. No model, no key.
  * The button, and a question that is only a price question ("price check", "what's this worth"), come here.
  */
-async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string): Promise<void> {
+async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string, qid?: number): Promise<void> {
   const id = askId;
   const threadId = currentThreadId!;
-  const send = answerSender(event, id);
+  const send = answerSender(event, id, qid);
   send({ type: "start" });
   currentSources = [];
   const target = asked.held.length ? threadItems.items.find((i) => i.ref === asked.held.at(-1)!.ref) : threadItems.items.find((i) => i.ref === addedLast(threadItems.latest));
@@ -844,17 +845,17 @@ const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : 
  * The Price check control and Ctrl+P: the item added last of those in the box (else of the conversation's latest question). Answers with what the
  * page shows as the question, then starts the card; undefined when there is nothing to check.
  */
-ipcMain.handle("priceCheck", (event, ids: unknown) => {
+ipcMain.handle("priceCheck", (event, ids: unknown, qid?: number) => {
   const c = targetOf(ids);
   if (!c) return undefined;
   currentThreadId ??= newThreadId();
   const asked = askedWith([{ t: "Price check: " }, { item: c.id }]);
   // The card is made after this reply, so the page has drawn the question first.
-  setImmediate(() => void instantPriceCheck(event, asked));
+  setImmediate(() => void instantPriceCheck(event, asked, undefined, qid));
   return { segs: [{ t: "Price check: " }, { item: c.id }] satisfies Seg[], info: infoOf(c) };
 });
 
-ipcMain.on("ask", async (event, raw: unknown) => {
+ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   const segs = cleanSegs(raw);
   if (!segs.length) return;
   currentThreadId ??= newThreadId();
@@ -862,10 +863,10 @@ ipcMain.on("ask", async (event, raw: unknown) => {
   const asked = askedWith(segs);
   // A question that is only a price question, about one item, never needs the model.
   const candidates = asked.held.length ? asked.held.map((h) => h.ref) : threadItems.latest.map((l) => l.ref);
-  if (candidates.length === 1 && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed);
+  if (candidates.length === 1 && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
   const question = asked.modelQuestion;
   const id = askId;
-  const send = answerSender(event, id);
+  const send = answerSender(event, id, qid);
   send({ type: "start" });
   currentSources = [];
   const started = Date.now();

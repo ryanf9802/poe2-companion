@@ -27,6 +27,8 @@ export interface ModelChoice {
 export interface AnswerEvent {
   /** "lookup": a wiki lookup is running (text says which). "final": the finished answer, replacing what was streamed. */
   type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final";
+  /** The page's number for the question this event belongs to (sent with `ask`). */
+  qid?: number;
   text?: string;
   sources?: { title: string; url: string }[];
   attribution?: string;
@@ -95,9 +97,9 @@ const api = {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
   /** Send the box's content: text and items by id. */
-  ask: (segs: Seg[]) => ipcRenderer.send("ask", segs),
+  ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
   /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model. */
-  priceCheck: (ids: string[]): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids),
+  priceCheck: (ids: string[], qid: number): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids, qid),
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */
