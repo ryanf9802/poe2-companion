@@ -29,12 +29,11 @@ export function nameRefs(text: string, items: readonly NamedRef[]): string {
   const label = labels(items);
   const lines = text.split("\n").map((line, n, all) => {
     if (MARKER_LINE.test(line)) return line;
-    const before = all.slice(0, n).join("\n");
     let out = line.replace(/\[(item\d+):\s*[^\]]*\]/gi, (m, ref: string) => label.get(ref.toLowerCase()) ?? m);
     out = out.replace(/\bitem(\d+)\b/gi, (m, _n: string, offset: number) => {
       const l = label.get(m.toLowerCase());
       if (!l) return m;
-      return l.startsWith("the ") && startsSentence(`${before}${n ? "\n" : ""}${out.slice(0, offset)}`) ? `T${l.slice(1)}` : l;
+      return l.startsWith("the ") && startsSentence(`${n ? `${all[n - 1]!.slice(-80)}\n` : ""}${out.slice(0, offset)}`) ? `T${l.slice(1)}` : l;
     });
     // "Doom Saw (the second Doom Saw)", "item2 (Doom Saw)" and "Doom Saw (item2)" all end up as one name.
     for (const item of items) {

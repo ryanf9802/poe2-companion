@@ -1239,7 +1239,81 @@ async function itemsChecks(): Promise<void> {
   await sleep(300);
 }
 
+/**
+ * An answer that is still arriving while the player visits Settings, History or the report view, or closes the panel, and comes back:
+ * it must always end up drawn in full. `rounds` repeats it with varied delays (the full step in `main` runs a short form).
+ */
+async function answerAcrossViewsChecks(rounds: number, LINES = 40): Promise<void> {
+  const end = new RegExp(`Point number ${LINES}\\b`);
+  console.log(`\nAn answer arriving across other views (${rounds} rounds)`);
+  await send("ai", { arg: "on" });
+  await startFresh();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  const views = ["settings", "history", "report", "close"] as const;
+  const delays = [0, 15, 60, 150, 400];
+  const stuck: unknown[] = [];
+  for (let i = 0; i < rounds; i++) {
+    const view = views[i % views.length]!;
+    const d1 = delays[i % delays.length]!;
+    const d2 = delays[(i * 3 + 1) % delays.length]!;
+    const tag = `rnd${i}x`;
+    await send("reply", { arg: `**${tag}.**\n\n${lines(LINES)}` });
+    await send("ask", { arg: tag });
+    await sleep(d1);
+    if (view === "settings") await click("#qSettings");
+    else if (view === "history") await click("#qHist");
+    else if (view === "report") {
+      await click("#qSettings");
+      await click("#toReport");
+    } else {
+      await send("clickGame");
+    }
+    await sleep(d2);
+    if (view === "settings") await click("#back");
+    else if (view === "history") await send("escape");
+    else if (view === "report") await click("#repBack");
+    else {
+      await sleep(100);
+      await send("hover", { x: 300, y: 800 });
+      await press();
+    }
+    const l = await until((x) => x.text.includes(tag) && end.test(x.text.slice(x.text.lastIndexOf(tag))), 20_000);
+    const ok = l.text.includes(tag) && end.test(l.text.slice(l.text.lastIndexOf(tag)));
+    if (!ok) stuck.push({ i, view, d1, d2, text: l.text.slice(-160) });
+    // Make sure the panel is open on the box again for the next round.
+    if (!(await look()).open) {
+      await send("hover", { x: 300, y: 800 });
+      await press();
+    }
+    if (stuck.length > 3) break;
+  }
+  check(`every answer is drawn in full after a visit to another view or a close (${rounds} rounds)`, stuck.length === 0, stuck);
+  // A question asked while the one before is still arriving: each answer ends up under its own question.
+  for (const gap of [0, 80, 250, 700]) {
+    await send("reply", { arg: `**First.**\n\n${lines(LINES)}` });
+    await send("ask", { arg: `first${gap}x` });
+    await sleep(gap);
+    await send("reply", { arg: `**Second ${gap}.**\n\n- short` });
+    await send("ask", { arg: `second${gap}x` });
+    let ok = false;
+    for (let waited = 0; waited < 20_000 && !ok; waited += 300) {
+      await sleep(300);
+      const blocks = await send<string[]>("evalJs", { arg: `[...document.querySelectorAll("#thread .qa .a")].slice(-2).map((a) => a.textContent)` });
+      ok = blocks.length === 2 && end.test(blocks[0]!) && new RegExp(`Second ${gap}\\.`).test(blocks[1]!);
+    }
+    check(`two questions in a row, ${gap} ms apart: each answer is under its own question`, ok, await look().then((l) => l.text.slice(-200)));
+  }
+  await send("clickGame");
+  await sleep(300);
+}
+
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "loop") {
+    await start();
+    await answerAcrossViewsChecks(Number(process.env.APP_TEST_ROUNDS ?? 50), Number(process.env.APP_TEST_LINES ?? 40));
+    return;
+  }
   await start();
   await send("ai", { arg: "on" });
   let l: Look;
@@ -1789,6 +1863,7 @@ async function main(): Promise<void> {
   await reportChecks();
   await leftOffChecks();
   await itemsChecks();
+  await answerAcrossViewsChecks(8);
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();
