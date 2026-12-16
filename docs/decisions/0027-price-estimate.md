@@ -73,7 +73,7 @@ With lookups off nothing is sent. A magic item still gets the card, not a senten
 
 ### The estimate (pure, `src/engine/trade/estimate.ts`)
 
-The fetch takes the 10 cheapest of the best search. Every listing is converted to Exalted with the exchange rates of [0018](0018-currency-rates.md); a listing with no price, or in a currency with no rate, is ignored (and counted). Then:
+The fetch takes the 10 cheapest of the best search. Every listing is converted to Exalted with the exchange rates of [0018](0018-currency-rates.md); a listing with no price, or in a currency with no rate, is ignored (and counted; see "Amended: listings in a currency with no rate"). Then:
 
 1. **Isolated bait only.** The cheapest listing is dropped only when it is far below the next one up (under 40% of it), and at most one listing in five (none under 5 listings) is dropped this way. Two or more cheap listings close together are the market, and being under the median is never a reason. This replaces an earlier rule (anything under 40% of the median) that threw away real cheap listings on the first live check.
 2. **Suggest the low end of the cheapest ten**: the 25th percentile of what remains. The searches ask for items at least as good as this one, so the cheapest results are the ceiling a buyer would pay, and asking prices run above sale prices. The range is the cheapest kept listing to the 75th percentile.
@@ -140,6 +140,14 @@ With the searches and the estimate as above, the maintainer checked two items ag
 
 - The fetch response's `item.extended` holds `dps`, `pdps`, `edps`, `ar` and `ev` (and presumably `es`).
 - The item's own numbers had come from our model, not the item as displayed: the sword shows 125-260 physical at 1.45 attacks per second (279 pdps) but was compared at 250.9, and the helmet shows 190 armour and 170 evasion (the site's listings of it show 190-229 and 170-206) where the model said 110 and 98. They now come from the displayed lines (see above). Trimmed fetch shapes, with no seller, account or listing ids, are kept as test fixtures (`src/engine/trade/testdata/fetch-shapes.json`).
+
+### Amended: listings in a currency with no rate
+
+A unique (about 4,100 listed) came back "no similar listings with a price" although all ten fetched listings had one: one asked 3 Chaos Orbs and nine asked 3 Orbs of Chance, whose site id (`chance`) the service didn't know, so nine were ignored and one was too few to price from. The class names the game data uses for quarterstaves and targes (`Warstaff`, `Targe`) also had no site category, so those items were never searched (they now map to `weapon.warstaff` and `armour.shield`, and the Market card says Quarterstaff and Shield).
+
+- `chance` (Orb of Chance) is a known currency id. It was seen in live listings; no other id was added, because nothing in the repo records the site's other ids and they are not guessed. An id that isn't known is never printed.
+- A currency with an exchange rate is converted like any other. When fewer than 3 fetched listings can be converted but at least 3 ask in one currency, the answer says what they ask in that currency, never a converted or estimated number: "Most similar ones ask 3 Orbs of Chance." (or "All", "Some", and "3 to 5" when they differ, but not when the highest is over 10 times the lowest). The detail line gives the count, the site's total and that nothing is converted. A stackable held in an amount is scaled the same way as an estimate. It is kept in the cache like an estimate, and the model gets the same line and may state only those numbers.
+- When they can't be read, the reason says why: a currency this app doesn't know, or listings with a price and no rate. "No similar listings with a price" is only said when the listings really have none.
 
 ## Consequences
 

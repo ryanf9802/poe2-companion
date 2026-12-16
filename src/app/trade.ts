@@ -56,7 +56,7 @@ export const tradeEstimate = (card: MarketCardData): Promise<PriceOutcome> | und
 
 // ----- the app test -----
 
-type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "none" | "limited" | "down";
+type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "chance" | "none" | "limited" | "down";
 
 class FakeTrade implements TradeApi {
   scenario: Scenario = "normal";
@@ -86,9 +86,9 @@ class FakeTrade implements TradeApi {
       },
       fetch: async (): Promise<Listing[]> => {
         this.fetches++;
-        const prices = { normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3], glut: [1, 1, 1, 1, 1, 1, 1, 1, 1] }[this.scenario as "normal"] ?? [];
-        const currency = { expensive: "divine", cheap: "regal", cheaper: "alch", dust: "alch" }[this.scenario as "cheap"] ?? "exalted";
-        // "cheap" is 0.5 to 1 Exalted listed in Regal Orbs; "cheaper" a few Orbs of Alchemy; "dust" under one.
+        const prices = { normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3], glut: [1, 1, 1, 1, 1, 1, 1, 1, 1], chance: [3, 3, 3, 3, 3, 3, 3, 3, 3] }[this.scenario as "normal"] ?? [];
+        const currency = { expensive: "divine", cheap: "regal", cheaper: "alch", dust: "alch", chance: "chance" }[this.scenario as "cheap"] ?? "exalted";
+        // "chance" is listed in Orbs of Chance, which the fake exchange has no rate for. "cheap" is 0.5 to 1 Exalted listed in Regal Orbs; "cheaper" a few Orbs of Alchemy; "dust" under one.
         // "glut" is the magic flask of the live check: the cheapest at 1 Exalted, listed these many hours ago.
         const hours = [57, 29, 1, 37, 41, 27, 54, 38, 10];
         const indexed = (i: number): { indexed?: string } => (this.scenario === "glut" ? { indexed: new Date(Date.now() - hours[i]! * 3_600_000).toISOString() } : {});

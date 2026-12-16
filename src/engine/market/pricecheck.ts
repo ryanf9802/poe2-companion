@@ -2,6 +2,7 @@ import type { ItemReport, ModReport } from "../analyze";
 import { templateOf, textSlots } from "../data/gamedata";
 import type { ParsedMod } from "../item/types";
 import { displayText } from "./catalog";
+import { playerClass } from "../trade/query";
 import { estimateFacts, type PriceOutcome } from "../trade/service";
 import type { ParsedGem } from "../gem/types";
 import { gemCard, normalCard, notTradable, stackableCard, textCard } from "./otheritems";
@@ -319,8 +320,8 @@ export function priceCheck(report: ItemReport): PriceCheck {
   return {
     card: {
       ...base,
-      slot: report.base ? report.base.itemClass : item.itemClass,
-      category: report.base.itemClass,
+      slot: playerClass(report.base ? report.base.itemClass : item.itemClass),
+      category: playerClass(report.base.itemClass),
       base: { label: item.baseType, from: "this item" },
       ...(facts.length ? { facts } : {}),
       rows,
@@ -370,7 +371,7 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
     card: {
       ...base,
       slot: "Unique",
-      category: report.base?.itemClass ?? item.itemClass,
+      category: playerClass(report.base?.itemClass ?? item.itemClass),
       searchName: item.name ?? item.baseType,
       base: { label: item.baseType, from: "this item" },
       ...(facts.length ? { facts } : {}),
@@ -386,7 +387,7 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
 export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome): string {
   const out: string[] = [];
   out.push(`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`);
-  if (outcome?.kind === "estimate") out.push(...estimateFacts(outcome));
+  if (outcome?.kind === "estimate" || outcome?.kind === "asking") out.push(...estimateFacts(outcome));
   else {
     out.push("The app knows no price: never state, estimate or compare one, and never say what is for sale.");
     if (outcome?.kind === "none") out.push(...estimateFacts(outcome));
@@ -490,7 +491,7 @@ const JUDGEMENT = new RegExp(
   "i",
 );
 
-const AMOUNT = /(\d+(?:[.,]\d+)?)\s*(?:x\s*)?(?:exalted|exalts?|ex|divines?|div|regals?|chaos|c)\b/gi;
+const AMOUNT = /(\d+(?:[.,]\d+)?)\s*(?:x\s*)?(?:exalted|exalts?|ex|divines?|div|regals?|chaos|c|chances?|orbs? of chance|chance orbs?)\b/gi;
 
 /** With an estimate, a sentence may judge the item, but any price in it must be one of the estimate's own numbers. */
 function foreignAmount(sentence: string, allowed: string[]): boolean {

@@ -245,7 +245,7 @@ export async function runPriceCheck(backend: MarketBackend, currency?: (name: st
   } else card = r.card;
   const id = `p${backend.cards.size + 1}`;
   const outcome = await backend.estimate?.(card);
-  backend.cards.set(id, outcome?.kind === "estimate" ? { ...card, collapsed: true } : card);
+  backend.cards.set(id, outcome?.kind === "estimate" || outcome?.kind === "asking" ? { ...card, collapsed: true } : card);
   return note + unlisted + priceFacts(card, id, outcome);
 }
 

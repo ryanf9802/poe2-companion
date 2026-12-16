@@ -1,6 +1,6 @@
 import type { MarketCardData } from "../market/types";
-import { MAX_SEARCHES, TradeError, type TradeApi } from "./client";
-import { estimatePrice, showEstimate, type Estimate, type Units } from "./estimate";
+import { MAX_SEARCHES, TradeError, type Listing, type TradeApi } from "./client";
+import { estimatePrice, MIN_LISTINGS, SCATTERED, showEstimate, type Estimate, type Units } from "./estimate";
 import { planSearches, StatIndex } from "./query";
 
 // Decision 0027. One price check: up to 3 searches and 1 fetch, converted to Exalted and estimated.
@@ -13,7 +13,10 @@ export const CRAFTING_BASE = "Some sellers ask more for it as a crafting base.";
 /** Fewest results that make a search good enough to stop loosening. */
 export const ENOUGH = 5;
 
-/** The site's currency ids, by the exchange's names. Anything else is left unpriced. */
+/**
+ * The site's currency ids, by the exchange's names. An id not here is never guessed at: its listings are not converted, and it is
+ * never printed. "chance" was seen in live listings of a unique (3 Orbs of Chance each); the other ids were already here.
+ */
 const CURRENCY_NAMES: Record<string, string> = {
   exalted: "Exalted Orb",
   divine: "Divine Orb",
@@ -25,7 +28,10 @@ const CURRENCY_NAMES: Record<string, string> = {
   vaal: "Vaal Orb",
   annul: "Orb of Annulment",
   mirror: "Mirror of Kalandra",
+  chance: "Orb of Chance",
 };
+
+const plural = (name: string): string => name.replace(/^Orb of /, "Orbs of ").replace(/^Mirror of /, "Mirrors of ").replace(/Orb$/, "Orbs");
 
 export interface PriceDeps {
   api: TradeApi;
@@ -41,6 +47,8 @@ export interface PriceDeps {
 export type PriceOutcome =
   | { kind: "off" }
   | { kind: "none"; reason: string; retryAfter?: number; /** The site answered and there is nothing to compare: kept like an estimate. */ settled?: boolean }
+  /** Too few listings could be converted to Exalted, but several ask in one currency: what they ask, in that currency. Never a converted or estimated number. */
+  | { kind: "asking"; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
   | { kind: "estimate"; estimate: Estimate; units: Units; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
 
 /** The same item and the same filters: a key for the cache. */
@@ -62,10 +70,10 @@ export class PriceService {
       const league = await this.d.league();
       const key = cacheKey(card, league);
       const hit = this.cache.get(key);
-      if (hit && this.now() - hit.at < CACHE_MS) return hit.outcome.kind === "estimate" ? { ...hit.outcome, cached: true } : hit.outcome;
+      if (hit && this.now() - hit.at < CACHE_MS) return hit.outcome.kind === "estimate" || hit.outcome.kind === "asking" ? { ...hit.outcome, cached: true } : hit.outcome;
       const outcome = await this.run(card, league);
       // Only an answer is kept; a failure is tried again on the next press (the limiter still holds requests back).
-      if (outcome.kind === "estimate" || (outcome.kind === "none" && outcome.settled)) this.cache.set(key, { at: this.now(), outcome });
+      if (outcome.kind === "estimate" || outcome.kind === "asking" || (outcome.kind === "none" && outcome.settled)) this.cache.set(key, { at: this.now(), outcome });
       return outcome;
     } catch (err) {
       return failure(err);
@@ -115,7 +123,13 @@ export class PriceService {
       return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
     });
     const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
-    if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
+    if (!r.ok) {
+      const converted = prices.filter((p) => p !== undefined).length;
+      const asked = listings.filter((l) => l.price).length;
+      // Prices that couldn't be converted are not "no price": say what they ask, or why they can't be read.
+      if (converted < MIN_LISTINGS && asked > converted) return sameCurrency(listings, asked, held, { league, searches, loosened: best.loosened, total: best.total });
+      return { kind: "none", reason: r.reason, settled: true };
+    }
     const units: Units = {
       regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
       divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
@@ -128,6 +142,39 @@ export class PriceService {
   }
 }
 
+/** Several fetched listings ask in one currency that has no rate: say what they ask, in it. Or, with no name or no agreement, why there is no price. */
+function sameCurrency(listings: Listing[], asked: number, held: number | undefined, at: { league: string; searches: number; loosened: boolean; total: number }): PriceOutcome {
+  const groups = new Map<string, number[]>();
+  for (const l of listings) {
+    if (!l.price) continue;
+    const each = held ? (l.price.amount * held) / (l.stackSize ?? 1) : l.price.amount;
+    groups.set(l.price.currency, [...(groups.get(l.price.currency) ?? []), each]);
+  }
+  const [id, amounts = []] = [...groups.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+  const unconverted = { kind: "none" as const, settled: true, reason: `${asked === 1 ? "the one similar listing" : `the ${asked} similar listings`} with a price could not be converted to Exalted (no rate for their currency), too few to price from` };
+  if (!id || amounts.length < MIN_LISTINGS) return unconverted;
+  const name = CURRENCY_NAMES[id];
+  if (!name) return { kind: "none", settled: true, reason: `${amounts.length} of the ${asked} similar listings with a price ask in a currency this app doesn't know, so they can't be priced` };
+  const sorted = [...amounts].sort((a, b) => a - b);
+  const low = sorted[0]!;
+  const high = sorted[sorted.length - 1]!;
+  if (low <= 0 || high / low > SCATTERED) return { kind: "none", settled: true, reason: `the ${amounts.length} listings asking in ${plural(name)} are priced too far apart to price from` };
+  const num = (n: number): string => String(Math.round(n * 100) / 100);
+  const unit = (n: number): string => (n === 1 ? name : plural(name));
+  const ask = num(low) === num(high) ? `${num(low)} ${unit(low)}` : `${num(low)} to ${num(high)} ${plural(name)}`;
+  const who = amounts.length === asked ? "All" : amounts.length * 2 > asked ? "Most" : "Some";
+  const site = at.total > asked ? `; ${at.total.toLocaleString("en-US")} are listed on the site` : "";
+  return {
+    kind: "asking",
+    league: at.league,
+    searches: at.searches,
+    loosened: at.loosened,
+    headline: `${who} similar ones ask ${ask}.`,
+    detail: `${amounts.length === asked ? `All ${asked}` : `${amounts.length} of the ${asked}`} listings checked ask in ${plural(name)}${site}. These are asking prices; there is no rate to Exalted for them, so nothing is converted or estimated.`,
+    numbers: [...new Set([num(low), num(high), String(amounts.length), String(asked), String(at.total)])],
+  };
+}
+
 function failure(err: unknown): PriceOutcome {
   if (err instanceof TradeError) {
     if (err.kind === "off") return { kind: "off" };
@@ -138,7 +185,7 @@ function failure(err: unknown): PriceOutcome {
 
 /** The lines the player sees: bold price, one detail line. Or, with no price, the reason (the card then shows straight away). */
 export function priceText(o: PriceOutcome): string | undefined {
-  if (o.kind === "estimate") return `**${o.headline}**\n\n${o.detail}`;
+  if (o.kind === "estimate" || o.kind === "asking") return `**${o.headline}**\n\n${o.detail}`;
   if (o.kind === "none") return `**No price: ${o.reason}.** The filters to search by hand are below.`;
   return undefined;
 }
@@ -153,6 +200,13 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
       `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];
   }
+  if (outcome.kind === "asking") {
+    return [
+      `Asking price from the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}): ${outcome.headline}`,
+      outcome.detail,
+      "This is the only price you may state, in that currency: it is what real listings ask, not converted to Exalted and not an estimate of what it sells for. Say so if asked; never convert it.",
+    ];
+  }
   if (outcome.kind === "none") return [`No price: ${outcome.reason}. Say that there is no price and why, in one short line; never state or guess one.`];
   return [];
 }
@@ -160,9 +214,9 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
 /** From a price_check tool result: the estimate's headline and the numbers a sentence may use, or undefined when the result has no estimate. */
 export function estimateInResult(output: string): { headline: string; numbers: string[] } | undefined {
   const lines = output.split("\n");
-  const i = lines.findIndex((l) => l.startsWith("Estimate from "));
+  const i = lines.findIndex((l) => l.startsWith("Estimate from ") || l.startsWith("Asking price from "));
   if (i < 0) return undefined;
-  const headline = /: ((?:List it for|Worth|Only \d+ like it) .*)$/.exec(lines[i]!)?.[1] ?? "";
+  const headline = /: ((?:List it for|Worth|Only \d+ like it|(?:All|Most|Some) similar ones ask) .*)$/.exec(lines[i]!)?.[1] ?? "";
   const text = `${headline} ${lines[i + 1] ?? ""}`.replace(/\b\d+ (?:similar )?listings?\b/g, "");
   return { headline, numbers: [...text.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]) };
 }

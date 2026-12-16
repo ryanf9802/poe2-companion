@@ -23,7 +23,7 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^wands?$/, "weapon.wand"],
   [/^sceptres?$/, "weapon.sceptre"],
   [/^staves$|^staff$/, "weapon.staff"],
-  [/^quarterstaves$|^quarterstaff$/, "weapon.warstaff"],
+  [/^quarterstaves$|^quarterstaff$|^warstaff$|^warstaves$/, "weapon.warstaff"],
   [/^spears?$/, "weapon.spear"],
   [/^flails?$/, "weapon.flail"],
   [/^daggers?$/, "weapon.dagger"],
@@ -37,7 +37,7 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^claws?$/, "weapon.claw"],
   [/^fishing rods?$|^fishingrod$/, "weapon.rod"],
   [/^traps?$|^traptool$/, "weapon.trap"],
-  [/^(tower|crest)\s?shields?$/, "armour.shield"],
+  [/^(tower|crest)\s?shields?$|^targes?$/, "armour.shield"],
   // Items the game data has no bases for. The class names are the game's, in singular or plural; unverified for the ones with no sample.
   [/^life flasks?$/, "flask.life"],
   [/^mana flasks?$/, "flask.mana"],
@@ -60,6 +60,9 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^skill gems?$/, "gem.activegem"],
   [/^meta gems?$/, "gem.metagem"],
 ];
+
+/** The game data's item class as a player calls it: the data says Warstaff and Targe where the game says Quarterstaff and Shield. */
+export const playerClass = (itemClass: string): string => (/^warstaff$/i.test(itemClass.trim()) ? "Quarterstaff" : /^targe$/i.test(itemClass.trim()) ? "Shield" : itemClass);
 
 export const categoryFor = (itemClass: string): string | undefined => {
   const k = itemClass.trim().toLowerCase();

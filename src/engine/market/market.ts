@@ -2,6 +2,7 @@ import { templateOf, textSlots, type GameDataIndex } from "../data/gamedata";
 import type { BaseItem } from "../data/types";
 import type { ParsedItem } from "../item/types";
 import { buildCatalog, namesLine, resolveStat, type Catalog, type StatEntry } from "./catalog";
+import { playerClass } from "../trade/query";
 import { defaultStatsFor } from "./defaults";
 import type { MarketCardData, MarketPseudo, MarketRow } from "./types";
 
@@ -295,11 +296,11 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; leve
   if (rows.some((r) => r.basis === "capped")) notes.push(`Where ${fits!.label} is already at the top for your level, the minimum is its own value.`);
 
   const maxPrice = req.budget && req.budget.amount > 0 && req.budget.currency.trim() ? `${req.budget.amount} ${req.budget.currency.trim()}` : undefined;
-  const label = slot && SLOT_CLASS[slot] ? SLOT_LABELS[slot] : dataClass;
+  const label = slot && SLOT_CLASS[slot] ? SLOT_LABELS[slot] : playerClass(dataClass);
   const card: MarketCardData = {
     type: "market",
     slot: label,
-    category: dataClass,
+    category: playerClass(dataClass),
     ...(level !== undefined ? { level } : {}),
     ...(level !== undefined && hasLevelReq ? { maxLevel: level } : {}),
     ...(defence ? { base: { label: DEFENCE_LABEL[defence.tag]!, from: defence.from } } : {}),
