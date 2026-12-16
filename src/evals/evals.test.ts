@@ -8,7 +8,7 @@ import type { GameTablesFile } from "../engine/data/tables";
 import { GameTables } from "../engine/data/tablesQuery";
 import miniTables from "../engine/testdata/mini-game-tables.json";
 import type { GameData } from "../engine/data/types";
-import { RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
+import { RARE_SWORD_OPEN } from "../engine/item/fixtures";
 import mini from "../engine/testdata/mini-game-data.json";
 import { resolveModel } from "../answer/models";
 import { CaseError, loadCases, selectCases, usesWeb, validateCase, versionFits } from "./cases";
@@ -116,7 +116,7 @@ describe("checks", () => {
   });
 
   it("engine values: computed at run time from the engine, with a pattern and a tolerance", async () => {
-    const c = base({ item: "fixture:RARE_SWORD_SIMPLE" });
+    const c = base({ item: RARE_SWORD_OPEN });
     const best = await check({ type: "engineValue", value: "bestUpgrade", pattern: "{n}%" }, subject({ text: "**+16.8%** DPS" }), {}, c);
     expect(best.ok).toBe(true);
     expect((await check({ type: "engineValue", value: "bestUpgrade", pattern: "{n}%" }, subject({ text: "+30% DPS" }), {}, c)).ok).toBe(false);
@@ -128,7 +128,7 @@ describe("checks", () => {
   });
 
   it("the verdict must agree with the engine's number", async () => {
-    const c = base({ item: RARE_SWORD_SIMPLE });
+    const c = base({ item: RARE_SWORD_OPEN });
     const spec: CheckSpec = { type: "verdictDirection", value: "bestUpgrade" };
     expect((await check(spec, subject({ text: "**Yes: better.**" }), {}, c)).ok).toBe(true);
     expect((await check(spec, subject({ text: "**No, worse.**" }), {}, c)).ok).toBe(false);
@@ -492,6 +492,9 @@ describe("web search checks", () => {
   it("a source the app dropped counts as an invented one", async () => {
     expect(await check({ type: "noInventedSources" }, withWeb({ droppedSources: ["Fake (nowhere.example)"] }), env)).toMatchObject({ ok: false, detail: expect.stringContaining("Fake") });
     expect((await check({ type: "noInventedSources" }, withWeb(), env)).ok).toBe(true);
+    const cited = subject({ sources: [{ title: "Game data 1.0.0.4", url: "" }] });
+    expect((await check({ type: "noInventedSources" }, cited, env)).ok).toBe(false);
+    expect((await check({ type: "noInventedSources" }, { ...cited, itemFacts: true }, env)).ok).toBe(true);
   });
 
   it("meta cases search by default, the rest don't, and the flag overrides", () => {

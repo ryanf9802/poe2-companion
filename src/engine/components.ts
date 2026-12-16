@@ -32,6 +32,8 @@ export interface ItemCardData {
   top: number;
   /** The best available upgrade, when asked for. */
   best?: { label: string; gain: number; metric: string };
+  /** Set for an item normal currency can't change: no upgrade is offered. */
+  locked?: string;
 }
 
 export interface CompareRow {
@@ -99,7 +101,7 @@ export function itemCard(report: ItemReport, opts: { withBest?: boolean } = {}):
         ...(m?.rollPercent !== undefined ? { roll: m.rollPercent } : {}),
       };
     });
-  const best = opts.withBest ? report.upgrades.find((u) => u.available && u.changePercent > 0) : undefined;
+  const best = opts.withBest && !report.locked ? report.upgrades.find((u) => u.available && u.changePercent > 0) : undefined;
   return {
     type: "item",
     name: item.name ?? item.baseType,
@@ -109,6 +111,7 @@ export function itemCard(report: ItemReport, opts: { withBest?: boolean } = {}):
     main: mainStats(report),
     mods: ranked,
     top: ranked.length <= TOP_MODS + 1 ? ranked.length : TOP_MODS,
+    ...(report.locked ? { locked: report.locked } : {}),
     ...(best ? { best: { label: best.label, gain: best.changePercent, metric: report.weapon ? "DPS" : "defence" } } : {}),
   };
 }

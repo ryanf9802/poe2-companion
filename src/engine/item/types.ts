@@ -52,6 +52,8 @@ export interface ParsedItem {
   sockets?: string;
   mods: ParsedMod[];
   corrupted: boolean;
+  /** A mirrored copy: like a corrupted item, normal currency can't change it. */
+  mirrored?: boolean;
   unidentified: boolean;
   /** Lines the parser didn't recognise. Kept, never dropped. */
   unknownLines: string[];

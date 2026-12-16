@@ -113,3 +113,6 @@ Item Level: 62
 +78 to maximum Life
 +22% to Fire Resistance
 +9% to Cold Resistance`;
+
+/** RARE_SWORD_SIMPLE without the corruption: the same item, with upgrades to offer. */
+export const RARE_SWORD_OPEN = RARE_SWORD_SIMPLE.replace("\n--------\nCorrupted", "");

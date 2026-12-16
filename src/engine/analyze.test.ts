@@ -3,7 +3,7 @@ import { analyzeItem } from "./analyze";
 import { GameDataIndex } from "./data/gamedata";
 import type { GameData } from "./data/types";
 import { parseItem } from "./item/parse";
-import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST } from "./item/fixtures";
+import { MAGIC_RING, RARE_SWORD_ADVANCED, RARE_SWORD_OPEN, RARE_SWORD_SIMPLE, RARE_VEST } from "./item/fixtures";
 import mini from "./testdata/mini-game-data.json";
 
 const index = new GameDataIndex(mini as GameData);
@@ -46,15 +46,16 @@ describe("analyzeItem: weapon", () => {
   });
 
   it("ranks upgrades by DPS gain", () => {
-    const [first, second] = report.upgrades;
+    const open = analyze(RARE_SWORD_OPEN);
+    const [first, second] = open.upgrades;
     expect(first?.label).toBe("#% increased Physical Damage: T6 → T5");
     expect(first?.changePercent).toBeCloseTo(16.8, 0);
     expect(second?.label).toBe("Adds # to # Physical Damage: T7 → T6");
     expect(second?.changePercent).toBeCloseTo(15.4, 0);
-    const speed = report.upgrades.find((u) => u.label === "#% increased Attack Speed: T8 → T7");
+    const speed = open.upgrades.find((u) => u.label === "#% increased Attack Speed: T8 → T7");
     expect(speed?.changePercent).toBeCloseTo(3.8, 0);
-    expect(report.upgrades.some((u) => u.kind === "quality")).toBe(false);
-    const tierIds = report.upgrades.filter((u) => u.kind === "tier").map((u) => u.modId);
+    expect(open.upgrades.some((u) => u.kind === "quality")).toBe(false);
+    const tierIds = open.upgrades.filter((u) => u.kind === "tier").map((u) => u.modId);
     expect(new Set(tierIds).size).toBe(tierIds.length);
   });
 });
