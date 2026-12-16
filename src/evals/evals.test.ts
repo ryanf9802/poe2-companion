@@ -85,6 +85,15 @@ describe("checks", () => {
     expect((await check({ type: "notMatches", pattern: "fine" }, subject())).ok).toBe(false);
   });
 
+  it("matches can accept a component that shows the numbers, and the ref check ignores markers", async () => {
+    const dps = { type: "matches", pattern: "109", orComponent: "compare" } as const;
+    expect((await check(dps, subject({ text: "**Yes.**" }))).ok).toBe(false);
+    expect((await check(dps, subject({ text: "**Yes.**", components: { "compare:item2,item1": {} } }))).ok).toBe(true);
+    const refs = { type: "notMatches", pattern: "(?<!\\[\\[[^\\]\\n]*)\\bitem\\d+\\b" } as const;
+    expect((await check(refs, subject({ text: "**Yes.**\n\n[[compare:item2,item1]]\n\n- Doom Saw wins" }))).ok).toBe(true);
+    expect((await check(refs, subject({ text: "**Yes: item2 hits harder.**" }))).ok).toBe(false);
+  });
+
   it("verdict and bold verdict", async () => {
     expect((await check({ type: "verdict", startsWith: ["No"] }, subject({ text: "**No.**\n\nbecause" }))).ok).toBe(true);
     expect((await check({ type: "verdict", startsWith: ["No"] }, subject())).ok).toBe(false);

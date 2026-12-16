@@ -284,6 +284,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             gameDataVersion: cfg.env.tables?.gameVersion,
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
+            refNames: ctx.items.map((i) => ({ ref: i.ref, name: i.name })),
             ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
             alias: ctx.alias,
             now: ctx.now,

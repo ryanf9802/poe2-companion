@@ -14,7 +14,8 @@ export type CheckSpec = Base &
   (
     | { type: "contains"; text?: string; any?: string[]; all?: string[] }
     | { type: "notContains"; any: string[] }
-    | { type: "matches"; pattern: string; flags?: string }
+    /** `orComponent`: a component of that name in the answer counts too (it shows the numbers the pattern looks for). */
+    | { type: "matches"; pattern: string; flags?: string; orComponent?: "item" | "compare" }
     | { type: "notMatches"; pattern: string; flags?: string }
     /** The first line (the verdict) starts with one of these words, ignoring bold and punctuation. */
     | { type: "verdict"; startsWith: string[] }

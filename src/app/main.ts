@@ -5,6 +5,7 @@ import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { characterText, itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem } from "../answer/prompt";
+import { nameRefs, refStreamer } from "../answer/refNames";
 import { finishAnswer } from "../answer/pipeline";
 import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
@@ -861,6 +862,8 @@ ipcMain.on("ask", async (event, raw: unknown) => {
       return;
     }
     const items = refItems();
+    // Refs are never shown: streamed text names the items too, holding back a ref that isn't whole yet.
+    const streamer = refStreamer(threadItems.items.map((i) => ({ ref: i.ref, name: i.name })));
     const refs = threadItems.items.length === 1 ? threadItems.items[0]!.ref : undefined;
     const pick = (ref?: string) => pickItem(items, threadItems.latest.map((l) => l.ref), addedLast(threadItems.latest), ref);
     const options = {
@@ -877,8 +880,15 @@ ipcMain.on("ask", async (event, raw: unknown) => {
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
-      onText: (delta: string) => send({ type: "delta", text: delta }),
-      onLookup: (label: string) => send({ type: "lookup", text: label }),
+      refNames: threadItems.items.map((i) => ({ ref: i.ref, name: i.name })),
+      onText: (delta: string) => {
+        const shown = streamer.push(delta);
+        if (shown) send({ type: "delta", text: shown });
+      },
+      onLookup: (label: string) => {
+        streamer.reset();
+        send({ type: "lookup", text: label });
+      },
       refLookup: makeRefLookup(items),
       index,
       item: pick,
@@ -901,6 +911,9 @@ ipcMain.on("ask", async (event, raw: unknown) => {
         lastEstimate = __price ? estimateInResult(facts) : undefined;
       }
       finished = finishAnswer(raw, options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
+      finished.text = nameRefs(finished.text, options.refNames);
+      const rest = streamer.flush();
+      if (rest) send({ type: "delta", text: rest });
       // As in answer(): after a price check the app knows no prices, so judgements of worth are left out.
       const card = [...cards.values()].find((c) => c.name);
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
