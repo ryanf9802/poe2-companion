@@ -9,6 +9,7 @@ import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
+import { nameRefs, type NamedRef } from "./refNames";
 
 /** The source the model names for anything it took from the game data. It has no page to link to: it shows the version. */
 export const GAME_DATA_SOURCE = /^(the )?game ?data\b.*$|\(\s*(the )?game ?data\b[^)]*\)\s*$/i;
@@ -80,6 +81,8 @@ export interface AnswerOptions extends PromptInput {
   provider: Provider;
   run: ToolRunner;
   refLookup?: RefLookup;
+  /** The conversation's items: their refs in the answer's text are replaced by names (the player never sees refs). */
+  refNames?: NamedRef[];
   effort?: Effort;
   /** Offer the provider's web search. Leave out when it is off or the model can't search. */
   webSearch?: WebSearchRequest;
@@ -141,6 +144,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onTool: o.onTool,
     });
     const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, o.marketCards);
+    if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
     if (priced.length) {
