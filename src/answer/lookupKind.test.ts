@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInstilRecommendation, isPushback, isScreenLocationQuestion, lookupKindOf, onlyOffTreeLooked } from "./lookupKind";
+import { isInstilRecommendation, isPushback, isReportedPrice, lookupNote, isScreenLocationQuestion, lookupKindOf, onlyOffTreeLooked } from "./lookupKind";
 
 const earlier = [
   { role: "user" as const },
@@ -101,5 +101,33 @@ describe("recommendations about instilling", () => {
     expect(onlyOffTreeLooked([])).toBe(false);
     expect(onlyOffTreeLooked([{ name: "search_wiki", input: { query: "instil" } }])).toBe(false);
     expect(onlyOffTreeLooked([q(offTree, { name: "Growing Peril" })])).toBe(false);
+  });
+});
+
+describe("a price the player says they see", () => {
+  const priced = [{ role: "user" as const, content: "price check" }, { role: "assistant" as const, content: "**Only 7 like it are listed, asking about 1 Divine (about 200 Exalted).**" }];
+  it.each([
+    "I see a bunch similar in game for around 1 chaos",
+    "i can see similar ones for 2 ex",
+    "there are others listed for about 1 regal orb",
+    "similar ones are selling for like 3 exalted",
+    "I saw the same thing go for 20 chaos",
+  ])("yes: %s", (q) => {
+    expect(isReportedPrice(q, priced)).toBe(true);
+    expect(lookupKindOf(q, priced)).toBe("price");
+  });
+
+  it.each(["what do similar ones cost, 1 chaos?", "how much is 1 divine in exalted", "I see the problem", "is 1 chaos a good price", "price check"])("no: %s", (q) => expect(isReportedPrice(q, priced)).toBe(false));
+
+  it("only after an answer that priced something", () => {
+    expect(isReportedPrice("I see a bunch similar in game for around 1 chaos", [])).toBe(false);
+    expect(isReportedPrice("I see a bunch similar in game for around 1 chaos", [{ role: "assistant", content: "Armour is reduced by..." }])).toBe(false);
+  });
+
+  it("tells the model to accept it and say nothing about listings it hasn't seen", () => {
+    const note = lookupNote("price");
+    expect(note).toMatch(/beats the app's estimate/);
+    expect(note).toMatch(/say nothing about them/);
+    expect(note).toMatch(/Don't call price_check again/);
   });
 });

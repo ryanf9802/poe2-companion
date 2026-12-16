@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-15
-- **Issue:** #76
+- **Issue:** #76, amended for magic items, thin markets and a price the player sees (below)
 - **Builds on:** [0005](0005-game-interaction-limits.md), [0018](0018-currency-rates.md), [0025](0025-market-filters.md), [0026](0026-price-check.md)
 - **Replaces:** the draft rules for the trade site in PR #37 (proposed decision 0010), which that PR can be closed for. Findings: [issue #34](https://github.com/ryanf9802/poe2-companion/issues/34).
 
@@ -59,7 +59,7 @@ A price that is only offered for gear is useless for a magic flask, a gem or a r
 
 | Item | Searched by | If there are too few results |
 |---|---|---|
-| **Magic item** (flask, charm, jewel, gear) | `query.type` = its base type, with the prefix and suffix names taken out (`splitMagicName`: the advanced copy's affix names, the game data's base, or the game's naming for flasks, charms and jewels); rarity `magic`; its own modifiers, each with a minimum a little under its roll (90%, rounded down) | the buyout-or-in-person search lowers the less important modifier to 70%; the third drops it. With one modifier: the same search twice, then lowered |
+| **Magic item** (flask, charm, jewel; gear only as the second opinion, see "Amended: magic gear") | `query.type` = its base type, with the prefix and suffix names taken out (`splitMagicName`: the advanced copy's affix names, the game data's base, or the game's naming for flasks, charms and jewels); rarity `magic`; its own modifiers, each with a minimum a little under its roll (90%, rounded down) | the buyout-or-in-person search lowers the less important modifier to 70%; the third drops it. With one modifier: the same search twice, then lowered |
 | **Rare of a kind the game data has no bases for** (jewel, tablet, waystone) | the same, with rarity `nonunique`; waystones by their tier or higher (`map_tier`) instead of a type | as above; tablets and waystones drop all modifiers last and keep the base type or tier |
 | **Normal item** | `query.type` = its base type, rarity `normal`, and at least its item level, quality and rune sockets (`rune_sockets`) where it has them | the third search asks for the base type alone |
 | **Gem** | `query.type` = its name, at least its level (`gem_level`), quality and support sockets (`gem_sockets`), its corrupted state | the third search keeps the name and level only |
@@ -114,6 +114,16 @@ One bold line: "**List it for about 3 Exalted.**" Divine, Exalted and Regal Orb 
 ### Tests and evals
 
 Unit tests for the limiter, the client (User-Agent, no cookies, 3+1 request budget, 429, 403, off, stat cache on disk), the searches, the estimate and the service (cache, loosening). The hidden app test uses a fake trade client for: normal, glut (old listings at the floor), cheap (Regal Orbs), cheaper (Orbs of Alchemy), dust (less than 1 Orb of Alchemy), expensive (Divine), no listings, rate limited, a magic flask with lookups on and off, and the setting off, with no request leaving the test. Unit tests cover the scale in either order and with a rate missing, and the searches for every kind of item above. `scripts/trade-try.ts` takes one example item from `scripts/examples` (`--all` prints the searches for every one, with no request). Eval cases use recorded listings (`evals/trade/`), never live ones. `scripts/trade-try.ts` is a by-hand live check: it prints the requests, the rate-limit headers and the estimate.
+
+### Amended: magic gear is priced against the ceiling
+
+The rule above ("the cheapest results are the ceiling a buyer would pay") was broken for magic gear: a magic Warmonger Greathelm (item level 65, 325 armour, +131 maximum Life, +29% of Armour also applies to Elemental Damage) was searched by its base type and the magic rarity and priced at about 1 Divine (about 200 Exalted) from 7 listings (20 chaos, five at about 1 Divine, then 2 and 4 Divine): a handful of crafting bases at hopeful prices. Any helmet of any non-unique rarity with 260 armour (80%) or more and the same two minimums (life 117, 26%), not corrupted, had 10,000 and more results, the cheapest ten at 1 Regal Orb to 1 Exalted, several with better rolls. A buyer pays that.
+
+- **Equipped magic items with modifiers to search by** (armour, weapons, jewellery, quivers, foci, sceptres: any category under `armour.`, `weapon.` or `accessory.`) take the rare's searches: their category, non-unique, the same modifier minimums, the displayed defence or DPS at the same shares, their corrupted state. That price is the headline, with the glut rule as usual. A magic item whose modifiers the site's stat list can't all match keeps the same-base search (a ceiling that dropped a modifier would be looser than the item).
+- **The same-base search stays as a second opinion**, last, only for a base that may carry value (item level 65 or more and a modifier in its top three tiers), only when the ceiling already found enough and a search of the three is left, and it is never fetched: the limits are unchanged (3 searches, 1 fetch). If it finds listings, the detail adds one sentence, "Some sellers ask more for it as a crafting base.", and no number, since none was fetched.
+- **Left as they were:** flasks, charms, jewels, waystones and tablets (their base is what they are: a life flask's size, a jewel's type), gems (by name), stackables and unique items. **Normal items** stay on their own base and rarity: a normal base is what crafters buy, so the cheapest rare of the same base is not what a buyer would pay for it.
+- **A thin market is never a confident price.** When the site lists fewer than 10 similar items (`THIN_TOTAL`) the headline reads "Only 7 like it are listed, asking about X.", never "List it for about X", and the estimate is a rough guess.
+- **What the player sees in the Market wins.** When a player answers a price with a price they see ("I see a bunch similar in game for around 1 chaos", `isReportedPrice` in `src/answer/lookupKind.ts`, only after an answer that priced something), the answer accepts it and says to list near the cheapest similar one they see, defends no estimate, says nothing about listings it hasn't seen, and `price_check` isn't offered to it. A prompt line says the same; an eval case (`price-player-sees-lower`) checks it.
 
 ## Confirmed by the first live check, and still open
 

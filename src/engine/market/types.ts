@@ -98,6 +98,12 @@ export interface TradeSpec {
   amount?: number;
   /** The rows' modifiers were read from the copied text, not from the game data's tiers (the data has no flasks, charms or jewels). */
   fromText?: boolean;
+  /**
+   * A magic item of a kind that is equipped (decision 0027, amended): the first searches are the ceiling, not the same base: its category, non-unique,
+   * the same modifier minimums and the displayed defence or DPS compared as for a rare. `valuableBase` (a high item level and top tiers): the base itself may
+   * carry value as a crafting base, so one more search of the same base and rarity runs as a second opinion.
+   */
+  ceiling?: { valuableBase: boolean };
   /** The third search drops these (normal items: item level, quality, sockets; gems: quality and sockets). */
   relax?: Array<"ilvl" | "quality" | "runeSockets" | "gemSockets" | "mods">;
 }

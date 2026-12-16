@@ -52,12 +52,12 @@ describe("PriceService", () => {
   const card = HELM_CARD();
 
   it("estimates from listings and shows the price, the range and the count", async () => {
-    const api = new FakeApi([9], ex([2, 2, 3, 3, 4, 5, 6, 6, 8]));
+    const api = new FakeApi([12], ex([2, 2, 3, 3, 4, 5, 6, 6, 8]));
     const o = await service(api).check(card);
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
     expect(o.headline).toBe("List it for about 3 Exalted.");
-    expect(o.detail).toMatch(/^2 to \d+(\.\d+)? Exalted across 9 similar listings\.$/);
+    expect(o.detail).toMatch(/^2 to \d+(\.\d+)? Exalted from the cheapest 9 of 12 similar listings\.$/);
     expect(api.searches).toHaveLength(1);
     expect(api.fetches).toHaveLength(1);
   });
@@ -76,13 +76,13 @@ describe("PriceService", () => {
 
   it("converts every currency with the live rates", async () => {
     const mixed: Listing[] = [...ex([0.1, 0.1, 0.12], "divine"), ...ex([10, 12, 14], "exalted").map((l, i) => ({ ...l, id: `e${i}` }))];
-    const o = await service(new FakeApi([6], mixed)).check(card);
+    const o = await service(new FakeApi([12], mixed)).check(card);
     expect(o.kind === "estimate" && o.estimate.used).toBe(6);
   });
 
   it("ignores listings in a currency it can't convert, and those without a price", async () => {
     const odd: Listing[] = [{ id: "x1", price: { amount: 5, currency: "mystery" } }, { id: "x2" }, ...ex([4, 4, 5, 5])];
-    const o = await service(new FakeApi([6], odd)).check(card);
+    const o = await service(new FakeApi([12], odd)).check(card);
     expect(o.kind === "estimate" && o.estimate.unpriced).toBe(2);
   });
 
@@ -135,7 +135,7 @@ describe("PriceService", () => {
   });
 
   it("makes no call at all when the setting is off", async () => {
-    const api = new FakeApi([9], ex([2, 2, 3]));
+    const api = new FakeApi([12], ex([2, 2, 3]));
     const o = await service(api, { enabled: () => false }).check(card);
     expect(o).toEqual({ kind: "off" });
     expect(api.statCalls + api.searches.length + api.fetches.length).toBe(0);
@@ -147,8 +147,8 @@ describe("the answer", () => {
   const listings = ex([2, 2, 3, 3, 4, 5, 6, 6, 8]);
 
   it("with a price: one bold line, one detail line, and the filters behind a control", async () => {
-    const { answer } = await withEstimate(priceAnswer(report), service(new FakeApi([9], listings)));
-    expect(answer.text).toBe("**List it for about 3 Exalted.**\n\n2 to 6 Exalted across 9 similar listings.\n\n[[market:p1]]");
+    const { answer } = await withEstimate(priceAnswer(report), service(new FakeApi([12], listings)));
+    expect(answer.text).toBe("**List it for about 3 Exalted.**\n\n2 to 6 Exalted from the cheapest 9 of 12 similar listings.\n\n[[market:p1]]");
     expect(answer.components["market:p1"]).toMatchObject({ collapsed: true });
   });
 
@@ -161,12 +161,12 @@ describe("the answer", () => {
   it("with lookups off, or no service, it is exactly the card answer as before", async () => {
     const base = priceAnswer(report);
     expect((await withEstimate(base, undefined)).answer).toBe(base);
-    expect((await withEstimate(base, service(new FakeApi([9], listings), { enabled: () => false }))).answer).toBe(base);
+    expect((await withEstimate(base, service(new FakeApi([12], listings), { enabled: () => false }))).answer).toBe(base);
     expect(applyOutcome(base, base.components["market:p1"] as never, { kind: "off" })).toBe(base);
   });
 
   it("tells the model the estimate, and that it is the only price it may state", async () => {
-    const o = await service(new FakeApi([9], listings)).check(card());
+    const o = await service(new FakeApi([12], listings)).check(card());
     const facts = estimateFacts(o).join("\n");
     expect(facts).toMatch(/^Estimate from 9 similar listings/);
     expect(estimateInResult(facts)).toMatchObject({ headline: "List it for about 3 Exalted." });

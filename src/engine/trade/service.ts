@@ -1,5 +1,5 @@
 import type { MarketCardData } from "../market/types";
-import { TradeError, type TradeApi } from "./client";
+import { MAX_SEARCHES, TradeError, type TradeApi } from "./client";
 import { estimatePrice, showEstimate, type Estimate, type Units } from "./estimate";
 import { planSearches, StatIndex } from "./query";
 
@@ -8,6 +8,8 @@ import { planSearches, StatIndex } from "./query";
 
 /** How long the same item's result is kept. */
 export const CACHE_MS = 10 * 60 * 1000;
+/** Said when a magic item's own base has listings of its own (a high item level and top tiers): sellers may ask more for it as a crafting base. No number: none was fetched. */
+export const CRAFTING_BASE = "Some sellers ask more for it as a crafting base.";
 /** Fewest results that make a search good enough to stop loosening. */
 export const ENOUGH = 5;
 
@@ -77,11 +79,19 @@ export class PriceService {
     const check = this.d.api.begin();
     let best: { id: string; total: number; result: string[]; loosened: boolean; ignoredCorruption: boolean } | undefined;
     let searches = 0;
-    for (const step of steps) {
+    for (const step of steps.filter((s) => s.role !== "opinion")) {
       const r = await check.search(league, step.query);
       searches++;
       if (!best || r.total > best.total) best = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption };
       if (r.total >= ENOUGH) break;
+    }
+    // A second opinion (a magic item's own base and rarity) only after the ceiling is known and while the budget allows: it never sets the price.
+    let baseNote = false;
+    const opinion = steps.find((s) => s.role === "opinion");
+    if (opinion && best && best.total >= ENOUGH && searches < MAX_SEARCHES) {
+      const r = await check.search(league, opinion.query);
+      searches++;
+      baseNote = r.total > 0;
     }
     if (!best || best.total === 0 || !best.result.length) return { kind: "none", reason: "no similar listings found", settled: true };
     const listings = await check.fetch(league, best.id, best.result);
@@ -113,7 +123,8 @@ export class PriceService {
       augInExalted: await this.d.exaltedPer("Orb of Augmentation").catch(() => undefined),
       transmuteInExalted: await this.d.exaltedPer("Orb of Transmutation").catch(() => undefined),
     };
-    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...showEstimate(r.estimate, units) };
+    const shown = showEstimate(r.estimate, units);
+    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, ...(baseNote ? { detail: `${shown.detail} ${CRAFTING_BASE}` } : {}) };
   }
 }
 
@@ -151,7 +162,7 @@ export function estimateInResult(output: string): { headline: string; numbers: s
   const lines = output.split("\n");
   const i = lines.findIndex((l) => l.startsWith("Estimate from "));
   if (i < 0) return undefined;
-  const headline = /: ((?:List it for|Worth) .*)$/.exec(lines[i]!)?.[1] ?? "";
+  const headline = /: ((?:List it for|Worth|Only \d+ like it) .*)$/.exec(lines[i]!)?.[1] ?? "";
   const text = `${headline} ${lines[i + 1] ?? ""}`.replace(/\b\d+ (?:similar )?listings?\b/g, "");
   return { headline, numbers: [...text.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]) };
 }

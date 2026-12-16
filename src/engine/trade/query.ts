@@ -115,6 +115,8 @@ export class StatIndex {
 }
 
 export interface SearchStep {
+  /** "opinion": the same base and rarity as the item, asked after the ceiling is known (magic items). It never sets the price. */
+  role?: "opinion";
   /** What this search is, for the log and the hand-run check. */
   label: string;
   query: unknown;
@@ -305,6 +307,7 @@ function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, cat
  * A rare with no starting filter the site can match falls back to the total elemental resistance, when the site's list has one.
  */
 export function planSearches(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
+  if (card.trade?.ceiling) return planCeiling(card, corrupted, stats);
   const spec = card.trade;
   const category = spec?.category ?? categoryFor(card.category);
   const unique = !!card.searchName;
@@ -363,5 +366,32 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   const ignore = corrupted;
   if (looser) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));
   else if (ignore) steps.push(make("available", false, true, "buyout or in person, corruption ignored"));
+  return steps;
+}
+
+/**
+ * A magic item that is equipped (decision 0027, amended): what a buyer would pay is set by the cheapest equal-or-better item of any rarity in its
+ * category, not by items of its own base and rarity (a few crafting bases at hopeful prices). So the searches are the rare's: category, non-unique,
+ * the same modifier minimums, and the displayed defence or DPS. When the base may carry value (`valuableBase`) the same-base magic search follows as a
+ * second opinion, last and only if the budget of three searches allows. If the ceiling can't be planned (no modifier the site's list matches), the
+ * same-base search is the plan, as it was.
+ */
+function planCeiling(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
+  const spec = card.trade!;
+  const sameBase = (): SearchStep[] | PlanFailure => planSearches({ ...card, trade: { ...spec, ceiling: undefined } }, corrupted, stats);
+  // A ceiling that dropped a modifier the site can't match would be a looser one than the item: then the same-base search is the plan.
+  const category = spec.category ?? categoryFor(card.category) ?? "";
+  if (card.rows.some((r) => r.need === "must" && !match(r, stats, category))) return sameBase();
+  const ceiling = planSearches({ ...card, trade: undefined }, corrupted, stats);
+  if (!Array.isArray(ceiling)) return sameBase();
+  const steps = ceiling.map((s): SearchStep => ({ ...s, label: `any rarity: ${s.label}` }));
+  if (spec.ceiling?.valuableBase) {
+    const base = sameBase();
+    if (Array.isArray(base) && base[0]) {
+      const query = JSON.parse(JSON.stringify(base[0].query)) as { query: { status: { option: Status } } };
+      query.query.status.option = "available";
+      steps.push({ ...base[0], query, role: "opinion", status: "available", label: `the same base and rarity: ${base[0].label.replace(/^instant buyout/, "buyout or in person")}` });
+    }
+  }
   return steps;
 }

@@ -86,9 +86,27 @@ export function onlyOffTreeLooked(lookups: ReadonlyArray<{ name: string; input: 
 /** Asked once, when a recommendation about instilling was made from the 17 instil-exclusive notables alone. */
 export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer.";
 
-export type LookupKind = "screen" | "pushback";
+/** A price the player says they see in the game's Market, after the app priced an item: what they see wins over the app's estimate (decision 0027). */
+const PRICE = String.raw`\d+(?:[.,]\d+)?\s*(?:x\s*)?(?:ex(?:alt(?:ed)?s?)?|div(?:ine)?s?|chaos|c\b|regals?|alch(?:emy|s)?|aug(?:mentation|s)?|trans(?:mute|mutation|s)?|orbs?)\b`;
+const SEE_PRICE = [
+  new RegExp(String.raw`\b(?:i|we)(?:'m| am| can| just)? (?:see|seeing|saw|find|found|get|getting|noticed?)\b[^.?!]{0,100}\b${PRICE}`),
+  new RegExp(String.raw`\b(?:similar|same|others?|ones|they|those|these|listed|listings?|selling|sell|sold|cost|costs|go(?:ing)? for|asking)\b[^.?!]{0,80}\b(?:for|at|around|about|under|only|from)\s+(?:like |just )?(?:around |about |roughly )?${PRICE}`),
+];
+const PRICE_WORDS = /\b(?:list it for|worth|asking|only \d+ like it|exalted|divine|regal|chaos)\b/i;
 
-export function lookupKindOf(question: string, history: readonly Pick<Turn, "role">[]): LookupKind | undefined {
+/** "I see a bunch similar in game for around 1 chaos": the player reports a price they see, after an answer that priced something. */
+export function isReportedPrice(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): boolean {
+  if (!history.some((t) => t.role === "assistant" && PRICE_WORDS.test(t.content ?? ""))) return false;
+  const q = question.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!q || q.length > 220 || /\?\s*$/.test(q) && /^(?:what|how much|which|why)\b/.test(q)) return false;
+  return SEE_PRICE.some((re) => re.test(q));
+}
+
+export type LookupKind = "screen" | "pushback" | "price";
+
+export function lookupKindOf(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): LookupKind | undefined {
+  // A price the player sees beats the estimate: no lookup, and no defending it.
+  if (isReportedPrice(question, history)) return "price";
   // A pushback about a screen location is both; the note for it covers screens too.
   if (isPushback(question, history)) return "pushback";
   if (isScreenLocationQuestion(question)) return "screen";
@@ -99,8 +117,11 @@ const SCREEN_NOTE = `This question asks where something is shown on the game's s
 
 const PUSHBACK_NOTE = `The player is doubting or disputing your last answer. Don't defend it or take it back from memory: look it up again first (the wiki, the game data and, if you have it, the web), then say what the sources show. If they back the player, say so plainly. If you can't find a source for what you said earlier, say that you can't confirm it and that you shouldn't have stated it as fact. Don't swap in a new unsourced claim, and never describe screen locations or menu steps you haven't read in a source.`;
 
+const PRICE_NOTE = `The player says what they see in the game's Market for similar items. What they see beats the app's estimate, which came from a few listings: accept it plainly, don't repeat or defend the estimate, and don't say "the estimate still says". Tell them to list near the cheapest similar one they see, at the price they gave. You have not seen those listings: say nothing about them (that they are worse, bait, rare, unsold, a different roll or why they cost what they do), and give no other price. Don't call price_check again.`;
+
 /** The block put in front of the question (decision 0022). */
 export function lookupNote(kind: LookupKind): string {
+  if (kind === "price") return `<player_report>\n${PRICE_NOTE}\n</player_report>`;
   return `<lookup_required>\n${kind === "screen" ? SCREEN_NOTE : PUSHBACK_NOTE}\n</lookup_required>`;
 }
 

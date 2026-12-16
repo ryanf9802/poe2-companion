@@ -1,0 +1,12 @@
+Item Class: Helmets
+Rarity: Magic
+Virile Warmonger Greathelm of Lining
+--------
+Armour: 325
+--------
+Requires: Level 65, 91 Str
+--------
+Item Level: 65
+--------
++131 to maximum Life
++29% of Armour also applies to Elemental Damage
