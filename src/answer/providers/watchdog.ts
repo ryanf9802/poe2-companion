@@ -6,9 +6,13 @@ import type { ChatRequest, ChatResult, Provider } from "../types";
 // All the numbers are here.
 
 export const WATCHDOG = {
-  /** No first stream event this long after the request: abort and try again once. */
+  /** First attempt of an ordinary call, before any text: impatient. No first event, or a silence, this long aborts it and it is asked again (a cold prompt cache makes a first question slow to start, but healthy ones start within seconds). */
+  firstAttemptMs: 8_000,
+  /** The retry, before any text: patient, for a first event or a silence. */
+  retryMs: 25_000,
+  /** A web search round: no first stream event this long after the request aborts it (retried once). */
   firstEventMs: 12_000,
-  /** A stream that has started goes silent this long (the SDK drops pings, so only real events count): abort; retried once if no text was shown yet. */
+  /** A stream that has shown text goes silent this long (the SDK drops pings, so only real events count): aborted, never retried. */
   silenceMs: 20_000,
   /** The whole question, all rounds and lookups included. */
   totalMs: 60_000,
@@ -29,7 +33,7 @@ export const TIMEOUT_MESSAGE = "The AI didn't answer in time. Try again.";
 
 /** The question ran out of time, or a stall couldn't be recovered from. The message is for the player. */
 export class ModelTimeoutError extends Error {
-  constructor() {
+  constructor(readonly stalls: StallInfo[] = []) {
     super(TIMEOUT_MESSAGE);
   }
 }
@@ -41,6 +45,8 @@ export interface StallInfo {
   round: number;
   /** Another try follows on a fresh connection. */
   retried: boolean;
+  /** The try that stalled: 0 is the first. */
+  attempt: number;
   /** "first": nothing arrived; "silent": the stream went quiet; "deadline": the question's time ran out; "connection": the connection dropped. */
   reason: "first" | "silent" | "deadline" | "connection";
 }
@@ -64,7 +70,8 @@ export function withWatchdog(inner: Provider, o: WatchdogOptions = {}): Provider
   return {
     id: inner.id,
     async chat(req: ChatRequest): Promise<ChatResult> {
-      const silence = req.webSearch ? L.webSilenceMs : L.silenceMs;
+      const afterText = req.webSearch ? L.webSilenceMs : L.silenceMs;
+      const infos: StallInfo[] = [];
       const deadline = req.deadline ?? questionDeadline(!!req.webSearch, now(), L);
       let stalls = 0;
       for (let attempt = 0; ; attempt++) {
@@ -74,11 +81,13 @@ export function withWatchdog(inner: Provider, o: WatchdogOptions = {}): Provider
         let last = started;
         let text = false;
         let reason: StallInfo["reason"] | undefined;
+        // Before any text: the first try is impatient, the retry patient; a web search round keeps its own, longer limits.
+        const beforeText = req.webSearch ? undefined : attempt === 0 ? L.firstAttemptMs : L.retryMs;
         const watch = setInterval(() => {
           const t = now();
           if (t >= deadline) reason = "deadline";
-          else if (!events && t - started >= L.firstEventMs) reason = "first";
-          else if (events && t - last >= silence) reason = "silent";
+          else if (!events && t - started >= (beforeText ?? L.firstEventMs)) reason = "first";
+          else if (events && t - last >= (text ? afterText : (beforeText ?? afterText))) reason = "silent";
           if (reason) abort.abort();
         }, L.pollMs);
         try {
@@ -99,16 +108,18 @@ export function withWatchdog(inner: Provider, o: WatchdogOptions = {}): Provider
                 }
               : {}),
           });
-          return stalls ? { ...result, stalls, warnings: [...(result.warnings ?? []), `the model stalled ${stalls} time${stalls === 1 ? "" : "s"}; asked again`] } : result;
+          return stalls ? { ...result, stalls, stallInfo: infos, warnings: [...(result.warnings ?? []), `the model stalled ${stalls} time${stalls === 1 ? "" : "s"}; asked again`] } : result;
         } catch (err) {
           const why = reason ?? (isDropped(err) ? "connection" : undefined);
           if (!why) throw err;
           const ms = now() - started;
-          const canRetry = why !== "deadline" && !text && attempt < L.retries && now() < deadline - L.firstEventMs;
-          o.onStall?.({ ms, round: req.round ?? 0, retried: canRetry, reason: why });
+          const canRetry = why !== "deadline" && !text && attempt < L.retries && now() < deadline - L.firstAttemptMs;
+          const info: StallInfo = { ms, round: req.round ?? 0, attempt, retried: canRetry, reason: why };
+          infos.push(info);
+          o.onStall?.(info);
           if (!canRetry) {
             if (why === "connection" && !reason) throw err;
-            throw new ModelTimeoutError();
+            throw new ModelTimeoutError(infos);
           }
           stalls++;
         } finally {

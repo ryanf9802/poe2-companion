@@ -51,7 +51,7 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
 export async function ask(o: AskOptions): Promise<AnswerResult> {
   const model = currentModel();
   const settings = getSettings();
-  const provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl, onStall: (i) => log("modelStall", { ms: i.ms, round: i.round, retried: i.retried, reason: i.reason }) });
+  const provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: settings.openaiBaseUrl, onStall: (i) => log("modelStall", { ms: i.ms, round: i.round, attempt: i.attempt, retried: i.retried, reason: i.reason }) });
   const { wiki, rates, patch } = lookupBackends();
   const tables = gameTables();
   // Web search for meta questions (decision 0021): offered on every question unless the player turned it off or the model can't search.

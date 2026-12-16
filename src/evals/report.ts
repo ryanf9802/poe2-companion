@@ -181,7 +181,7 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
   const stalled = run.attempts.filter((a) => a.stalls);
   if (stalled.length) {
     const timedOut = stalled.filter((a) => a.status === "error").length;
-    out.push("", `Stalls: ${stalled.length} answer${stalled.length === 1 ? "" : "s"} had a model call that stalled (${timedOut} ended in a time-out, the rest were asked again and answered; the stalled tries' cost isn't known and isn't in the costs). ${stalled.map((a) => `${a.caseId} · ${a.model}`).join("; ")}.`);
+    out.push("", `Stalls: ${stalled.length} answer${stalled.length === 1 ? "" : "s"} had a model call that stalled (${timedOut} ended in a time-out, the rest were asked again and answered; the stalled tries' cost isn't known and isn't in the costs). ${stalled.map((a) => `${a.caseId} · ${a.model}${a.stallInfo?.length ? ` (${a.stallInfo.map((i) => `try ${i.attempt + 1}, round ${i.round + 1}: ${i.reason} after ${(i.ms / 1000).toFixed(1)} s${i.retried ? ", asked again" : ", gave up"}`).join("; ")})` : ""}`).join("; ")}.`);
   }
   const unpricedTotal = summaries.reduce((n, s) => n + s.searchesUnpriced, 0);
   if (unpricedTotal) out.push("", `Web searches aren't in these costs: ${unpricedTotal} ran, and the price per search isn't confirmed (searchPerK in models.json is null).`);

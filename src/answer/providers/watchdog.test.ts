@@ -5,7 +5,7 @@ import { ModelTimeoutError, TIMEOUT_MESSAGE, withWatchdog, type StallInfo } from
 // Fake streams: one that never starts, one that goes silent, one that is slow but alive, one that fails twice.
 const answer = (text = "ok"): ChatResult => ({ message: { role: "assistant", text, toolCalls: [] }, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, searches: 0 }, stop: "answered" });
 const req = (over: Partial<ChatRequest> = {}): ChatRequest => ({ system: "s", messages: [], tools: [], allowTools: true, maxTokens: 10, ...over });
-const limits = { firstEventMs: 60, silenceMs: 80, totalMs: 2000, webSilenceMs: 300, webTotalMs: 4000, pollMs: 5 };
+const limits = { firstAttemptMs: 60, retryMs: 160, firstEventMs: 100, silenceMs: 80, totalMs: 2000, webSilenceMs: 300, webTotalMs: 4000, pollMs: 5 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Waits until the watchdog aborts the request, as an SDK does: it rejects with an AbortError. */
@@ -42,7 +42,7 @@ describe("a stream that never starts", () => {
     expect(p.calls).toBe(2);
     expect(result.stalls).toBe(1);
     expect(result.warnings?.join()).toMatch(/stalled 1 time/);
-    expect(stalls).toEqual([expect.objectContaining({ round: 2, retried: true, reason: "first" })]);
+    expect(stalls).toEqual([expect.objectContaining({ round: 2, attempt: 0, retried: true, reason: "first" })]);
     expect(stalls[0]!.ms).toBeGreaterThanOrEqual(55);
   });
 });
@@ -98,6 +98,31 @@ describe("a stream that is slow but alive", () => {
   });
 });
 
+describe("the first try is impatient and the retry patient", () => {
+  it("a silence of 100 ms ends the first try (limit 60) but not the retry (limit 160)", async () => {
+    const quietThenText = async (r: ChatRequest): Promise<ChatResult> => (r.onActivity?.(), await Promise.race([sleep(100).then(() => answer("slow but alive")), hang(r.signal)]));
+    const p = provider([quietThenText, quietThenText]);
+    const { stalls, provider: w } = watched(p);
+    const result = await w.chat(req());
+    expect(result.message.text).toBe("slow but alive");
+    expect(p.calls).toBe(2);
+    expect(stalls).toEqual([expect.objectContaining({ attempt: 0, reason: "silent", retried: true })]);
+    expect(result.stallInfo).toEqual(stalls);
+  });
+
+  it("a web search round has no impatient first try", async () => {
+    const quiet = async (r: ChatRequest): Promise<ChatResult> => (r.onActivity?.(), Promise.race([sleep(90).then(() => answer("searched")), hang(r.signal)]));
+    const p = provider([quiet]);
+    expect((await watched(p).provider.chat(req({ webSearch: { maxUses: 1, blockedDomains: [] } }))).message.text).toBe("searched");
+    expect(p.calls).toBe(1);
+  });
+
+  it("the timeout error carries every stall, for the eval report", async () => {
+    const err = (await watched(provider([(r) => hang(r.signal)])).provider.chat(req()).catch((e: unknown) => e)) as ModelTimeoutError;
+    expect(err.stalls.map((s) => [s.attempt, s.reason, s.retried])).toEqual([[0, "first", true], [1, "first", false]]);
+  });
+});
+
 describe("a stream that fails twice", () => {
   it("is asked again once, then gives the plain message", async () => {
     const p = provider([(r) => hang(r.signal)]);
@@ -106,6 +131,8 @@ describe("a stream that fails twice", () => {
     expect(err).toBeInstanceOf(ModelTimeoutError);
     expect(p.calls).toBe(2);
     expect(stalls.map((s) => s.retried)).toEqual([true, false]);
+    expect(stalls.map((s) => s.attempt)).toEqual([0, 1]);
+    expect(stalls[1]!.ms).toBeGreaterThanOrEqual(150);
   });
 
   it("a dropped connection before any text is tried again once, and then the error is the SDK's own", async () => {

@@ -123,6 +123,8 @@ export interface ChatResult {
   warnings?: string[];
   /** Times this call stalled and was asked again (the stalled tries' cost isn't known: only the last try's usage is here). */
   stalls?: number;
+  /** What each stall was (providers/watchdog.ts StallInfo), for the eval report. */
+  stallInfo?: Array<{ ms: number; round: number; attempt: number; retried: boolean; reason: string }>;
 }
 
 /** What a model can do. Flags that are false make the adapter leave the feature out, so answers still work. */

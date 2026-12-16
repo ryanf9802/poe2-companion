@@ -1,5 +1,5 @@
 import { costOf } from "../answer/cost";
-import { TIMEOUT_MESSAGE } from "../answer/providers/watchdog";
+import { ModelTimeoutError, TIMEOUT_MESSAGE, type StallInfo } from "../answer/providers/watchdog";
 import { itemTerms } from "../answer/context";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
@@ -79,6 +79,8 @@ export interface LookupSummary {
 export interface Attempt {
   /** Model calls of this answer that stalled and were asked again, or 1 when the answer ended with a time-out (providers/watchdog.ts). */
   stalls?: number;
+  /** Each stall: how long it ran, in which model call, which try, and why (the first try is 0). */
+  stallInfo?: Array<{ ms: number; round: number; attempt: number; retried: boolean; reason: string }>;
   caseId: string;
   category: EvalCase["category"];
   model: string;
@@ -286,6 +288,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       let result;
       const dropped: string[] = [];
       let error: string | undefined;
+      let timeoutInfo: StallInfo[] = [];
       let spent: Usage = NO_USAGE;
       try {
         result = await withTimeout(
@@ -319,6 +322,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         spent = result.usage;
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
+        const original = (err as { original?: unknown }).original;
+        if (original instanceof ModelTimeoutError) timeoutInfo = original.stalls;
         const partial = (err as { partial?: { usage: Usage } }).partial;
         if (partial) spent = addUsage(spent, partial.usage);
       }
@@ -326,7 +331,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
       if (!result) {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
-        return { ...base, ...(error === TIMEOUT_MESSAGE ? { stalls: 1 } : {}), status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
+        return { ...base, ...(error === TIMEOUT_MESSAGE ? { stalls: 1, stallInfo: timeoutInfo } : {}), status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
       }
       const subject: Subject = {
         text: result.text,
@@ -357,7 +362,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       return {
         ...base,
         status: "done",
-        ...(result.stalls ? { stalls: result.stalls } : {}),
+        ...(result.stalls ? { stalls: result.stalls, stallInfo: result.stallInfo } : {}),
         answer: result.text,
         sources: result.sources.map((s) => s.title),
         components: Object.keys(result.components),
