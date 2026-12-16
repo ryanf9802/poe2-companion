@@ -4,7 +4,10 @@ import { copyFile, mkdir } from "node:fs/promises";
 
 await mkdir("out", { recursive: true });
 
-const common = { bundle: true, sourcemap: true, logLevel: "warning", target: "es2023" };
+// `--release` (the dist scripts): the app test's environment variables read as undefined, so a shipped app can never enter test mode.
+const release = process.argv.includes("--release");
+const define = release ? { "process.env.POE2C_APP_TEST": "undefined", "process.env.POE2C_USER_DATA": "undefined" } : {};
+const common = { bundle: true, sourcemap: true, logLevel: "warning", target: "es2023", define };
 
 await Promise.all([
   build({

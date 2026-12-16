@@ -1,4 +1,5 @@
 import { app } from "electron";
+import { testMode } from "./testMode";
 import "./paths"; // sets the test profile's userData first: the lock is per userData folder
 
 /**
@@ -7,7 +8,7 @@ import "./paths"; // sets the test profile's userData first: the lock is per use
  * Development runs (`npm start`) take no lock: they share the installed app's userData folder, and would otherwise
  * either lock out the installed copy or be shut out by it.
  */
-const wantsLock = app.isPackaged && !process.env.POE2C_APP_TEST;
+const wantsLock = app.isPackaged && !testMode();
 
 if (wantsLock && !app.requestSingleInstanceLock()) app.exit(0);
 

@@ -5,6 +5,7 @@ import { TradeClient, TradeError, tradeUserAgent, type Listing, type StatEntry, 
 import type { MarketCardData } from "../engine/market/types";
 import { PriceService, type PriceOutcome } from "../engine/trade/service";
 import { log } from "./log";
+import { testMode } from "./testMode";
 import { getSettings } from "./settings";
 import { registerTestCommand } from "./testPlatform";
 import { lookupBackends } from "./wiki";
@@ -97,7 +98,7 @@ class FakeTrade implements TradeApi {
 }
 
 export function initTrade(): void {
-  if (!process.env.POE2C_APP_TEST) return;
+  if (!testMode()) return;
   fake = new FakeTrade();
   registerTestCommand("tradeScenario", (c) => {
     fake!.scenario = (c.arg as Scenario) ?? "normal";

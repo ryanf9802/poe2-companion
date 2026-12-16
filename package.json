@@ -25,8 +25,8 @@
     "eval:app": "node scripts/build-eval.mjs && electron out/eval-electron.cjs",
     "costs": "tsx scripts/costs.ts",
     "report": "tsx scripts/report.ts",
-    "dist": "npm run build:app && electron-builder --win --publish never",
-    "dist:dir": "npm run build:app && electron-builder --win --dir --publish never"
+    "dist": "node scripts/build-app.mjs --release && electron-builder --win --publish never",
+    "dist:dir": "node scripts/build-app.mjs --release && electron-builder --win --dir --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

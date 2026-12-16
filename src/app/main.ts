@@ -55,6 +55,7 @@ import { noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanio
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
+import { testMode } from "./testMode";
 import { installCrashLogging, log, logDir } from "./log";
 import { errorInfo } from "./report/errorInfo";
 import { friendlyAiError } from "./aiErrors";
@@ -62,7 +63,7 @@ import { registerReport, reportFromTray, watchPanel } from "./report/flow";
 
 installCrashLogging();
 
-const platform = process.env.POE2C_APP_TEST ? testPlatform : realPlatform;
+const platform = testMode() ? testPlatform : realPlatform;
 
 
 let win: BrowserWindow | undefined;
