@@ -1,6 +1,6 @@
 # 0004: Answer pipeline
 
-- **Status:** accepted
+- **Status:** accepted; model and provider choice superseded by 0007
 - **Date:** 2026-12-14
 
 ## Context
