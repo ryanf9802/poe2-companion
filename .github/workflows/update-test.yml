@@ -6,7 +6,7 @@ name: Update test
 on:
   workflow_dispatch:
   push:
-    branches: [94-auto-update] # temporary: removed before the final commit
+    branches: [94-auto-update]
 
 permissions:
   contents: read
