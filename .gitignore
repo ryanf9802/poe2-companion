@@ -15,3 +15,5 @@ Thumbs.db
 /app-test-out/
 /evals/reports/
 /evals/recordings/
+/electron-builder.update-test.yml
+/update-test/

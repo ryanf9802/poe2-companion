@@ -109,6 +109,7 @@ export const testPlatform: Platform = {
   cursor: () => ({ ...cursor }),
   now: () => Date.now() + clockOffset,
   gameIsForeground: () => active === "game",
+  gameIsRunning: () => active === "game",
   rememberGameWindow: () => {
     if (active === "game") gameWindowKnown = true;
   },

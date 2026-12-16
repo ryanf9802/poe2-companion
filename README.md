@@ -92,7 +92,7 @@ It never reads or writes game memory, never touches the game's process, never se
 
 What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
 
-What stays on your PC, in the app's data folder (under `%APPDATA%`): your settings, your build line, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
+What stays on your PC, in the app's data folder (`%APPDATA%\poe2-companion`): your settings, your build line, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 
 ## FAQ
 
@@ -112,7 +112,7 @@ If something goes wrong, the app can save everything needed to find the cause in
 
 Nothing is uploaded: you send the file yourself. It holds your note, the answer you were looking at, your latest conversations (your questions and the answers, which can include your character's name), the app's logs from the last 7 days, your settings, and your Windows, app and game versions. It never holds your API keys, and your Windows user name is taken out of file paths. It stays under 8 MB.
 
-**If the app doesn't start**, the logs are in `%APPDATA%\poe2c\logs` (one file per day, kept for 7 days). Zip that folder and send it. The tray menu's **Open logs folder** opens it while the app runs.
+**If the app doesn't start**, the logs are in `%APPDATA%\poe2-companion\logs` (one file per day, kept for 7 days). Zip that folder and send it. The tray menu's **Open logs folder** opens it while the app runs.
 
 ## Contributing
 

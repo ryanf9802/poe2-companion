@@ -5,6 +5,11 @@ import path from "node:path";
 export const SEED_FILES = ["game-data.json", "game-tables.json", "wiki-index.json", "patch-notes.json"];
 const MARKER = "seed-version.txt";
 
+/** The app version that ran last (the seed marker, written at every start), or undefined on a first install. Read it before `seedData` rewrites it. */
+export async function lastRunVersion(dataDir: string): Promise<string | undefined> {
+  return (await readFile(path.join(dataDir, MARKER), "utf8").catch(() => "")).trim() || undefined;
+}
+
 /**
  * Copy the seeds bundled with the installer into the writable data folder (decision 0014).
  * A file is copied when it's missing, and every file is copied again the first time a new app

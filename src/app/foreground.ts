@@ -49,3 +49,28 @@ export function gameWindowInfo(): { title: string; width: number; height: number
   // A title bar means a normal window; without one it is borderless or full screen.
   return { title: titleOf(lastGameWindow), width: rect[2]! - rect[0]!, height: rect[3]! - rect[1]!, mode: (style & 0xc00000) === 0xc00000 ? "windowed" : "borderless or fullscreen" };
 }
+
+const EnumProc = koffi.proto("bool __stdcall EnumWindowsProc(void *hWnd, intptr_t lParam)");
+const EnumWindows = user32.func("bool __stdcall EnumWindows(EnumWindowsProc *cb, intptr_t lParam)");
+
+/**
+ * Does the game have a window at all, focused or not (minimised, behind another window, still loading)? The updater uses it:
+ * an update never installs while the game runs. If the windows can't be listed, assume it runs.
+ */
+export function gameIsRunning(): boolean {
+  let found = false;
+  try {
+    const cb = koffi.register((hwnd: unknown) => {
+      if (GAME_TITLES.has(titleOf(hwnd).trim())) found = true;
+      return !found;
+    }, koffi.pointer(EnumProc));
+    try {
+      EnumWindows(cb, 0);
+    } finally {
+      koffi.unregister(cb);
+    }
+  } catch {
+    return true;
+  }
+  return found;
+}

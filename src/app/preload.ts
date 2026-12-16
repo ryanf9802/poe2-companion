@@ -4,6 +4,7 @@ import type { GemPeek } from "../engine/gem/peek";
 import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
+import type { UpdateView } from "./updateLogic";
 
 export interface PanelSettings {
   hotkey: string;
@@ -64,6 +65,8 @@ interface Common {
   compatNotice?: string;
   /** The player's one-line build description; empty when not set. */
   build: string;
+  /** The app's version and its update state (#94). */
+  update: UpdateView;
 }
 
 export type PanelState =
@@ -119,6 +122,15 @@ const api = {
   newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
+  /** An update is ready: restart into it now. */
+  installUpdate: () => ipcRenderer.send("installUpdate"),
+  /** Main asks for the unsent text just before an update restarts the app. */
+  onDraftRequest: (cb: () => void) => {
+    ipcRenderer.on("draft", () => cb());
+  },
+  sendDraft: (text: string) => ipcRenderer.send("draft", text),
+  /** After an update's restart: the conversation and unsent text to bring back, once. */
+  restoredSession: (): Promise<{ threadId?: string; text: string } | null> => ipcRenderer.invoke("session:restore"),
   /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
   reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
   reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
