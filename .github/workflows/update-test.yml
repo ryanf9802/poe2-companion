@@ -5,8 +5,6 @@ name: Update test
 # The feed address is fixed when these test installers are built (scripts/update-test/make-config.mjs); a release build can't be redirected.
 on:
   workflow_dispatch:
-  push:
-    branches: [94-auto-update]
 
 permissions:
   contents: read
