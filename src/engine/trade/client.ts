@@ -13,7 +13,10 @@ export const MAX_WAIT_MS = 3000;
 
 export const tradeUserAgent = (version: string): string => `poe2-companion/${version} (+https://github.com/ryanf9802/poe2-companion)`;
 
-export type TradeFailure = "rate_limited" | "blocked" | "offline" | "failed" | "off" | "limit";
+/** The longest the app leaves an endpoint alone after the trade site failed to answer (a 405 or 5xx, or a page that isn't JSON). */
+export const DOWN_WAIT_MS = 5 * 60_000;
+
+export type TradeFailure = "rate_limited" | "blocked" | "offline" | "failed" | "off" | "limit" | "down";
 
 export class TradeError extends Error {
   constructor(
@@ -83,7 +86,7 @@ export interface TradeClientOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   /** Called with a line for every request made, for the log and the hand-run check. */
-  onRequest?: (info: { method: string; url: string; status?: number; limits?: Record<string, string> }) => void;
+  onRequest?: (info: { method: string; url: string; status?: number; limits?: Record<string, string>; html?: boolean }) => void;
   /** Called with each search's query and the site's total, for the hand-run check. */
   onSearch?: (query: unknown, total: number) => void;
   /** Called with the fetched listings (no seller details are ever read), for the hand-run check. */
@@ -96,6 +99,8 @@ export class TradeClient implements TradeApi {
   private readonly sleep: (ms: number) => Promise<void>;
   /** After a 401 or 403 nothing more is sent until the app restarts. */
   private halted?: string;
+  /** Endpoints (by kind) the trade site failed to answer, and until when they are left alone. */
+  private readonly downUntil = new Map<string, { until: number; since: number }>();
   private statsMemory?: StatsCache;
 
   constructor(private readonly o: TradeClientOptions) {
@@ -160,6 +165,11 @@ export class TradeClient implements TradeApi {
   private async request(kind: string, method: "GET" | "POST", url: string, body?: unknown): Promise<unknown> {
     if (!this.o.enabled()) throw new TradeError("off", "Trade lookups are turned off.");
     if (this.halted) throw new TradeError("blocked", this.halted);
+    const down = this.downUntil.get(kind);
+    if (down && this.now() < down.until) {
+      const minutes = Math.max(1, Math.ceil((down.until - this.now()) / 60_000));
+      throw new TradeError("down", `the trade site isn't answering (it failed a few minutes ago; trying again in about ${minutes} minute${minutes === 1 ? "" : "s"})`);
+    }
     const wait = this.limiter.wait(kind);
     if (wait > MAX_WAIT_MS) {
       const seconds = Math.ceil(wait / 1000);
@@ -191,7 +201,21 @@ export class TradeClient implements TradeApi {
     res.headers.forEach((v, k) => {
       if (k.startsWith("x-rate-limit") || k === "retry-after") limits[k] = v;
     });
-    this.o.onRequest?.({ method, url, status: res.status, limits });
+    const text = await res.text().catch(() => "");
+    const html = /html/i.test(res.headers.get("content-type") ?? "") || /^\s*<(!doctype|html)/i.test(text);
+    this.o.onRequest?.({ method, url, status: res.status, limits, html });
+    // The site is down when it answers 405 or 5xx, or answers with a page instead of data: say so, and leave that endpoint alone for a while.
+    const json = (): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+    };
+    const notAnswering = (): TradeError => {
+      this.downUntil.set(kind, { until: this.now() + DOWN_WAIT_MS, since: this.now() });
+      return new TradeError("down", "the trade site seems to be down right now");
+    };
     if (res.status === 429) {
       const seconds = Math.max(1, Math.ceil(parseRetryAfter(res.headers.get("retry-after"), this.now()) ?? 60));
       this.limiter.block(kind, seconds);
@@ -201,10 +225,14 @@ export class TradeClient implements TradeApi {
       this.halted = `The trade site refused the request (${res.status}), so price lookups are paused until the app restarts.`;
       throw new TradeError("blocked", this.halted);
     }
+    if (res.status === 405 || res.status >= 500 || html) throw notAnswering();
+    const parsed = json();
     if (!res.ok) {
-      const detail = await res.json().then((j: { error?: { message?: string } }) => j.error?.message, () => undefined);
+      const detail = (parsed as { error?: { message?: string } } | undefined)?.error?.message;
+      if (parsed === undefined) throw notAnswering();
       throw new TradeError("failed", `The trade site answered ${res.status}${detail ? `: ${detail}` : ""}.`);
     }
-    return res.json();
+    if (parsed === undefined) throw notAnswering();
+    return parsed;
   }
 }
