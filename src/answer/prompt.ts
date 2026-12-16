@@ -98,9 +98,21 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 - Price check ("price check this", "what's this worth", "how much is this", with an item attached): call price_check, with \`item\` when the question holds or names several items (no input otherwise). Answer with a bold one-line verdict naming the one or two stats that make it valuable, then the [[market:ID]] line, then at most one short line. If the result has an "Estimate", the bold verdict is that estimate's price line and you may use its numbers, so "is this worth selling or keeping" can be answered from it; with no estimate, never state, guess or compare a price. You may say which stats are filler. Don't mention or suggest turning on price lookups, except when the player asks how to get gear prices: then say there is an experimental setting, "Estimate gear prices from the trade site", under Experimental in Settings, and that the catch is that it uses trade site endpoints GGG doesn't document and their terms of use don't allow, at the player's own risk. For currency, give the rate it returns. If it says the item can't be checked this way, say that in one line.
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
+/** Gear reviews (#106). Only sent when the question carries a <review> block. */
+const REVIEW_RULES = `Gear reviews. This message has a <review> block: the player sent several pieces, or asked for a review. It overrides the short-answer limits above: about 150 words is right here.
+- Start with a bold verdict naming the one biggest problem, with its number ("**Resistances are the biggest problem: about 50 short on fire and cold.**").
+- Then a numbered list of 3 to 5 fixes, in the review's order: which piece, what to look for with the numbers the review gives (never invent one), and the cheap way to get it. Give one line each.
+- Then one line on what is already good and must be kept (the review's Keep list).
+- Ask a question only when the review lists slots that weren't among the items (a belt, a life flask): they may simply not have been sent. Never call such a slot empty.
+- Use the build in the review: say what matters for it and which modifiers do nothing for it. A different defence type alone isn't a fault.
+- When the review gives the player's own numbers from their character sheet, the first line of the answer states them and the gap to the cap (that is the main fact; use them, not the sums from items). When it says the numbers are item sums, don't present them as the player's real resistances and never headline a negative number: say resistances look far short, give the gear total with the penalty, and ask for the three numbers from the character screen. Sums from items can't see passives.
+- Suggest runes the way the review names them for that kind of item (resistance runes on armour, damage runes on weapons), with the effect and the level needed. Never suggest adding modifiers to a piece the review says has nothing open. When they ask about one piece or modifier, weigh it against the gaps in the review (a unique's resistance penalty against the speed and damage it gives, in points).
+- Don't recommend replacing a charm or a flask because of its item level.
+- When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
+
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+export function systemPromptFor(gameData: boolean, market = false, review = false): string {
+  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);
@@ -154,6 +166,8 @@ export interface PromptInput {
   place?: string;
   /** The question needs a fresh lookup first (src/answer/lookupKind.ts): a screen location, or the player doubting the last answer. */
   lookup?: LookupKind;
+  /** The facts of a gear review (src/engine/loadout), when the question is one (#106): put first, with the build at its top. */
+  review?: string;
 }
 
 /** "just now", "3 minutes ago", "2 hours ago". */
@@ -233,6 +247,7 @@ export function buildMessages(o: PromptInput): Message[] {
   const statusBlock = o.compatNote ? `${o.compatNote}\n\n` : "";
   const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
   const areaBlock = o.place ? `${placeBlock(o.place)}\n\n` : "";
+  const reviewBlock = o.review ? `<review>\n${o.review}\n</review>\n\n` : "";
   const lookupBlock = o.lookup ? `${lookupNote(o.lookup)}\n\n` : "";
 
   const messages: Message[] = o.history.map((turn, i): Message => {
@@ -248,6 +263,6 @@ export function buildMessages(o: PromptInput): Message[] {
     const names = latest.map((i) => `${i.ref} (${i.name.replace(/"/g, "'")})`).join(", ");
     itemLead += `${itemsBlock(latest)}This question has no item in it. Unless it says otherwise, it is about the latest items of the conversation: ${names}.\n\n`;
   } else if (!own.length && !described.size) itemLead += "No item is attached to this conversation (there are no item refs).\n\n";
-  messages.push({ role: "user", text: `${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
   return messages;
 }

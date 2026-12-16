@@ -24,6 +24,27 @@ export interface FinishedAnswer {
   components: Record<string, ComponentData>;
 }
 
+/**
+ * When the player gave their resistance numbers, the first line of the answer carries them and the gap (they are the main fact, and a model
+ * sometimes leaves them out): if it doesn't show every figure, the app puts its own line first.
+ */
+export function withReviewLead(text: string, lead: { text: string; figures: number[] } | undefined): string {
+  if (!lead) return text;
+  const first = text.split("\n").find((l) => l.trim()) ?? "";
+  const shows = (n: number): boolean => new RegExp(`(?<![\\d.])${Math.abs(n)}(?![\\d.])`).test(first);
+  return lead.figures.every(shows) ? text : `${lead.text}\n\n${text}`;
+}
+
+/** The text with the review's card marker on its own line, before the sources line, when the model left it out. */
+export function withReviewMarker(text: string): string {
+  if (/^\s*\[\[\s*market\s*:\s*review\s*\]\]\s*$/m.test(text)) return text;
+  const lines = text.replace(/\s+$/, "").split("\n");
+  const at = lines.findLastIndex((l) => /^\s*Sources?:/i.test(l));
+  const marker = ["", "[[market:review]]", ""];
+  if (at < 0) return [...lines, ...marker].join("\n");
+  return [...lines.slice(0, at), ...marker, ...lines.slice(at)].join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 /** The model names the pages it used on a last line, which becomes links; component markers are resolved from engine data. Anything unresolvable is dropped. */
 export function finishAnswer(
   raw: string,
@@ -99,6 +120,10 @@ export interface AnswerOptions extends PromptInput {
   tools?: ToolDef[];
   /** The game version of the game tables, shown on a "Game data" source. */
   gameDataVersion?: string;
+  /** The Market card of a gear review (src/engine/loadout/card.ts), made in code: it goes under the id "review" and is added to the answer if the model left it out. */
+  reviewCard?: MarketCardData;
+  /** The line a review's answer must open with when the player gave their numbers (see withReviewLead). */
+  reviewLead?: { text: string; figures: number[] };
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
 }
@@ -128,7 +153,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: !!lookup,
       considerOrdinaryNotables: isInstilRecommendation(o.question),
@@ -143,7 +168,9 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onLookup: o.onLookup,
       onTool: o.onTool,
     });
-    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, o.marketCards);
+    // A review's card was made in code: it is in the answer whether or not the model placed its marker.
+    const cards = o.reviewCard ? new Map([...(o.marketCards ?? []), ["review", o.reviewCard]]) : o.marketCards;
+    const finished = finishAnswer(o.reviewCard ? withReviewMarker(withReviewLead(loop.text, o.reviewLead)) : withReviewLead(loop.text, o.reviewLead), o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));

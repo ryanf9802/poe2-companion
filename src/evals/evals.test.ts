@@ -388,7 +388,7 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
 
   it("there are at least 20 of them, in every type, and each has the proof of its facts in its notes", () => {
     expect(hard.length).toBeGreaterThanOrEqual(20);
-    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(9);
+    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(10);
     for (const c of hard) {
       expect(c.examples, c.id).toBeDefined();
       expect(c.notes, c.id).toMatch(/\b(wiki|engine|tables?|index|exchange)\b/i);

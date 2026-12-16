@@ -105,6 +105,7 @@ export const HARD_KINDS: Record<string, string> = {
   patch: "patch notes (what changed and when, the player's hotfix)",
   place: "knowing where the player is (decision 0023)",
   gd: "game data (counts, lists and stats from the game tables)",
+  review: "gear reviews (a set of items worked out in code, #106)",
 };
 export const kindOf = (caseId: string): string | undefined => (caseId.split("-")[0]! in HARD_KINDS ? caseId.split("-")[0] : undefined);
 
