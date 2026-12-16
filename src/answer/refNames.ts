@@ -35,6 +35,8 @@ export function nameRefs(text: string, items: readonly NamedRef[]): string {
       if (!l) return m;
       return l.startsWith("the ") && startsSentence(`${n ? `${all[n - 1]!.slice(-80)}\n` : ""}${out.slice(0, offset)}`) ? `T${l.slice(1)}` : l;
     });
+    // A remembered item's ref (memory:helmet) is named as it is labelled: "your helmet, shown 2 hours ago".
+    for (const item of items) if (item.ref.startsWith("memory:")) out = out.replace(new RegExp(`\\b${escapeRe(item.ref)}\\b`, "gi"), item.name);
     // "Doom Saw (the second Doom Saw)", "item2 (Doom Saw)" and "Doom Saw (item2)" all end up as one name.
     for (const item of items) {
       const l = label.get(item.ref.toLowerCase())!;
@@ -48,7 +50,7 @@ export function nameRefs(text: string, items: readonly NamedRef[]): string {
 }
 
 /** The tail of a text that may still turn into (or be part of) a ref, or the parenthesis after one: not shown until the next chunk settles it. */
-const HELD_TAIL = /(\(\s*[^()\n]{0,80}|\[(?:i(?:t(?:e(?:m\d*:?[^\]\n]{0,80})?)?)?)?|\bi(?:t(?:e(?:m\d*)?)?)?|\bitem\d+\s*)$/i;
+const HELD_TAIL = /(\(\s*[^()\n]{0,80}|\[(?:i(?:t(?:e(?:m\d*:?[^\]\n]{0,80})?)?)?)?|\bi(?:t(?:e(?:m\d*)?)?)?|\bitem\d+\s*|\bmem(?:o(?:r(?:y(?::\w*)?)?)?)?)$/i;
 
 /** Streamed text with the same replacement: a ref split across chunks is held back until it is whole. */
 export function refStreamer(items: readonly NamedRef[]): { push(delta: string): string; flush(): string; reset(): void } {
@@ -65,8 +67,10 @@ export function refStreamer(items: readonly NamedRef[]): { push(delta: string): 
     push(delta) {
       raw += delta;
       if (!items.length) return delta;
-      const tail = HELD_TAIL.exec(raw);
-      return emit(tail ? raw.slice(0, tail.index) : raw);
+      // Only the end can hold a half-written ref: looking at the last 200 characters keeps a long answer from being scanned again at every chunk.
+      const from = Math.max(0, raw.length - 200);
+      const tail = HELD_TAIL.exec(raw.slice(from));
+      return emit(tail ? raw.slice(0, from + tail.index) : raw);
     },
     flush() {
       return items.length ? emit(raw) : "";

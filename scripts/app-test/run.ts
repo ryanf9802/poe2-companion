@@ -4,12 +4,12 @@
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { GEM_HERALD_OF_BLOOD, GEM_SUPPORT_EFFICIENCY_II } from "../../src/engine/gem/fixtures";
-import { createProfile, serialize, setBuild } from "../../src/engine/profile";
+import { createProfile, serialize } from "../../src/engine/profile";
 import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 import { readZip } from "../../src/app/report/zip";
 import { iconChecks } from "./iconChecks";
@@ -114,6 +114,10 @@ interface Look {
   sourceText: string;
 }
 const look = () => send<Look>("look");
+/** The tooltips of the quick row's buttons, which is where the shortcuts are written. */
+const quickTitles = (): Promise<string> => send<string>("evalJs", { arg: `[...document.querySelectorAll(".qbtn")].map((b) => b.title).join(" | ")` });
+/** The quick row is one line: every button of it sits on the same line. */
+const quickOneLine = (): Promise<boolean> => send<boolean>("evalJs", { arg: `(() => { const tops = [...document.querySelectorAll(".qbtn")].filter((b) => !b.hidden).map((b) => Math.round(b.getBoundingClientRect().top)); return tops.length > 0 && Math.max(...tops) - Math.min(...tops) < 4; })()` });
 const press = async () => {
   await send("hotkey");
   await sleep(250);
@@ -358,7 +362,7 @@ async function priceCheckChecks(): Promise<void> {
   await sleep(300);
   await only(RARE_HELM);
   let l = await look();
-  check("the box has a Price check button and its key when an item is hovered", /Price check\s*Ctrl\+P/.test(l.text), l.text.slice(0, 300));
+  check("the box has a Price check button, with its key in the tooltip, when an item is hovered", /Price check/.test(l.text) && /\(Ctrl\+P\)/.test(await quickTitles()), l.text.slice(0, 300));
   check("and there is no model: AI answers are off", !/Ask a question/.test(l.text) || /AI answers are off/.test(l.text), l.text.slice(0, 200));
   await click("#qPrice");
   await sleep(400);
@@ -856,7 +860,7 @@ async function leftOffChecks(): Promise<void> {
   await press();
   await send("fill", { arg: "unsent" });
   l = await look();
-  check("the shortcut is shown next to the others", /History\s*Ctrl\+H/.test(l.text) && /New thread\s*Ctrl\+N/.test(l.text) && /Settings\s*Ctrl\+,/.test(l.text), l.text);
+  check("the shortcuts are in the tooltips of the quick row, which has no key hints in its text", /History \(Ctrl\+H\)/.test(await quickTitles()) && /\(Ctrl\+N\)/.test(await quickTitles()) && /Settings \(Ctrl\+,\)/.test(await quickTitles()) && !/Ctrl\+H/.test(l.text), l.text);
   await newThread();
   l = await look();
   check("from the box: the conversation and the unsent text are gone, the cursor is in the box", !hasConversation(l) && !/ring please|and again/.test(l.text) && l.inputFocused && (await send("key", { arg: "x" })) === "x", l.text.slice(0, 250));
@@ -1308,6 +1312,43 @@ async function answerAcrossViewsChecks(rounds: number, LINES = 40): Promise<void
   await sleep(300);
 }
 
+/** "Off (no AI)" in the model selector (#105): nothing goes to the model, the model and key are kept, and turning it back on returns to them. */
+async function aiOffChecks(): Promise<void> {
+  console.log("\nAI off");
+  const saved = () => JSON.parse(readFileSync(path.join(userData, "settings.json"), "utf8")) as { aiOff?: boolean; model?: string };
+  await send("ai", { arg: "on" });
+  await startFresh();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await askScripted("is the model used", "**Yes.**");
+  const promptOn = await send<string>("prompt");
+  await click("#qSettings");
+  const options = await send<string[]>("evalJs", { arg: `[...document.querySelectorAll("#model option")].map((o) => o.textContent)` });
+  check("the selector ends with Off (no AI)", options.at(-1) === "Off (no AI)" && options.length > 1, options);
+  const modelId = await send<string>("evalJs", { arg: `document.getElementById("model").value` });
+  await send("evalJs", { arg: `(() => { const s = document.getElementById("model"); s.value = "__ai_off"; s.dispatchEvent(new Event("change")); })()` });
+  await sleep(400);
+  const l = await look();
+  check("choosing it says what still works, and shows no key or web search controls", /Nothing is sent to an AI provider/.test(l.text) && /Item cards, price checks/.test(l.text) && (await send<number>("count", { arg: "#webSearch, #apiKey, #removeKey" })) === 0, l.text.slice(0, 600));
+  check("it is saved on its own, next to the model", saved().aiOff === true && saved().model !== "__ai_off" && (saved().model === undefined || saved().model === modelId), saved());
+  await shot("settings-ai-off");
+  await click("#back");
+  const l2 = await look();
+  check("the box says AI is off and offers to turn it on, without asking for a key", /AI is off\./.test(l2.text) && (await send<number>("count", { arg: "#aiOn" })) === 1 && !/add an API key/.test(l2.text), l2.text.slice(0, 300));
+  await send("ask", { arg: "how does glory work" });
+  await sleep(500);
+  check("a question then never reaches the model (even the scripted one)", (await send<string>("prompt")) === promptOn);
+  const lookup = await look();
+  check("it gets a lookup result from the game data or the wiki, and says where it is from", /Glory/.test(lookup.text.slice(lookup.text.indexOf("how does glory work"))) && /Source:/.test(lookup.sourceText), { text: lookup.text.slice(-250), sources: lookup.sourceText });
+  await click("#aiOn");
+  await sleep(300);
+  check("turning AI on again returns to the same model and hides the link", saved().aiOff === false && (await send<number>("count", { arg: "#aiOn" })) === 0, saved());
+  await askScripted("and now", "**Back.**");
+  check("and the model answers again", (await send<string>("prompt")) !== promptOn && /Back\./.test((await look()).text));
+  await send("clickGame");
+  await sleep(300);
+}
+
 async function main(): Promise<void> {
   if (process.env.APP_TEST_ONLY === "loop") {
     await start();
@@ -1325,9 +1366,9 @@ async function main(): Promise<void> {
   check("hotkey over an item opens the question box, focused", l.open && l.active === "panel" && l.inputFocused && l.ready === "1", l);
   check("the item is a token in the box", l.tokens.length === 1 && l.tokens[0]!.name === "Morbid Saw" && l.boxText?.trim() === "[Morbid Saw]", l);
   check("no header bar, no suggested questions", !/poe2c/.test(l.text) && !/Which affix/.test(l.text), l.text);
-  check("quick access shows its shortcuts, and no gear screen", /History\s*Ctrl\+H/.test(l.text) && /Settings\s*Ctrl\+,/.test(l.text) && !/Gear and gems/.test(l.text) && !/Ctrl\+G/.test(l.text), l.text);
+  check("quick access has its shortcuts in the tooltips, and no gear screen", /History \(Ctrl\+H\)/.test(await quickTitles()) && /Settings \(Ctrl\+,\)/.test(await quickTitles()) && !/Gear and gems/.test(l.text) && !/Ctrl\+G/.test(l.text), l.text);
   check("panel fits on screen and fits its content", l.bounds.x >= l.workArea.x && l.bounds.y >= l.workArea.y && l.bounds.x + l.bounds.width <= l.workArea.x + l.workArea.width && l.bounds.y + l.bounds.height <= l.workArea.y + l.workArea.height && Math.abs(l.contentHeight - l.bounds.height) <= 4, l);
-  check("the build prompt shows while no build is set", /Add your build once/.test(l.text));
+  check("no build prompt, and a Memory button", !/Add your build once/.test(l.text) && /Memory/.test(l.text) && /Memory \(Ctrl\+M\)/.test(await quickTitles()), l.text);
   await shot("ask-item");
   check("a digit types after the token", (await send("key", { arg: "1" })) === "[Morbid Saw] 1");
   await send("fill", { arg: "" }); // clear what was typed
@@ -1735,44 +1776,233 @@ async function main(): Promise<void> {
   check("an old answer still draws its components after a restart", /Morbid Saw/.test(l.text) && /DPS/.test(l.text) && !l.text.includes("[["), l.text.slice(0, 300));
   await shot("answer-from-history");
 
-  console.log("\nA profile from before (schema 4)");
+  console.log("\nThe release before memory (profile schema 5 with a typed build), then three starts");
   const profileFile = path.join(userData, "profile.json");
-  const oldFile = path.join(userData, "profile.v4.json");
-  const oldText = JSON.stringify({
-    schemaVersion: 4,
+  const v5File = path.join(userData, "profile.v5.json");
+  const memoryFile = path.join(userData, "memory.json");
+  const v5Text = JSON.stringify({
+    schemaVersion: 5,
     build: "Armour/evasion Duelist, physical melee",
     character: { name: "Nadoros", className: "Master at Arms", level: 59 },
-    damageTags: [],
-    defenceTags: ["armour"],
-    skills: [{ raw: "Item Class: Skill Gems\nRarity: Gem\nBloodied Blade", syncedAt: 1, supports: [{ name: "Efficiency II", syncedAt: 1 }] }],
-    gear: { ring1: { raw: MAGIC_RING, syncedAt: 1 } },
-    parked: { Alice: { character: { name: "Alice", className: "Witch", level: 20 }, build: "Minions", gear: { helmet: { raw: RARE_HELM, syncedAt: 1 } }, skills: [] } },
+    parked: { Alice: { character: { name: "Alice", className: "Witch", level: 20 }, build: "Minions" } },
     others: [],
   });
   await stop();
-  rmSync(oldFile, { force: true });
-  writeFileSync(profileFile, oldText);
+  rmSync(v5File, { force: true });
+  rmSync(memoryFile, { force: true });
+  writeFileSync(profileFile, v5Text);
+  const profileDate = new Date(Math.floor((Date.now() - 5 * 86_400_000) / 1000) * 1000);
+  utimesSync(profileFile, profileDate, profileDate);
+  // An interrupted first start: a half-written temp file is all there is of memory.
+  writeFileSync(`${memoryFile}.tmp`, '{"version": 1, "compan');
   await start();
   await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 800 });
   await press();
   await askScripted("what is my build", "**OK.**");
   const oldPrompt = await send<string>("prompt");
-  check("the old file is kept as it was, in profile.v4.json", existsSync(oldFile) && readFileSync(oldFile, "utf8") === oldText, existsSync(oldFile));
-  check("the model gets the build and the character, and nothing about gear or skills", /Build: Armour\/evasion Duelist, physical melee/.test(oldPrompt) && /Character: Nadoros, level 59/.test(oldPrompt) && !/Equipped gear|Skills the player|Glinting/.test(oldPrompt), oldPrompt.slice(0, 500));
+  const memory1 = JSON.parse(readFileSync(memoryFile, "utf8")) as { characters: Record<string, { entries: Record<string, { value: string; learnedAt: number; source: string }> }> };
+  check("the typed build moved into memory, dated by the profile file, once", memory1.characters.Nadoros?.entries["build:archetype"]?.value === "Armour/evasion Duelist, physical melee" && Math.abs(memory1.characters.Nadoros.entries["build:archetype"].learnedAt - profileDate.getTime()) < 5 && memory1.characters.Alice?.entries["build:archetype"]?.value === "Minions", memory1);
+  check("the old profile is kept as it was, in profile.v5.json", existsSync(v5File) && readFileSync(v5File, "utf8") === v5Text);
+  check("the model gets the build from memory with its date, the character, and no 'Build:' line", /Archetype: Armour\/evasion Duelist, physical melee \(told 5 days ago/.test(oldPrompt) && /Character: Nadoros/.test(oldPrompt) && !/\nBuild: /.test(oldPrompt), oldPrompt.slice(0, 600));
+  const startLook = await look();
+  check("no build input and no 'Add your build' prompt; the Memory button is there with the character's name", !/Add your build once|Save as my build/.test(startLook.text) && /Memory\s*Nadoros/.test(startLook.text), startLook.text);
   await click("#qSettings");
-  check("Settings has the build, and no gear and gems", /Your build/i.test((await look()).text) && !/Gear and gems/i.test((await look()).text), (await look()).text.slice(0, 300));
-  await shot("settings-no-gear");
-  await send("evalJs", { arg: `window.panel.setBuild("Armour/evasion Duelist, physical melee").then(() => true)` });
+  check("Settings has no build field, and no gear and gems", !/Your build/i.test((await look()).text) && !/Gear and gems/i.test((await look()).text), (await look()).text.slice(0, 300));
+  await shot("settings-no-build");
   await send("escape");
-  await sleep(300);
+  // A level-up line makes the app rewrite the profile (schema 6, no build).
+  const lvl = new Date();
+  const levelLine = `${lvl.getFullYear()}/${String(lvl.getMonth() + 1).padStart(2, "0")}/${String(lvl.getDate()).padStart(2, "0")} ${String(lvl.getHours()).padStart(2, "0")}:${String(lvl.getMinutes()).padStart(2, "0")}:${String(lvl.getSeconds()).padStart(2, "0")} 1 abc [INFO Client 1] : Nadoros (Master at Arms) is now level 60\n`;
+  appendFileSync(env.POE2_CLIENT_LOG!, levelLine);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await sleep(400);
   await stop();
   const migrated = JSON.parse(readFileSync(profileFile, "utf8")) as Record<string, unknown> & { parked: Record<string, Record<string, unknown>> };
-  check("the profile is saved as schema 5 without gear and skills, keeping the character and the parked build", migrated.schemaVersion === 5 && !("gear" in migrated) && !("skills" in migrated) && migrated.build === "Armour/evasion Duelist, physical melee" && migrated.parked.Alice?.build === "Minions" && !("gear" in migrated.parked.Alice!), migrated);
+  check("the profile is rewritten as schema 6 without the build line, keeping the character and the parked one", migrated.schemaVersion === 6 && !("build" in migrated) && !("build" in migrated.parked.Alice!) && migrated.parked.Alice?.character !== undefined, migrated);
+  check("profile.v5.json is still the file as it was", readFileSync(v5File, "utf8") === v5Text);
+  // Starts two and three: the build is not moved in again, even if a build line comes back.
+  const memoryText1 = readFileSync(memoryFile, "utf8");
+  writeFileSync(profileFile, JSON.stringify({ ...migrated, schemaVersion: 5, build: "Something else" }));
   await start();
   await stop();
-  check("another start leaves the kept copy alone", readFileSync(oldFile, "utf8") === oldText);
-  writeFileSync(profileFile, serialize(setBuild(createProfile("Nadoros", "Master at Arms", 59), "Armour/evasion Duelist, physical melee")));
+  await start();
+  await stop();
+  const memory2 = JSON.parse(readFileSync(memoryFile, "utf8")) as typeof memory1;
+  check("further starts leave memory alone: the build is not imported twice", memory2.characters.Nadoros?.entries["build:archetype"]?.value === "Armour/evasion Duelist, physical melee" && readFileSync(memoryFile, "utf8") === memoryText1, memory2);
+  writeFileSync(profileFile, serialize(createProfile("Nadoros", "Master at Arms", 59)));
+  await start();
+  await send("ai", { arg: "on" });
+
+  console.log("\nMemory");
+  const memFile = (): { characters: Record<string, { entries: Record<string, { value: string; source: string; quote?: string }> }>; companion: Record<string, unknown> } => JSON.parse(readFileSync(path.join(userData, "memory.json"), "utf8"));
+  const memLine = async (): Promise<string> => send<string>("evalJs", { arg: `[...document.querySelectorAll(".memline")].map((e) => e.textContent).join(" | ")` });
+  await startFresh();
+  await send("ai", { arg: "on" });
+  // "This is my current helmet" with an item: the app saves it from the player's words, before the model answers.
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("box", { arg: "type:this is my current helmet" });
+  await askScripted("", "**Nice helmet.**\n\nI've saved it to memory.");
+  await sleep(300);
+  let l2: Look;
+  const helmet = memFile().characters.Nadoros?.entries["equipment:helmet"];
+  check("'this is my current helmet' with an item saves it, shown, with the app's copy of the item and the player's words", !!helmet && helmet.source === "shown" && /Doom Crown/.test(helmet.value) && /this is my current helmet/.test(helmet.quote ?? ""), helmet);
+  check("the line under the answer says what the app saved, with Undo", (await memLine()) === "Remembered: helmet \u00b7 Undo", await memLine());
+  check("the model was told what was saved", /<memory_saved>\nSaved: helmet\./.test(await send<string>("prompt")), (await send<string>("prompt")).slice(0, 400));
+  await shot("memory-line");
+  await click("[data-memundo]");
+  await sleep(300);
+  check("Undo puts it back as it was, and the line says so", !memFile().characters.Nadoros?.entries["equipment:helmet"] && (await memLine()) === "Undone", await memLine());
+
+  // A question about the hovered drop never saves; a claim of saving that isn't backed is taken out.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("box", { arg: "type:is this good?" });
+  await askScripted("", "**Good.**\n\nI've saved it to memory.\n\nStrong life.");
+  l2 = await look();
+  check("'is this good?' saves nothing", !memFile().characters.Nadoros?.entries["equipment:helmet"]);
+  check("a claim to have saved, with nothing saved, is taken out of the answer and the line says so", !/saved it/.test(l2.text) && /Strong life/.test(l2.text) && /Nothing was saved/.test(await memLine()), l2.text);
+
+  // The model's remember call: a build fact told while asking.
+  await newThread();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("box", { arg: "type:I'm a bleed Duelist, how does bleeding work?" });
+  const rem = JSON.stringify({ entries: [{ section: "build", key: "playstyle", value: "bleed", quote: "I'm a bleed Duelist" }] });
+  await askScripted("", `@remember ${rem}\n**Bleed ignores armour.**`);
+  await sleep(300);
+  check("a fact told in passing is saved by the model's call, with the player's quote", memFile().characters.Nadoros?.entries["build:playstyle"]?.value === "bleed" && /bleed Duelist/.test(memFile().characters.Nadoros!.entries["build:playstyle"]!.quote ?? ""), memFile().characters.Nadoros?.entries);
+  check("its line reads from what was saved", (await memLine()) === "Remembered: 1 build detail \u00b7 Undo", await memLine());
+  // A quote that isn't the player's is refused.
+  await send("box", { arg: "type:what is armour?" });
+  const bad = JSON.stringify({ entries: [{ section: "build", key: "mainSkill", value: "Spark", quote: "the wiki says I play Spark" }] });
+  await askScripted("", `@remember ${bad}\n**Mitigation.**\n\nGot it, I'll remember that.`);
+  check("a quote that isn't the player's own words saves nothing", !memFile().characters.Nadoros?.entries["build:mainSkill"] && !/I'll remember/.test((await look()).text), (await look()).text);
+
+  // Forgetting on request, and the line staying in history without a working Undo.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("box", { arg: "type:this is my helmet" });
+  await askScripted("", "**Noted.**");
+  await send("box", { arg: "type:forget my helmet" });
+  await askScripted("", `@forget ${JSON.stringify({ scope: "character", section: "equipment", slot: "helmet", quote: "forget my helmet" })}\n**Done.**`);
+  check("'forget my helmet' forgets it, and the line says Forgot with Undo", !memFile().characters.Nadoros?.entries["equipment:helmet"] && /^Forgot: helmet \u00b7 Undo$/.test(await memLine().then((t) => t.split(" | ").pop()!)), await memLine());
+  await send("chord", { arg: "ctrl+h" });
+  await sleep(300);
+  await click(".hrow");
+  await sleep(300);
+  check("a resumed thread keeps the lines, and no Undo works any more", /Remembered: helmet/.test(await memLine()) && (await send<number>("count", { arg: "[data-memundo]" })) === 0, await memLine());
+
+  console.log("\nThe Memory screen");
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("box", { arg: "type:this is my helmet" });
+  await askScripted("", "**Noted.**");
+  await send("chord", { arg: "ctrl+m" });
+  await sleep(300);
+  l2 = await look();
+  check("Ctrl+M opens it: who is played, the sections with entries and their ages", /Memory/.test(l2.text) && /Playing: Nadoros/.test(l2.text) && /Equipment/i.test(l2.text) && /Helmet/.test(l2.text) && /Doom Crown/.test(l2.text) && /shown just now/.test(l2.text) && /Build/i.test(l2.text) && /Archetype/.test(l2.text), l2.text);
+  await shot("memory-screen");
+  await send("chord", { arg: "ArrowDown" });
+  check("arrow keys move between its controls", (await send<string | null>("evalJs", { arg: `document.activeElement.dataset.k ?? null` })) !== null);
+  await click('[data-tab="companion"]');
+  check("the companion tab explains how to fill it, in a sentence", /Say how you play/.test((await look()).text), (await look()).text);
+  await click('[data-tab="character"]');
+  await click('[data-forget="entry"][data-id="equipment:helmet"]');
+  await sleep(200);
+  check("Forget on an entry removes just that entry", !memFile().characters.Nadoros?.entries["equipment:helmet"] && !!memFile().characters.Nadoros?.entries["build:archetype"], Object.keys(memFile().characters.Nadoros?.entries ?? {}));
+  await click('[data-forget="section"][data-section="build"]');
+  await sleep(200);
+  check("Forget section removes the section", !Object.keys(memFile().characters.Nadoros?.entries ?? {}).some((k) => k.startsWith("build:")), Object.keys(memFile().characters.Nadoros?.entries ?? {}));
+  await click('[data-wipe="all"]');
+  check("a wipe asks once, inline, and nothing is gone yet", /Forget all memory\?/.test((await look()).text) && !!memFile().characters.Alice, (await look()).text);
+  await shot("memory-confirm");
+  await send("escape");
+  check("Esc cancels the question and stays on the screen", !/Forget all memory\?/.test((await look()).text) && /Playing/.test((await look()).text));
+  await click('[data-wipe="all"]');
+  await click("#mwipeyes");
+  await sleep(300);
+  l2 = await look();
+  check("confirmed, everything is gone, and the empty screen says how to fill it", Object.values(memFile().characters).every((c) => Object.keys(c.entries).length === 0) && !memFile().characters.Alice && /Hover your gear, press the hotkey on each piece, and send 'this is my gear'/.test(l2.text), l2.text);
+  await shot("memory-empty");
+  // Choosing who is played: a new name, which holds, and saves go to it.
+  await click("#mchange");
+  await send("evalJs", { arg: `(() => { const i = document.getElementById("mnew"); i.value = "Zed"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return true; })()` });
+  await sleep(300);
+  check("choosing a name: 'Playing: Zed'", /Playing: Zed/.test((await look()).text), (await look()).text);
+  await send("escape");
+  await sleep(200);
+  check("the Memory button shows the character's name, quietly", /Memory\s*Zed/.test((await look()).text), (await look()).text);
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("box", { arg: "type:this is my helmet" });
+  await askScripted("", "**Noted.**");
+  await sleep(300);
+  check("what is said is saved to the chosen character", !!memFile().characters.Zed?.entries["equipment:helmet"] && !memFile().characters.Nadoros?.entries["equipment:helmet"], Object.keys(memFile().characters));
+  // A recent remembered helmet is the baseline of a Market card when none is attached.
+  await newThread();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("box", { arg: "type:I need a new helmet" });
+  await askScripted("", `@market ${JSON.stringify({ slot: "helmet", stats: ["maximum life", "fire resistance"] })}\n**Look for these.**\n\n[[market:m1]]`, 600);
+  check("the Market card compares with the remembered helmet and says how old it is", /your helmet, shown/.test((await look()).text), (await look()).text.slice(0, 500));
+  await shot("market-remembered-baseline");
+  // The remembered helmet has a ref a compare card can use, named by its label.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: RARE_VEST });
+  await press();
+  await send("box", { arg: "type:is this better than my helmet?" });
+  await askScripted("", "**Different.**\n\n[[compare:item1,memory:helmet]]", 600);
+  check("a compare card can use the remembered helmet by its ref, shown as 'your helmet, shown ...'", /your helmet, shown/.test((await look()).text) && !/memory:helmet/.test((await look()).text), (await look()).text.slice(0, 500));
+  // "this is my gear, what should I upgrade first?": the claim is its own clause, so both pieces are saved.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: UNIQUE_BOOTS });
+  await press();
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
+  await press();
+  await send("box", { arg: "type:this is my gear, what should I upgrade first?" });
+  check("with a name on the Memory button and Price check showing, the quick row is one line", (await quickOneLine()) && /Price check/.test((await look()).text) && /Memory\s*Zed/.test((await look()).text), await quickTitles());
+  await shot("quick-row-one-line");
+  await askScripted("", "**Boots first.**");
+  await sleep(300);
+  check("a claim followed by a question still saves the items", !!memFile().characters.Zed?.entries["equipment:boots"] && !!memFile().characters.Zed?.entries["equipment:ring1"] && /Remembered: boots, ring 1|Remembered: ring 1, boots/i.test(await memLine()), [Object.keys(memFile().characters.Zed?.entries ?? {}), await memLine()]);
+  // A level-up of a character that is the player's ends the manual choice.
+  await send("advance", { arg: "4320" });
+  await newThread();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("box", { arg: "type:I need a new helmet" });
+  await askScripted("", `@market ${JSON.stringify({ slot: "helmet", stats: ["maximum life"] })}\n**Look for these.**\n\n[[market:m1]]`, 600);
+  check("three days later the helmet is no baseline any more", !/your helmet, shown/.test((await look()).text), (await look()).text.slice(0, 300));
+  // The screen works without an AI key.
+  await send("ai", { arg: "off" });
+  await send("chord", { arg: "ctrl+m" });
+  await sleep(300);
+  check("the Memory screen works with AI off", /Playing: Zed/.test((await look()).text), (await look()).text);
+  await send("escape");
+  await send("ai", { arg: "on" });
+
+  console.log("\nA memory file from a newer version");
+  await stop();
+  const newer = JSON.stringify({ version: 99, companion: {}, characters: {}, unassigned: {}, future: true });
+  writeFileSync(path.join(userData, "memory.json"), newer);
+  await start();
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+  await press();
+  await send("box", { arg: "type:this is my helmet" });
+  await askScripted("", "**Noted.**");
+  await send("chord", { arg: "ctrl+m" });
+  await sleep(300);
+  check("it is left exactly as it is, nothing is saved, and the screen says memory is off", readFileSync(path.join(userData, "memory.json"), "utf8") === newer && /Memory is off/.test((await look()).text) && (await memLine()) === "", (await look()).text.slice(0, 300));
+  await shot("memory-off");
+  await stop();
+  rmSync(path.join(userData, "memory.json"), { force: true });
   await start();
   await send("ai", { arg: "on" });
 
@@ -1864,6 +2094,7 @@ async function main(): Promise<void> {
   await leftOffChecks();
   await itemsChecks();
   await answerAcrossViewsChecks(8);
+  await aiOffChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

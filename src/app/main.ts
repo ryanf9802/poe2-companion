@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
-import { characterText, itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
+import { itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem } from "../answer/prompt";
 import { nameRefs, refStreamer } from "../answer/refNames";
 import { finishAnswer } from "../answer/pipeline";
@@ -26,19 +26,24 @@ import { compactReport, summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { WIKI_BASE } from "../engine/wiki/types";
 import { attachedUrls, linkAllowed } from "./links";
-import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
+import { ask, aiConfigured, buildMessages, costFile, currentModel, startMemoryExtraction } from "./ai";
+import { aiIsOff } from "./aiGate";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
-import { addedLast, bringIn, contextTurns, itemsOf, noItems, recallEntries, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
+import { addedLast, bringIn, contextTurns, itemsOf, noItems, questionForModel, recallEntries, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
 import { isItem, mapItems, modelText, normalize, plainText, type ItemInfo, type Seg } from "./question";
 import { getThread, listThreads, loadHistory, newThreadId, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
-import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
+import { factsForGem, getProfile, loadProfile, peekGem, refreshFromLog } from "./profile";
+import { currentCharacter, forget, getMemory, loadMemory, memoryOn, memoryScreen, playAs, promptMemory, setMemory, syncCharacter, type ForgetRequest } from "./memory";
+import { classInfoFrom } from "../answer/memoryPlaces";
+import { autoSave, correctMemoryClaims, describeChanges, memoryRefs, mergedUndo, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend } from "../answer/memoryTools";
+import { undoRemember, type UndoRemember } from "../engine/memory";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { scriptedAnswer, startTestControl, takeMarketCall, takeMemoryCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -328,14 +333,14 @@ function stopCursorWatch(): void {
   watchTimer = undefined;
 }
 
-/** AI answers are available: a key, or in the app test the scripted model. */
+/** AI answers are available: a key, or in the app test the scripted model, and the player hasn't turned AI off. */
 function aiOn(): boolean {
-  return aiConfigured() || (platform.simulated && testAiOn());
+  return !aiIsOff() && (aiConfigured() || (platform.simulated && testAiOn()));
 }
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), memoryWho: currentCharacter()?.name ?? "", compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -753,7 +758,63 @@ ipcMain.on("focus", () => {
   platform.rememberGameWindow();
   if (win) platform.focusPanel(win);
 });
-ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
+// Memory (decision 0029). The screen works without an AI key.
+ipcMain.handle("memory:screen", () => memoryScreen(platform.now()));
+ipcMain.handle("memory:play", (_e, name: unknown) => {
+  if (typeof name === "string") playAs(name);
+  return memoryScreen(platform.now());
+});
+ipcMain.handle("memory:forget", (_e, raw: unknown) => {
+  const req = cleanForget(raw);
+  if (req) {
+    log("memoryForget", { kind: req.kind });
+    forget(req);
+    // What the latest answer saved is no longer ours to put back over this.
+    pendingUndo = undefined;
+  }
+  return memoryScreen(platform.now());
+});
+ipcMain.handle("memory:undo", () => {
+  const pending = pendingUndo;
+  pendingUndo = undefined;
+  if (!pending || !memoryOn()) return { ok: false, text: "" };
+  setMemory(undoRemember(getMemory(), pending.undo));
+  log("memoryUndo", {});
+  return { ok: true, text: pending.text.startsWith("Forgot") ? "Put back" : "Undone" };
+});
+
+/** What the answer on screen saved or forgot, so its Undo can put it back. Only the latest answer has one: the next question, a new thread or a resumed one ends it. */
+let pendingUndo: { undo: UndoRemember; text: string } | undefined;
+
+/** A forget request from the page, as far as main trusts it. */
+function cleanForget(raw: unknown): ForgetRequest | undefined {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== "object") return undefined;
+  const owner = (o: unknown): Extract<ForgetRequest, { kind: "entry" }>["owner"] | undefined => {
+    const x = o as Record<string, unknown> | null;
+    if (x?.scope === "companion" || x?.scope === "unassigned") return { scope: x.scope };
+    if (x?.scope === "character" && typeof x.name === "string") return { scope: "character", name: x.name };
+    return undefined;
+  };
+  switch (r.kind) {
+    case "entry": {
+      const o = owner(r.owner);
+      return o && typeof r.id === "string" ? { kind: "entry", owner: o, id: r.id } : undefined;
+    }
+    case "section": {
+      const o = owner(r.owner);
+      return o && typeof r.section === "string" ? { kind: "section", owner: o, section: r.section as never } : undefined;
+    }
+    case "character":
+      return typeof r.name === "string" ? { kind: "character", name: r.name } : undefined;
+    case "companion":
+    case "unassigned":
+    case "all":
+      return { kind: r.kind };
+    default:
+      return undefined;
+  }
+}
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 /** What the app test's simulated player copied: the test never touches the real clipboard. */
@@ -805,7 +866,7 @@ ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
 /** `qid` is the page's number for the question: every event of its answer carries it, so a late event of an earlier answer is never taken for this one's. */
 function answerSender(event: { sender: Electron.WebContents }, id: number, qid?: number) {
-  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
+  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData>; memory?: { text: string; undoable: boolean } }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
     if (payload.type === "start") {
@@ -908,6 +969,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   send({ type: "start" });
   currentSources = [];
   const started = Date.now();
+  pendingUndo = undefined;
   const names = [...asked.own, ...asked.latest].map((i) => i.name);
   log("ask", { question: question.slice(0, 120), thread: threadId, items: asked.held.length, latest: asked.latest.length });
   try {
@@ -938,8 +1000,47 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return;
     }
     const items = refItems();
+    // Memory (decision 0029): the player's own words and the items of this question are all that can justify a save.
+    syncCharacter();
+    const changes = newChanges();
+    const thread = getThread(threadId);
+    const textOfRef = (ref: string) => threadItems.items.find((i) => i.ref === ref)?.text;
+    const memory: MemoryBackend | undefined = memoryOn()
+      ? {
+          playerMessages: [...(thread?.turns ?? []).map((t) => questionForModel(t, thread!.items)), question],
+          items: () => (asked.held.length ? asked.held : threadItems.latest).flatMap((h) => { const text = textOfRef(h.ref); return text ? [{ ref: h.ref, text }] : []; }),
+          now: () => platform.now(),
+          character: currentCharacter,
+          read: getMemory,
+          write: setMemory,
+          changes,
+          ...(classInfoFrom(gameTables()) ? { classes: classInfoFrom(gameTables())! } : {}),
+          passive: (name) => {
+            const row = gameTables()?.find(name, "passives")[0]?.row;
+            return row ? { name: String(row.name), kind: String(row.kind) } : undefined;
+          },
+        }
+      : undefined;
+    // "This is my gear" with items, said plainly, is saved here, not left to a model that may skip the tool.
+    const memoryNote = memory ? autoSave(memory, question) : undefined;
+    if (memoryNote) log("memoryAutoSave", { saved: changes.saved.length, refused: changes.refused.length });
+    // What the player says about themselves is read by a small separate call, beside the answer (nothing waits for it but the memory line).
+    const memoryPending = memory && !(platform.simulated && testAiOn()) ? startMemoryExtraction({ backend: memory, question, previous: memory.playerMessages.slice(0, -1), known: promptMemory(platform.now()) }) : undefined;
+    const remembered = (kind: string | undefined) => {
+      const who = currentCharacter();
+      return rememberedBaseline(getMemory(), kind, { now: platform.now(), ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}), analyze: (raw) => readCached(raw)?.report });
+    };
     // Refs are never shown: streamed text names the items too, holding back a ref that isn't whole yet.
-    const streamer = refStreamer(threadItems.items.map((i) => ({ ref: i.ref, name: i.name })));
+    // Recent remembered items can stand in a comparison by their own refs (memory:helmet), named as "your helmet, shown 2 hours ago".
+    const who = currentCharacter();
+    const memItems: RefItem[] = memory
+      ? memoryRefs(getMemory(), { now: platform.now(), ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}) }).flatMap((r) => {
+          const report = readCached(r.raw)?.report;
+          return report ? [{ ref: r.ref, name: r.label, report }] : [];
+        })
+      : [];
+    const refNames = [...threadItems.items.map((i) => ({ ref: i.ref, name: i.name })), ...memItems.map((i) => ({ ref: i.ref, name: i.name }))];
+    const streamer = refStreamer(refNames);
     const refs = threadItems.items.length === 1 ? threadItems.items[0]!.ref : undefined;
     const pick = (ref?: string) => pickItem(items, threadItems.latest.map((l) => l.ref), addedLast(threadItems.latest), ref);
     const options = {
@@ -952,11 +1053,15 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
-      character: characterText(getProfile()),
+      character: promptMemory(platform.now()),
+      ...(memoryNote ? { memoryNote } : {}),
+      memoryChanges: changes,
+      ...(memoryPending ? { memoryPending } : {}),
+      ...(memory ? { memory, remembered } : {}),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
-      refNames: threadItems.items.map((i) => ({ ref: i.ref, name: i.name })),
+      refNames,
       onText: (delta: string) => {
         const shown = streamer.push(delta);
         if (shown) send({ type: "delta", text: shown });
@@ -965,7 +1070,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
         streamer.reset();
         send({ type: "lookup", text: label });
       },
-      refLookup: makeRefLookup(items),
+      refLookup: makeRefLookup([...items, ...memItems]),
       index,
       item: pick,
     };
@@ -977,17 +1082,26 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       const cards = new Map<string, MarketCardData>();
       const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
+      const memCall = takeMemoryCall();
+      if (memCall && memory) {
+        try {
+          log("memoryTool", { name: memCall.name, result: runMemoryTool(memCall.name, memCall.input, memory).slice(0, 120) });
+        } catch (err) {
+          log("memoryToolFailed", err instanceof Error ? err : { error: String(err) });
+        }
+      }
       let priced = false;
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, level, cards, item: pick, estimate: tradeEstimate }, undefined, input.item) : runMarketTool({ index, level, cards, item: pick }, input);
+        const facts = __price ? await runPriceCheck({ index, level, cards, item: pick, estimate: tradeEstimate }, undefined, input.item) : runMarketTool({ index, level, cards, item: pick, remembered }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;
       }
       finished = finishAnswer(raw, options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
       finished.text = nameRefs(finished.text, options.refNames);
+      finished.text = correctMemoryClaims(finished.text, changes);
       const rest = streamer.flush();
       if (rest) send({ type: "delta", text: rest });
       // As in answer(): after a price check the app knows no prices, so judgements of worth are left out.
@@ -996,12 +1110,18 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
+    // The line under the answer says what the app saved or forgot, never what the model says it did.
+    const memoryLine = describeChanges(changes);
+    if (memoryLine) {
+      if (id === askId) pendingUndo = memoryLine.undoable ? { undo: mergedUndo(changes), text: memoryLine.text } : undefined;
+      send({ type: "memory", memory: memoryLine });
+    }
     currentSources = sources;
     // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     // Saved to its own thread even if the player has since started another: only the panel forgets it.
-    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}), ...(memoryLine ? { memory: memoryLine.text } : {}) });
     send({ type: "done" });
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
@@ -1041,6 +1161,7 @@ ipcMain.handle("history:recall", () =>
  */
 ipcMain.handle("thread:new", () => {
   log("newThread", { fresh: freshIds.size });
+  pendingUndo = undefined;
   dropAnswer();
   currentThreadId = undefined;
   threadItems = noItems();
@@ -1050,6 +1171,7 @@ ipcMain.handle("thread:new", () => {
 ipcMain.handle("history:resume", (_e, id: string) => {
   const thread = getThread(id);
   if (!thread) return null;
+  pendingUndo = undefined;
   dropAnswer();
   currentThreadId = thread.id;
   threadItems = itemsOf(thread);
@@ -1091,6 +1213,8 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
+  // Memory first: it takes the old build text out of profile.json before the profile is read and rewritten (decision 0029).
+  await loadMemory();
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
   restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));
   if (restoredSession) log("sessionRestore", { thread: restoredSession.threadId ?? null, chars: restoredSession.text.length });

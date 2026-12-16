@@ -84,7 +84,10 @@ export function onlyOffTreeLooked(lookups: ReadonlyArray<{ name: string; input: 
 }
 
 /** Asked once, when a recommendation about instilling was made from the 17 instil-exclusive notables alone. */
-export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer.";
+/** Every nudge ends with this: the earlier draft was never shown, and models otherwise write "as I said in my first answer". */
+export const STAND_ALONE = " The player never saw your earlier draft, so write your reply as a complete answer that stands alone: don't mention an earlier answer, draft or this request.";
+
+export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer." + STAND_ALONE;
 
 export type LookupKind = "screen" | "pushback";
 
@@ -105,7 +108,7 @@ export function lookupNote(kind: LookupKind): string {
 }
 
 /** Asked once, when a screen-location answer says it couldn't confirm and the web search that was offered wasn't used. */
-export const WEB_NUDGE = "You haven't searched the web yet, and the web search is available. Search it now for where the game shows this. Then answer from what you read: state a screen location only if a source says so, and a forum or guide post about an older version of the game must be marked with its date or version in your answer. If nothing confirms it, keep saying that you couldn't confirm it, and give no steps through the interface.";
+export const WEB_NUDGE = "You haven't searched the web yet, and the web search is available. Search it now for where the game shows this. Then answer from what you read: state a screen location only if a source says so, and a forum or guide post about an older version of the game must be marked with its date or version in your answer. If nothing confirms it, keep saying that you couldn't confirm it, and give no steps through the interface." + STAND_ALONE;
 
 /** Asked once more when the model answered without looking anything up, for the kinds above. */
-export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note. Do not repeat the earlier answer.";
+export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note." + STAND_ALONE;

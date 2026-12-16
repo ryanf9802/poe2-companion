@@ -11,6 +11,7 @@ import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
+import { MEMORY_TOOL_DEFS, runMemoryTool, type MemoryBackend, type RememberedBaseline } from "./memoryTools";
 import type { ToolCall, ToolDef } from "./types";
 
 const str = (description: string) => ({ type: "string" as const, description });
@@ -159,8 +160,8 @@ export const PRICE_TOOL: ToolDef = {
 };
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
-export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+export function toolsFor(withGameData: boolean, withMarket = false, withMemory = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withMemory ? MEMORY_TOOL_DEFS : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -173,6 +174,8 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
+  if (name === "remember") return "Saving to memory";
+  if (name === "forget") return "Updating memory";
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
@@ -191,6 +194,8 @@ export interface ToolBackends {
   market?: MarketBackend;
   /** The class and ascendancy names the game log gave (for which passives are options). */
   playerClasses?: () => string[];
+  /** Memory (decision 0029): the remember and forget tools. */
+  memory?: MemoryBackend;
   /** What the player has said in this conversation, so a support they named is marked as already in use. */
   playerText?: () => string;
 }
@@ -209,6 +214,8 @@ export interface MarketBackend {
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
   /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
   estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
+  /** A recent item the player showed and said is theirs, for the kind of gear named (decision 0029). Used only when no item of that kind is attached. */
+  remembered?: (kind: string | undefined) => RememberedBaseline | undefined;
 }
 
 /** The item a tool call is about: from the backend's refs when it has them, else its one hovered item. */
@@ -255,11 +262,20 @@ export function runMarketTool(backend: MarketBackend, input: Record<string, unkn
   const stats = Array.isArray(input.stats) ? input.stats.filter((s): s is string => typeof s === "string") : typeof input.stats === "string" ? input.stats.split(",") : [];
   const amount = typeof input.budget_amount === "number" ? input.budget_amount : undefined;
   const currency = typeof input.budget_currency === "string" ? input.budget_currency : "";
-  const { report, label, note } = itemFor(backend, input.item);
-  const plan = planMarket(
-    { ...(slot ? { slot } : {}), itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined },
-    { index: backend.index, level: backend.level?.(), baseline: baselineOf(report, label) },
-  );
+  const { report, label, note: itemNote } = itemFor(backend, input.item);
+  const req = { ...(slot ? { slot } : {}), itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined };
+  const ctx = { index: backend.index, level: backend.level?.() };
+  let plan = planMarket(req, { ...ctx, baseline: baselineOf(report, label) });
+  let note = itemNote;
+  // No item of that kind is attached: a recent one the player said is theirs is the baseline, and the card says how old it is.
+  if ("error" in plan || !plan.card.baseline) {
+    const mem = backend.remembered?.(slot || req.itemClass);
+    const again = mem && planMarket(req, { ...ctx, baseline: baselineOf(mem.report, mem.label) });
+    if (again && !("error" in again) && again.card.baseline) {
+      plan = again;
+      note = `Compared with ${mem.label}, from what the player told the app, not attached: say so in a few words.\n`;
+    }
+  }
   if ("error" in plan) throw new Error(`${plan.error} Kinds of item: ${marketClasses(backend.index).join(", ")}.`);
   const id = `m${backend.cards.size + 1}`;
   backend.cards.set(id, plan.card);
@@ -271,7 +287,7 @@ export function runGameData(tables: GameTables, input: Record<string, unknown>, 
   return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText, memory }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -318,6 +334,11 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
         return runGameData(tables, input, playerClasses, playerText);
+      }
+      case "remember":
+      case "forget": {
+        if (!memory) throw new Error("Memory is off.");
+        return runMemoryTool(call.name, input, memory);
       }
       default:
         throw new Error(`Unknown tool ${call.name}`);

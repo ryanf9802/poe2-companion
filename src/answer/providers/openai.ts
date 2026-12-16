@@ -62,7 +62,7 @@ export class OpenAIProvider implements Provider {
       stream_options: { include_usage: true },
       messages: toParams(req.system, req.messages),
       tools: req.tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
-      tool_choice: req.allowTools ? "auto" : "none",
+      tool_choice: req.forceTool ? { type: "function" as const, function: { name: req.forceTool } } : req.allowTools ? "auto" : "none",
       ...(this.o.compatible ? { max_tokens: req.maxTokens } : { max_completion_tokens: req.maxTokens }),
       ...(capabilities.effort && req.effort ? { reasoning_effort: req.effort } : {}),
     };

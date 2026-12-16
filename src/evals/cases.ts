@@ -30,6 +30,11 @@ const REQUIRED: Record<CheckType, string[]> = {
   component: ["name"],
   marketCard: [],
   noComponent: [],
+  memoryHas: ["ids"],
+  memoryHasAny: ["ids"],
+  memoryLacks: ["ids"],
+  memoryUnchanged: [],
+  memoryLine: ["text"],
   maxWords: ["n"],
   sourceNamed: ["any"],
   noInventedSources: [],
@@ -78,6 +83,11 @@ export function validateCase(raw: unknown, file: string): EvalCase {
   if (c.item !== undefined) resolveItem(c.item, where);
   if (c.items !== undefined && (!Array.isArray(c.items) || !c.items.length || c.items.length > 24 || c.items.some((i) => typeof i !== "string"))) fail(where, '"items" must be a list of 1 to 24 item texts');
   for (const i of c.items ?? []) resolveItem(i, where);
+  for (const seed of c.memory?.entries ?? []) {
+    if (!["preferences", "build", "equipment", "skills", "passives", "goals"].includes(seed?.section)) fail(where, `memory entry needs a section, got "${String(seed?.section)}"`);
+    if (seed.item !== undefined) resolveItem(seed.item, where);
+  }
+  if (c.now !== undefined && !Number.isFinite(Date.parse(c.now))) fail(where, '"now" must be a date and time');
   if (c.items && c.item) fail(where, 'use either "item" or "items"');
   for (const t of c.history ?? []) for (const i of t.items ?? []) resolveItem(i, where);
   if (c.trade !== undefined && (!c.trade?.league || !c.trade.rates || !Array.isArray(c.trade.stats) || !Array.isArray(c.trade.listings))) fail(where, '"trade" needs "league", "rates", "stats" and "listings"');

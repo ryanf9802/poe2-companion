@@ -4,7 +4,7 @@
     "category": "build",
     "question": "what is my build",
     "source": "maintainer report 2026-12-14 (real failure)",
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "character": {
       "name": "Brannoch",
       "className": "Duelist",
@@ -46,7 +46,7 @@
     "category": "build",
     "question": "what is my character's level",
     "source": "maintainer report 2026-12-14 (real failure)",
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "character": {
       "name": "Brannoch",
       "className": "Duelist",
@@ -74,7 +74,7 @@
     "category": "build",
     "question": "Str/Dex Duelist: keep building armour + evasion?",
     "source": "evals/questions.md (build direction)",
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "character": {
       "name": "Brannoch",
       "className": "Duelist",
@@ -104,7 +104,7 @@
     "category": "build",
     "question": "Buckler or targe for Parry?",
     "source": "evals/questions.md (build direction); wiki evals",
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "character": {
       "name": "Brannoch",
       "className": "Duelist",

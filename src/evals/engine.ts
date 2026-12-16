@@ -3,11 +3,13 @@ import { itemCard } from "../engine/components";
 import { gemFacts } from "../engine/gem/describe";
 import { looksLikeGem, parseGem } from "../engine/gem/parse";
 import type { GameDataIndex } from "../engine/data/gamedata";
-import { createProfile, emptyProfile, setBuild, type Profile } from "../engine/profile";
+import { emptyMemory, remember, type MemoryFile, type Proposal } from "../engine/memory";
+import { createProfile, type Profile } from "../engine/profile";
 import type { Condition, GameTables } from "../engine/data/tablesQuery";
 import type { TableName } from "../engine/data/tables";
 import { placeLine, placeView, type PlaceView, type Visit } from "../engine/place";
-import { analyzeText, characterText, factsOf, makeRefLookup, pickItem, type RefItem } from "../answer/context";
+import { memoryRefs } from "../answer/memoryTools";
+import { analyzeText, characterText, factsOf, makeRefLookup, memoryText, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem, Turn } from "../answer/prompt";
 import { compactReport } from "../engine/summary";
 import type { RefLookup } from "../engine/components";
@@ -26,6 +28,10 @@ export interface CaseItem extends RefItem {
 
 export interface CaseContext {
   profile?: Profile;
+  /** What the player has told the app, as the case sets it up (decision 0029). */
+  memory: MemoryFile;
+  /** The character being played, when the case has one. */
+  who?: { name: string; className: string; level: number };
   /** The item a tool call defaults to: the one added last in the latest question that had items. */
   report?: ItemReport;
   facts?: string;
@@ -58,13 +64,35 @@ function caseArea(c: EvalCase, now: number): PlaceView | undefined {
   return placeView(visits, { playerName: who });
 }
 
-export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.now()): CaseContext {
-  let profile: Profile | undefined;
-  if (c.character || c.build) {
-    profile = c.character ? createProfile(c.character.name, c.character.className, c.character.level, now) : emptyProfile();
-    if (profile.character && c.character?.ascendancy) profile = { ...profile, character: { ...profile.character, ascendancy: c.character.ascendancy } };
-    if (c.build) profile = setBuild(profile, c.build);
+/** The case's remembered entries, saved through the engine as the app would have saved them, each at the clock minus its age. */
+export function seedMemory(c: EvalCase, now: number): MemoryFile {
+  let file = emptyMemory();
+  const who = c.character && { name: c.character.name, className: c.character.ascendancy ?? c.character.className, level: c.character.level };
+  for (const s of c.memory?.entries ?? []) {
+    const at = now - ((s.daysAgo ?? 0) * 24 + (s.hoursAgo ?? 0)) * 3_600_000;
+    const raw = s.item ? resolveItem(s.item) : undefined;
+    const quote = s.section === "equipment" ? "I am wearing this" : s.section === "skills" ? "I use this" : `I play ${s.value ?? ""}`;
+    const proposal =
+      s.section === "equipment"
+        ? { section: "equipment", ...(s.slot ? { slot: s.slot } : {}), raw: raw ?? "", source: "shown", quote }
+        : s.section === "skills"
+          ? { section: "skills", name: s.name ?? "", ...(s.weaponSet ? { weaponSet: s.weaponSet } : {}), ...(raw ? { raw } : {}), ...(s.supports ? { supports: s.supports } : {}), source: raw ? "shown" : "told", quote }
+          : { section: s.section, key: s.key ?? "", value: s.value ?? "", source: "told", quote };
+    const r = remember(file, [proposal as unknown as Proposal], { now: at, ...(who ? { character: { ...who, level: s.level ?? who.level } } : {}), playerMessages: [quote], attached: raw ? [raw] : [] });
+    if (r.refused.length) throw new Error(`Case "${c.id}": memory entry ${JSON.stringify(s)} was refused: ${r.refused[0]!.reason}`);
+    file = r.file;
   }
+  return file;
+}
+
+export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = c.now ? Date.parse(c.now) : Date.now()): CaseContext {
+  let profile: Profile | undefined;
+  if (c.character) {
+    profile = createProfile(c.character.name, c.character.className, c.character.level, now);
+    if (profile.character && c.character.ascendancy) profile = { ...profile, character: { ...profile.character, ascendancy: c.character.ascendancy } };
+  }
+  const memory = seedMemory(c, now);
+  const who = c.character && { name: c.character.name, className: c.character.ascendancy ?? c.character.className, level: c.character.level };
   const items: CaseItem[] = [];
   const intern = (raw: string): CaseItem => {
     const text = resolveItem(raw);
@@ -99,10 +127,13 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
     place: area && placeLine(area, now),
     placeView: area,
     profile,
+    memory,
+    ...(who ? { who } : {}),
     report,
     facts: report ? factsOf(report) : undefined,
-    character: characterText(profile),
-    refLookup: makeRefLookup(items),
+    character: c.memory ? memoryText(memory, profile, now, who) : characterText(profile),
+    // A recent remembered item can stand in a comparison by its own ref (memory:helmet), as in the app.
+    refLookup: makeRefLookup([...items, ...(c.memory?.tools ? memoryRefs(memory, { now, ...(who ? { characterName: who.name, level: who.level } : {}) }).map((r) => ({ ref: r.ref, name: r.label, report: analyzeText(r.raw, index) })) : [])]),
     items,
     turnItems,
     own,

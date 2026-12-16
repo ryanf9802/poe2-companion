@@ -213,8 +213,27 @@
       .hist input[type=text] { margin-bottom: 4px; }
       .gemcard .sub b { color: var(--text); font-weight: 600; }
       kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font: inherit; color: var(--gold); }
-      .buildline { margin-top: 6px; }
-      .buildline input[type=text] { padding: 4px 8px; font-size: 12px; }
+      .qbtn .who { margin-left: 4px; opacity: 0.55; max-width: 90px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+      .memline { margin-top: 4px; color: var(--muted); font-size: 11.5px; }
+      .tabs { display: flex; gap: 12px; }
+      .tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 1px 0; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
+      .tab.on { color: var(--gold); border-bottom-color: var(--gold); }
+      .tab:hover, .tab:focus-visible, .mem .linkbtn:focus-visible, .mem .btn:focus-visible { color: var(--gold); outline: none; }
+      .mem .linkbtn:focus-visible { text-decoration: underline; }
+      .mplay { margin: 2px 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+      .mplay input[type=text] { width: 130px; padding: 2px 6px; font-size: 12px; }
+      .msec { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-bottom: 2px; border-bottom: 1px solid var(--line); color: var(--gold); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .msec .linkbtn { text-transform: none; letter-spacing: 0; font-size: 11px; }
+      .mrow { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 4px 0; align-items: baseline; }
+      .mrow .mmain { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mrow .mlabel { font-weight: 600; }
+      .mrow .msum { color: var(--mid); }
+      .mrow .mmeta { grid-column: 1; color: var(--muted); font-size: 11px; }
+      .mrow .mforget { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+      .mtag { border: 1px solid var(--bad); color: var(--bad); border-radius: 3px; padding: 0 4px; font-size: 10.5px; margin-left: 4px; }
+      .mtag.soft { border-color: var(--line); color: var(--muted); }
+      .mwipes { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+      .mconfirm { color: var(--text); }
       .hbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 2px 0 6px; }
       .hrow { padding: 5px 6px; margin: 0 -6px; border-radius: 4px; cursor: pointer; }
       .hrow:hover, .hrow.on { background: rgba(255,255,255,0.05); }

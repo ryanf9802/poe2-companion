@@ -7,7 +7,8 @@ import { COST_FILE } from "../../answer/costLog";
 import { listThreads } from "../historyStore";
 import { hasCredentials, keyBlobs, knownSecrets } from "../keys";
 import { logDir } from "../log";
-import { findLogPath, getBuild } from "../profile";
+import { memoryPath } from "../memory";
+import { findLogPath } from "../profile";
 import { getSettings } from "../settings";
 import { buildReport, settingsForReport, type ReportAbout, type ReportInput } from "./collect";
 import { makeRedactor, userNamesFrom } from "./redact";
@@ -17,7 +18,7 @@ import { makeRedactor, userNamesFrom } from "./redact";
 
 /** More files for the report, as one line each. Name in the zip, and where it lives. Memory (#87) goes here. */
 const EXTRA_FILES: { name: string; file: () => string }[] = [
-  // { name: "memory.json", file: () => path.join(app.getPath("userData"), "memory.json") },
+  { name: "memory.json", file: memoryPath },
 ];
 
 const readText = (file: string): Promise<string | undefined> => readFile(file, "utf8").catch(() => undefined);
@@ -71,7 +72,6 @@ export async function makeReport(ctx: GatherContext): Promise<{ zip: Buffer; nam
     game: { clientLogFound: !!(await findLogPath().catch(() => undefined)), version: ctx.game.version, window: ctx.game.window },
     data: ctx.data,
     settings: settingsForReport({ ...settings }),
-    build: getBuild(),
     keys: { anthropic: hasCredentials("anthropic"), openai: hasCredentials("openai") },
     logs,
     threads: listThreads(),

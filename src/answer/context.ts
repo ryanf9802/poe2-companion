@@ -3,6 +3,8 @@ import type { RefLookup } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { parseItem } from "../engine/item/parse";
 import type { ParsedGem } from "../engine/gem/types";
+import { memoryPrompt, type MemoryFile } from "../engine/memory";
+import { memoryRefs } from "./memoryTools";
 import { profileSummary, type Profile } from "../engine/profile";
 import { summarizeReport } from "../engine/summary";
 
@@ -41,7 +43,9 @@ export interface RefItem {
  * An item that is a gem, or can't be analysed, has no component.
  */
 export function makeRefLookup(items: readonly RefItem[]): RefLookup {
-  const alias = items.length === 1 ? items[0] : undefined;
+  // "hovered" is the conversation's one item; remembered items (memory:helmet) don't count.
+  const own = items.filter((i) => !i.ref.startsWith("memory:"));
+  const alias = own.length === 1 ? own[0] : undefined;
   return (ref) => {
     const found = ref === "hovered" ? alias : items.find((i) => i.ref === ref);
     if (!found?.report) return undefined;
@@ -52,9 +56,21 @@ export function makeRefLookup(items: readonly RefItem[]): RefLookup {
   };
 }
 
-/** The character block of the prompt. */
+/** The character the log shows, as one line. */
 export function characterText(profile: Profile | undefined): string | undefined {
   return profile ? profileSummary(profile) || undefined : undefined;
+}
+
+/**
+ * The character block of the prompt (decision 0029): what the player said about themselves, with its ages (memoryPrompt), after the character the
+ * log shows when memory doesn't name one yet. Aging values come with their dates, old ones without their value.
+ */
+export function memoryText(file: MemoryFile, profile: Profile | undefined, now: number, who?: { name: string; level?: number }): string | undefined {
+  const prompt = memoryPrompt(file, { now, ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}) });
+  const line = prompt.includes("\nCharacter: ") || prompt.startsWith("Character: ") ? "" : characterText(profile) ?? "";
+  const refs = memoryRefs(file, { now, ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}) });
+  const compare = refs.length ? `Recent items from memory can stand in [[item:REF]] and [[compare:REF_A,REF_B]] by these refs (never write the ref in text): ${refs.map((r) => `${r.ref} (${r.label})`).join(", ")}.` : "";
+  return [line, prompt, compare].filter(Boolean).join("\n") || undefined;
 }
 
 /** The item a tool call is about, and what the result tells the model about the choice. */

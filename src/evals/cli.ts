@@ -4,7 +4,8 @@ import { createProvider } from "../answer/providers";
 import { loadGameTables, loadWikiSearch } from "../answer/knowledge";
 import { makeToolRunner } from "../answer/tools";
 import { loadPatchNotes } from "../answer/patchNotes";
-import { JUDGE_MODEL_ID, PROVIDER_NAMES, DEFAULT_MODEL_ID, resolveModel } from "../answer/models";
+import { JUDGE_MODEL_ID, PROVIDER_NAMES, DEFAULT_MODEL_ID, cheapestModel, resolveModel } from "../answer/models";
+import { runExtractProbe } from "./extractProbe";
 import type { ModelInfo, Provider, ProviderId } from "../answer/types";
 import { createLookups } from "../answer/knowledge";
 import { GameDataIndex } from "../engine/data/gamedata";
@@ -52,6 +53,9 @@ const HELP = `npm run eval -- [options]
   --ignore-version    Run cases written for another game version
   --allow-unknown-cost  Run models whose price is unknown even with a cost limit (the limit can't cover them)
   --out dir           Where to write the report (default evals/reports/<time>)
+  --extract           Instead of the cases: run only the memory extraction call, on the cheapest model of the first model's provider, over about 20
+                      messages (what the player says about themselves, gear, and what must save nothing), and print what the model sent and what
+                      became of it. No answers are made. Costs a few cents. With --runs n for repeats
 `;
 
 interface Args {
@@ -73,11 +77,12 @@ interface Args {
   allowUnknownCost: boolean;
   out?: string;
   help: boolean;
+  extract: boolean;
 }
 
 class UsageError extends Error {}
 
-const BOOLEAN = new Set(["judge", "fake", "dry-run", "list", "ignore-version", "allow-unknown-cost", "help"]);
+const BOOLEAN = new Set(["judge", "fake", "dry-run", "list", "ignore-version", "allow-unknown-cost", "help", "extract"]);
 const KNOWN = new Set([...BOOLEAN, "models", "cases", "runs", "web", "max-cost", "parallel", "judge-model", "tools", "recording", "base-url", "out"]);
 
 export function parseArgs(argv: string[]): Args {
@@ -138,6 +143,7 @@ export function parseArgs(argv: string[]): Args {
     allowUnknownCost: raw.has("allow-unknown-cost"),
     out: text("out"),
     help: raw.has("help"),
+    extract: raw.has("extract"),
   };
 }
 
@@ -173,6 +179,15 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const args = parseArgs(argv);
     if (args.help) {
       print(HELP);
+      return 0;
+    }
+    if (args.extract) {
+      if (args.fake) throw new UsageError("--extract needs a real model: there is no fake mode for it.");
+      const model = cheapestModel(resolveModel(args.models[0]).provider);
+      const key = await io.keyFor(model.provider);
+      if (!key) throw new UsageError(`No ${PROVIDER_NAMES[model.provider]} key. ${io.keyHelp(model.provider)}`);
+      const tables = await loadTables(io.root, false, print);
+      await runExtractProbe({ provider: createProvider(model, { apiKey: key, baseUrl: args.baseUrl }), model, runs: args.runs, tables, print });
       return 0;
     }
     const all = await loadCases(path.join(io.root, "evals", "cases"));

@@ -54,6 +54,17 @@ export type CheckSpec = Base &
      */
     | { type: "marketCard"; slot?: string; stats?: string[]; notStats?: string[]; maxPrice?: string; noMaxPrice?: boolean; minRows?: number; searchName?: string }
     | { type: "noComponent" }
+    /**
+     * Memory (decision 0029), looked at after the answer. An id is `section:key` ("equipment:helmet", "skills:sword slash@1", "build:archetype").
+     * memoryHas: each is saved (with `value` in its text, when given). memoryLacks: none is. memoryUnchanged: the answer saved and forgot nothing.
+     * memoryLine: the line under the answer (what the app says it saved) contains the text.
+     */
+    | { type: "memoryHas"; ids: string[]; value?: string }
+    /** At least one of the ids is saved (with one of the `value` alternatives, separated by |, in its text or a skill's supports): a model may file a fact under a neighbouring place. */
+    | { type: "memoryHasAny"; ids: string[]; value?: string }
+    | { type: "memoryLacks"; ids: string[] }
+    | { type: "memoryUnchanged" }
+    | { type: "memoryLine"; text: string }
     | { type: "maxWords"; n: number }
     /** The sources line names at least one of these pages (or tables, "Data: areas"). */
     | { type: "sourceNamed"; any: string[] }
@@ -64,6 +75,22 @@ export type CheckSpec = Base &
   );
 
 export type CheckType = CheckSpec["type"];
+
+/** One remembered entry a case starts with. An equipment or skill entry may name an item (same formats as the case's "item"). */
+export interface MemorySeed {
+  section: "preferences" | "build" | "equipment" | "skills" | "passives" | "goals";
+  key?: string;
+  slot?: string;
+  item?: string;
+  name?: string;
+  weaponSet?: 1 | 2;
+  supports?: string[];
+  value?: string;
+  hoursAgo?: number;
+  daysAgo?: number;
+  /** The character's level when it was learned (default: the case's character's level). */
+  level?: number;
+}
 
 export interface EvalCase {
   id: string;
@@ -78,8 +105,13 @@ export interface EvalCase {
    * turns into [item1: Name] as the app would send them; a question with no {n} is about the latest items. Takes the place of "item".
    */
   items?: string[];
-  /** The player's one-line build. */
-  build?: string;
+  /**
+   * What the app remembers about the player before the question (decision 0029), and whether the case offers the remember and forget tools
+   * (and the app's own saving of "this is my gear"). Entries are saved through the engine as the app would have saved them, at the clock minus their age.
+   */
+  memory?: { entries?: MemorySeed[]; tools?: boolean };
+  /** The case's clock (ISO date and time). Without it the run's clock; ages in `memory` count back from it. */
+  now?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */

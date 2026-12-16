@@ -23,6 +23,8 @@ export interface HistoryTurn {
   segs?: Seg[];
   /** The items the question holds, in the order they stand, each with when it was copied (epoch ms). Older files list the one item they brought in. */
   items?: TurnItem[];
+  /** What the app saved or forgot with this answer ("Remembered: helmet, boots"), as the line under it said. Kept as text: its Undo works only while the turn is the latest. Absent in older files. */
+  memory?: string;
 }
 
 /** An item that came into a thread, by the ref the model knows it as (item1, item2...). A ref is never reused for another item in the thread. */
@@ -316,6 +318,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
         ...(typeof t.area === "string" && t.area ? { area: t.area.slice(0, 80) } : {}),
         ...(segs?.length ? { segs } : {}),
         ...(held?.length ? { items: held } : {}),
+        ...(typeof t.memory === "string" && t.memory ? { memory: t.memory.slice(0, 200) } : {}),
       });
     }
     const updated = typeof raw.updated === "number" ? raw.updated : (turns.at(-1)?.at ?? 0);

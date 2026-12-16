@@ -41,6 +41,16 @@ describe("Anthropic adapter", () => {
     for (const key of ["output_config", "betas", "fallbacks"]) expect(sent).not.toHaveProperty(key);
   });
 
+  it("forces one tool for a side call", async () => {
+    const client = fakeAnthropic([answer]);
+    await new AnthropicProvider({ client, model: "m", capabilities: { caching: false, webSearch: false, effort: false, fallbacks: false } }).chat(req({ forceTool: "remember" }));
+    expect(client.requests[0]!.tool_choice).toEqual({ type: "tool", name: "remember" });
+    // Even for a model that takes effort and fallbacks, a forced call carries neither.
+    const full = fakeAnthropic([answer]);
+    await new AnthropicProvider({ client: full, model: "m", capabilities: { caching: false, webSearch: false, effort: true, fallbacks: true } }).chat(req({ forceTool: "remember", effort: "medium" }));
+    for (const key of ["output_config", "betas", "fallbacks", "thinking"]) expect(full.requests[0]).not.toHaveProperty(key);
+  });
+
   it("converts tool results, and sends the provider's own blocks back unchanged", async () => {
     const client = fakeAnthropic([answer]);
     const blocks = [{ type: "thinking", thinking: "...", signature: "sig" }, { type: "tool_use", id: "t1", name: "t", input: { a: 1 } }];
