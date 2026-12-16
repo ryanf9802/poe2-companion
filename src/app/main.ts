@@ -16,6 +16,7 @@ import { readCosts } from "../answer/costLog";
 import { itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { followUpHints } from "../answer/followUp";
+import { reviewFor, type ReviewItem } from "../answer/review";
 import { gameContextFor, gameTables, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
@@ -456,8 +457,11 @@ function openAsk(focus = false): void {
 /** The box takes focus: from here on, typing goes into it. */
 function focusAsk(): void {
   showPanel(true);
-  // Windows sometimes refuses to hand focus over; a remote diagnosis would otherwise never know.
+  // Windows sometimes refuses to hand focus over; a remote diagnosis would otherwise never know. Not when the game has focus on purpose:
+  // another press since (pressing the hotkey over item after item hands focus to the game for each copy), a copy in progress, or a hand-back.
+  const press = pressId;
   setTimeout(() => {
+    if (press !== pressId || busy || handingBack) return;
     if (panelOpen() && win && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
   }, 400);
 }
@@ -918,17 +922,29 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     log("place", { id: place?.id ?? null, level: place?.level ?? null });
     // The item's name and base type are weaker search hints beside the question itself.
     const textsOf = (refs: string[]) => refs.flatMap((r) => threadItems.items.find((i) => i.ref === r)?.text ?? []);
-    let terms = textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref)).flatMap(itemTerms);
-    if (!terms.length) terms = names.slice(0, 3);
-    terms = [...terms, ...placeHint(asked.typed || question, place)];
+    // A gear review (src/engine/loadout) searches on what it found short, and a question with several items on its own words: item names and
+    // classes would match pages of their own (four charms, a unique) and none about the question.
+    const earlier = contextTurns(getThread(threadId), promptItemOf);
+    const readOf = (ref: string): ReviewItem => {
+      const t = threadItems.items.find((i) => i.ref === ref)!;
+      return { ref, name: t.name, ...(t.text && readCached(t.text)?.report ? { report: readCached(t.text)!.report } : {}) };
+    };
+    const review = index
+      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: getProfile()?.build, level: getProfile()?.character?.level, place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
+      : undefined;
+    const crowded = asked.held.length >= 4;
+    let terms = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref)).flatMap(itemTerms);
+    if (!terms.length && !review && !crowded) terms = names.slice(0, 3);
+    terms = [...terms, ...(review?.searchTerms ?? []), ...placeHint(asked.typed || question, place)];
+    // A review searches on its own words and the top problem ("Resistance"): the question alone ("any glaring fixes?") names nothing.
+    const searchText = review ? `${asked.typed} ${review.searchTerms.join(" ")}`.trim() : crowded ? asked.typed || question : question;
     const gameVersion = detectedGameVersion() ?? index?.data.gameVersion;
     // Wiki pages older than the current patch get the notes' newer entries beside them; questions about changes also search the notes (decision 0024).
     // A short follow-up is searched together with what the conversation is about (src/answer/followUp.ts).
-    const earlier = contextTurns(getThread(threadId), promptItemOf);
-    const hints = followUpHints({ question, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), tables: gameTables(), search: wikiSearchEngine(), itemNames: names.slice(0, 3) });
-    const wiki = wikiContextFor(question, [...terms, ...hints.terms], patchCorrections(getPatchNotes(), gameVersion), hints.followUp);
+    const hints = followUpHints({ question: searchText, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), tables: gameTables(), search: wikiSearchEngine(), itemNames: names.slice(0, 3) });
+    const wiki = wikiContextFor(searchText, [...terms, ...hints.terms], patchCorrections(getPatchNotes(), gameVersion), hints.followUp);
     const patchNotes = patchNotesContext(getPatchNotes(), question);
-    const gameData = gameContextFor(question, hints.prior);
+    const gameData = gameContextFor(searchText, hints.prior);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
       const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
@@ -950,6 +966,9 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       now: platform.now(),
       history: earlier,
       question,
+      review: review?.facts,
+      reviewCard: review?.card,
+      reviewLead: review?.lead,
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
