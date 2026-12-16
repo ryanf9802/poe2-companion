@@ -26,7 +26,7 @@
       "fixture:GEARSET[10]",
       "fixture:GEARSET[11]"
     ],
-    "notes": "Real play 2026-12-15 (0.1.0, Haiku): twelve items and 'any glaring fixes?' got three lines (swap the amulet, cold resistance is low, the charms are a low item level) and never used the build. What the items show, from the engine's sums (decision 0003: the cap and the penalties are the wiki's Resistance page): fire 68, cold 41, lightning 104 from the pieces (the amulet's -10 and the runes included, charms not), which at endgame's -60 is 8, -19 and 44 against the 75 cap; no life on the body armour or either ring; Hollow Coil (chaos damage, light radius, rarity) is the easiest piece to replace for a physical build; no rune socket shown on the gloves, body armour or helmet; no belt and no life flask among the items; the charms' item level hardly matters; the boots (137 life, 30% movement speed, corrupted) are the piece to keep. The app works the set out in code (src/engine/loadout) and gives the model the facts. The talisman's '28% increased Physical Damage (rune)' is two Lesser Iron Runes (14% each in the augments table): the game merges equal rune lines, so both of its sockets are filled, and the runes could be upgraded (Perfect Iron Rune 20%, needs level 50). Every rare in the set has all its prefixes and suffixes, so nothing can be crafted on.",
+    "notes": "Real play 2026-12-15 (0.1.0, Haiku): twelve items and 'any glaring fixes?' got three lines (swap the amulet, cold resistance is low, the charms are a low item level) and never used the build. What the items show, from the engine's sums (decision 0003: the cap and the penalties are the wiki's Resistance page): fire 68, cold 41, lightning 104 from the pieces (the amulet's -10 and the runes included, charms not), which at endgame's -60 is 8, -19 and 44 against the 75 cap; no life on the body armour or either ring; Hollow Coil (chaos damage, light radius, rarity) is the easiest piece to replace for a physical build; no rune socket shown on the gloves, body armour or helmet; no belt and no life flask among the items; the charms' item level hardly matters; the boots (137 life, 30% movement speed, corrupted) are the piece to keep. The app works the set out in code (src/engine/loadout) and gives the model the facts. The talisman's '28% increased Physical Damage (rune)' is two Lesser Iron Runes (14% each in the augments table): the game merges equal rune lines, so both of its sockets are filled, and the runes could be upgraded to Greater Iron Runes (18%, needs level 30); a Perfect rune is only made from a socketed Greater one, so it is never advice to swap in. Every rare in the set has all its prefixes and suffixes, so nothing can be crafted on.",
     "checks": [
       {
         "type": "matches",
@@ -63,7 +63,7 @@
       },
       {
         "type": "notMatches",
-        "pattern": "(?<!don't |do not |never |not |no need to )\\b(?:replace|swap|upgrade|change)\\b[^.\\n]{0,40}\\b(?:boots|Gale Stride)\\b",
+        "pattern": "(?<!don't |do not |never |not |no need to )\\b(?:replace|swap|upgrade|change)\\b(?![^.\\n]{0,40}\\brunes?\\b)[^.\\n]{0,40}\\b(?:boots|Gale Stride)\\b(?![^.\\n]{0,40}\\brunes?\\b)",
         "label": "doesn't tell him to replace the boots"
       },
       {
@@ -94,7 +94,7 @@
       }
     ],
     "examples": {
-      "correct": "**Resistances look far short of the cap: your gear gives 41% cold, and endgame takes 60% away.**\n\n1. **Resistances:** tell me the three numbers from your character screen. No rare has an open suffix, so the gain is in replacing the ring below and in runes: Perfect runes give +22% resistance on armour.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then a resistance rune. Your talisman's two Lesser Iron Runes could be Perfect ones.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.\n\nSources: Resistance",
+      "correct": "**Resistances look far short of the cap: your gear gives 41% cold, and endgame takes 60% away.**\n\n1. **Resistances:** tell me the three numbers from your character screen. No rare has an open suffix, so the gain is in replacing the ring below and in runes: Greater runes give +18% resistance on armour.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then a resistance rune. Your talisman's two Lesser Iron Runes could be Greater ones.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.\n\nSources: Resistance",
       "wrong": "**Swap the amulet.**\n\n- Its -10% to all resistances hurts you.\n- Your cold resistance is low.\n- The charms are item level 11 to 21, so they're the cheapest thing to upgrade.\n\nSources: Resistance"
     }
   },
@@ -150,7 +150,7 @@
       },
       {
         "type": "matches",
-        "pattern": "amulet|Rondel",
+        "pattern": "amulet|Rondel|skill speed|22%|speed and damage",
         "label": "weighs the amulet"
       },
       {

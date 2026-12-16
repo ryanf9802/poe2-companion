@@ -15,7 +15,7 @@ function line(label: string, t: Total, unit = ""): string {
 }
 
 /** Facts for the model: build first, then the player's own numbers, the sums, the gaps, the ranked problems and what to keep. */
-export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string } = {}): string {
+export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string; cardSummary?: string } = {}): string {
   const out: string[] = [];
   const n = r.pieces.length;
   out.push(`Gear review facts. The app added up the ${n} items the player sent; use these numbers and don't add anything up yourself.`);
@@ -66,7 +66,7 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string } = {}): 
       const what = s.sockets ? `${s.sockets} socket${s.sockets === 1 ? "" : "s"}, ${filled}` : s.canAdd ? "no socket shown (an Artificer's Orb could add one)" : s.corrupted ? "no socket shown (corrupted: can't be changed)" : "no socket shown";
       out.push(`- ${s.piece} (${SLOT_LABEL[s.slot]}): ${what}${s.advice ? `. Rune for a free socket: ${s.advice}` : ""}`);
     }
-    out.push("Elemental runes give resistance on armour only; on weapons the same runes add damage. Suggest the rune the facts name for that kind of item, with its effect and the level it needs.");
+    out.push("Elemental runes give resistance on armour only; on weapons the same runes add damage. Suggest the rune the facts name for that kind of item, with its effect and the level it needs. A Perfect rune is only made by using a Masterwork Rune on a Greater rune that is already socketed (the wiki's Rune page): mention it at most once, as a later luxury for a socketed Greater rune, never as something to swap in.");
   }
   if (r.runeUpgrades.length) {
     out.push("", "Runes already socketed that a better rune could replace (cheap to find):");
@@ -83,7 +83,7 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string } = {}): 
   r.problems.forEach((p, i) => out.push(`${i + 1}. ${p.title}. ${p.reason} Cheapest fix: ${p.fix}`));
   if (!r.problems.length) out.push("(none found)");
   if (r.keep.length) out.push("", `Keep, don't tell the player to replace: ${r.keep.map((k) => `${k.piece} (${k.why})`).join("; ")}.`);
-  if (o.cardLabel) out.push("", `The app made a Market filters card for the first piece to replace (${o.cardLabel}). Put [[market:review]] alone on a line after your list.`);
+  if (o.cardLabel) out.push("", `The app made a Market filters card for the first piece to replace (${o.cardLabel})${o.cardSummary ? `: ${o.cardSummary}` : ""}. Put [[market:review]] alone on a line after your list.`);
   return out.join("\n");
 }
 

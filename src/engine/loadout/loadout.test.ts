@@ -6,7 +6,7 @@ import { parseItem } from "../item/parse";
 import mini from "../testdata/mini-game-data.json";
 import { buildTags } from "./buildTags";
 import { loadoutFacts } from "./facts";
-import { GEARSET } from "./fixtures";
+import { CASTER_BUILD, CASTER_SET, GEARSET } from "./fixtures";
 import { reviewLoadout, type LoadoutReport } from "./loadout";
 import { runeTableFrom } from "./runes";
 
@@ -28,6 +28,7 @@ const RUNES = runeTableFrom([
   aug("Greater Glacial Rune", 30, "+18% to Cold Resistance", "Adds 10 to 14 Cold Damage"),
   aug("Perfect Glacial Rune", 50, "+22% to Cold Resistance", "Adds 15 to 20 Cold Damage"),
   aug("Storm Rune", 15, "+14% to Lightning Resistance", "Adds 1 to 20 Lightning Damage"),
+  aug("Greater Storm Rune", 30, "+18% to Lightning Resistance", "Adds 1 to 40 Lightning Damage"),
   aug("Perfect Storm Rune", 50, "+22% to Lightning Resistance", "Adds 1 to 60 Lightning Damage"),
 ]);
 const share = (r: LoadoutReport, key: keyof LoadoutReport["totals"]) => Object.fromEntries(r.totals[key].parts.map((p) => [p.piece, p.value]));
@@ -112,22 +113,33 @@ describe("a real set of twelve items", () => {
 
   it("suggests runes per kind of item from the table: resistance runes for armour, never for the weapon", () => {
     const gloves = r.sockets.find((s) => s.piece === "Briar Grip")!;
-    expect(gloves.advice).toMatch(/Perfect Glacial Rune \(\+22% to Cold Resistance, needs level 50\)/);
+    expect(gloves.advice).toMatch(/^Greater Glacial Rune \(\+18% to Cold Resistance, needs level 30\)$/);
+    // Never a Perfect rune: it is only made from a socketed Greater one.
+    for (const s of r.sockets) expect(s.advice ?? "").not.toMatch(/Perfect/);
     const talisman = reviewLoadout(reports([GEARSET[0]!.replace("Sockets: S S ", "Sockets: S S S ")]), { build: BUILD, runes: RUNES, level: 62 }).sockets[0]!;
     expect(talisman).toMatchObject({ sockets: 3, filled: 2, empty: 1 });
-    expect(talisman.advice).toMatch(/Perfect Iron Rune \(20% increased Physical Damage, needs level 50\)/);
+    expect(talisman.advice).toMatch(/^Greater Iron Rune \(18% increased Physical Damage, needs level 30\)$/);
   });
 
-  it("finds low runes that a better one could replace, by the level the character has, and even on corrupted items", () => {
-    expect(r.runeUpgrades.map((u) => u.piece)).toEqual(["Surge of the Tide", "Gale Stride", "Gale Stride"]);
-    expect(r.runeUpgrades[0]!.text).toContain("2 x Lesser Iron Rune (14% increased Physical Damage) could be Perfect Iron Rune (20% increased Physical Damage, needs level 50) each");
-    expect(r.runeUpgrades[1]!.text).toContain("1 x Greater Desert Rune (+18% to Fire Resistance) could be Perfect Desert Rune (+22% to Fire Resistance, needs level 50)");
-    expect(r.runeUpgrades[2]!.text).toContain("1 x Lesser Glacial Rune (+10% to Cold Resistance) could be Perfect Glacial Rune (+22% to Cold Resistance, needs level 50)");
-    expect(r.runeUpgrades[2]!.text).toContain("even on a corrupted item");
-    // A level 40 character can't use the Perfect ones: Greater is the best.
-    const low = reviewLoadout(reports(GEARSET), { build: BUILD, runes: RUNES, level: 40 });
-    expect(low.runeUpgrades[0]!.text).toContain("Greater Iron Rune (18% increased Physical Damage, needs level 30)");
+  it("finds low runes that a better one could replace: the Greater rune, never a Perfect one, by the character's level, even on corrupted items", () => {
+    expect(r.runeUpgrades.map((u) => u.piece)).toEqual(["Surge of the Tide", "Gale Stride"]);
+    expect(r.runeUpgrades[0]!.text).toContain("2 x Lesser Iron Rune (14% increased Physical Damage) could be Greater Iron Rune (18% increased Physical Damage, needs level 30) each: +8% increased Physical Damage");
+    expect(r.runeUpgrades[1]!.text).toContain("1 x Lesser Glacial Rune (+10% to Cold Resistance) could be Greater Glacial Rune (+18% to Cold Resistance, needs level 30) each: +8 cold resistance");
+    expect(r.runeUpgrades[1]!.text).toContain("even on a corrupted item");
+    // The boots' fire rune is a Greater one already: nothing is said about it, and no Perfect rune is named anywhere.
+    expect(r.runeUpgrades.some((u) => /Desert/.test(u.text))).toBe(false);
+    expect(r.runeUpgrades.every((u) => !/Perfect/.test(u.text))).toBe(true);
+    // A level 20 character can't use the Greater ones: the regular Iron Rune is the best.
+    const low = reviewLoadout(reports(GEARSET), { build: BUILD, runes: RUNES, level: 20 });
+    expect(low.runeUpgrades[0]!.text).toContain("Iron Rune (16% increased Physical Damage, needs level 15)");
     expect(r.problems.map((p) => p.kind)).toContain("runes");
+  });
+
+  it("gives each fix its size: new sockets with resistance runes are worth far more than the boots' upgrade", () => {
+    const sockets = r.problems.find((p) => p.kind === "sockets")!;
+    expect(sockets.reason).toContain("Size: about +54 resistance in total across 3 sockets");
+    expect(r.problems.find((p) => p.kind === "runes")!.reason).toContain("Gale Stride +8 cold resistance");
+    expect(r.problems.find((p) => p.kind === "runes")!.reason).toContain("small next to new sockets");
   });
 
   it("lists open prefixes and suffixes, and says none has when every rare is full", () => {
@@ -140,8 +152,9 @@ describe("a real set of twelve items", () => {
   });
 
   it("doesn't present item sums as his real resistances, and says what the area is when it is known", () => {
-    expect(r.problems[0]!.title).toMatch(/^Resistances look far short of the 75% cap, but these are item sums, not the player's real numbers: from gear fire 68%, cold 41%, lightning 104%, and endgame takes 60% off each/);
-    expect(r.problems[0]!.reason).toContain("ask for the three numbers from the character screen");
+    expect(r.problems[0]!.title).toBe("Resistances look far short of the 75% cap: cold is 41% from gear and endgame takes 60% away (94 short of the cap)");
+    expect(r.problems[0]!.reason).toContain("from gear fire 68%, cold 41%, lightning 104%, before the 60%");
+    expect(r.problems[0]!.reason).toContain("Ask for the three numbers from the character screen");
     expect(loadoutFacts(r)).toContain("THESE ARE ITEM SUMS, NOT THE PLAYER'S REAL RESISTANCES");
     const known = reviewLoadout(reports(GEARSET), { build: BUILD, area: { endgame: true } });
     expect(known.resistance.penaltyAssumed).toBe(false);
@@ -168,7 +181,7 @@ describe("a real set of twelve items", () => {
   });
 
   it("keeps the boots: 137 life and 30% movement speed, corrupted", () => {
-    expect(r.keep).toEqual([{ piece: "Gale Stride", why: "137 life, 30% increased movement speed, corrupted, so it can't be changed" }]);
+    expect(r.keep).toEqual([{ piece: "Gale Stride", why: "137 life, 30% increased movement speed, corrupted: its modifiers can't be changed (runes can)" }]);
   });
 
   it("notes the armour mix without condemning it", () => {
@@ -194,6 +207,15 @@ describe("a real set of twelve items", () => {
 });
 
 describe("other sets", () => {
+  it("headlines the element that is lowest after the penalty, not the best one", () => {
+    const r = reviewLoadout(reports(CASTER_SET), { build: CASTER_BUILD });
+    // From gear: fire 86, cold 119, lightning 82: lightning is the lowest and cold the best.
+    expect(r.problems[0]!.title).toBe("Resistances look far short of the 75% cap: lightning is 82% from gear and endgame takes 60% away (about 22%, 53 short of the cap)");
+    // Close to the cap it is only "short".
+    const near = reviewLoadout(reports(CASTER_SET), { build: CASTER_BUILD, area: { act: 4 } });
+    expect(near.problems[0]!.title).toBe("Resistances look short of the 75% cap: lightning is 82% from gear and this area takes 30% away (about 52%, 23 short of the cap)");
+  });
+
   it("counts two pieces for one slot and an absent second ring", () => {
     const helm = GEARSET[3]!;
     const r = reviewLoadout(reports([helm, helm.replace("Ash Crown", "Other Crown"), GEARSET[5]!]));

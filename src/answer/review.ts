@@ -90,7 +90,7 @@ export function reviewFor(i: ReviewInput): Review | undefined {
     : undefined;
   return {
     ...(lead ? { lead } : {}),
-    facts: loadoutFacts(report, made ? { cardLabel: made.label } : {}),
+    facts: loadoutFacts(report, made ? { cardLabel: made.label, cardSummary: made.summary } : {}),
     ...(made ? { card: made.card } : {}),
     report,
     searchTerms: top?.kind === "resistance" ? ["Resistance"] : top?.kind === "life" ? ["maximum Life"] : [],

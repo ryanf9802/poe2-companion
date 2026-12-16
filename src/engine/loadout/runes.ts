@@ -16,6 +16,11 @@ export interface RuneEffect {
   template: string;
   /** The number of an effect with one number; undefined for "Adds 4 to 6 Fire Damage". */
   value?: number;
+  /**
+   * A Perfect rune is only made by using a Masterwork Rune on a Greater rune that is already socketed (the wiki's Rune page): it is never
+   * something to buy and swap in, so it is left out of every suggestion.
+   */
+  perfect: boolean;
 }
 
 export type RuneTable = Record<RuneCategory, RuneEffect[]>;
@@ -37,7 +42,7 @@ export function runeTableFrom(rows: readonly AugmentRow[]): RuneTable {
       if (!m) continue;
       const text = m[2]!;
       const numbers = text.match(/\d+(?:\.\d+)?/g) ?? [];
-      table[m[1] as RuneCategory].push({ rune: r.name, level: r.requiredLevel ?? 0, text, template: templateOf(text), ...(numbers.length === 1 ? { value: Number(numbers[0]) } : {}) });
+      table[m[1] as RuneCategory].push({ rune: r.name, level: r.requiredLevel ?? 0, text, template: templateOf(text), perfect: /^Perfect /.test(r.name), ...(numbers.length === 1 ? { value: Number(numbers[0]) } : {}) });
     }
   }
   return table;
@@ -98,7 +103,7 @@ export function fillOf(item: ParsedItem, category: RuneCategory, table: RuneTabl
 /** A rune of the same kind as a socketed one that is better and that the character can use: the best the level allows. */
 export function upgradeFor(line: { template: string; each?: number }, category: RuneCategory, table: RuneTable, level: number | undefined): RuneEffect | undefined {
   if (line.each === undefined) return undefined;
-  const better = table[category].filter((e) => e.template === line.template && e.value !== undefined && e.value > line.each! && (level === undefined || e.level <= level));
+  const better = table[category].filter((e) => !e.perfect && e.template === line.template && e.value !== undefined && e.value > line.each! && (level === undefined || e.level <= level));
   return better.sort((a, b) => b.value! - a.value!)[0];
 }
 
@@ -109,7 +114,7 @@ const element = /to (Fire|Cold|Lightning) Resistance$/i;
  * on a martial weapon or a wand or staff the best rune whose effect matches the build's damage. `short` lists elements, worst first.
  */
 export function runeFor(category: RuneCategory, table: RuneTable, level: number | undefined, o: { short: string[]; damage: string[] }): RuneEffect | undefined {
-  const usable = table[category].filter((e) => level === undefined || e.level <= level);
+  const usable = table[category].filter((e) => !e.perfect && (level === undefined || e.level <= level));
   const best = (list: RuneEffect[]): RuneEffect | undefined => list.sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || b.level - a.level)[0];
   if (category === "Armour") {
     for (const e of o.short) {

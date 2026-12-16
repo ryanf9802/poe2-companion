@@ -38,6 +38,8 @@ export interface SocketInfo {
   empty?: number;
   /** What to socket, from the augments table: for an empty socket, or a socket an Artificer's Orb would add. */
   advice?: string;
+  /** What the suggested rune adds (resistance points on armour): for the size of the fix. */
+  adviceValue?: number;
   /** No socket shown, the item isn't corrupted or unique, and an Artificer's Orb could add one. */
   canAdd: boolean;
   corrupted: boolean;
@@ -47,6 +49,9 @@ export interface SocketInfo {
 export interface RuneUpgrade {
   piece: string;
   text: string;
+  /** The size of the gain, in words ("+8 cold resistance"), and in points of the stat it adds to. */
+  gain: string;
+  points: number;
 }
 
 /** A piece with an open prefix or suffix: one that can still be crafted on. */
@@ -215,20 +220,34 @@ function socketsOf(p: Piece, rc: RuneContext): { info?: SocketInfo; upgrades: Ru
       if (l.rune && l.count && better) {
         upgrades.push({
           piece: p.label,
-          text: `${p.label}: ${l.count} x ${l.rune} (${l.line.replace(/\d+(?:\.\d+)?/, String(l.each))}) could be ${better.rune} (${better.text}${better.level ? `, needs level ${better.level}` : ""}) each. A socketed rune can be replaced by another (the old one is destroyed)${corrupted ? ", even on a corrupted item" : ""}.`,
+          text: `${p.label}: ${l.count} x ${l.rune} (${l.line.replace(/\d+(?:\.\d+)?/, String(l.each))}) could be ${better.rune} (${better.text}${better.level ? `, needs level ${better.level}` : ""}) each: ${gain(l.line, l.count * (better.value! - l.each!))}. A socketed rune can be replaced by another (the old one is destroyed)${corrupted ? ", even on a corrupted item" : ""}.`,
+          gain: gain(l.line, l.count * (better.value! - l.each!)),
+          points: l.count * (better.value! - l.each!),
         });
       }
     }
   }
   const empty = filled === undefined ? undefined : Math.max(0, sockets - filled);
   let advice: string | undefined;
+  let adviceValue: number | undefined;
   if (category && rc.table && (canAdd || (empty ?? 0) > 0)) {
     const turn = rc.short.length ? rc.made % rc.short.length : 0;
     const r = runeFor(category, rc.table, rc.level, { short: [...rc.short.slice(turn), ...rc.short.slice(0, turn)], damage: rc.damage });
     if (r) rc.made++;
-    if (r) advice = `${r.rune} (${r.text}${r.level ? `, needs level ${r.level}` : ""})`;
+    if (r) {
+      advice = `${r.rune} (${r.text}${r.level ? `, needs level ${r.level}` : ""})`;
+      adviceValue = category === "Armour" ? r.value : undefined;
+    }
   }
-  return { info: { piece: p.label, slot: p.slot, sockets, ...(filled !== undefined ? { filled } : {}), ...(empty !== undefined ? { empty } : {}), ...(advice ? { advice } : {}), canAdd, corrupted }, upgrades };
+  return { info: { piece: p.label, slot: p.slot, sockets, ...(filled !== undefined ? { filled } : {}), ...(empty !== undefined ? { empty } : {}), ...(advice ? { advice } : {}), ...(adviceValue !== undefined ? { adviceValue } : {}), canAdd, corrupted }, upgrades };
+}
+
+/** "+8 cold resistance", "+8 on '#% increased Physical Damage'": what a rune line adds when it gains `by`. */
+function gain(line: string, by: number): string {
+  const res = /to (Fire|Cold|Lightning) Resistance/i.exec(line);
+  if (res) return `+${by} ${res[1]!.toLowerCase()} resistance`;
+  const pct = /^\+?\d+(?:\.\d+)?% (.*)$/.exec(line);
+  return pct ? `+${by}% ${pct[1]}` : `+${by} on "${line.replace(/\d+(?:\.\d+)?/, "#")}"`;
 }
 
 function openAffixes(p: Piece): OpenAffixes | undefined {
@@ -358,7 +377,7 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
     if ((p.gain.lifeFlat ?? 0) >= 100) facts.push(`${p.gain.lifeFlat} life`);
     if ((p.gain.movement ?? 0) > 0) facts.push(`${p.gain.movement}% increased movement speed`);
     if (facts.length >= 2 || (facts.length === 1 && p.report.item.corrupted && p.slot === "boots")) {
-      if (p.report.item.corrupted) facts.push("corrupted, so it can't be changed");
+      if (p.report.item.corrupted) facts.push("corrupted: its modifiers can't be changed (runes can)");
       keep.push({ piece: p.label, why: facts.join(", ") });
     }
   }
@@ -418,10 +437,15 @@ function rankProblems(i: RankInput): Problem[] {
         needs,
       });
     } else {
+      // One sentence made by the app, about the element that is lowest after the penalty (never the best one).
+      const lowest = (["fire", "cold", "lightning"] as const).reduce((a, b) => (r.effective[b] < r.effective[a] ? b : a));
+      const far = r.gap[lowest] >= 25 ? "far " : "";
+      const area = r.penaltyAssumed ? "endgame" : "this area";
+      const headline = `Resistances look ${far}short of the ${RESISTANCE_CAP}% cap: ${lowest} is ${r.fromItems[lowest]}% from gear and ${area} takes ${r.penalty}% away (${r.effective[lowest] >= 0 ? `about ${r.effective[lowest]}%, ` : ""}${r.gap[lowest]} short of the cap)`;
       out.push({
         kind: "resistance",
-        title: `Resistances look far short of the ${RESISTANCE_CAP}% cap, but these are item sums, not the player's real numbers: from gear fire ${r.fromItems.fire}%, cold ${r.fromItems.cold}%, lightning ${r.fromItems.lightning}%, and ${r.penaltyAssumed ? "endgame" : "the area"} takes ${r.penalty}% off each (about fire ${r.effective.fire}, cold ${r.effective.cold}, lightning ${r.effective.lightning} before passives)`,
-        reason: `Passives add to the item sums, so say "look far short", quote the gear total with the penalty ("${r.fromItems.cold}% cold from gear, and ${r.penaltyAssumed ? "endgame" : "this area"} takes ${r.penalty}% away"), and ask for the three numbers from the character screen.`,
+        title: headline,
+        reason: `Use exactly this sentence for the resistance part of the verdict. These are item sums, not the player's real numbers (passives add to them): from gear fire ${r.fromItems.fire}%, cold ${r.fromItems.cold}%, lightning ${r.fromItems.lightning}%, before the ${r.penalty}%. Ask for the three numbers from the character screen, and never headline a negative number.`,
         fix: resistanceFix(i.open, i.sockets),
         needs,
       });
@@ -460,15 +484,17 @@ function rankProblems(i: RankInput): Problem[] {
       emptySocket.length ? `empty rune sockets on ${emptySocket.map((s) => `${s.piece} (${s.empty})`).join(", ")}` : "",
     ].filter(Boolean);
     const advice = [...noSocket, ...emptySocket].filter((s) => s.advice).map((s) => `${s.piece}: ${s.advice}`);
+    const points = [...noSocket, ...emptySocket].reduce((n, s) => n + (s.adviceValue ?? 0), 0);
+    const count = [...noSocket, ...emptySocket].filter((s) => s.adviceValue).length;
     out.push({
       kind: "sockets",
       title: `Sockets: ${bits.join("; ")}`,
-      reason: "Runes in sockets add resistance, life or damage without using an affix.",
+      reason: `Runes in sockets add resistance, life or damage without using an affix.${points ? ` Size: about +${points} resistance in total across ${count} socket${count === 1 ? "" : "s"}, which is far more than the runes already socketed can still gain.` : ""}`,
       fix: `An Artificer's Orb adds a socket (armour and martial weapons, not corrupted items).${advice.length ? ` What to socket, from the augments table: ${advice.join("; ")}.` : ""}`,
     });
   }
   if (i.runeUpgrades.length) {
-    out.push({ kind: "runes", title: `Low runes that can be upgraded: ${i.runeUpgrades.map((u) => u.piece).join(", ")}`, reason: "A rune is cheap and replacing it needs no affix.", fix: i.runeUpgrades.map((u) => u.text).join(" ") });
+    out.push({ kind: "runes", title: `Low runes that can be upgraded: ${i.runeUpgrades.map((u) => u.piece).join(", ")}`, reason: `Cheap, and replacing a rune needs no affix. Size: ${i.runeUpgrades.map((u) => `${u.piece} ${u.gain}`).join("; ")}. These are small next to new sockets with resistance runes: do them after.`, fix: i.runeUpgrades.map((u) => u.text).join(" ") });
   }
   if (i.weak.length) {
     out.push({ kind: "tier", title: `Weak pieces: ${i.weak.map((w) => `${w.piece} (${w.reasons.join("; ")})`).join("; ")}`, reason: "Low tiers for the item level, or few modifiers.", fix: "Replace or re-craft these after the problems above.", piece: i.weak[0]!.piece });
