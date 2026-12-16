@@ -1,3 +1,4 @@
+import { isGemPage } from "../data/removed";
 import type { WikiIndexFile, WikiPage } from "./types";
 
 // Pure-JS BM25 over wiki sections (decision: no native modules, see docs/decisions/0012-wiki-search.md).
@@ -62,7 +63,15 @@ export interface WikiHit {
   revisionTimestamp: string;
   license: string;
   attribution: string;
+  /** Set when the page is about something the game can't give any more (a gem removed in this version): the text then starts with a notice. */
+  removed?: string;
 }
+
+/** Hits, and the titles of removed pages the search left out because the question didn't name them. */
+export type WikiHits = WikiHit[] & { leftOut?: string[] };
+
+/** What a removed page's hit says first, so a model reading it can't take the gem for an option. */
+export const removedNotice = (version: string): string => `REMOVED FROM THE GAME: Removed from the game in ${version}, can't be obtained. Say so first, and don't offer it as an option.`;
 
 export interface SearchOptions {
   /** Extra context terms (an item's name and base type). They count for less than the question's own words. */
@@ -89,6 +98,10 @@ export class WikiSearch {
   private readonly titlePostings = new Map<string, number[]>();
   private readonly titleTerms: string[][] = [];
   private avgLength = 1;
+  /** Page title (as tokens) -> the version it was removed in, for pages about gems and items the game can't give any more. */
+  private readonly removed = new Map<string, string>();
+  /** The names of removed gems (as tokens), to leave out of the "Recommended support gems" lists on skill pages. */
+  private readonly removedGems = new Set<string>();
 
   constructor(private readonly data: WikiIndexFile) {
     let total = 0;
@@ -154,7 +167,73 @@ export class WikiSearch {
     return this.data.pages.find((p) => p.title.toLowerCase() === t);
   }
 
-  search(question: string, opts: SearchOptions = {}): WikiHit[] {
+  /**
+   * Tell the search which gems, uniques and runes can't be obtained any more (from the game tables): their pages are left out of results
+   * unless the question names them, and the ones that are returned say so first. A page that merely shares a gem's title (the debuff
+   * "Incision", not the gem) is not touched.
+   */
+  setRemoved(entries: Array<{ table: string; name: string; version: string }>): void {
+    this.removed.clear();
+    this.removedGems.clear();
+    // A removed gem with no tier in its row name ("Armour Break") is "Armour Break I" on the wiki.
+    for (const e of entries) if (e.table === "skills") for (const n of [e.name, `${e.name} I`]) this.removedGems.add(tokenize(n, false).join(" "));
+    const gem = new Set(this.data.pages.filter(isGemPage).map((p) => p.title));
+    const byTitle = new Map(this.data.pages.map((p) => [tokenize(p.title, false).join(" "), p.title]));
+    for (const e of entries) {
+      const key = tokenize(e.name, false).join(" ");
+      // The wiki page of a tierless row may be its first tier ("Armour Break" is "Armour Break I" there).
+      for (const title of [byTitle.get(key), ...(e.table === "skills" ? [byTitle.get(`${key} i`), byTitle.get(`${key} support gem`), byTitle.get(`${key} skill gem`)] : [])]) {
+        if (title && (e.table !== "skills" || gem.has(title))) this.removed.set(tokenize(title, false).join(" "), e.version);
+      }
+    }
+  }
+
+  /**
+   * A skill page's "Recommended support gems: A, B, C" with the removed gems taken out (the wiki still lists them: Bleed I, Armour Break I).
+   * Other text is returned as it is.
+   */
+  scrubSection(heading: string, text: string): string {
+    if (!this.removedGems.size || !/recommended support/i.test(heading)) return text;
+    return text
+      .split("\n")
+      .map((line) => {
+        const m = /^(\W*Recommended support gems?:\s*)(.+)$/i.exec(line);
+        if (!m) return line;
+        const kept = m[2]!.split(/,\s*/).filter((n) => !this.removedGems.has(tokenize(n.replace(/[.\s]+$/, ""), false).join(" ")));
+        return kept.length ? `${m[1]}${kept.join(", ")}` : `${m[1]}(none that can still be obtained)`;
+      })
+      .join("\n");
+  }
+
+  /** The version a page's subject was removed in, when it was. */
+  removedIn(title: string): string | undefined {
+    return this.removed.get(tokenize(title, false).join(" "));
+  }
+
+  /** Whether the text names the page: every word of its title is there (so "Bleed III" in the question, not "bleed"). */
+  namesTitle(title: string, text: string): boolean {
+    const words = new Set(tokenize(text, false));
+    const want = tokenize(title, false);
+    return want.length > 0 && want.every((w) => words.has(w));
+  }
+
+  search(question: string, opts: SearchOptions = {}): WikiHits {
+    if (!this.removed.size) return this.rank(question, opts);
+    const limit = opts.limit ?? 5;
+    const kept: WikiHit[] = [];
+    const left = new Set<string>();
+    for (const h of this.rank(question, { ...opts, limit: limit + 6 })) {
+      const version = this.removedIn(h.title);
+      if (!version) kept.push(h);
+      else if (this.namesTitle(h.title, question)) {
+        const notice = removedNotice(version);
+        kept.push({ ...h, removed: version, text: `${notice}\n${h.text}`, snippet: `${notice} ${h.snippet}` });
+      } else left.add(h.title);
+    }
+    return Object.assign(kept.slice(0, limit), { leftOut: [...left] });
+  }
+
+  private rank(question: string, opts: SearchOptions = {}): WikiHit[] {
     const limit = opts.limit ?? 5;
     const weights = new Map<string, number>();
     for (const t of tokenize(question)) weights.set(t, 1);
@@ -290,12 +369,13 @@ export class WikiSearch {
       all += w;
       if (c.terms.has(term)) found += w;
     }
+    const text = this.scrubSection(section.heading, section.text);
     return {
       title: page.title,
       url: page.url,
       heading: section.heading,
-      text: section.text,
-      snippet: makeSnippet(section.text, new Set(weights.keys())),
+      text,
+      snippet: makeSnippet(text, new Set(weights.keys())),
       score: Math.round(score * 100) / 100,
       titled: titleAll > 0 && titleFound / titleAll >= 0.6,
       coverage: all ? Math.round((found / all) * 100) / 100 : 0,

@@ -17,7 +17,7 @@ import { itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor, type ReviewItem } from "../answer/review";
-import { gameContextFor, gameTables, loadGameTables, refreshGameTables } from "./gameTables";
+import { gameContextFor, gameTables, loadGameTables, refreshGameTables, whenTablesLoaded } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
@@ -1113,6 +1113,8 @@ app.whenReady().then(async () => {
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  // The wiki pages of gems the game can't give any more stay out of search results unless a question names them (decision 0022).
+  whenTablesLoaded((t) => wikiSearchEngine()?.setRemoved(t?.removedEntries() ?? []));
   restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));
   if (restoredSession) log("sessionRestore", { thread: restoredSession.threadId ?? null, chars: restoredSession.text.length });
   initTrade();

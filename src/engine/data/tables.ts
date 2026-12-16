@@ -74,7 +74,9 @@ export const TABLE_DEFS = {
       level10: s("Key numbers at gem level 10"),
       level20: s("Key numbers at gem level 20"),
       quality: s("What 20% quality adds, when the gem has it"),
-      recommendedSupports: l("The supports the game itself recommends for this skill, in the game's order (a suggestion, not a measured best)"),
+      recommendedSupports: l("The supports the game itself recommends for this skill, in the game's order (a suggestion, not a measured best). Removed gems are left out"),
+      removed: s("Set when the game can no longer give this gem (the game version it was removed in, from the patch notes): it can't be obtained, so never suggest it. Empty for gems that can be had"),
+      removedNote: s("The patch notes or wiki line that says it was removed"),
     },
   },
   keywords: {
@@ -96,6 +98,8 @@ export const TABLE_DEFS = {
       limit: s("Limit on how many can be used, when there is one"),
       appliesTo: l("Item categories it can go in (Body Armour, Martial Weapon, ...)"),
       effects: s("What it does for each category, and the bonded effect where it has one"),
+      removed: s("Set when it can no longer be obtained (the game version, from the patch notes). Empty otherwise"),
+      removedNote: s("The patch notes line that says so"),
     },
   },
   uniques: {
@@ -104,6 +108,8 @@ export const TABLE_DEFS = {
     fields: {
       name: s("Name"),
       class: s("Item class, such as Body Armour or Ring"),
+      removed: s("Set when the item can no longer be obtained (the game version, from the patch notes). Empty otherwise"),
+      removedNote: s("The patch notes line that says so"),
     },
   },
   ascendancies: {

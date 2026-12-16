@@ -214,6 +214,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const index = await loadIndex(io.root, args.fake, print);
     const search = await loadWikiSearch(path.join(io.root, "data"));
     const tables = await loadTables(io.root, args.fake, print);
+    search?.setRemoved(tables?.removedEntries() ?? []);
     const notes = await loadPatchNotes(path.join(io.root, "data"));
     const lookups = createLookups(search, io.appVersion, () => notes);
     // The current major patch's release date, told to the model and used to spot stale sources. One wiki request, not made in a fake run.

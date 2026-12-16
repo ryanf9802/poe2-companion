@@ -2,6 +2,8 @@ import { isRelevant } from "./followUp";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
+import { applyRemovals } from "../engine/data/removed";
+import { PATCH_NOTES_FILE, type PatchNotesFile } from "../engine/patchnotes/types";
 import { GameTables, type GameContext } from "../engine/data/tablesQuery";
 import { ExchangeRates } from "../engine/exchange";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
@@ -48,6 +50,12 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
   try {
     const file = JSON.parse(await readFile(path.join(dataDir, GAME_TABLES_FILE), "utf8")) as GameTablesFile;
     if (file.schema !== TABLE_SCHEMA || !file.tables) throw new Error("unsupported game tables version");
+    // What can't be obtained any more is worked out here, from the patch notes and the wiki's version histories as they are now: the notes
+    // gain a version after every patch, and the tables are only rebuilt when the game's export changes (decision 0022).
+    const read = async <T>(name: string): Promise<T | undefined> => JSON.parse(await readFile(path.join(dataDir, name), "utf8")) as T;
+    const notes = await read<PatchNotesFile>(PATCH_NOTES_FILE).catch(() => undefined);
+    const wiki = await read<WikiIndexFile>(WIKI_INDEX_FILE).catch(() => undefined);
+    applyRemovals(file, notes, wiki?.schema === 1 ? wiki : undefined);
     return new GameTables(file);
   } catch {
     return undefined;
@@ -82,6 +90,9 @@ export function createLookups(search: WikiSearch | undefined, appVersion: string
   const wiki = new WikiLookup({
     search: (query) => search?.search(query, { limit: 5 }) ?? [],
     page: (title) => search?.page(title),
+    removedIn: (title) => search?.removedIn(title),
+    scrub: (heading, text) => search?.scrubSection(heading, text) ?? text,
+    namesTitle: (title, text) => search?.namesTitle(title, text) ?? false,
     client,
   });
   // Item names are matched through the wiki's item table, which carries the game's own ids.

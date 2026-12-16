@@ -2,6 +2,7 @@ import { makePage } from "./build";
 import type { WikiClient } from "./fetch";
 import type { WikiHit } from "./search";
 import { EXCHANGE_DOCS } from "../exchange";
+import { removedNotice } from "./search";
 import { pageUrl, type WikiPage } from "./types";
 
 /**
@@ -36,8 +37,14 @@ const MAX_OUTPUT = 7000;
 const MAX_ROWS = 200;
 
 export interface LookupInput {
-  search: (query: string) => WikiHit[];
+  search: (query: string) => WikiHit[] & { leftOut?: string[] };
   page: (title: string) => WikiPage | undefined;
+  /** The version a page's subject was removed in (a gem the game can't give any more), when it was. */
+  removedIn?: (title: string) => string | undefined;
+  /** A section's text with the removed gems taken out of its recommended-supports list. */
+  scrub?: (heading: string, text: string) => string;
+  /** Whether the text names the page by its full title. */
+  namesTitle?: (title: string, text: string) => boolean;
   client: WikiClient;
 }
 
@@ -64,16 +71,31 @@ export class WikiLookup {
   /** The local index's best sections, plus page titles from the wiki's own search (which covers every page). */
   async search(query: string): Promise<string> {
     return this.cached(`s:${query}`, async () => {
-      const local = this.input.search(query).map((h) => `[${h.title}${h.heading ? ` > ${h.heading}` : ""}]\n${h.text}`);
+      const found = this.input.search(query);
+      const local = found.map((h) => `[${h.title}${h.heading ? ` > ${h.heading}` : ""}]\n${h.text}`);
+      const left = new Set(found.leftOut ?? []);
       let live = "";
       try {
         const body = await this.input.client.query({ action: "query", list: "search", srsearch: query, srlimit: "8" });
-        const hits = ((body.query as { search?: { title: string; snippet: string }[] })?.search ?? []).map((h) => `- ${h.title}: ${decode(h.snippet)}`);
+        const hits = ((body.query as { search?: { title: string; snippet: string }[] })?.search ?? [])
+          .filter((h) => {
+            const version = this.input.removedIn?.(h.title);
+            if (!version || this.input.namesTitle?.(h.title, query)) return true;
+            left.add(h.title);
+            return false;
+          })
+          .map((h) => {
+            const version = this.input.removedIn?.(h.title);
+            return `- ${h.title}${version ? ` [${removedNotice(version)}]` : ""}: ${decode(h.snippet)}`;
+          });
         if (hits.length) live = `Pages from the wiki's own search (use read_wiki_page for the text):\n${hits.join("\n")}`;
       } catch (err) {
-        if (!local.length) throw err;
+        if (!local.length && !left.size) throw err;
       }
-      return clip([live, ...local].filter(Boolean).join("\n\n")) || "Nothing found.";
+      const note = left.size
+        ? `${local.length || live ? "Left out" : "Nothing that can be obtained matches. The only matches were"}: pages about ${left.size === 1 ? "something" : "things"} removed from the game that can't be obtained (${[...left].slice(0, 8).join(", ")}). Don't suggest ${left.size === 1 ? "it" : "them"}; if the player asked about one, say it was removed. To read one, name it in full.`
+        : "";
+      return clip([live, ...local, note].filter(Boolean).join("\n\n")) || "Nothing found.";
     });
   }
 
@@ -85,7 +107,8 @@ export class WikiLookup {
         page = found && makePage(found.title, found.timestamp, found.content);
       }
       if (!page) return `There is no page called "${title}". Use search_wiki to find the right title.`;
-      return clip(`${page.title}\n\n${page.sections.map((s) => (s.heading ? `## ${s.heading}\n${s.text}` : s.text)).join("\n\n")}`);
+      const gone = this.input.removedIn?.(page.title);
+      return clip(`${page.title}\n${gone ? `${removedNotice(gone)}\n` : ""}\n${page.sections.map((s) => { const text = this.input.scrub?.(s.heading, s.text) ?? s.text; return s.heading ? `## ${s.heading}\n${text}` : text; }).join("\n\n")}`);
     });
   }
 

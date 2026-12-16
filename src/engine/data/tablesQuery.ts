@@ -101,11 +101,17 @@ function show(table: TableName, field: string, v: Cell | undefined, cap: number)
   return cellText(v, cap);
 }
 
+/** What a removed row says about itself, plainly and first (decision 0022): it is not an option, and the answer must say so. */
+export function removedLine(row: Row): string {
+  return row.removed ? `REMOVED FROM THE GAME: Removed from the game in ${row.removed}, can't be obtained. Say so first, and don't offer it as an option.${row.removedNote ? ` (${row.removedNote})` : ""}` : "";
+}
+
 /** Every filled field of a row, one per line. */
 export function fullEntry(table: TableName, row: Row, skip: string[] = []): string {
   const out: string[] = [`${row.name} (${table})`];
+  if (row.removed) out.push(removedLine(row));
   for (const key of Object.keys(TABLE_DEFS[table].fields)) {
-    if (key === "name" || skip.includes(key) || isEmpty(row[key])) continue;
+    if (key === "name" || key === "removed" || key === "removedNote" || skip.includes(key) || isEmpty(row[key])) continue;
     const v = row[key]!;
     out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
   }
@@ -146,6 +152,8 @@ export class GameTables {
   private readonly tables: Record<TableName, Row[]>;
   private readonly byName = new Map<string, Entry[]>();
   private readonly byBase = new Map<string, Entry[]>();
+  /** The same for removed tiers: found only when nothing live has the name, so "Bleed" answers "all four tiers were removed" and not "no such thing". */
+  private readonly byBaseRemoved = new Map<string, Entry[]>();
   /** First word of a name -> the names (as words) that start with it, longest first. For finding names in a sentence. */
   private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean; qualified?: boolean }>>();
 
@@ -154,6 +162,15 @@ export class GameTables {
     this.builtAt = file.builtAt;
     this.socketOrbs = file.socketOrbs?.length ? file.socketOrbs : undefined;
     this.tables = Object.fromEntries(TABLE_NAMES.map((t) => [t, file.tables[t] ?? []])) as Record<TableName, Row[]>;
+    // A removed gem is never recommended, whatever the export says (it still lists them): leave them out of every skill's list.
+    // The export also lists "Coming Soon" placeholders and a developer-marked old name ("[DNT] Surprise Attack", a renamed gem): neither is a gem a player can pick.
+    const gone = new Set(this.tables.skills.filter((r) => r.removed).map((r) => nameKey(String(r.name))));
+    const tidy = (n: string): string => n.replace(/^\s*\[DNT\]\s*/i, "");
+    this.tables.skills = this.tables.skills.map((r) => {
+      if (!Array.isArray(r.recommendedSupports)) return r;
+      const kept = r.recommendedSupports.map(tidy).filter((n) => !/^coming soon$/i.test(n) && !gone.has(nameKey(n)));
+      return kept.length === r.recommendedSupports.length && kept.every((n, i) => n === (r.recommendedSupports as string[])[i]) ? r : { ...r, recommendedSupports: kept };
+    });
     for (const table of TABLE_NAMES) {
       for (const row of this.tables[table]) {
         const key = nameKey(String(row.name));
@@ -161,7 +178,11 @@ export class GameTables {
         const entry: Entry = { table, row };
         this.byName.set(key, [...(this.byName.get(key) ?? []), entry]);
         const base = untiered(key);
-        if (base) this.byBase.set(base, [...(this.byBase.get(base) ?? []), entry]);
+        // "Bleed" is not the player naming Bleed III: tierless names never reach a removed tier.
+        if (base) {
+          const map = row.removed ? this.byBaseRemoved : this.byBase;
+          map.set(base, [...(map.get(base) ?? []), entry]);
+        }
       }
     }
     const add = (key: string, entries: Entry[], alias: boolean): void => {
@@ -198,6 +219,11 @@ export class GameTables {
     return this.tables[table] ?? [];
   }
 
+  /** The rows that can't be obtained any more, for the wiki search to hide the pages of (decision 0022). */
+  removedEntries(): Array<{ table: TableName; name: string; version: string; note: string }> {
+    return TABLE_NAMES.flatMap((t) => this.tables[t].filter((r) => r.removed).map((r) => ({ table: t, name: String(r.name), version: String(r.removed), note: String(r.removedNote ?? "") })));
+  }
+
   /** Row counts, for the log. */
   sizes(): Record<string, number> {
     return Object.fromEntries(TABLE_NAMES.map((t) => [t, this.count(t)]));
@@ -216,6 +242,13 @@ export class GameTables {
     return (this.byBase.get(nameKey(name)) ?? []).filter((e) => !table || e.table === table);
   }
 
+  /** The removed tiers of a gem when the name has none and nothing live has that name. */
+  findRemovedTiers(name: string, table?: TableName): Entry[] {
+    const key = nameKey(name);
+    if (this.byBase.has(key) || this.byName.has(key)) return [];
+    return (this.byBaseRemoved.get(key) ?? []).filter((e) => !table || e.table === table);
+  }
+
   /** Names close to what was asked, for an error message. */
   suggest(name: string, table?: TableName, limit = 6): string[] {
     const want = nameTokens(name);
@@ -223,6 +256,7 @@ export class GameTables {
     const scored: Array<{ name: string; score: number }> = [];
     for (const t of table ? [table] : TABLE_NAMES) {
       for (const row of this.tables[t] ?? []) {
+        if (row.removed) continue;
         const have = nameTokens(String(row.name));
         const shared = want.filter((w) => have.some((h) => h === w || (w.length > 3 && (h.startsWith(w) || w.startsWith(h))))).length;
         if (shared) scored.push({ name: String(row.name), score: shared / Math.max(have.length, want.length) });
@@ -257,8 +291,10 @@ export class GameTables {
     if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name), ctx);
     const def = TABLE_DEFS[table];
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
-    const all = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const everything = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const { rows: all, note: goneNote } = this.removedScope(everything, conditions);
     const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx) : { matched: all, notes: [] as string[] };
+    if (goneNote) notes.push(goneNote);
     const filterText = conditions.length ? ` where ${conditions.map(describeCondition).join(" and ")}` : "";
     const head = `${this.header()} - ${table}${filterText}`;
 
@@ -298,7 +334,7 @@ export class GameTables {
     let used = 0;
     let shown = 0;
     for (const row of sorted.slice(0, limit)) {
-      const line = fields.map((f) => show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)).join(" | ");
+      const line = `${row.removed ? `[REMOVED in ${row.removed}, can't be obtained] ` : ""}${fields.map((f) => show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)).join(" | ")}`;
       if (used + line.length > MAX_CHARS && shown > 0) break;
       lines.push(line);
       used += line.length + 1;
@@ -312,6 +348,27 @@ export class GameTables {
       ...(shown < matched.length ? ["(There are more rows. Add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.)"] : []),
       ...notes,
     ].join("\n");
+  }
+
+  /**
+   * Removed rows (gems, uniques, runes the game can't give any more) are left out of a list unless the question is about them: a filter on
+   * `removed`, or a name given in full. The result says how many were left out, and when nothing else matched it says so, so the answer is
+   * "that was removed" and not "there is no such thing" or a list of options the player can't have.
+   */
+  private removedScope(rows: Row[], conditions: Condition[]): { rows: Row[]; note: string } {
+    const asked = conditions.some((c) => c.field === "removed" || c.field === "removedNote");
+    const named = new Set(conditions.filter((c) => c.field === "name" && (c.op === "equals" || c.op === "contains")).map((c) => nameKey(String(c.value))));
+    if (asked) return { rows, note: "" };
+    const gone = rows.filter((r) => r.removed && !named.has(nameKey(String(r.name))));
+    if (!gone.length) return { rows, note: "" };
+    const kept = rows.filter((r) => !gone.includes(r));
+    const list = `${gone.slice(0, 8).map((r) => `${r.name} (removed in ${r.removed})`).join(", ")}${gone.length > 8 ? `, and ${gone.length - 8} more` : ""}`;
+    return {
+      rows: kept,
+      note: kept.length
+        ? `Left out: ${gone.length} that match${gone.length === 1 ? "es" : ""} but ${gone.length === 1 ? "was" : "were"} removed from the game and can't be obtained: ${list}. Don't suggest them. To see them, filter removed hasValue.`
+        : `Nothing that can be obtained matches. ${gone.length === 1 ? "The one match was" : `All ${gone.length} matches were`} removed from the game and can't be obtained: ${list}. Tell the player that, first; don't list them as options. To see them, filter removed hasValue.`,
+    };
   }
 
   /**
@@ -370,6 +427,13 @@ export class GameTables {
         .map((e) => fullEntry(table, e.row))
         .join("\n\n")}`;
     }
+    const gone = this.findRemovedTiers(name, table);
+    if (gone.length) {
+      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them:\n\n${gone
+        .slice(0, 5)
+        .map((e) => fullEntry(table, e.row))
+        .join("\n\n")}`;
+    }
     const near = this.suggest(name, table);
     throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.`);
   }
@@ -396,6 +460,13 @@ export class GameTables {
     const hits = TABLE_NAMES.flatMap((t) => this.find(name, t).slice(0, 2).map((e) => ({ table: t, row: e.row })));
     const tiers = hits.length ? [] : TABLE_NAMES.flatMap((t) => this.findTiers(name, t).slice(0, 4).map((e) => ({ table: t, row: e.row })));
     const found = hits.length ? hits : tiers;
+    const gone = found.length ? [] : TABLE_NAMES.flatMap((t) => this.findRemovedTiers(name, t).slice(0, 4).map((e) => ({ table: t, row: e.row })));
+    if (gone.length) {
+      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them:\n\n${gone
+        .slice(0, 5)
+        .map((h) => `[table: ${h.table}]\n${fullEntry(h.table, h.row)}`)
+        .join("\n\n")}`;
+    }
     if (!found.length) {
       const near = this.suggest(name);
       throw new Error(`Nothing in any table is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} To search, use a table with where and contains on name.`);
@@ -414,7 +485,7 @@ export class GameTables {
     const has = (r: Row, field: string): string[] => (Array.isArray(r[field]) ? (r[field] as string[]) : []);
     const tags = has(row, "tags");
     if (row.kind === "support" || has(row, "recommendedSupports").length || !tags.includes("Buff") || !tags.includes("Persistent")) return "";
-    const fits = this.rows("skills").filter((s) => s.kind === "support" && typeof s.spirit === "number" && has(s, "appliesTo").join() === "Persistent,Buff,AND");
+    const fits = this.rows("skills").filter((s) => !s.removed && s.kind === "support" && typeof s.spirit === "number" && has(s, "appliesTo").join() === "Persistent,Buff,AND");
     if (!fits.length) return "";
     const what = (s: Row): string => String(s.description ?? "").replace(/^Supports Persistent Buff Skills, /i, "").replace(/\s+while the (Supported )?Skill is active\.?/i, "").split(/(?<=\.)\s/)[0]!.slice(0, 120);
     return `\nThe game recommends no supports for it, but these are made for Persistent Buff Skills like this one, and each reserves extra Spirit. Suggest from these what fits the player's build and spare Spirit:\n${fits.map((s) => `- ${s.name} (${s.spirit} Spirit): ${what(s)}`).join("\n")}`;
@@ -502,6 +573,12 @@ export class GameTables {
       for (const cand of this.starts.get(words[i]!) ?? []) {
         if (!cand.words.every((w, k) => words[i + k] === w)) continue;
         let entries = cand.entries;
+        // A removed gem that shares its name with something live is not the thing the player means; one that stands alone is named.
+        if (entries.some((e) => e.row.removed)) {
+          const live = entries.filter((e) => !e.row.removed);
+          if (live.length) entries = live;
+          else if (cand.words.length === 1 && !asksWhat && !/\b(gem|gems|support|supports|socket|sockets)\b/i.test(question)) continue;
+        }
         if (cand.qualified && (mine || theirs)) {
           // Enemy words win over "I": "how do I lower a boss's stun threshold" is about the boss.
           const wanted = entries.filter((e) => QUALIFIERS_PLAYER.has(nameTokens(String(e.row.name))[0]!) === !theirs);
@@ -628,7 +705,7 @@ export function compactEntry(table: TableName, row: Row): string {
   switch (table) {
     case "skills": {
       const kind = row.kind === "support" ? "support gem" : row.kind === "spirit" ? "spirit gem" : "skill gem";
-      const head = `- ${name} (${kind}, ${row.color}, needs ${String(row.attribute)}${list(row.tags) ? `; ${list(row.tags)}` : ""}): ${clip(String(row.description ?? ""), 200)}`;
+      const head = `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first, don't offer it]` : ""} (${kind}, ${row.color}, needs ${String(row.attribute)}${list(row.tags) ? `; ${list(row.tags)}` : ""}): ${clip(String(row.description ?? ""), 200)}`;
       const facts = [
         row.stats ? `Effect: ${clip(String(row.stats), 260)}` : "",
         row.cost ? `Cost: ${row.cost}` : "",
@@ -644,7 +721,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "keywords":
       return `- ${name} (game keyword): ${clip(String(row.definition), 420)}`;
     case "uniques":
-      return `- ${name} (unique ${String(row.class)}; the game data has no mods for uniques)`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (unique ${String(row.class)}; the game data has no mods for uniques)`;
     case "emotions":
       return `- ${name} (liquid emotion, ${row.tier} tier, drops from level ${row.dropLevel ?? "?"}${row.ancientName ? `; Time-Lost version: ${row.ancientName}` : ""}): ${clip(String(row.effect ?? ""), 200)}`;
     case "passives":
@@ -654,7 +731,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "classes":
       return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;
     case "augments":
-      return `- ${name} (${String(row.type)}${row.requiredLevel ? `, level ${row.requiredLevel}` : ""}): ${clip(String(row.effects ?? ""), 260)}`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (${String(row.type)}${row.requiredLevel ? `, level ${row.requiredLevel}` : ""}): ${clip(String(row.effects ?? ""), 260)}`;
   }
 }
 
