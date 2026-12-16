@@ -49,9 +49,9 @@ describe("the review the model gets", () => {
   });
 
   it("makes a Market card for the first piece to replace, from what the review found short, and a search on resistances", () => {
-    expect(first.report.problems[2]!.piece).toBe("Hollow Coil");
+    expect(first.report.problems.find((p) => p.kind === "replace")!.piece).toBe("your ring with chaos damage (Hollow Coil)");
     expect(first.card?.slot).toBe("Ring");
-    expect(first.card?.baseline).toBe("the Hollow Coil");
+    expect(first.card?.baseline).toBe("your ring with chaos damage (Hollow Coil)");
     expect(first.searchTerms).toEqual(["Resistance"]);
     expect(first.facts).toContain("[[market:review]]");
   });
@@ -137,14 +137,14 @@ describe("the player's own numbers lead the answer", () => {
   const second = reviewFor({ held: [], thread: all, question: "what about the increased skill speed and damage? my cold and fire resistance is around 25% my lightning is around 50", previous: [], build: BUILD, index, tables })!;
 
   it("has a lead only when the player gave numbers", () => {
-    expect(second.lead).toEqual({ text: "**Your resistances: fire 25%, cold 25%, lightning 50% against the 75% cap (50 short on fire, 50 short on cold, 25 short on lightning).**", figures: [25, 50] });
+    expect(second.lead).toEqual({ text: "**Your resistances: fire 25%, cold 25%, lightning 50% against the 75% cap (50 short on fire, 50 short on cold, 25 short on lightning).**", figures: [25, 50, 75] });
     expect(reviewFor({ held: all, thread: all, question: "any glaring fixes?", previous: [], build: BUILD, index, tables })!.lead).toBeUndefined();
   });
 
   it("is put first when the model's first line leaves the figures out, and left alone when it has them", () => {
     const lead = second.lead!;
     expect(withReviewLead("**The amulet is worth keeping for now.**\n\n- reasons", lead)).toBe(`${lead.text}\n\n**The amulet is worth keeping for now.**\n\n- reasons`);
-    const ok = "**Fire and cold are 25%, lightning 50%: 50 and 25 short.**\n\n- reasons";
+    const ok = "**Fire and cold are 25%, lightning 50%, against the 75 cap: 50 and 25 short.**\n\n- reasons";
     expect(withReviewLead(ok, lead)).toBe(ok);
     expect(withReviewLead("**x**", undefined)).toBe("**x**");
   });
@@ -153,5 +153,20 @@ describe("the player's own numbers lead the answer", () => {
     const provider = new ScriptedProvider([{ text: "**Keep the amulet for now.**\n\n1. fix resistances\n\nSources: Resistance" }]);
     const result = await answer({ provider, run: async () => "", history: [], question: "q", review: second.facts, reviewCard: second.card, reviewLead: second.lead });
     expect(result.text.startsWith("**Your resistances: fire 25%")).toBe(true);
+  });
+});
+
+describe("naming the slot beside a bare name", () => {
+  const names = [
+    { name: "Tide Stride", phrase: "your boots" },
+    { name: "Gleam Loop", phrase: "your ring with mana" },
+  ];
+  it("adds the slot after the first bare mention of a piece, and leaves a mention that already has it", async () => {
+    const { withSlotNames } = await import("./pipeline");
+    expect(withSlotNames("**Replace Gleam Loop first.**\n\n- Tide Stride has no life. Gleam Loop again.", names)).toBe("**Replace Gleam Loop (your ring with mana) first.**\n\n- Tide Stride (your boots) has no life. Gleam Loop again.");
+    expect(withSlotNames("Swap your boots (Tide Stride) later; Gleam Loop (the ring with mana) is next.", names)).toBe("Swap your boots (Tide Stride) later; Gleam Loop (the ring with mana) is next.");
+    expect(withSlotNames("Tide Stride (boots) are fine", names)).toBe("Tide Stride (boots) are fine");
+    expect(withSlotNames("nothing named", names)).toBe("nothing named");
+    expect(withSlotNames("x", undefined)).toBe("x");
   });
 });

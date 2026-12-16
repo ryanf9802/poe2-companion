@@ -30,7 +30,8 @@ const WORDS: Array<[RegExp, Array<keyof BuildTags>]> = [
   [/\blightning\b|\bshock\b/i, ["lightning", "elemental"]],
   [/\belemental\b/i, ["elemental"]],
   [/\bchaos\b|\bpoison/i, ["chaos"]],
-  [/\bmelee\b|\bstrikes?\b|\bslam|\bshapeshift/i, ["melee", "attack"]],
+  [/\bbleed|\bbleeding\b/i, ["physical", "attack"]],
+  [/\bmelee\b|\bstrikes?\b|\bslam|\bshapeshift|\b(?:two[- ]?hand(?:ed)?|one[- ]?hand(?:ed)?|short sword|sword|axe|mace|spear|buckler|parry|flail)s?\b/i, ["melee", "attack"]],
   [/\battacks?\b/i, ["attack"]],
   [/\bspells?\b|\bcaster\b|\bcasting\b/i, ["spell"]],
   [/\b(?:bows?|crossbows?|projectiles?)\b/i, ["projectile", "attack"]],
@@ -58,6 +59,16 @@ export function buildTags(text: string | undefined, skills?: { names: readonly s
   return tags;
 }
 
+const FLAT_ADDED = /^adds [\d.]+ to [\d.]+ (?:fire|cold|lightning|chaos) damage\b/;
+
+/** A flat added elemental (or chaos) damage line the build doesn't focus on: real damage, so only "minor", never a reason to replace a piece. */
+export function minorReason(line: string, tags: BuildTags): string | undefined {
+  const m = FLAT_ADDED.exec(line.toLowerCase());
+  if (!m || !tags.known) return undefined;
+  const type = /(fire|cold|lightning|chaos) damage/.exec(m[0])![1] as "fire" | "cold" | "lightning" | "chaos";
+  return tags[type] || (type !== "chaos" && tags.elemental) ? undefined : `flat ${type} damage: real damage, just not this build's focus`;
+}
+
 /**
  * Why a modifier does nothing for a build, or undefined. Only clear mismatches: a kind of damage or a kind of skill the build doesn't
  * use, and the modifiers that are never power (light radius, item rarity). Mana, attributes and defences are never called dead.
@@ -67,6 +78,8 @@ export function deadReason(line: string, tags: BuildTags): string | undefined {
   if (/light radius/.test(t)) return "light radius adds no power";
   if (/rarity of items found/.test(t)) return "item rarity finds more items but adds no power";
   if (!tags.known) return undefined;
+  // "Adds 7 to 8 Cold Damage" is real damage on a weapon, a ring or gloves, just not the build's focus: minor (minorReason), never dead.
+  if (FLAT_ADDED.test(t)) return undefined;
   // "increased Chaos Damage", "Adds # to # Cold Damage": damage of a type the build doesn't deal.
   const typed = /\b(chaos|fire|cold|lightning)\b[^.]*\bdamage\b|\bdamage\b[^.]*\b(chaos|fire|cold|lightning)\b/.exec(t);
   if (typed && !/resistance|penetrat|taken|reduc|leech|recoup|convert|gain(?:ed)? as|extra/.test(t)) {

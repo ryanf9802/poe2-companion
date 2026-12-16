@@ -18,7 +18,8 @@ function line(label: string, t: Total, unit = ""): string {
 export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string; cardSummary?: string } = {}): string {
   const out: string[] = [];
   const n = r.pieces.length;
-  out.push(`Gear review facts. The app added up the ${n} items the player sent; use these numbers and don't add anything up yourself.`);
+  const counted = r.pieces.filter((p) => p.active).length;
+  out.push(`Gear review facts. The app added up the ${n} items the player sent${counted < n ? ` (${counted} counted)` : ""}; use these numbers and don't add anything up yourself. Players don't know their rares' names: refer to every piece the way the facts do, slot first ("your boots (Tide Stride)"), and never by the bare name alone.`);
   if (r.build) out.push(`Build (the player's own words; the review is for this build, refer to it): ${r.build}`);
   else out.push("No build is saved: review the gear for resistances, life and sockets, and say that a saved build in Settings would sharpen it.");
   if (r.tags.known) {
@@ -35,6 +36,7 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string; cardSumm
   for (const s of r.slots) out.push(`- ${SLOT_LABEL[s.slot]}${s.pieces.length > 1 ? ` x${s.pieces.length}` : ""}: ${s.pieces.join("; ")}`);
   if (r.missing.length) out.push(`Not among the items the player sent: ${r.missing.map((m) => m.label).join(", ")}. They may just not have been sent: ask, and never call these slots empty.`);
   for (const nt of r.notes) out.push(`Note: ${nt}`);
+  for (const x of r.inactive) out.push(`Not counted (not in the totals, not to be judged or replaced): ${x.piece}: ${x.why}.`);
 
   out.push("", "Totals from the worn pieces (charms and flasks are left out: they only count while active):");
   const t = r.totals;
@@ -74,15 +76,24 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string; cardSumm
   }
   out.push("", r.open.length ? `Open affixes (these pieces can still be crafted on): ${r.open.map((o) => `${o.piece} (${o.prefixes} prefix, ${o.suffixes} suffix)`).join("; ")}.` : "Open affixes: none. Every rare that isn't corrupted already has all its prefixes and suffixes, so don't tell the player to add modifiers to a piece: the fixes are replacing a piece or runes.");
   if (r.dead.length) {
-    out.push("", "Modifiers that do nothing for the stated build (clear mismatches only):");
+    out.push("", "Modifiers that do nothing for the stated build (clear mismatches only; they only break ties between pieces, they are never a reason to replace one):");
     for (const d of r.dead) out.push(`- ${d.piece}: "${d.line}": ${d.reason}`);
   }
-  if (r.weak.length) out.push("", `Weak pieces: ${r.weak.map((w) => `${w.piece} (${w.reasons.join("; ")})`).join("; ")}.`);
+  if (r.minor.length) out.push("", `Real but minor (flat damage of another element: not a reason to replace anything): ${r.minor.map((m) => `${m.piece}: "${m.line}"`).join("; ")}.`);
+  if (r.candidates.length) {
+    out.push("", "What to replace first (a score: what the slot could give of the missing life and resistance against what the piece gives now, plus small parts for modifiers that do nothing, low item level and low tiers; weapons and uniques aren't ranked):");
+    r.candidates.forEach((c, i) => out.push(`${i + 1}. ${c.piece}: score ${c.score}; gives ${c.gives}; ${c.parts.join("; ")}`));
+  }
+  if (r.path.length) {
+    const total = r.path.reduce((n, s) => n + s.resistance, 0);
+    out.push("", `Path to the cap (the gap is ${(["fire", "cold", "lightning"] as const).map((e) => `${e} ${r.resistance.gap[e]}`).join(", ")}; the steps bring about +${total} resistance points together, so one step alone is never the plan):`);
+    r.path.forEach((s, i) => out.push(`${i + 1}. ${s.text}`));
+  }
 
-  out.push("", "Problems, ranked by rule (resistance, life, dead modifiers, sockets, low tiers, charms and flasks last). Fix the first first:");
+  out.push("", "Problems, ranked by rule (resistance, life, what to replace first, sockets, runes to upgrade, charms and flasks last). Fix the first first:");
   r.problems.forEach((p, i) => out.push(`${i + 1}. ${p.title}. ${p.reason} Cheapest fix: ${p.fix}`));
   if (!r.problems.length) out.push("(none found)");
-  if (r.keep.length) out.push("", `Keep, don't tell the player to replace: ${r.keep.map((k) => `${k.piece} (${k.why})`).join("; ")}.`);
+  if (r.keep.length) out.push("", `Keep, don't tell the player to replace (they give a large share of what the gear has of life or resistance): ${r.keep.map((k) => `${k.piece} (${k.why})`).join("; ")}.`);
   if (o.cardLabel) out.push("", `The app made a Market filters card for the first piece to replace (${o.cardLabel})${o.cardSummary ? `: ${o.cardSummary}` : ""}. Put [[market:review]] alone on a line after your list.`);
   return out.join("\n");
 }

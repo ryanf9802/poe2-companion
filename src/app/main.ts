@@ -969,6 +969,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       review: review?.facts,
       reviewCard: review?.card,
       reviewLead: review?.lead,
+      reviewNames: review?.names,
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },

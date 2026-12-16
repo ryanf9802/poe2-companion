@@ -25,6 +25,25 @@ export interface FinishedAnswer {
 }
 
 /**
+ * Players don't know their rares' names ("what is Tide Stride?"): the first mention of a piece by its bare name gets its slot after it,
+ * "Tide Stride (your boots)", unless the model already named the slot beside it.
+ */
+export function withSlotNames(text: string, pieces: ReadonlyArray<{ name: string; phrase: string }> | undefined): string {
+  let out = text;
+  for (const p of pieces ?? []) {
+    if (p.name.length < 3) continue;
+    const at = out.indexOf(p.name);
+    if (at < 0) continue;
+    const before = out.slice(Math.max(0, at - 60), at);
+    const after = out.slice(at + p.name.length, at + p.name.length + 40);
+    // "your boots (Tide Stride)" or "Tide Stride (your boots)" or "Tide Stride (boots)": the slot is there already.
+    if (/\b(?:your|the)\s+[a-z -]{2,40}\(\s*$/i.test(before) || /^\s*\((?:your |the )?[a-z -]{2,40}\)/i.test(after)) continue;
+    out = `${out.slice(0, at + p.name.length)} (${p.phrase})${out.slice(at + p.name.length)}`;
+  }
+  return out;
+}
+
+/**
  * When the player gave their resistance numbers, the first line of the answer carries them and the gap (they are the main fact, and a model
  * sometimes leaves them out): if it doesn't show every figure, the app puts its own line first.
  */
@@ -124,6 +143,8 @@ export interface AnswerOptions extends PromptInput {
   reviewCard?: MarketCardData;
   /** The line a review's answer must open with when the player gave their numbers (see withReviewLead). */
   reviewLead?: { text: string; figures: number[] };
+  /** The names of the pieces a review is about, with the phrase that names their slot (see withSlotNames). */
+  reviewNames?: Array<{ name: string; phrase: string }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
 }
@@ -170,7 +191,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     });
     // A review's card was made in code: it is in the answer whether or not the model placed its marker.
     const cards = o.reviewCard ? new Map([...(o.marketCards ?? []), ["review", o.reviewCard]]) : o.marketCards;
-    const finished = finishAnswer(o.reviewCard ? withReviewMarker(withReviewLead(loop.text, o.reviewLead)) : withReviewLead(loop.text, o.reviewLead), o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
+    const finished = finishAnswer(o.reviewCard ? withReviewMarker(withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead)) : withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead), o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));

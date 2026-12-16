@@ -20,13 +20,14 @@ export function reviewCard(r: LoadoutReport, index: GameDataIndex, level?: numbe
   const res = r.problems.find((p) => p.kind === "resistance");
   const life = r.problems.find((p) => p.kind === "life");
   // Life first when the piece has none, then the resistances that are furthest from the cap.
+  if (piece.slot === "boots" && (piece.gain.movement ?? 0) > 0) needs.push("Movement Speed");
   if (!piece.gain.lifeFlat) add(life);
   add(res);
   add(life);
   // Life and the total elemental resistance are the filters that count; single resistances are only "nice", the largest gap first.
-  const plan = planMarket({ slot: piece.slot === "weapon" ? undefined : piece.slot, stats: needs.slice(0, 4), minimums: "mid", mustRows: 1 }, { index, level, baseline: baselineOf({ item: piece.report.item }, `the ${piece.label}`) });
+  const plan = planMarket({ slot: piece.slot === "weapon" ? undefined : piece.slot, stats: needs.slice(0, 4), minimums: "mid", mustRows: needs[0] === "Movement Speed" ? 2 : 1 }, { index, level, baseline: baselineOf({ item: piece.report.item }, piece.label) });
   if ("error" in plan) return undefined;
   const rows = plan.card.rows.filter((x) => x.need === "must" || /Life/.test(x.text));
-  const summary = `it asks for ${[...rows.map((x) => `${x.text.replace(/^\+#%? to /, "").replace(/#/g, "")} ${x.min}+`), ...(plan.card.pseudo ? [`${plan.card.pseudo.text} ${plan.card.pseudo.min}+`] : [])].join(", ")}, mid-range for this level: about that much more life and resistance from one ring slot`;
-  return { card: plan.card, summary, label: `${piece.slot === "bodyArmour" ? "body armour" : piece.slot}: ${piece.label}`, piece: piece.label };
+  const summary = `it asks for ${[...rows.map((x) => `${x.text.replace(/^\+#%? to /, "").replace(/#/g, "")} ${x.min}+`), ...(plan.card.pseudo ? [`${plan.card.pseudo.text} ${plan.card.pseudo.min}+`] : [])].join(", ")}, mid-range for this level: about that much more life and resistance from one ${piece.slot === "bodyArmour" ? "body armour" : piece.slot}`;
+  return { card: plan.card, summary, label: piece.label, piece: piece.label };
 }

@@ -299,6 +299,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             review: review?.facts,
             reviewCard: review?.card,
             reviewLead: review?.lead,
+            reviewNames: review?.names,
             alias: ctx.alias,
             now: ctx.now,
             question: ctx.question,
