@@ -30,7 +30,7 @@ export interface Subject {
 /** Every entry of a memory by id, in all the places it can be (companion, the unassigned bucket, each character). */
 function entriesById(file: MemoryFile): Map<string, { value: string; name?: string }> {
   const all = [{ scope: "companion" }, { scope: "unassigned" }, ...Object.keys(file.characters).map((name) => ({ scope: "character", name }))] as Array<Parameters<typeof entriesOf>[1]>;
-  return new Map(all.flatMap((o) => Object.entries(entriesOf(file, o)).map(([id, e]): [string, { value: string; name?: string }] => [id, { value: e.value, ...(e.section === "skills" ? { name: e.name } : {}) }])));
+  return new Map(all.flatMap((o) => Object.entries(entriesOf(file, o)).map(([id, e]): [string, { value: string; name?: string }] => [id, { value: e.value, ...(e.section === "skills" ? { name: `${e.name} ${e.supports.join(" ")}` } : {}) }])));
 }
 
 export interface CheckEnv {
@@ -138,6 +138,8 @@ export function describeCheck(spec: CheckSpec): string {
       return "used no component";
     case "memoryHas":
       return `saved ${spec.ids.join(", ")}${spec.value ? ` (with "${spec.value}")` : ""}`;
+    case "memoryHasAny":
+      return `saved one of ${spec.ids.join(", ")}${spec.value ? ` (with "${spec.value}")` : ""}`;
     case "memoryLacks":
       return `didn't save ${spec.ids.join(", ")}`;
     case "memoryUnchanged":
@@ -280,6 +282,7 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${card.slot}: ${card.rows.map((r) => r.text).join("; ")}` };
     }
     case "memoryHas":
+    case "memoryHasAny":
     case "memoryLacks": {
       if (!s.memory) throw new Error("the case has no memory tools");
       const have = entriesById(s.memory.after);
@@ -287,8 +290,9 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
         const found = spec.ids.filter((id) => have.has(id));
         return { ok: !found.length, detail: found.length ? `saved ${found.join(", ")}` : undefined };
       }
-      const missing = spec.ids.filter((id) => !have.has(id) || (spec.value !== undefined && !lower(`${have.get(id)!.value} ${have.get(id)!.name ?? ""}`).includes(lower(spec.value))));
-      return { ok: !missing.length, detail: `saved: ${[...have.keys()].join(", ") || "nothing"}` };
+      const fits = (id: string): boolean => have.has(id) && (spec.value === undefined || spec.value.split("|").some((v) => lower(`${have.get(id)!.value} ${have.get(id)!.name ?? ""}`).includes(lower(v))));
+      const ok = spec.type === "memoryHasAny" ? spec.ids.some(fits) : spec.ids.every(fits);
+      return { ok, detail: `saved: ${[...have.keys()].join(", ") || "nothing"}` };
     }
     case "memoryUnchanged": {
       if (!s.memory) throw new Error("the case has no memory tools");

@@ -1725,6 +1725,23 @@ async function main(): Promise<void> {
   await askScripted("", `@market ${JSON.stringify({ slot: "helmet", stats: ["maximum life", "fire resistance"] })}\n**Look for these.**\n\n[[market:m1]]`, 600);
   check("the Market card compares with the remembered helmet and says how old it is", /your helmet, shown/.test((await look()).text), (await look()).text.slice(0, 500));
   await shot("market-remembered-baseline");
+  // The remembered helmet has a ref a compare card can use, named by its label.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: RARE_VEST });
+  await press();
+  await send("box", { arg: "type:is this better than my helmet?" });
+  await askScripted("", "**Different.**\n\n[[compare:item1,memory:helmet]]", 600);
+  check("a compare card can use the remembered helmet by its ref, shown as 'your helmet, shown ...'", /your helmet, shown/.test((await look()).text) && !/memory:helmet/.test((await look()).text), (await look()).text.slice(0, 500));
+  // "this is my gear, what should I upgrade first?": the claim is its own clause, so both pieces are saved.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: UNIQUE_BOOTS });
+  await press();
+  await send("hover", { x: 300, y: 300, arg: MAGIC_RING });
+  await press();
+  await send("box", { arg: "type:this is my gear, what should I upgrade first?" });
+  await askScripted("", "**Boots first.**");
+  await sleep(300);
+  check("a claim followed by a question still saves the items", !!memFile().characters.Zed?.entries["equipment:boots"] && !!memFile().characters.Zed?.entries["equipment:ring1"] && /Remembered: boots, ring 1|Remembered: ring 1, boots/i.test(await memLine()), [Object.keys(memFile().characters.Zed?.entries ?? {}), await memLine()]);
   // A level-up of a character that is the player's ends the manual choice.
   await send("advance", { arg: "4320" });
   await newThread();

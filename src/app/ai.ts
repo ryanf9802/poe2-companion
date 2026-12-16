@@ -7,7 +7,8 @@ import { todayOf } from "../answer/patch";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
-import { playerModel, resolveModel } from "../answer/models";
+import { cheapestModel, playerModel, resolveModel } from "../answer/models";
+import { extractMemory, setupStatement, type ExtractResult } from "../answer/memoryExtract";
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { MarketCardData } from "../engine/market";
@@ -35,9 +36,32 @@ export function aiConfigured(): boolean {
   return hasCredentials(currentModel().provider);
 }
 
+/**
+ * Reads what the player said about themselves (decision 0028) with one small call on the provider's cheapest model, beside the answer. Started
+ * only when the message holds such a statement. Its cost is logged with the answer's, and a failure is logged and ignored. Resolves when it is done.
+ */
+export function startMemoryExtraction(o: { backend: MemoryBackend; question: string; previous: string[]; known?: string }): Promise<ExtractResult> | undefined {
+  if (!setupStatement(o.question)) return undefined;
+  const model = cheapestModel(currentModel().provider);
+  const started = Date.now();
+  let provider;
+  try {
+    provider = createProvider(model, { apiKey: keyFor(model.provider), baseUrl: getSettings().openaiBaseUrl });
+  } catch (err) {
+    log("memoryExtractFailed", err instanceof Error ? err : { error: String(err) });
+    return undefined;
+  }
+  return extractMemory({ provider, ...o }).then((r) => {
+    if (r.error) log("memoryExtractFailed", { model: model.id, error: r.error.slice(0, 200) });
+    else log("memoryExtract", { model: model.id, saved: o.backend.changes.saved.length, refused: o.backend.changes.refused.length, input: r.usage.input, output: r.usage.output });
+    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: 0, rounds: 1, ms: Date.now() - started, item: false, failed: !!r.error })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
+    return r;
+  });
+}
+
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "memoryNote" | "memoryChanges"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "memoryNote" | "memoryChanges" | "memoryPending"> {
   /** Memory (decision 0028): the remember and forget tools, when memory is on. */
   memory?: MemoryBackend;
   /** A recent remembered item to compare with when none of that kind is attached. */

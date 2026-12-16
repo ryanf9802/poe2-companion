@@ -30,6 +30,7 @@ const REQUIRED: Record<CheckType, string[]> = {
   marketCard: [],
   noComponent: [],
   memoryHas: ["ids"],
+  memoryHasAny: ["ids"],
   memoryLacks: ["ids"],
   memoryUnchanged: [],
   memoryLine: ["text"],

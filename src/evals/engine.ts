@@ -6,6 +6,7 @@ import { createProfile, type Profile } from "../engine/profile";
 import type { Condition, GameTables } from "../engine/data/tablesQuery";
 import type { TableName } from "../engine/data/tables";
 import { placeLine, placeView, type PlaceView, type Visit } from "../engine/place";
+import { memoryRefs } from "../answer/memoryTools";
 import { analyzeText, characterText, factsOf, makeRefLookup, memoryText, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem, Turn } from "../answer/prompt";
 import { compactReport } from "../engine/summary";
@@ -67,7 +68,7 @@ export function seedMemory(c: EvalCase, now: number): MemoryFile {
   for (const s of c.memory?.entries ?? []) {
     const at = now - ((s.daysAgo ?? 0) * 24 + (s.hoursAgo ?? 0)) * 3_600_000;
     const raw = s.item ? resolveItem(s.item) : undefined;
-    const quote = s.section === "equipment" ? "I am wearing this" : s.section === "skills" ? "I use this" : (s.value ?? "");
+    const quote = s.section === "equipment" ? "I am wearing this" : s.section === "skills" ? "I use this" : `I play ${s.value ?? ""}`;
     const proposal =
       s.section === "equipment"
         ? { section: "equipment", ...(s.slot ? { slot: s.slot } : {}), raw: raw ?? "", source: "shown", quote }
@@ -122,7 +123,8 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = c.now 
     report,
     facts: report ? factsOf(report) : undefined,
     character: c.memory ? memoryText(memory, profile, now, who) : characterText(profile),
-    refLookup: makeRefLookup(items),
+    // A recent remembered item can stand in a comparison by its own ref (memory:helmet), as in the app.
+    refLookup: makeRefLookup([...items, ...(c.memory?.tools ? memoryRefs(memory, { now, ...(who ? { characterName: who.name, level: who.level } : {}) }).map((r) => ({ ref: r.ref, name: r.label, report: analyzeText(r.raw, index) })) : [])]),
     items,
     turnItems,
     own,

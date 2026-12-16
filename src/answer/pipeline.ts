@@ -104,6 +104,8 @@ export interface AnswerOptions extends PromptInput {
   marketCards?: ReadonlyMap<string, MarketCardData>;
   /** What this question saved and forgot so far (decision 0028). The answer's memory line is made from it, and claims it doesn't back are taken out. */
   memoryChanges?: MemoryChanges;
+  /** The side call that reads what the player said about themselves (src/answer/memoryExtract.ts), running beside the answer. Awaited before the memory line is made. */
+  memoryPending?: Promise<unknown>;
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -133,7 +135,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.tools?.some((t) => t.name === "remember")),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.tools?.some((t) => t.name === "forget")),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: !!lookup,
       considerOrdinaryNotables: isInstilRecommendation(o.question),
@@ -158,6 +160,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
     }
     // Only what the app saved is said to have been saved: the model's own claims are checked against it.
+    await o.memoryPending?.catch(() => undefined);
     if (o.memoryChanges) finished.text = correctMemoryClaims(finished.text, o.memoryChanges);
     const memory = o.memoryChanges && describeChanges(o.memoryChanges);
     return { ...finished, ...(memory ? { memory } : {}), raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };

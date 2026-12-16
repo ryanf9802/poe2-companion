@@ -4,7 +4,7 @@ import { emptyMemory, entriesOf } from "../engine/memory";
 import { CHAR, NOW, RARE_HELM } from "../engine/memory/testing";
 import { answer } from "./pipeline";
 import { LOOKUP_NUDGE, ORDINARY_NOTABLES_NUDGE, STAND_ALONE, WEB_NUDGE } from "./lookupKind";
-import { newChanges, type MemoryBackend } from "./memoryTools";
+import { newChanges, runMemoryTool, type MemoryBackend } from "./memoryTools";
 import { ScriptedProvider } from "./providers/scripted";
 import { systemPromptFor, buildMessages } from "./prompt";
 import { makeToolRunner, toolsFor } from "./tools";
@@ -30,17 +30,22 @@ function setup(messages: string[]) {
 }
 
 describe("the answer's memory line", () => {
-  it("comes from what the model's tool call saved, and a claim of more is not repeated", async () => {
+  it("comes from what the side call saved (awaited before the line is made)", async () => {
     const s = setup(["this is my helmet [item1: Doom Crown]"]);
-    const provider = new ScriptedProvider([
-      { toolCalls: [{ name: "remember", input: { entries: [{ section: "equipment", item: "item1", quote: "this is my helmet" }] } }] },
-      { text: "**Nice.**\n\nI've also saved your boots to memory." },
-    ]);
-    const r = await answer({ provider, tools: toolsFor(false, false, true), run: s.run, history: [], question: "this is my helmet [item1: Doom Crown]", memoryChanges: s.changes });
+    const pending = new Promise<void>((resolve) =>
+      setTimeout(() => {
+        runMemoryTool("remember", { entries: [{ section: "equipment", item: "item1", quote: "this is my helmet" }] }, s.memory);
+        resolve();
+      }, 20),
+    );
+    const provider = new ScriptedProvider([{ text: "**Nice.**\n\nI've also saved your boots to memory." }]);
+    const r = await answer({ provider, tools: toolsFor(false, false, true), run: s.run, history: [], question: "this is my helmet [item1: Doom Crown]", memoryChanges: s.changes, memoryPending: pending });
     expect(r.memory).toEqual({ text: "Remembered: helmet", undoable: true });
     expect(Object.keys(entriesOf(s.file(), { scope: "character", name: "Bob" }))).toEqual(["equipment:helmet"]);
     expect(provider.requests[0]!.system).toContain("Memory. The <character> block");
-    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["remember", "forget"]));
+    // The answering model can only forget.
+    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["forget"]));
+    expect(provider.requests[0]!.tools.map((t) => t.name)).not.toContain("remember");
   });
 
   it("is not there when nothing happened, and a made-up claim is taken out", async () => {
@@ -68,8 +73,8 @@ describe("the answer's memory line", () => {
 
 describe("prompts", () => {
   it("only offer memory when its tools are there", () => {
-    expect(systemPromptFor(true)).not.toMatch(/remember and forget/);
-    expect(systemPromptFor(true, false, true)).toMatch(/Never ask "shall I remember this\?"/);
+    expect(systemPromptFor(true)).not.toMatch(/Memory\. The <character> block/);
+    expect(systemPromptFor(true, false, true)).toMatch(/never ask "shall I remember this\?"/);
     expect(toolsFor(true).map((t) => t.name)).not.toContain("remember");
   });
 

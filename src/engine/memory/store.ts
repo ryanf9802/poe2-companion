@@ -24,7 +24,7 @@ import {
   type Section,
   type Source,
 } from "./types";
-import { NOT_A_CLAIM_REASON, quoteClaimsSetup } from "./claim";
+import { NOT_A_CLAIM_REASON, NOT_A_FACT_REASON, quoteClaimsSetup, quoteStatesFact } from "./claim";
 import { MAX_NAME, MAX_QUOTE, MAX_RAW, MAX_SUPPORTS, MAX_TEXT, cleanRaw, cleanText, isAttached, quoteIsReal } from "./validate";
 
 // ---- whose memory ----
@@ -292,8 +292,12 @@ export function remember(file: MemoryFile, proposals: Proposal[], ctx: RememberC
     const prov = provenance(p, ctx);
     const keyLabel = entryLabel({ section: p.section, key: (p as { key?: string }).key ?? (p as { slot?: string }).slot ?? "", name: (p as { name?: string }).name });
     if ("refuse" in prov) return refuse(keyLabel, prov.refuse);
-    if ((p.section === "equipment" || p.section === "skills") && !quoteClaimsSetup(prov.quote ?? "", ctx.playerMessages)) {
+    if (p.section === "equipment" && !quoteClaimsSetup(prov.quote ?? "", ctx.playerMessages)) {
       return refuse(keyLabel, NOT_A_CLAIM_REASON);
+    }
+    // A skill is the player's when they claim it as theirs or state it as a fact ("on Sandblast I have magnified area 2"); the rest are facts.
+    if (p.section !== "equipment" && !(p.section === "skills" && quoteClaimsSetup(prov.quote ?? "", ctx.playerMessages)) && !quoteStatesFact(prov.quote ?? "", ctx.playerMessages)) {
+      return refuse(keyLabel, p.section === "skills" ? NOT_A_CLAIM_REASON : NOT_A_FACT_REASON);
     }
     const base = { learnedAt: ctx.now, ...(level !== undefined ? { level } : {}), source: p.source, ...(prov.quote ? { quote: prov.quote } : {}) };
     const owner: Owner = p.section === "preferences" ? { scope: "companion" } : characterOwner;

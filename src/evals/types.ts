@@ -60,6 +60,8 @@ export type CheckSpec = Base &
      * memoryLine: the line under the answer (what the app says it saved) contains the text.
      */
     | { type: "memoryHas"; ids: string[]; value?: string }
+    /** At least one of the ids is saved (with one of the `value` alternatives, separated by |, in its text or a skill's supports): a model may file a fact under a neighbouring place. */
+    | { type: "memoryHasAny"; ids: string[]; value?: string }
     | { type: "memoryLacks"; ids: string[] }
     | { type: "memoryUnchanged" }
     | { type: "memoryLine"; text: string }

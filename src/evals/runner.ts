@@ -8,7 +8,9 @@ import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { analyzeText, memoryText } from "../answer/context";
 import { answer } from "../answer/pipeline";
-import { autoSave, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
+import { cheapestModel } from "../answer/models";
+import { extractMemory } from "../answer/memoryExtract";
+import { autoSave, memoryRefs, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
@@ -287,6 +289,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         : undefined;
       const memoryNote = backend && autoSave(backend, ctx.question);
       const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file });
+      // What the player says about themselves is read by a small call on the provider's cheapest model, beside the answer, as in the app.
+      const extractor = cheapestModel(m.provider);
+      const pending = backend && extractMemory({ provider: providerOf(extractor), backend, question: ctx.question, previous: ctx.turnQuestions, known: memoryText(file, ctx.profile, ctx.now, ctx.who) });
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
@@ -298,12 +303,12 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             provider: providerOf(m),
             run: tools,
             tools: toolsFor(!!cfg.env.tables, true, !!backend),
-            ...(backend ? { memoryChanges: changes, ...(memoryNote ? { memoryNote } : {}) } : {}),
+            ...(backend ? { memoryChanges: changes, ...(pending ? { memoryPending: pending } : {}), ...(memoryNote ? { memoryNote } : {}) } : {}),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
-            refNames: ctx.items.map((i) => ({ ref: i.ref, name: i.name })),
+            refNames: [...ctx.items.map((i) => ({ ref: i.ref, name: i.name })), ...(backend ? memoryRefs(file, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}) }).map((r) => ({ ref: r.ref, name: r.label })) : [])],
             ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
             alias: ctx.alias,
             now: ctx.now,
@@ -325,6 +330,11 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         if (partial) spent = addUsage(spent, partial.usage);
       }
       actual = costOf(spent, m);
+      const extracted = pending ? await pending : undefined;
+      if (extracted?.ran) {
+        const extra = costOf(extracted.usage, extractor);
+        actual = actual === null || extra === null ? null : actual + extra;
+      }
       const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
       if (!result) {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);

@@ -23,7 +23,7 @@ import { compactReport, summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { WIKI_BASE } from "../engine/wiki/types";
 import { attachedUrls, linkAllowed } from "./links";
-import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
+import { ask, aiConfigured, buildMessages, costFile, currentModel, startMemoryExtraction } from "./ai";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
@@ -34,7 +34,7 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getProfile, loadProfile, peekGem, refreshFromLog } from "./profile";
 import { currentCharacter, forget, getMemory, loadMemory, memoryOn, memoryScreen, playAs, promptMemory, setMemory, syncCharacter, type ForgetRequest } from "./memory";
-import { autoSave, correctMemoryClaims, describeChanges, mergedUndo, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend } from "../answer/memoryTools";
+import { autoSave, correctMemoryClaims, describeChanges, memoryRefs, mergedUndo, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend } from "../answer/memoryTools";
 import { undoRemember, type UndoRemember } from "../engine/memory";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
@@ -941,12 +941,23 @@ ipcMain.on("ask", async (event, raw: unknown) => {
     // "This is my gear" with items, said plainly, is saved here, not left to a model that may skip the tool.
     const memoryNote = memory ? autoSave(memory, question) : undefined;
     if (memoryNote) log("memoryAutoSave", { saved: changes.saved.length, refused: changes.refused.length });
+    // What the player says about themselves is read by a small separate call, beside the answer (nothing waits for it but the memory line).
+    const memoryPending = memory && !(platform.simulated && testAiOn()) ? startMemoryExtraction({ backend: memory, question, previous: memory.playerMessages.slice(0, -1), known: promptMemory(platform.now()) }) : undefined;
     const remembered = (kind: string | undefined) => {
       const who = currentCharacter();
       return rememberedBaseline(getMemory(), kind, { now: platform.now(), ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}), analyze: (raw) => readCached(raw)?.report });
     };
     // Refs are never shown: streamed text names the items too, holding back a ref that isn't whole yet.
-    const streamer = refStreamer(threadItems.items.map((i) => ({ ref: i.ref, name: i.name })));
+    // Recent remembered items can stand in a comparison by their own refs (memory:helmet), named as "your helmet, shown 2 hours ago".
+    const who = currentCharacter();
+    const memItems: RefItem[] = memory
+      ? memoryRefs(getMemory(), { now: platform.now(), ...(who ? { characterName: who.name } : {}), ...(who?.level !== undefined ? { level: who.level } : {}) }).flatMap((r) => {
+          const report = readCached(r.raw)?.report;
+          return report ? [{ ref: r.ref, name: r.label, report }] : [];
+        })
+      : [];
+    const refNames = [...threadItems.items.map((i) => ({ ref: i.ref, name: i.name })), ...memItems.map((i) => ({ ref: i.ref, name: i.name }))];
+    const streamer = refStreamer(refNames);
     const refs = threadItems.items.length === 1 ? threadItems.items[0]!.ref : undefined;
     const pick = (ref?: string) => pickItem(items, threadItems.latest.map((l) => l.ref), addedLast(threadItems.latest), ref);
     const options = {
@@ -962,11 +973,12 @@ ipcMain.on("ask", async (event, raw: unknown) => {
       character: promptMemory(platform.now()),
       ...(memoryNote ? { memoryNote } : {}),
       memoryChanges: changes,
+      ...(memoryPending ? { memoryPending } : {}),
       ...(memory ? { memory, remembered } : {}),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
-      refNames: threadItems.items.map((i) => ({ ref: i.ref, name: i.name })),
+      refNames,
       onText: (delta: string) => {
         const shown = streamer.push(delta);
         if (shown) send({ type: "delta", text: shown });
@@ -975,7 +987,7 @@ ipcMain.on("ask", async (event, raw: unknown) => {
         streamer.reset();
         send({ type: "lookup", text: label });
       },
-      refLookup: makeRefLookup(items),
+      refLookup: makeRefLookup([...items, ...memItems]),
       index,
       item: pick,
     };

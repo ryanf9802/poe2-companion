@@ -41,6 +41,12 @@ describe("Anthropic adapter", () => {
     for (const key of ["output_config", "betas", "fallbacks"]) expect(sent).not.toHaveProperty(key);
   });
 
+  it("forces one tool for a side call", async () => {
+    const client = fakeAnthropic([answer]);
+    await new AnthropicProvider({ client, model: "m", capabilities: { caching: false, webSearch: false, effort: false, fallbacks: false } }).chat(req({ forceTool: "remember" }));
+    expect(client.requests[0]!.tool_choice).toEqual({ type: "tool", name: "remember" });
+  });
+
   it("converts tool results, and sends the provider's own blocks back unchanged", async () => {
     const client = fakeAnthropic([answer]);
     const blocks = [{ type: "thinking", thinking: "...", signature: "sig" }, { type: "tool_use", id: "t1", name: "t", input: { a: 1 } }];

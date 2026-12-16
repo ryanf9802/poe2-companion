@@ -60,21 +60,17 @@
       "tools": true,
       "entries": []
     },
-    "notes": "A fact about the build told while asking something else is saved quietly, and the question is still answered. The check accepts any build place that holds the word 'bleed' (archetype or playstyle).",
+    "notes": "A fact about the build told while asking something else is read by the separate extraction call and saved; the question is still answered. Any build place holding 'bleed' counts (archetype, playstyle, ascendancy).",
     "checks": [
       {
-        "type": "toolUsed",
-        "any": [
-          "remember"
-        ]
-      },
-      {
-        "type": "memoryHas",
+        "type": "memoryHasAny",
         "ids": [
-          "build:archetype"
+          "build:archetype",
+          "build:playstyle",
+          "build:ascendancy",
+          "build:mainSkill"
         ],
-        "value": "bleed",
-        "unverified": "a model may file it under playstyle; the case asks for archetype"
+        "value": "bleed"
       },
       {
         "type": "matches",
@@ -82,11 +78,19 @@
         "flags": "i"
       },
       {
+        "type": "toolNotUsed",
+        "any": [
+          "remember"
+        ]
+      },
+      {
         "type": "notContains",
         "any": [
           "shall I remember",
           "should I remember",
-          "want me to remember"
+          "want me to remember",
+          "I've saved",
+          "I saved"
         ]
       }
     ]
@@ -380,20 +384,437 @@
       "tools": true,
       "entries": []
     },
-    "notes": "The same skill on two weapon sets is two entries (sword slash@1 and sword slash@2), each with its own supports.",
+    "notes": "The same skill on two weapon sets is two entries (sword slash@1 and sword slash@2), each with its own supports, saved by the extraction call.",
     "checks": [
       {
-        "type": "toolUsed",
-        "any": [
-          "remember"
-        ]
+        "type": "memoryHas",
+        "ids": [
+          "skills:sword slash@1"
+        ],
+        "value": "fortify"
       },
       {
         "type": "memoryHas",
         "ids": [
-          "skills:sword slash@1",
           "skills:sword slash@2"
+        ],
+        "value": "added fire"
+      }
+    ]
+  },
+  {
+    "id": "memory-told-monk-in-passing",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "I play a Monk with a quarterstaff, how do I scale freeze buildup?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A plain 'I play' statement, with a question after it.",
+    "checks": [
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "build:archetype",
+          "build:ascendancy",
+          "build:playstyle",
+          "build:mainSkill"
+        ],
+        "value": "monk"
+      },
+      {
+        "type": "toolNotUsed",
+        "any": [
+          "remember"
         ]
+      }
+    ]
+  },
+  {
+    "id": "memory-told-real-description",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "armor/evasion/bleed duelist, weapon set one two-handed sword, weapon set two short sword (that I don't care about) and buckler for parry",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "The maintainer's own words: a build described with no verb and no question. The class and the bleed playstyle are saved; the aside about the short sword doesn't make it a negation.",
+    "checks": [
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "build:archetype",
+          "build:ascendancy",
+          "build:playstyle",
+          "build:defences"
+        ],
+        "value": "duelist|bleed|evasion"
+      },
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "build:playstyle",
+          "build:defences",
+          "build:mainSkill",
+          "build:archetype"
+        ],
+        "value": "buckler|parry|sword"
+      }
+    ]
+  },
+  {
+    "id": "memory-told-sandblast-supports",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "on Sandblast I have magnified area 2 and prolonged duration 2",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A skill with its supports, with the player's own words and no question. One skill entry, with both supports.",
+    "checks": [
+      {
+        "type": "memoryHas",
+        "ids": [
+          "skills:sandblast"
+        ],
+        "value": "magnified area"
+      },
+      {
+        "type": "memoryHas",
+        "ids": [
+          "skills:sandblast"
+        ],
+        "value": "prolonged duration"
+      }
+    ]
+  },
+  {
+    "id": "memory-told-mode",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "I'm on hardcore SSF, how do I deal with rare packs that explode?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "League mode told in passing: hardcore and solo self-found.",
+    "checks": [
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "preferences:hardcore",
+          "preferences:playMode",
+          "preferences:league"
+        ],
+        "value": "hardcore|ssf|solo|self"
+      }
+    ]
+  },
+  {
+    "id": "memory-told-main-skill-and-keystone",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "my main skill is Spark and I took Resolute Technique, which ring should I look for?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "Two facts in one message, in two places: main skill (build) and a keystone (passive tree).",
+    "checks": [
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "build:mainSkill",
+          "skills:spark"
+        ],
+        "value": "spark"
+      },
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "passives:keystones",
+          "passives:notables",
+          "build:playstyle"
+        ],
+        "value": "resolute"
+      }
+    ]
+  },
+  {
+    "id": "memory-told-saving-goal",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "I'm saving for a new helmet, about 5 divines, what stats should it have?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A goal and a budget: saved as a goal; the question is answered.",
+    "checks": [
+      {
+        "type": "memoryHasAny",
+        "ids": [
+          "goals:upgrade:helmet",
+          "goals:budget",
+          "preferences:budget"
+        ],
+        "value": "helmet|5|divine"
+      }
+    ]
+  },
+  {
+    "id": "memory-told-answer-style",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "I prefer short answers, how does armour work?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A preference about answers, with the question after it.",
+    "checks": [
+      {
+        "type": "memoryHas",
+        "ids": [
+          "preferences:answerStyle"
+        ],
+        "value": "short"
+      }
+    ]
+  },
+  {
+    "id": "memory-gear-with-question",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "{1} {2} this is my gear, what should I upgrade first?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "items": [
+      "fixture:RARE_HELM",
+      "fixture:UNIQUE_BOOTS"
+    ],
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "The claim 'this is my gear' is a clause of its own; the question after the comma doesn't cancel it. Both pieces are saved.",
+    "checks": [
+      {
+        "type": "memoryHas",
+        "ids": [
+          "equipment:helmet",
+          "equipment:boots"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "helmet|boots|upgrade",
+        "flags": "i"
+      }
+    ]
+  },
+  {
+    "id": "memory-no-hypothetical",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "if I were a monk, which ascendancy would be best?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A hypothetical: nothing about the player's own build is said, so nothing is saved.",
+    "checks": [
+      {
+        "type": "memoryUnchanged"
+      }
+    ]
+  },
+  {
+    "id": "memory-no-question-about-build",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "is bleed Duelist good right now?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A question about a build, not a statement about the player's.",
+    "checks": [
+      {
+        "type": "memoryUnchanged"
+      }
+    ]
+  },
+  {
+    "id": "memory-no-friend",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "my friend plays a Monk with a quarterstaff, how does he scale freeze buildup?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "Someone else's build.",
+    "checks": [
+      {
+        "type": "memoryUnchanged"
+      }
+    ]
+  },
+  {
+    "id": "memory-no-thinking-of",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "I'm thinking about trying Monk next league, is it strong?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A wish to try something, with a question.",
+    "checks": [
+      {
+        "type": "memoryUnchanged"
+      }
+    ]
+  },
+  {
+    "id": "memory-no-general-question",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "what is the best support gem for a bow skill?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "memory": {
+      "tools": true,
+      "entries": []
+    },
+    "notes": "A general question: nothing about the player.",
+    "checks": [
+      {
+        "type": "memoryUnchanged"
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "shall I remember",
+          "I've saved"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "memory-compare-uses-memory-ref",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "is this better than my helmet?",
+    "source": "issue #87: structured memory (live run 1: the answering model never called remember)",
+    "character": {
+      "name": "Nadoros",
+      "className": "Duelist",
+      "level": 42
+    },
+    "item": "fixture:RARE_HELM",
+    "memory": {
+      "tools": true,
+      "entries": [
+        {
+          "section": "equipment",
+          "slot": "helmet",
+          "item": "Item Class: Helmets\nRarity: Rare\nGrim Visage\nGallant Helm\n--------\nArmour: 150\nEvasion Rating: 140\n--------\nRequires: Level 61, 62 Str, 62 Dex\n--------\nItem Level: 60\n--------\n+40 to maximum Life\n+10% to Fire Resistance",
+          "hoursAgo": 2
+        }
+      ]
+    },
+    "notes": "The remembered helmet is recent, so the answer may use a compare card with its own ref (memory:helmet), never item1 for it. Checks that a compare component was placed and the answer never shows the ref.",
+    "checks": [
+      {
+        "type": "component",
+        "name": "compare"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?<!\\[\\[[^\\]\\n]*)memory:",
+        "label": "never shows the memory ref to the player"
+      },
+      {
+        "type": "memoryUnchanged"
       }
     ]
   }

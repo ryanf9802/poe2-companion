@@ -95,6 +95,8 @@ export interface ChatRequest {
   tools: ToolDef[];
   /** False when the model has to answer now, without calling tools. */
   allowTools: boolean;
+  /** The model must call this tool (a forced call: structured output for a small side task). */
+  forceTool?: string;
   maxTokens: number;
   /** How hard to think. Ignored by models that don't support it (capabilities.effort). */
   effort?: Effort;

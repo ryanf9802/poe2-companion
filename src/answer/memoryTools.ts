@@ -127,7 +127,8 @@ export const FORGET_TOOL: ToolDef = {
   },
 };
 
-export const MEMORY_TOOL_DEFS: ToolDef[] = [REMEMBER_TOOL, FORGET_TOOL];
+/** The answering model only forgets. What the player says about themselves is read by a separate small call (src/answer/memoryExtract.ts). */
+export const MEMORY_TOOL_DEFS: ToolDef[] = [FORGET_TOOL];
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const isSlot = (v: unknown): v is EquipmentSlot => typeof v === "string" && (EQUIPMENT_SLOTS as readonly string[]).includes(v);
@@ -247,15 +248,16 @@ export function autoSave(b: MemoryBackend, question: string): string | undefined
   const items = b.items();
   if (!items.length || !/\[item\d+/i.test(question)) return undefined;
   // Sentences with the item tokens kept as [itemN]. A question about an item (or anything with a ?) never counts as a claim.
-  const sentences = normalizeTokens(question).match(/[^.!?;]+[.!?;]*/g) ?? [];
+  // Clauses, so "this is my gear, what should I upgrade first?" still has its claim: each clause is judged on its own, and a clause ending in ? is a question.
+  const sentences = normalizeTokens(question).match(/[^.!?;,]+[.!?;,]*/g) ?? [];
   const claim = (s: string): boolean => !/[?]\s*$/.test(s.trim()) && claimsOwnSetup(s) && STRONG.test(normalizeForQuote(s));
   const refsIn = (s: string): string[] => [...s.matchAll(/\[(item\d+)\]/g)].map((m) => m[1]!);
   const bare = (s: string): boolean => s.replace(/\[item\d+\]/g, "").replace(/[\s,;:.\-–—&]|\band\b/gi, "") === "";
-  const claims = sentences.filter(claim).map((s) => s.trim());
+  const claims = sentences.filter(claim).map((s) => s.trim().replace(/[.,;!]+$/, ""));
   if (!claims.length) return undefined;
   const picked = new Map<string, string>();
   for (const s of sentences) {
-    const quote = claim(s) ? s.trim() : bare(s) ? claims[0]! : undefined;
+    const quote = claim(s) ? s.trim().replace(/[.,;!]+$/, "") : bare(s) ? claims[0]! : undefined;
     if (quote) for (const ref of refsIn(s)) picked.set(ref, quote);
   }
   const proposals: Proposal[] = [];
@@ -356,6 +358,27 @@ const SLOT_WORDS: Array<[RegExp, { slot?: EquipmentSlot; itemClass?: string }]> 
 export function slotFromWords(words: string | undefined): { slot?: EquipmentSlot; itemClass?: string } | undefined {
   if (!words) return undefined;
   return SLOT_WORDS.find(([re]) => re.test(words))?.[1];
+}
+
+export interface MemoryRef {
+  /** `memory:helmet`: what the model writes in [[compare:item1,memory:helmet]]. */
+  ref: string;
+  slot: EquipmentSlot;
+  raw: string;
+  /** "your helmet, shown 2 hours ago". */
+  label: string;
+}
+
+/** Every recent remembered item, with a ref a component can use. Aging and old ones get none. */
+export function memoryRefs(file: MemoryFile, o: { now: number; characterName?: string; level?: number }): MemoryRef[] {
+  return EQUIPMENT_SLOTS.flatMap((slot) =>
+    baselineFor(file, { slot }, { now: o.now, ...(o.characterName !== undefined ? { characterName: o.characterName } : {}), ...(o.level !== undefined ? { level: o.level } : {}) }).map((b) => ({
+      ref: `memory:${slot}`,
+      slot,
+      raw: b.raw,
+      label: `your ${SLOT_LABELS[slot].toLowerCase()}, ${b.age.replace(/ at level \d+$/, "")}`,
+    })),
+  );
 }
 
 export interface RememberedBaseline {

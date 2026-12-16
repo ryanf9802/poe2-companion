@@ -85,13 +85,14 @@ describe("remember", () => {
   });
 
   it("compares quotes after normalising whitespace, case and quotes", () => {
-    const messages = ["My  build is\n  an “Armour” evader, it’s fun"];
+    const messages = ["My  build is\n  an “Armour” evader, it’s fun, I play it a lot"];
     const ok = (quote: string) =>
       remember(emptyMemory(), [{ section: "build", key: "archetype", value: "armour evasion", source: "told", quote }], ctx({ playerMessages: messages })).saved.length;
     expect(ok('MY BUILD is an "armour" evader')).toBe(1);
-    expect(ok("it's fun")).toBe(1);
+    expect(ok("I play it a lot")).toBe(1);
     expect(ok("a")).toBe(0);
     expect(ok("fun!")).toBe(0);
+    expect(ok("it's fun")).toBe(0);
   });
 
   it("refuses a too short quote even when it occurs", () => {

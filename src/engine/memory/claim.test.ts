@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimsOwnSetup, clausesAround, quoteClaimsSetup } from "./claim";
+import { claimsOwnSetup, clausesAround, quoteClaimsSetup, statesOwnFact } from "./claim";
 import { remember } from "./store";
 import { emptyMemory } from "./types";
 import { RARE_HELM, ctx } from "./testing";
@@ -95,8 +95,44 @@ describe("remember with claims", () => {
     expect(run("should I use Sword Slash with this?", "use Sword Slash")).toBe(0);
     expect(run("I use Sword Slash with Pierce", "I use Sword Slash")).toBe(1);
   });
-  it("does not apply to text sections, which only need a real quote", () => {
-    const r = remember(emptyMemory(), [{ section: "goals", key: "budget", value: "5 divines", source: "told", quote: "my budget is small" }], ctx({ playerMessages: ["is my budget is small enough?"] }));
-    expect(r.saved).toHaveLength(1);
+  it("text sections need a plain statement too, not a question about them", () => {
+    const save = (message: string, quote: string) => remember(emptyMemory(), [{ section: "goals", key: "budget", value: "5 divines", source: "told", quote }], ctx({ playerMessages: [message] })).saved.length;
+    expect(save("is my budget is small enough?", "my budget is small")).toBe(0);
+    expect(save("my budget is small, what should I buy?", "my budget is small")).toBe(1);
   });
+});
+
+describe("statesOwnFact", () => {
+  const accepted = [
+    "I'm a bleed Duelist",
+    "I play Monk",
+    "I use Sword Slash with Fortify",
+    "my main skill is Spark",
+    "I took Resolute Technique",
+    "I'm saving for a new helmet",
+    "I prefer short answers",
+    "I'm on hardcore",
+    "I'm playing SSF",
+    "on Sandblast I have magnified area 2 and prolonged duration 2",
+    "on weapon set 2 I use a short sword",
+    "armor/evasion/bleed duelist",
+    "weapon set one two-handed sword",
+    "weapon set two short sword (that I don't care about)",
+    "I run Parry with a buckler",
+  ];
+  const refused = [
+    "if I were a monk",
+    "is bleed duelist good?",
+    "my friend plays Monk",
+    "what should I play?",
+    "should I use Sword Slash with this?",
+    "I'm thinking about trying Monk",
+    "he plays a bleed Duelist",
+    "I used to play Monk",
+    "wondering if I should go hardcore",
+    "what is the best support for my main skill?",
+    "bleed duelist good?",
+  ];
+  it.each(accepted)("accepts %s", (c) => expect(statesOwnFact(c)).toBe(true));
+  it.each(refused)("refuses %s", (c) => expect(statesOwnFact(c)).toBe(false));
 });

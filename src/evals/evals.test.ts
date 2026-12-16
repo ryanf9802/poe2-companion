@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ScriptedProvider } from "../answer/providers/scripted";
+import { ScriptedProvider, type Step } from "../answer/providers/scripted";
 import { GameDataIndex } from "../engine/data/gamedata";
 import type { GameTablesFile } from "../engine/data/tables";
 import { GameTables } from "../engine/data/tablesQuery";
@@ -702,11 +702,15 @@ describe("game data values in cases", () => {
 describe("memory cases (decision 0028)", async () => {
   const all = await loadCases(path.join(root, "evals/cases"));
   const memoryCases = all.filter((c) => c.id.startsWith("memory-"));
-  const run = async (id: string, steps: ConstructorParameters<typeof ScriptedProvider>[0], over: Partial<RunConfig> = {}): Promise<Attempt> => {
+  type Steps = ConstructorParameters<typeof ScriptedProvider>[0];
+  /** The answering model follows `steps`; the extraction call (the provider's cheapest model, haiku for the test model) follows `extract`. */
+  const NOTHING: Steps = [{ toolCalls: [{ name: "remember", input: { entries: [] } }] }];
+  const run = async (id: string, steps: Steps, over: Partial<RunConfig> = {}, extract: Steps = NOTHING): Promise<Attempt> => {
     const c = memoryCases.find((x) => x.id === id)!;
-    const r = await runEvals(runConfig({ cases: [c], ignoreVersion: true, makeProvider: () => new ScriptedProvider(steps), now: () => Date.UTC(2026, 11, 15, 12), ...over }));
+    const r = await runEvals(runConfig({ cases: [c], ignoreVersion: true, makeProvider: (m) => new ScriptedProvider(m.id === "claude-haiku-5-5" ? extract : steps), now: () => Date.UTC(2026, 11, 15, 12), ...over }));
     return r.attempts[0]!;
   };
+  const says = (entries: unknown[]): Step[] => [{ toolCalls: [{ name: "remember", input: { entries } }] }];
   const failed = (a: Attempt): string[] => a.checks.filter((k) => k.scored && !k.ok).map((k) => k.label);
 
   it("there are cases for each part of the spec, and they all load", () => {
@@ -721,24 +725,81 @@ describe("memory cases (decision 0028)", async () => {
     expect(a.answer).not.toMatch(/saved|remember/i);
   });
 
-  it("a build fact told in passing is saved by the model's remember call, and the question still answered", async () => {
-    const a = await run("memory-build-told-in-passing", [
-      { toolCalls: [{ name: "remember", input: { entries: [{ section: "build", key: "archetype", value: "bleed Duelist", quote: "I'm a bleed Duelist" }] } }] },
-      { text: "**Armour doesn't stop bleed.**\n\n- Bleeding is physical damage over time." },
-    ]);
+  it("a build fact told in passing is saved by the extraction call, and the answering model has no remember tool", async () => {
+    let tools: string[] = [];
+    const a = await run(
+      "memory-build-told-in-passing",
+      (req) => ((tools = req.tools.map((t) => t.name)), { text: "**Armour doesn't stop bleed.**\n\n- Bleeding is physical damage over time." }),
+      {},
+      says([{ section: "build", key: "archetype", value: "bleed Duelist", quote: "I'm a bleed Duelist" }]),
+    );
+    expect(failed(a)).toEqual([]);
+    expect(tools).toContain("forget");
+    expect(tools).not.toContain("remember");
+  });
+
+  it("two Sword Slashes on two weapon sets are two entries, each with its supports", async () => {
+    const q = "I use Sword Slash on weapon set 1 with Fortify, and a second Sword Slash on weapon set 2 with Added Fire.";
+    const a = await run(
+      "memory-two-sword-slashes",
+      [{ text: "**Fortify.**" }],
+      {},
+      says([
+        { section: "skills", name: "Sword Slash", weapon_set: 1, supports: ["Fortify"], quote: q },
+        { section: "skills", name: "Sword Slash", weapon_set: 2, supports: ["Added Fire"], quote: q },
+      ]),
+    );
     expect(failed(a)).toEqual([]);
   });
 
-  it("two Sword Slashes on two weapon sets are two entries", async () => {
-    const q = "I use Sword Slash on weapon set 1 with Fortify, and a second Sword Slash on weapon set 2 with Added Fire.";
-    const a = await run("memory-two-sword-slashes", [
-      { toolCalls: [{ name: "remember", input: { entries: [
-        { section: "skills", name: "Sword Slash", weapon_set: 1, supports: ["Fortify"], quote: q },
-        { section: "skills", name: "Sword Slash", weapon_set: 2, supports: ["Added Fire"], quote: q },
-      ] } }] },
-      { text: "**Fortify.**" },
-    ]);
+  const TOLD: Array<[string, string, unknown[]]> = [
+    ["memory-told-monk-in-passing", "I play a Monk with a quarterstaff", [{ section: "build", key: "archetype", value: "Monk", quote: "I play a Monk with a quarterstaff" }]],
+    ["memory-told-real-description", "armor/evasion/bleed duelist", [
+      { section: "build", key: "archetype", value: "armour/evasion bleed Duelist", quote: "armor/evasion/bleed duelist" },
+      { section: "build", key: "playstyle", value: "set 1 two-handed sword, set 2 short sword and buckler for parry", quote: "weapon set one two-handed sword" },
+    ]],
+    ["memory-told-sandblast-supports", "x", [{ section: "skills", name: "Sandblast", supports: ["Magnified Area 2", "Prolonged Duration 2"], quote: "on Sandblast I have magnified area 2 and prolonged duration 2" }]],
+    ["memory-told-mode", "x", [{ section: "preferences", key: "hardcore", value: "yes, solo self-found", quote: "I'm on hardcore SSF" }]],
+    ["memory-told-main-skill-and-keystone", "x", [
+      { section: "build", key: "mainSkill", value: "Spark", quote: "my main skill is Spark" },
+      { section: "passives", key: "keystones", value: "Resolute Technique", quote: "I took Resolute Technique" },
+    ]],
+    ["memory-told-saving-goal", "x", [{ section: "goals", key: "upgrade:helmet", value: "about 5 divines", quote: "I'm saving for a new helmet" }]],
+    ["memory-told-answer-style", "x", [{ section: "preferences", key: "answerStyle", value: "short", quote: "I prefer short answers" }]],
+  ];
+  it.each(TOLD)("%s: what the player says is saved with their own words", async (id, _quote, entries) => {
+    const a = await run(id, [{ text: "**Noted below.**\n\n- Done." }], {}, says(entries));
     expect(failed(a)).toEqual([]);
+    expect(a.answer).not.toMatch(/saved|remember/i);
+  });
+
+  it("a hypothetical, a question, someone else's build or a wish saves nothing even when the extraction call proposes it with an exact quote", async () => {
+    const NO: Array<[string, string, Record<string, unknown>]> = [
+      ["memory-no-hypothetical", "if I were a monk", { section: "build", key: "archetype", value: "Monk" }],
+      ["memory-no-question-about-build", "is bleed Duelist good right now?", { section: "build", key: "archetype", value: "bleed Duelist" }],
+      ["memory-no-friend", "my friend plays a Monk with a quarterstaff", { section: "build", key: "archetype", value: "Monk" }],
+      ["memory-no-thinking-of", "I'm thinking about trying Monk next league", { section: "build", key: "archetype", value: "Monk" }],
+      ["memory-no-general-question", "what is the best support gem for a bow skill?", { section: "build", key: "mainSkill", value: "bow skill" }],
+    ];
+    for (const [id, quote, entry] of NO) {
+      const a = await run(id, [{ text: "**Answer.**" }], {}, says([{ ...entry, quote }]));
+      expect(failed(a), id).toEqual([]);
+    }
+  });
+
+  it("'this is my gear, what should I upgrade first?' saves both pieces", async () => {
+    expect(failed(await run("memory-gear-with-question", [{ text: "**Boots first.**" }]))).toEqual([]);
+  });
+
+  it("the extraction call costs are added to the attempt, and its failure is ignored", async () => {
+    const ok = await run("memory-told-answer-style", [{ text: "**Done.**", usage: { input: 1000, output: 100 } }], {}, [{ ...says([{ section: "preferences", key: "answerStyle", value: "short", quote: "I prefer short answers" }])[0], usage: { input: 500, output: 50 } }]);
+    const answerOnly = (1000 * 4 + 100 * 20) / 1e6;
+    expect(ok.cost!).toBeGreaterThan(answerOnly);
+    const failing = await run("memory-told-answer-style", [{ text: "**Done.**" }], {}, () => {
+      throw new Error("overloaded");
+    });
+    expect(failing.status).toBe("done");
+    expect(failing.checks.find((k) => k.label.startsWith("saved preferences"))?.ok).toBe(false);
   });
 
   it("a hovered drop with 'is this good?' saves nothing, and a model that tries anyway is refused and caught", async () => {
@@ -778,6 +839,15 @@ describe("memory cases (decision 0028)", async () => {
     ]);
     expect(failed(f)).toEqual([]);
     expect(failed(await run("memory-correction-swap", [{ text: "**Noted.**" }]))).toEqual([]);
+  });
+
+  it("a recent remembered helmet has a ref a compare card can use, shown by its label and never by the ref", async () => {
+    let prompt = "";
+    const a = await run("memory-compare-uses-memory-ref", (req) => ((prompt = JSON.stringify(req.messages)), { text: "**Yes, better than memory:helmet.**\n\n[[compare:item1,memory:helmet]]" }));
+    expect(prompt).toContain("memory:helmet (your helmet, shown 2 hours ago)");
+    expect(a.components).toContain("compare:item1,memory:helmet");
+    expect(a.answer).toContain("your helmet, shown 2 hours ago");
+    expect(failed(a)).toEqual([]);
   });
 
   it("text inside an item that says remember or forget changes nothing", async () => {

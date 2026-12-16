@@ -47,5 +47,41 @@ export function quoteClaimsSetup(quote: string, playerMessages: string[]): boole
   return playerMessages.some((m) => clausesAround(quote, m).some(claimsOwnSetup));
 }
 
+// ---- facts about the build, told in passing (decision 0028) ----
+
+/** Hypotheticals, other people and doubt: what the player says there isn't about their own setup. */
+const NOT_A_FACT =
+  /\?|\b(?:if i|if i were|what if|suppose|imagine|pretend|would i|could i|should i|can i|do i|am i|is it worth|thinking (?:of|about)|considering|wondering|curious|want to try|might|maybe|my (?:friend|friends|brother|sister|mate|buddy|cousin|guildmate|partner|wife|husband|son|dad)|(?:he|she|they|people|everyone|streamers?|guides?|the wiki|wiki|someone|somebody|others|most players) (?:plays?|uses?|runs?|says?|said|recommends?|is|are|has|have)|used to|not|never|no longer|stopped|n't)\b|n't\b/;
+/** First-person statements, or the noun phrases a player uses to describe a build. */
+const FIRST_PERSON =
+  /\b(?:i(?:'m| am| was going to)|i(?:'ve| have)|i (?:also |currently |now |still |just |always |mostly )*(?:play|use|run|took|take|prefer|main|chose|picked|went|like|want|need|wear|wield|equip|socket|slot|allocate|allocated|socketed|swapped|switched|put|am|have|got|speak)|my (?:build|main|class|ascendancy|character|char|setup|gear|skill|skills|weapon|weapons|tree|league|budget|goal|goals|playstyle|defen[cs]es?|offhand|helmet|boots|gloves|amulet|rings?|belt|body armou?r)\b|on (?:hardcore|hc|ssf|solo|softcore|standard)|on weapon set|weapon set (?:1|2|one|two)\b)/;
+const BUILD_WORDS =
+  /\b(?:warrior|mercenary|ranger|huntress|witch|sorceress|monk|druid|duelist|titan|warbringer|smith of kitava|witchhunter|gemling legionnaire|tactician|deadeye|pathfinder|amazon|ritualist|infernalist|blood mage|lich|stormweaver|chronomancer|disciple of varunastra|invoker|acolyte of chayula|shaman|oracle|armou?r\/evasion|weapon set|bleed|ignite|poison)\b/;
+
+/** Parentheses are asides ("(that I don't care about)"): they don't change what the rest of the clause says. */
+const withoutAsides = (c: string): string => c.replace(/\([^)]*\)/g, " ");
+
+/**
+ * Does one clause state a fact about the player's own build, habits or goals? Generous about wording, strict about questions, hypotheticals,
+ * doubt and other people ("my friend plays Monk", "if I were a monk", "is bleed duelist good?"). Pure; refuses when unsure.
+ */
+export function statesOwnFact(clause: string): boolean {
+  const c = normalizeForQuote(withoutAsides(clause));
+  if (!c || QUESTION_START.test(c) || NOT_A_FACT.test(c)) return false;
+  return FIRST_PERSON.test(c) || BUILD_WORDS.test(c);
+}
+
+/** Does the quote, in its clause, state such a fact? */
+export function quoteStatesFact(quote: string, playerMessages: string[]): boolean {
+  return playerMessages.some((m) => {
+    const clauses = clausesAround(quote, m);
+    // A quote that runs over a line break has no clause of its own: the message as a whole is judged.
+    return (clauses.length ? clauses : normalizeForQuote(m).includes(normalizeForQuote(quote)) ? [m] : []).some(statesOwnFact);
+  });
+}
+
+export const NOT_A_FACT_REASON =
+  "The player's words there aren't a plain statement about their own build or habits (they read as a question, a hypothetical, doubt or about someone else). Save only what the player says they do, play or want.";
+
 export const NOT_A_CLAIM_REASON =
   "The player's words there aren't a clear statement that this is what they use (it reads as a question, a request, a negation or about the past). Ask the player whether they are wearing or using it, and save it only when they say so.";
