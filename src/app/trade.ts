@@ -31,7 +31,7 @@ function client(): TradeApi {
       load: async () => JSON.parse(await readFile(statsFile(), "utf8")) as StatsCache,
       save: (c) => writeFile(statsFile(), JSON.stringify(c)),
     },
-    onRequest: (i) => log("trade", { method: i.method, url: i.url.replace(/\?.*/, ""), status: i.status ?? null }),
+    onRequest: (i) => log("trade", { method: i.method, url: i.url.replace(/\?.*/, ""), status: i.status ?? null, ...(i.html !== undefined ? { html: i.html } : {}) }),
   });
   return real;
 }
@@ -56,7 +56,7 @@ export const tradeEstimate = (card: MarketCardData): Promise<PriceOutcome> | und
 
 // ----- the app test -----
 
-type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "none" | "limited";
+type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "none" | "limited" | "down";
 
 class FakeTrade implements TradeApi {
   scenario: Scenario = "normal";
@@ -78,6 +78,7 @@ class FakeTrade implements TradeApi {
     return {
       search: async () => {
         this.searches++;
+        if (this.scenario === "down") throw new TradeError("down", "the trade site seems to be down right now");
         if (this.scenario === "limited") throw new TradeError("rate_limited", "The trade site is rate limiting this app. Try again in 42 seconds.", 42);
         if (!getSettings().tradeLookups) throw new TradeError("off", "off");
         const n = this.scenario === "none" ? 0 : 9;
