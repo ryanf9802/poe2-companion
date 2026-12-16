@@ -73,6 +73,8 @@ export interface QueryContext {
 
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
+/** Up to this many rows, a result shows long text (a definition) in full: it is what was asked for. */
+const FEW_ROWS = 5;
 export const MAX_CHARS = 6000;
 
 const CELL_CAP = 220;
@@ -296,7 +298,7 @@ export class GameTables {
     let used = 0;
     let shown = 0;
     for (const row of sorted.slice(0, limit)) {
-      const line = fields.map((f) => show(table, f, row[f], explicit ? 600 : 120)).join(" | ");
+      const line = fields.map((f) => show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)).join(" | ");
       if (used + line.length > MAX_CHARS && shown > 0) break;
       lines.push(line);
       used += line.length + 1;

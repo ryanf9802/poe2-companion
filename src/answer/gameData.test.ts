@@ -144,3 +144,11 @@ describe("a game data source with a note", () => {
     expect(f.sources.map((x) => x.title)).not.toContain("Player Stun Threshold (game data)");
   });
 });
+
+describe("a keyword search shows the definitions (the freeze case that failed on Sonnet)", () => {
+  it("a filter with no fields answers 'how long does Freeze last' from the one row it finds", () => {
+    const out = tables.query({ table: "keywords", where: [{ field: "name", op: "contains", value: "Freeze" }] });
+    expect(out).toMatch(/Freeze \| .*4 seconds on non-players and 2 seconds on players/);
+  });
+
+});

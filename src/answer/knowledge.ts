@@ -8,7 +8,8 @@ import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
 import { WikiLookup } from "../engine/wiki/lookup";
 import { WikiSearch, type WikiHit } from "../engine/wiki/search";
-import { currentPatch, patchOf, type PatchInfo } from "./patch";
+import { currentPatch, patchFromNotes, patchOf, type PatchInfo } from "./patch";
+import type { PatchNotes } from "../engine/patchnotes/notes";
 import type { WikiIndexFile } from "../engine/wiki/types";
 
 // The wiki index and the lookups the model makes while answering, built the same way for the app and the eval runner.
@@ -61,7 +62,7 @@ export function gameDataContextFor(tables: GameTables | undefined, question: str
 export interface Lookups {
   wiki: WikiLookup;
   rates: ExchangeRates;
-  /** The player's major patch and its release date, from the wiki's versions table. Kept after the first answer; a failure is not retried for a few minutes. */
+  /** The player's major patch and its release date, from the patch notes, else the wiki's versions table. Kept after the first answer; a failure is not retried for a few minutes. */
   patch: (gameVersion: string | undefined) => Promise<PatchInfo | undefined>;
 }
 
@@ -70,7 +71,7 @@ const PATCH_WAIT_MS = 3000;
 const PATCH_RETRY_MS = 10 * 60_000;
 
 /** Lookups the model makes while answering. Someone is waiting, so no long retries and a short timeout. */
-export function createLookups(search: WikiSearch | undefined, appVersion: string): Lookups {
+export function createLookups(search: WikiSearch | undefined, appVersion: string, notes?: () => PatchNotes | undefined): Lookups {
   const userAgent = wikiUserAgent(appVersion);
   const client = new WikiClient({
     userAgent,
@@ -89,9 +90,12 @@ export function createLookups(search: WikiSearch | undefined, appVersion: string
   const patch = async (gameVersion: string | undefined): Promise<PatchInfo | undefined> => {
     const key = patchOf(gameVersion);
     if (!key) return undefined;
+    // The patch notes first: no request, and they may arrive (or be updated) after the app started.
+    const fromNotes = patchFromNotes(notes?.(), gameVersion);
+    if (fromNotes) return fromNotes;
     const kept = patches.get(key);
     if (kept?.info?.date || (kept?.failedAt !== undefined && Date.now() - kept.failedAt < PATCH_RETRY_MS)) return kept.info ?? { version: key };
-    const found = await Promise.race([currentPatch(client, gameVersion), new Promise<undefined>((resolve) => setTimeout(resolve, PATCH_WAIT_MS))]);
+    const found = await Promise.race([currentPatch(client, gameVersion, notes?.()), new Promise<undefined>((resolve) => setTimeout(resolve, PATCH_WAIT_MS))]);
     patches.set(key, found?.date ? { info: found } : { failedAt: Date.now() });
     return found ?? { version: key };
   };

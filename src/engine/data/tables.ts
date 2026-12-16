@@ -79,7 +79,8 @@ export const TABLE_DEFS = {
   },
   keywords: {
     about: "The game's own definitions of terms (ailments, mechanics, resources, limits). The exact wording the game shows on hover.",
-    summary: [],
+    // A search by name returns the definitions themselves: a list of bare names made a model go to the wiki for "how long does Freeze last".
+    summary: ["definition"],
     fields: {
       name: s("The term"),
       definition: s("The game's definition"),
