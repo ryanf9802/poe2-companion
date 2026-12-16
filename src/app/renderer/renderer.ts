@@ -278,6 +278,11 @@ function refreshBox(): void {
   markSelected(el);
 }
 
+/** More items than this in a question or the follow-up line: the first SHOWN_ITEMS, then "+N more". */
+const MANY_ITEMS = 6;
+const SHOWN_ITEMS = 3;
+let aboutOpen = false;
+
 /** Under the box, when it holds no item: which items a follow-up is about, if the conversation doesn't already show it right above. */
 function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
   const host = document.getElementById("about");
@@ -290,7 +295,13 @@ function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
     return;
   }
   host.hidden = false;
-  host.innerHTML = `Follow-ups are about ${latest.keys.map((k) => staticTokenHtml(latest.turn.held![k]!)).join(" ")}`;
+  // A long list is the first few and "+N more", which opens the whole list (it then scrolls inside its own box).
+  const shown = aboutOpen || latest.keys.length <= MANY_ITEMS ? latest.keys : latest.keys.slice(0, SHOWN_ITEMS);
+  const more = latest.keys.length - shown.length;
+  host.classList.toggle("open", aboutOpen && latest.keys.length > MANY_ITEMS);
+  host.innerHTML = `Follow-ups are about ${shown.map((k) => staticTokenHtml(latest.turn.held![k]!)).join(" ")}${more > 0 ? ` <button class="linkbtn" id="aboutMore">+${more} more</button>` : aboutOpen && latest.keys.length > MANY_ITEMS ? ` <button class="linkbtn" id="aboutLess">fewer</button>` : ""}`;
+  document.getElementById("aboutMore")?.addEventListener("click", () => ((aboutOpen = true), refreshAbout()));
+  document.getElementById("aboutLess")?.addEventListener("click", () => ((aboutOpen = false), refreshAbout()));
 }
 
 /** Put content in the box (loading a recalled question, a new thread): no undo step, the caret at the end unless told. */
@@ -610,6 +621,10 @@ function updateScrollHint(): void {
   if (thread && performance.now() < restoreUntil) thread.scrollTop = askAtBottom ? thread.scrollHeight : askScroll;
   const hint = document.getElementById("moreHint");
   if (hint && thread) hint.hidden = thread.scrollHeight - thread.clientHeight < 4 || nearBottom();
+  // A line cut by the top edge of a long answer looks broken: the top fades a little once it has scrolled.
+  thread?.classList.toggle("scrolled", thread.scrollTop > 4);
+  // A hair of overflow (a fractional layout) shows no scrollbar; a real one, from a capped window or any other cause, always scrolls.
+  thread?.classList.toggle("fits", !!thread && thread.scrollHeight - thread.clientHeight < 4);
 }
 
 function setupScrollHint(): void {
@@ -815,11 +830,28 @@ function renderSettings(message = ""): void {
 /** A question with its items in place, as small tokens; an older question, saved with one item and no place for it, is plain text. */
 function questionHtml(t: LiveTurn): string {
   if (!t.segs) return esc(t.q);
-  return t.segs.map((s) => ("item" in s ? (t.held?.[s.item] ? staticTokenHtml(t.held[s.item]!) : esc(`[${s.item}]`)) : esc(s.t))).join("");
+  // With many items, the collapsed line (an earlier question) keeps the first few and says "+N more"; opened, it shows them all.
+  const total = t.segs.filter((s) => "item" in s).length;
+  const many = total > MANY_ITEMS;
+  let n = 0;
+  return t.segs
+    .map((s) => {
+      if (!("item" in s)) return esc(s.t);
+      const info = t.held?.[s.item];
+      if (!info) return esc(`[${s.item}]`);
+      n++;
+      return staticTokenHtml(info, many && n > SHOWN_ITEMS ? "extra" : "") + (many && n === SHOWN_ITEMS ? `<span class="moretoks">+${total - SHOWN_ITEMS} more</span>` : "");
+    })
+    .join("");
 }
 
 /** Under an older question that was about an item with no place in its text. */
-const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys(t.held).length ? `<div class="qitem">About ${Object.values(t.held).map(staticTokenHtml).join(" ")}</div>` : "");
+const heldLabelHtml = (t: LiveTurn): string => {
+  const items = t.held && !t.segs ? Object.values(t.held) : [];
+  if (!items.length) return "";
+  const shown = items.length > MANY_ITEMS ? items.slice(0, SHOWN_ITEMS) : items;
+  return `<div class="qitem">About ${shown.map((i) => staticTokenHtml(i)).join(" ")}${shown.length < items.length ? ` <span class="moretoks" style="display:inline">+${items.length - shown.length} more</span>` : ""}</div>`;
+};
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
@@ -912,6 +944,7 @@ function noteQuestion(segs: Seg[], held: NonNullable<LiveTurn["held"]>): LiveTur
   thread?.querySelectorAll(".qa").forEach((el) => el.classList.add("collapsed"));
   const hasItems = Object.keys(held).length > 0;
   const q = plainText(segs, nameOf);
+  aboutOpen = false;
   const turn: LiveTurn = { q, a: "", at: Date.now(), ...(hasItems ? { segs, held } : {}) };
   convo.push(turn);
   recent = [segs, ...recent.filter((r) => plainText(r, nameOf) !== q)];
@@ -1248,11 +1281,18 @@ document.addEventListener("keydown", (e) => {
 // (about 80% of the screen); past that only the conversation scrolls. Batched, so streaming words don't resize it each time.
 let fitTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFit = 0;
+/**
+ * What the panel needs: its parts at their natural size, rounded up. The conversation always has its scrollbar's width reserved
+ * (scrollbar-gutter), so its text never rewraps when a scrollbar appears: a rewrap grew the content by a line the window was never asked for
+ * (a sub-pixel shortfall in a fractional layout was enough to bring a scrollbar up and keep it). The page doesn't know the height cap (main
+ * does): whenever the content is taller than its box it scrolls (updateScrollHint), whoever capped the window.
+ */
 function measure(): void {
   const bar = content.querySelector<HTMLElement>(".askbar");
-  const natural = bar ? bar.offsetHeight + (thread?.scrollHeight ?? 0) : content.scrollHeight;
-  const desired = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + natural + 4;
-  window.panel.resize(Math.ceil(desired));
+  const natural = bar ? Math.ceil(bar.getBoundingClientRect().height) + (thread?.scrollHeight ?? 0) : content.scrollHeight;
+  const chrome = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + (updateEl.hidden ? 0 : updateEl.offsetHeight);
+  const desired = Math.ceil(chrome + natural + 4);
+  window.panel.resize(desired);
   updateScrollHint();
 }
 function fit(): void {
@@ -1267,7 +1307,11 @@ function fit(): void {
   );
 }
 new MutationObserver(fit).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
-new ResizeObserver(updateScrollHint).observe(root);
+// When the window has really changed size, look again: if the content still doesn't fit, say so (main ignores a height it already holds, so this settles).
+new ResizeObserver(() => {
+  updateScrollHint();
+  fit();
+}).observe(root);
 window.addEventListener("load", fit);
 
 // The app test's way into the box: it reads and edits through the same commands the keyboard would trigger (a synthetic key event never edits).

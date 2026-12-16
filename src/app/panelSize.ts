@@ -26,7 +26,8 @@ export function panelSize(): { width: number; height: number } {
  */
 export function requestPanelHeight(wanted: number, areaHeight: number): number | undefined {
   const h = Math.max(PANEL_MIN_HEIGHT, Math.min(Math.round(wanted), Math.round(areaHeight * PANEL_MAX_HEIGHT_SHARE)));
-  if (Math.abs(height - h) < 2) return undefined;
+  // Any change counts, a pixel too: the page asks for the whole pixels it needs, and a growth of one dropped here left a line cut off.
+  if (height === h) return undefined;
   height = h;
   return h;
 }
@@ -46,11 +47,15 @@ let checked = "";
 /**
  * The window's real size, compared with the intended one. Returns "ok", or "correct" the first time a given intended size
  * is found off by more than 2 px (the caller logs it once and sets the size again), or "ignore" when it was already
- * corrected for this size: it never corrects in a loop.
+ * corrected for this size and is still off: it never corrects in a loop. Seeing the size right again starts it over.
  */
 export function checkPanelDrift(actual: { width: number; height: number }): "ok" | "correct" | "ignore" {
   const want = panelSize();
-  if (Math.abs(actual.width - want.width) <= 2 && Math.abs(actual.height - want.height) <= 2) return "ok";
+  if (Math.abs(actual.width - want.width) <= 2 && Math.abs(actual.height - want.height) <= 2) {
+    // Right again: a later drift at this same size (a window moved between displays of different scales) is corrected once more.
+    checked = "";
+    return "ok";
+  }
   const key = `${want.width}x${want.height}`;
   if (checked === key) return "ignore";
   checked = key;

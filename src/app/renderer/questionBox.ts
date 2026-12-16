@@ -15,8 +15,8 @@ export function tokenHtml(info: ItemInfo, editable = true): string {
 }
 
 /** A token with no editing, for a question already asked. */
-export const staticTokenHtml = (info: Pick<ItemInfo, "name" | "rarity">): string =>
-  `<span class="tok sm rarity-${esc(info.rarity.replace(/[^A-Za-z]/g, ""))}" title="${esc(info.name)}"><span class="tn">${esc(info.name)}</span></span>`;
+export const staticTokenHtml = (info: Pick<ItemInfo, "name" | "rarity">, extra = ""): string =>
+  `<span class="tok sm${extra ? ` ${extra}` : ""} rarity-${esc(info.rarity.replace(/[^A-Za-z]/g, ""))}" title="${esc(info.name)}"><span class="tn">${esc(info.name)}</span></span>`;
 
 function unitsOf(n: Node): number {
   if (n.nodeType === Node.TEXT_NODE) return (n as Text).data.replace(/\u200b/g, "").length;

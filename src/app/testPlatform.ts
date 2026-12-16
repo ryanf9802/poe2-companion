@@ -263,6 +263,33 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           bounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,
         };
+      case "layout": // where everything is, for the checks that nothing runs off the panel
+        return js(`(() => {
+          const root = document.getElementById("root"); const rr = root.getBoundingClientRect();
+          const rect = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, right: b.right, bottom: b.bottom, w: b.width, h: b.height }; };
+          const name = (el) => (el.id ? "#" + el.id : "") + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\\s+/).join(".") : "") || el.tagName;
+          const over = [];
+          for (const el of root.querySelectorAll("*")) {
+            if (el.closest(".tok") || el.closest(".qa.collapsed .q")) continue;
+            const b = el.getBoundingClientRect();
+            if (!b.width && !b.height) continue;
+            if (b.right > rr.right + 1 || b.left < rr.left - 1) over.push({ el: name(el), left: Math.round(b.left), right: Math.round(b.right), text: (el.textContent || "").slice(0, 40) });
+          }
+          const scrolls = [];
+          for (const el of [document.body, root, ...root.querySelectorAll("*")]) {
+            if (el.closest(".tok") || el.tagName === "BUTTON" || getComputedStyle(el).textOverflow === "ellipsis") continue;
+            if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) scrolls.push({ el: name(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+          }
+          const thread = document.getElementById("thread");
+          const qas = [...document.querySelectorAll("#thread .qa")];
+          const last = qas.at(-1);
+          const lastA = last && last.querySelector(".a");
+          let lastReach = null;
+          if (thread && lastA) { const keep = thread.scrollTop; thread.scrollTop = thread.scrollHeight; const t = thread.getBoundingClientRect(); const a = lastA.getBoundingClientRect(); lastReach = { top: a.top, bottom: a.bottom, threadTop: t.top, threadBottom: t.bottom, ok: a.bottom <= t.bottom + 1 && thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 2 }; thread.scrollTop = keep; }
+          return { root: rect(root), body: { sw: document.body.scrollWidth, cw: document.body.clientWidth, sh: document.body.scrollHeight, ch: document.body.clientHeight }, anchor: document.body.dataset.anchor || "top", over, scrolls,
+            askbar: rect(document.querySelector(".askbar")), box: rect(document.getElementById("question")), quick: [...document.querySelectorAll(".quick .qbtn")].filter((b) => !b.hidden).map(rect),
+            about: rect(document.getElementById("about")), thread: thread ? { ...rect(thread), scrollHeight: thread.scrollHeight, clientHeight: thread.clientHeight } : null, lastReach, tokens: document.querySelectorAll("#question .tok").length, win: { w: innerWidth, h: innerHeight } };
+        })()`);
       case "screenshot":
         writeFileSync(c.arg!, (await win.webContents.capturePage()).toPNG());
         return true;

@@ -13,6 +13,7 @@ import { createProfile, serialize, setBuild } from "../../src/engine/profile";
 import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 import { readZip } from "../../src/app/report/zip";
 import { iconChecks } from "./iconChecks";
+import { capScenario, layoutScenario, sweepScenario, type LayoutContext, type LayoutLook } from "./layoutChecks";
 
 const root = path.resolve(import.meta.dirname, "../..");
 /** A constructed magic flask (scripts/examples), the item of the maintainer's first report. */
@@ -1371,7 +1372,100 @@ async function stillWorkingChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** 1, 2, 16 and 24 items (long names from 2 up), the icon at the bottom and at the top, at 100% and 125%. The shots are of the heaviest ones. */
+const LAYOUT_SCENARIOS: Parameters<typeof layoutChecks>[0] = [
+  { items: 1, long: false, anchor: "bottom", scale: 1 },
+  { items: 2, long: true, anchor: "top", scale: 1 },
+  { items: 16, long: true, anchor: "bottom", scale: 1, shots: true },
+  { items: 24, long: true, anchor: "top", scale: 1 },
+  { items: 16, long: true, anchor: "top", scale: 1.25, shots: true },
+  { items: 24, long: true, anchor: "bottom", scale: 1.25 },
+  { items: 2, long: false, anchor: "bottom", scale: 1.25 },
+];
+
+/** Answers of growing length at 100%, 125% and 150%, the icon at the top and at the bottom: below the height cap the conversation never overflows. */
+async function sweepChecks(): Promise<void> {
+  const ctx: LayoutContext = { send, sleep, check, look, press, click, shot, restart: async () => undefined, startFresh, askScripted: (q, r, w) => askScripted(q, r, w) };
+  for (const [scale, anchor] of [[1.25, "bottom"], [1, "top"], [1.5, "bottom"], [1.25, "top"]] as const) {
+    await stop();
+    extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
+    await start();
+    await sweepScenario(ctx, { anchor, count: 30, tag: `${Math.round(scale * 100)}%` });
+    if (anchor === "bottom") await capScenario(ctx, { tag: `${Math.round(scale * 100)}%`, cap: 600 });
+  }
+  // The update line above the conversation takes its own height: the panel grows by it and nothing overflows.
+  const before = (await look()).bounds.height;
+  await send("evalJs", { arg: `(() => { const u = document.getElementById("update"); u.innerHTML = "Update ready · restart to install it"; u.hidden = false; return true; })()` });
+  await sleep(900);
+  const lay = await send<LayoutLook>("layout");
+  const after = (await look()).bounds.height;
+  const barH = await send<number>("evalJs", { arg: `document.getElementById("update").offsetHeight` });
+  check("the update line's height is part of the panel's: it grows by it and the conversation doesn't overflow", after - before >= barH - 2 && (!lay.thread || lay.thread.scrollHeight <= lay.thread.clientHeight), { before, after, barH, thread: lay.thread });
+  await stop();
+  extraArgs = [];
+  await start();
+  await send("ai", { arg: "on" });
+}
+
+/** The layout scenarios (many items in one message), at the scales and anchors that matter. */
+async function layoutChecks(scenarios: Array<{ items: number; long: boolean; anchor: "bottom" | "top"; scale: number; shots?: boolean }>): Promise<void> {
+  const ctx: LayoutContext = { send, sleep, check, look, press, click, shot, restart: async (a = []) => { await stop(); extraArgs = a; await start(); }, startFresh, askScripted: (q, r, w) => askScripted(q, r, w), };
+  let scale = 0;
+  for (const sc of scenarios) {
+    if (sc.scale !== scale) {
+      scale = sc.scale;
+      await stop();
+      extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
+      await start();
+      await send("ai", { arg: "on" });
+    }
+    await layoutScenario(ctx, { items: sc.items, long: sc.long, anchor: sc.anchor, shots: sc.shots, tag: `${Math.round(scale * 100)}` });
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "sweep") {
+    const scale = Number(process.env.APP_TEST_SCALE ?? 1.25);
+    extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
+    await start();
+    const ctx: LayoutContext = { send, sleep, check, look, press, click, shot, restart: async () => undefined, startFresh, askScripted: (q, r, w) => askScripted(q, r, w) };
+    await sweepScenario(ctx, { anchor: (process.env.APP_TEST_ANCHOR as "top" | "bottom") ?? "bottom", count: Number(process.env.APP_TEST_COUNT ?? 60), tag: `${Math.round(scale * 100)}%`, shots: true });
+    await capScenario(ctx, { tag: `${Math.round(scale * 100)}%`, cap: 600 });
+    return;
+  }
+  if (process.env.APP_TEST_ONLY === "layout") {
+    // Debugging aid: a thread copied from a real history.json into this test's throwaway folder (read-only on the original), resumed and measured.
+    const real = process.env.APP_TEST_THREAD_FILE;
+    if (real) {
+      const id = process.env.APP_TEST_THREAD_ID;
+      const found = (JSON.parse(readFileSync(real, "utf8")) as { threads: Array<{ id: string }> }).threads.find((t) => t.id === id);
+      const own = JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: unknown[] };
+      if (found) writeFileSync(path.join(userData, "history.json"), JSON.stringify({ version: 1, threads: [found, ...own.threads] }));
+      await start();
+      await send("ai", { arg: "on" });
+      await send("hover", { x: 1500, y: 900 });
+      await press();
+      await send("chord", { arg: "ctrl+h" });
+      await sleep(400);
+      await click(`.hrow[data-id="${id}"]`);
+      await sleep(900);
+      const l = await send<unknown>("layout");
+      console.log(JSON.stringify(l, null, 1).slice(0, 3500));
+      await shot("real-thread-resumed");
+      await send("evalJs", { arg: `document.querySelectorAll(".qa.collapsed .q").forEach((q) => q.click())` });
+      await sleep(500);
+      await shot("real-thread-expanded");
+      return;
+    }
+    await start();
+    if (process.env.APP_TEST_MATRIX) {
+      await layoutChecks(LAYOUT_SCENARIOS);
+      return;
+    }
+    const n = Number(process.env.APP_TEST_ITEMS ?? 16);
+    await layoutChecks([{ items: n, long: process.env.APP_TEST_LONG !== "0", anchor: (process.env.APP_TEST_ANCHOR as "top" | "bottom") ?? "bottom", scale: Number(process.env.APP_TEST_SCALE ?? 1), shots: true }]);
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "loop") {
     await start();
     await answerAcrossViewsChecks(Number(process.env.APP_TEST_ROUNDS ?? 50), Number(process.env.APP_TEST_LINES ?? 40));
@@ -1937,6 +2031,9 @@ async function main(): Promise<void> {
   await click("#qSettings");
 
   await iconChecks({ send, sleep, check, look, press, click, out, restart: async (args: string[] = []) => { await stop(); extraArgs = args; await start(); } });
+  // After the icon's checks: these drag the icon to the top and the bottom of the screen, which is where it then stays.
+  await layoutChecks(LAYOUT_SCENARIOS);
+  await sweepChecks();
 
   console.log("\nEval runner (Electron entry, fake model)");
   // Runs in its own throwaway profile. It must start, answer from the scripted model, write a report, open no window and leave no app files behind.
