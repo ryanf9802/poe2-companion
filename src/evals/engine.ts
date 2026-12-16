@@ -5,20 +5,42 @@ import { createProfile, emptyProfile, setBuild, type Profile } from "../engine/p
 import type { Condition, GameTables } from "../engine/data/tablesQuery";
 import type { TableName } from "../engine/data/tables";
 import { placeLine, placeView, type PlaceView, type Visit } from "../engine/place";
-import { analyzeText, characterText, factsOf, makeRefLookup } from "../answer/context";
+import { analyzeText, characterText, factsOf, makeRefLookup, pickItem, type RefItem } from "../answer/context";
+import type { PromptItem, Turn } from "../answer/prompt";
+import { compactReport } from "../engine/summary";
 import type { RefLookup } from "../engine/components";
 import { resolveItem } from "./cases";
 import type { EvalCase } from "./types";
 
 /** What the app would tell the model for a case, built with the same engine code the app uses. */
+/** An item of a case's conversation, as the app would hold it. */
+export interface CaseItem extends RefItem {
+  text: string;
+  report: ItemReport;
+  facts: string;
+  compact: string;
+}
+
 export interface CaseContext {
   profile?: Profile;
+  /** The item a tool call defaults to: the one added last in the latest question that had items. */
   report?: ItemReport;
   facts?: string;
   character?: string;
   refLookup: RefLookup;
-  /** The facts of the item each earlier turn was about, where the case names one. */
-  historyFacts: (string | undefined)[];
+  /** Every item of the conversation, by ref, in the order they came in. */
+  items: CaseItem[];
+  /** The items each earlier turn holds, and the question's own. A question holding none is about `latest`. */
+  turnItems: CaseItem[][];
+  own: CaseItem[];
+  latest: CaseItem[];
+  /** The earlier turns' questions and the question, with {1} {2} in them turned into [item1: Name]. */
+  turnQuestions: string[];
+  question: string;
+  /** The ref "hovered" stands for: set while the conversation has just one item. */
+  alias?: string;
+  /** The time "captured ... ago" counts from, and when each item was captured. */
+  now: number;
   /** Where the player is, as the app tells the model, and the area behind it (for the search hint). */
   place?: string;
   placeView?: PlaceView;
@@ -40,8 +62,29 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
     if (profile.character && c.character?.ascendancy) profile = { ...profile, character: { ...profile.character, ascendancy: c.character.ascendancy } };
     if (c.build) profile = setBuild(profile, c.build);
   }
-  const itemText = c.item ? resolveItem(c.item) : undefined;
-  const report = itemText ? analyzeText(itemText, index) : undefined;
+  const items: CaseItem[] = [];
+  const intern = (raw: string): CaseItem => {
+    const text = resolveItem(raw);
+    let found = items.find((i) => i.text === text);
+    if (!found) {
+      const report = analyzeText(text, index);
+      found = { ref: `item${items.length + 1}`, name: report.item.name ?? report.item.baseType, text, report, facts: factsOf(report), compact: compactReport(report) };
+      items.push(found);
+    }
+    return found;
+  };
+  // A turn that names no item is about the one before it, the first about the case's own item (the older, single-item way).
+  const history = c.history ?? [];
+  const turnItems = history.map((t, i) => (t.items ?? (t.item ? [t.item] : i === 0 && !c.items && c.item ? [c.item] : [])).map(intern));
+  const mentioned = [...turnItems.flat()];
+  const latestBefore = [...turnItems].reverse().find((t) => t.length) ?? [];
+  const caseItems = (c.items ?? (c.item ? [c.item] : [])).map(intern);
+  // A single item the earlier turns were about already isn't brought in again; any other is.
+  const own = c.items ? caseItems : caseItems.filter((i) => !(history.length && latestBefore.includes(i)));
+  const latest = own.length ? own : latestBefore.length ? latestBefore : caseItems;
+  void mentioned;
+  const expand = (q: string, list: readonly CaseItem[]): string => q.replace(/\{(\d+)\}/g, (m, n: string) => (list[Number(n) - 1] ? `[${list[Number(n) - 1]!.ref}: ${list[Number(n) - 1]!.name}]` : m));
+  const report = items.length ? (own.length ? own : latest).at(-1)?.report : undefined;
   const area = caseArea(c, now);
   return {
     place: area && placeLine(area, now),
@@ -49,29 +92,38 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
     profile,
     report,
     facts: report ? factsOf(report) : undefined,
-    historyFacts: (c.history ?? []).map((t) => (t.item ? factsOf(analyzeText(resolveItem(t.item), index)) : undefined)),
     character: characterText(profile),
-    refLookup: makeRefLookup({ report }),
+    refLookup: makeRefLookup(items),
+    items,
+    turnItems,
+    own,
+    latest,
+    turnQuestions: history.map((t, i) => expand(t.q, turnItems[i]!)),
+    question: expand(c.question, own),
+    alias: items.length === 1 ? items[0]!.ref : undefined,
+    now,
   };
 }
 
+/** What the model is told about an item: captured a minute before the case ran. */
+export const promptItem = (i: CaseItem, now: number): PromptItem => ({ ref: i.ref, name: i.name, at: now - 60_000, facts: i.facts, compact: i.compact });
+
+/** The item backend a tool call sees: the conversation's items by ref, the default being the one added last in the latest question that had items. */
+export const caseItemPicker = (ctx: CaseContext) => (ref?: string) => pickItem(ctx.items, ctx.latest.map((i) => i.ref), ctx.latest.at(-1)?.ref, ref);
+
 /**
- * The earlier turns as the app sends them (decision 0016): the first question carries the item the conversation started with, a question
- * that brought in another item carries its facts, and `itemChanged` says the item now hovered isn't the one the last question was about.
+ * The earlier turns as the app sends them (decision 0016, amended by #86): each question carries the items it holds, described where they first come
+ * up, and a question that holds none is about the latest items of the conversation.
  */
-export function caseHistory(c: EvalCase, ctx: CaseContext): { turns: { role: "user" | "assistant"; content: string; facts?: string }[]; itemChanged: boolean } {
-  let facts = ctx.historyFacts[0] ?? ctx.facts;
-  const turns = (c.history ?? []).flatMap((t, i) => {
-    const own = ctx.historyFacts[i];
-    const brings = i > 0 && own !== undefined && own !== facts;
-    if (own !== undefined) facts = own;
-    const carried = i === 0 ? facts : brings ? facts : undefined;
+export function caseHistory(c: EvalCase, ctx: CaseContext): { turns: Turn[]; items: PromptItem[]; latest: PromptItem[] } {
+  const turns = (c.history ?? []).flatMap((t, i): Turn[] => {
+    const held = ctx.turnItems[i]!.map((x) => promptItem(x, ctx.now));
     return [
-      { role: "user" as const, content: t.q, ...(carried !== undefined ? { facts: carried } : {}) },
-      { role: "assistant" as const, content: t.a },
+      { role: "user", content: ctx.turnQuestions[i]!, ...(held.length ? { items: held } : {}) },
+      { role: "assistant", content: t.a },
     ];
   });
-  return { turns, itemChanged: !!c.history?.length && !!ctx.facts && ctx.facts !== facts };
+  return { turns, items: ctx.own.map((i) => promptItem(i, ctx.now)), latest: ctx.own.length ? [] : ctx.latest.map((i) => promptItem(i, ctx.now)) };
 }
 
 /** "waypoint=true,act<=6" as conditions on a table. */

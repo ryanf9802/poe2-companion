@@ -70,6 +70,11 @@ export interface EvalCase {
   source: string;
   /** Item text in the game's copy format, or "fixture:NAME" for a sample from src/engine/item/fixtures.ts. */
   item?: string;
+  /**
+   * Several items in one question, in the same formats as "item". The question writes them as {1}, {2}... (their position here), which the runner
+   * turns into [item1: Name] as the app would send them; a question with no {n} is about the latest items. Takes the place of "item".
+   */
+  items?: string[];
   /** The player's one-line build. */
   build?: string;
   /** The character the game log gave. */
@@ -81,7 +86,7 @@ export interface EvalCase {
    * it was about when that isn't the case's own item: the player hovered another one mid-conversation. Without one, a turn is about the item
    * of the turn before it, the first about the case's item.
    */
-  history?: { q: string; a: string; item?: string }[];
+  history?: { q: string; a: string; item?: string; items?: string[] }[];
   /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */
   web?: boolean;
   /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */

@@ -4,6 +4,7 @@ import type { MarketCardData } from "../engine/market";
 import { answer, finishAnswer, withoutFilterAdvice } from "./pipeline";
 import { systemPromptFor } from "./prompt";
 import { ScriptedProvider } from "./providers/scripted";
+import { pickItem } from "./context";
 import { makeToolRunner, MARKET_TOOL, PRICE_TOOL, runMarketTool, runPriceCheck, toolsFor } from "./tools";
 import { analyzeItem } from "../engine/analyze";
 import { parseItem } from "../engine/item/parse";
@@ -90,14 +91,65 @@ describe("what the answer says beside the card", () => {
   });
 });
 
+describe("tools with several items", () => {
+  const two = [
+    { ref: "item1", name: "Doom Crown", report: analyzeItem(parseItem(PRICE_HELM), priceIndex) },
+    { ref: "item2", name: "Iron Hat", report: analyzeItem(parseItem(PRICE_MAGIC), priceIndex) },
+  ];
+  const multi = (items = two) => ({ index: priceIndex, cards: new Map<string, MarketCardData>(), item: (ref?: string) => pickItem(items, items.map((i) => i.ref), items.at(-1)?.ref, ref) });
+
+  it("defaults a price check to the item added last, and names the item it used and the other", async () => {
+    const b = multi();
+    const text = await runPriceCheck(b);
+    expect(text.split("\n")[0]).toBe('Item used: item2 "Iron Hat", the item added last. The question also holds item1 "Doom Crown": if the player meant one of those, call again with item set to its ref.');
+    expect(b.cards.get("p1")).toMatchObject({ name: "Sturdy Iron Hat of Fire" });
+  });
+
+  it("uses the item the ref names", async () => {
+    const b = multi();
+    const text = await runPriceCheck(b, undefined, "item1");
+    expect(text.split("\n")[0]).toBe('Item used: item1 "Doom Crown".');
+    expect(text).toContain("[[market:p1]]");
+    expect(b.cards.get("p1")).toMatchObject({ name: "Doom Crown" });
+  });
+
+  it("tells the model which refs exist when it names one that doesn't", async () => {
+    await expect(runPriceCheck(multi(), undefined, "item7")).rejects.toThrow(/There is no item item7. The items are: item1 \(Doom Crown\), item2 \(Iron Hat\)/);
+  });
+
+  it("makes the Market card against the item named, and says which", () => {
+    const attachedOne = { ref: "item1", name: "Helm", report: attached };
+    const b = { index, level: () => 64, cards: new Map<string, MarketCardData>(), item: (ref?: string) => pickItem([attachedOne, { ref: "item2", name: "Other", report: attached }], ["item1", "item2"], "item2", ref) };
+    const text = runMarketTool(b, { stats: ["life"], item: "item1" });
+    expect(text.split("\n")[0]).toBe('Item used: item1 "Helm".');
+    expect(b.cards.get("m1")).toMatchObject({ baseline: "Helm" });
+    expect(runMarketTool(b, { stats: ["life"] }).split("\n")[0]).toMatch(/^Item used: item2 "Other", the item added last/);
+  });
+
+  it("with one item says nothing about the choice and keeps the old baseline name", () => {
+    const only = [{ ref: "item1", name: "Helm", report: attached }];
+    const b = { index, level: () => 64, cards: new Map<string, MarketCardData>(), item: (ref?: string) => pickItem(only, ["item1"], "item1", ref) };
+    const text = runMarketTool(b, { stats: ["life"] });
+    expect(text).not.toContain("Item used");
+    expect(b.cards.get("m1")).toMatchObject({ baseline: "this item" });
+    expect(pickItem(only, ["item1"], "item1", "hovered")).toMatchObject({ ref: "item1" });
+  });
+
+  it("reads item from a tool call and finds none when nothing was added", async () => {
+    expect(pickItem([], [], undefined)).toBeUndefined();
+    expect(pickItem([], [], undefined, "item1")).toMatchObject({ error: expect.stringContaining("hasn't added") });
+  });
+});
+
 describe("the price_check tool", () => {
   const report = (text: string) => analyzeItem(parseItem(text), priceIndex);
   const pb = (text?: string) => ({ index: priceIndex, cards: new Map<string, MarketCardData>(), hovered: () => (text ? report(text) : undefined) });
 
-  it("is offered with the market tool, and takes no input", () => {
+  it("is offered with the market tool, and takes only an optional item ref", () => {
     expect(toolsFor(true).map((t) => t.name)).not.toContain("price_check");
     expect(toolsFor(true, true).map((t) => t.name)).toContain("price_check");
-    expect(PRICE_TOOL.parameters.properties).toEqual({});
+    expect(Object.keys(PRICE_TOOL.parameters.properties)).toEqual(["item"]);
+    expect(PRICE_TOOL.parameters.required).toBeUndefined();
   });
 
   it("makes the card, and tells the model it must state no price", async () => {
@@ -128,7 +180,7 @@ describe("the price_check tool", () => {
   });
 
   it("needs an item, says plainly what can't be checked, and uses the exchange for currency", async () => {
-    await expect(runPriceCheck(pb())).rejects.toThrow(/isn't hovering/);
+    await expect(runPriceCheck(pb())).rejects.toThrow(/hasn't added an item/);
     expect(await runPriceCheck(pb(PRICE_MAGIC))).toContain('Search by the base type or name "Iron Hat"');
     expect(await runPriceCheck(pb(PRICE_QUEST))).toMatch(/quest item, so it can't be traded/);
     expect(await runPriceCheck(pb(PRICE_CURRENCY), async (n, a) => `${a} ${n} = 140 Exalted Orb`)).toContain("3 Divine Orb = 140 Exalted Orb");

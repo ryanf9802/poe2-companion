@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-14
+- **Note (#86):** with the panel focused and the cursor outside it, a hotkey press hands focus to the game, waits 40 ms and sends the one copy keypress as always; a press during a copy is ignored, never queued ([0016](0016-ask-first-panel.md)).
 - **Note (#85):** the app no longer captures the screen. The only use was reading support names while recording gear ([0009](0009-character-profile.md)), and that was removed.
 
 ## Context

@@ -3,21 +3,24 @@ import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
 import {
-  arrowTakenByRecall,
   filterThreads,
   freshRecall,
-  latestItem,
   moveHighlight,
   recallNewer,
   recallOlder,
   relativeTime,
   threadArea,
+  threadLabel,
   type HistoryTurn,
+  type Recall,
   type Thread,
+  type ThreadItem,
 } from "../history";
+import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
+import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
-import type { AnswerEvent, Chip, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
   interface Window {
@@ -38,16 +41,23 @@ let build = "";
 let aiReady = false;
 let wikiReady = false;
 let view: "ask" | "settings" | "history" | undefined;
-/** The hovered item, shown as a chip in the question box. */
-let chip: Chip | undefined;
+/**
+ * What the page knows of each item it has shown: in the box, in the conversation, in a recalled question. An item is its id (main's registry);
+ * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
+ */
+const infos = new Map<string, ItemInfo>();
+const nameOf = (id: string): string => infos.get(id)?.name ?? "item";
 /** Where the conversation was scrolled to when the box was last on screen: coming back from another view restores it. */
 let askScroll = 0;
 let askAtBottom = true;
 let restoreUntil = 0;
 let notice = "";
 let thread: HTMLElement | undefined;
-/** A turn of the conversation on screen. The wiki's licence line belongs to the answer while it is shown, and isn't saved. */
-type LiveTurn = HistoryTurn & { attribution?: string };
+/**
+ * A turn of the conversation on screen. The wiki's licence line belongs to the answer while it is shown, and isn't saved.
+ * `segs` has its items by the keys of `held` (ids for a question asked here, refs for one resumed from history); `held` lists them with name and capture time.
+ */
+type LiveTurn = HistoryTurn & { attribution?: string; held?: Record<string, { name: string; rarity: string; at: number }> };
 /**
  * The answer on its way, kept whether or not the question box is on screen (the player may be in Settings or History while it
  * arrives): the box draws it into `streamingEl` when there is one.
@@ -61,9 +71,9 @@ let streamingComponents: HistoryTurn["components"];
 let returnTo: PanelState | undefined;
 // Question history (see "history" section below).
 let convo: LiveTurn[] = [];
-let recent: string[] = [];
-let recall = freshRecall();
-let resumedItem: string | undefined;
+/** Questions to bring back with Up and Down, newest first. */
+let recent: Seg[][] = [];
+let recall: Recall<Seg[]> = freshRecall();
 let histView: "list" | undefined;
 let histFrom: PanelState | undefined;
 let histThreads: Thread[] = [];
@@ -213,38 +223,199 @@ function formatAnswer(text: string, components: HistoryTurn["components"], final
 
 const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
 
-function renderChip(): void {
-  const slot = document.getElementById("chipSlot");
-  if (!slot) return;
-  const removable = !convo.length && resumedItem === undefined;
-  slot.innerHTML = chip
-    ? `<span class="chip rarity-${esc(chip.rarity)}" id="chip"><span class="cname" title="${esc(chip.name)}">${esc(chip.name)}</span>${removable ? `<button id="chipX" title="Remove item" aria-label="Remove item">×</button>` : `<span style="width:5px"></span>`}</span>`
-    : "";
-  const x = document.getElementById("chipX");
-  if (x) {
-    x.onclick = () => {
-      window.panel.removeItem();
-      chip = undefined;
-      document.getElementById("peek")?.remove();
-      renderChip();
-      updatePlaceholder();
-      document.getElementById("question")?.focus();
-    };
+// The box is a contenteditable with text and item tokens. While it is on screen the DOM is its content; `boxSegs` and `boxSel` hold it when it is not
+// (Settings or History is up) and its caret between visits. The caret is kept as a position (a token counts one), so it survives the box being
+// concealed, unfocused or drawn again.
+let boxSegs: Seg[] = [];
+let boxSel: Sel = { start: 0, end: 0 };
+/** Changes made by this file (an item arriving) aren't the player typing. */
+let programmatic = false;
+
+const liveBox = (): HTMLElement | null => (view === "ask" ? document.getElementById("question") : null);
+const currentSegs = (): Seg[] => {
+  const el = liveBox();
+  return el ? readSegs(el) : boxSegs;
+};
+const currentSel = (): Sel => {
+  const el = liveBox();
+  return (el && readSel(el)) || boxSel;
+};
+
+/** Item ids of the conversation's latest question that had items (what a question with no item in it is about), by key into its `held`. */
+function latestHeld(): { turn: LiveTurn; keys: string[] } | undefined {
+  for (let i = convo.length - 1; i >= 0; i--) {
+    const keys = Object.keys(convo[i]!.held ?? {});
+    if (keys.length) return { turn: convo[i]!, keys };
   }
-  updatePlaceholder();
-  // A price check is for the item in the box, before anything has been asked about something else.
-  const price = document.getElementById("qPrice");
-  if (price) price.hidden = !chip;
+  return undefined;
 }
+
+/** Something an item action (price check, Enter on an empty box) can act on: an item in the box, or one in the conversation. */
+const hasItemTarget = (): boolean => itemIds(currentSegs()).length > 0 || !!latestHeld();
+
+/** The placeholder, and the controls that need an item, follow the box. */
+function refreshBox(): void {
+  const el = liveBox();
+  if (!el) return;
+  const segs = readSegs(el);
+  el.classList.toggle("empty", !hasContent(el));
+  el.dataset.placeholder = hasItemTarget() ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
+  const price = document.getElementById("qPrice");
+  if (price) price.hidden = !hasItemTarget();
+  refreshAbout(segs);
+  markSelected(el);
+}
+
+/** Under the box, when it holds no item: which items a follow-up is about, if the conversation doesn't already show it right above. */
+function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
+  const host = document.getElementById("about");
+  if (!host) return;
+  const latest = latestHeld();
+  const visible = !latest || latest.turn === convo[convo.length - 1];
+  if (itemIds(segs).length || !latest || visible) {
+    host.innerHTML = "";
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  host.innerHTML = `Follow-ups are about ${latest.keys.map((k) => staticTokenHtml(latest.turn.held![k]!)).join(" ")}`;
+}
+
+/** Put content in the box (loading a recalled question, a new thread): no undo step, the caret at the end unless told. */
+function setBox(segs: Seg[], sel: Sel = { start: units(segs), end: units(segs) }): void {
+  boxSegs = normalize(segs);
+  boxSel = sel;
+  const el = liveBox();
+  if (!el) return;
+  setSegs(el, boxSegs, (id) => infos.get(id));
+  if (document.activeElement === el) writeSel(el, sel);
+  refreshBox();
+  revealCaret(el);
+}
+
+/** Keep the model in step with the DOM after the player edited. */
+function syncBox(): void {
+  const el = liveBox();
+  if (!el) return;
+  boxSegs = readSegs(el);
+  boxSel = readSel(el) ?? boxSel;
+  refreshBox();
+}
+
+/** An item was copied: it goes into the box at the caret (or where the caret last was), replacing a selection. Not twice; at most 24; and a forgotten set is replaced. */
+function addItem(info: ItemInfo): void {
+  infos.set(info.id, info);
+  const segs = currentSegs();
+  const plan = planAdd(segs, info.id, (id) => infos.get(id)?.at, info.at);
+  if (plan.action === "skip") {
+    if (plan.why === "full") setNotice(`The question already holds ${MAX_ITEMS} items.`);
+    refreshBox();
+    return;
+  }
+  const sel = plan.replaceAll ? { start: 0, end: units(segs) } : currentSel();
+  const el = liveBox();
+  programmatic = true;
+  try {
+    if (el) {
+      boxSegs = insertItem(el, info, sel, plan, segs);
+      boxSel = readSel(el) ?? boxSel;
+    } else {
+      const next = addItemAtModel(segs, sel, info.id, plan);
+      boxSegs = next.segs;
+      boxSel = next.sel;
+    }
+  } finally {
+    programmatic = false;
+  }
+  setNotice("");
+  refreshBox();
+  document.getElementById("peek")?.remove();
+}
+const addItemAtModel = (segs: Seg[], sel: Sel, id: string, plan: Extract<ReturnType<typeof planAdd>, { action: "insert" }>) => addItemAtPure(segs, sel, id, plan);
 
 function updatePlaceholder(): void {
-  const input = document.getElementById("question") as HTMLInputElement | null;
-  if (!input) return;
-  input.placeholder = chip ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
+  refreshBox();
 }
 
-/** What is typed and not sent. It survives closing the panel and visiting other views; sending it, clearing it or a new thread ends it. */
-let unsent = "";
+/** The hotkey must never type into the box: the key is still delivered to the focused window. */
+function isHotkey(e: KeyboardEvent): boolean {
+  const acc = toAccelerator(e);
+  return !!acc && acc === settings.hotkey && !/^[A-Za-z0-9]$/.test(acc);
+}
+
+function focusBox(): void {
+  const el = liveBox();
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  writeSel(el, boxSel);
+  revealCaret(el);
+}
+
+function wireBox(el: HTMLElement): void {
+  el.addEventListener("input", () => {
+    if (!programmatic) window.panel.typing();
+    recall = freshRecall();
+    syncBox();
+  });
+  el.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (isHotkey(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sendBox();
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const at = caretLine(el);
+    if (!arrowTakenByRecall(e.key, at.line, at.lines, at.collapsed)) return;
+    e.preventDefault();
+    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, currentSegs()) : recallNewer(recall, recent);
+    recall = res.recall;
+    if (res.value !== undefined) setBox(res.value);
+  });
+  // Pasted and dropped text is plain, on one line.
+  const plain = (text: string): void => {
+    const one = text.replace(/\s*[\r\n]+\s*/g, " ");
+    if (one) insertText(el, one);
+  };
+  el.addEventListener("paste", (e) => {
+    e.preventDefault();
+    plain(e.clipboardData?.getData("text/plain") ?? "");
+  });
+  el.addEventListener("drop", (e) => {
+    e.preventDefault();
+    plain(e.dataTransfer?.getData("text/plain") ?? "");
+  });
+  el.addEventListener("dragstart", (e) => e.preventDefault());
+  // No bold or italic from a shortcut.
+  el.addEventListener("beforeinput", (e) => {
+    if (e.inputType.startsWith("format")) e.preventDefault();
+  });
+  // A click on a token selects it (Backspace and Delete then remove it; typing replaces it).
+  el.addEventListener("mousedown", (e) => {
+    const tok = (e.target as HTMLElement | null)?.closest<HTMLElement>(".tok");
+    if (!tok || !el.contains(tok)) return;
+    e.preventDefault();
+    window.panel.focus();
+    el.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNode(tok);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  });
+}
+
+document.addEventListener("selectionchange", () => {
+  const el = liveBox();
+  if (!el) return;
+  const sel = readSel(el);
+  if (sel) boxSel = sel;
+  markSelected(el);
+});
 
 function renderAsk(): void {
   view = "ask";
@@ -252,8 +423,9 @@ function renderAsk(): void {
   header.hidden = true;
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
-  content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
+  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
+    <div class="about" id="about" hidden></div>
     ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
@@ -262,32 +434,31 @@ function renderAsk(): void {
   $("qHist").onclick = () => void openHistoryView();
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
-  $("qPrice").onclick = () => priceCheck();
+  $("qPrice").onclick = () => void priceCheck();
   document.getElementById("toSettings")?.addEventListener("click", () => void openSettingsView());
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
-  const input = $<HTMLInputElement>("question");
-  renderChip();
-  initThreadUI(input);
-  input.value = unsent;
-  input.addEventListener("input", () => {
-    unsent = input.value;
-    window.panel.typing();
-  });
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
-    if (input.value.trim()) submit(input.value);
-    else if (chip) void showPeek();
-  });
+  const box = $("question");
+  setSegs(box, boxSegs, (id) => infos.get(id));
+  wireBox(box);
+  initThreadUI();
   setupScrollHint();
+  refreshBox();
   // Not typeable until the main process has handed the panel focus (a few tenths of a second after the key press).
   if (root.dataset.ready !== "1") root.dataset.ready = "0";
-  else input.focus();
+  else focusBox();
 }
 
-/** Enter with an empty box: the item card and best upgrade, straight from the engine. No AI involved. */
-async function showPeek(): Promise<void> {
-  const res: Peek | null = await window.panel.peek();
+/** Enter in the box: a question with text is sent; only items (or nothing) shows the card of the item added last. */
+function sendBox(): void {
+  const segs = currentSegs();
+  if (hasText(segs)) submit(segs);
+  else if (hasItemTarget()) void showPeek(itemIds(segs));
+}
+
+/** Enter with no text: the item card and best upgrade, straight from the engine. No AI involved. */
+async function showPeek(ids: string[]): Promise<void> {
+  const res: Peek | null = await window.panel.peek(ids);
   if (!res || !thread) return;
   document.getElementById("peek")?.remove();
   const box = document.createElement("div");
@@ -358,19 +529,22 @@ function offerBuild(question: string): void {
   $("saveAsBuild").onclick = () => openBuildInput("buildOffer", question);
 }
 
-/** Price check of the item in the box: the main process answers with a Market card, no model involved. */
-function priceCheck(): void {
-  if (!thread || !chip) return;
+/** The items a question holds, as the conversation keeps them. */
+const heldOf = (ids: readonly string[]): NonNullable<LiveTurn["held"]> => Object.fromEntries(ids.map((id) => [id, { name: nameOf(id), rarity: infos.get(id)?.rarity ?? "", at: infos.get(id)?.at ?? 0 }]));
+
+/** Price check of the item added last (in the box, else in the conversation): the main process answers with a Market card, no model involved. */
+async function priceCheck(): Promise<void> {
+  if (!thread || !hasItemTarget()) return;
+  const started = await window.panel.priceCheck(itemIds(currentSegs()));
+  if (!started || !thread) return;
+  infos.set(started.info.id, started.info);
   document.getElementById("peek")?.remove();
-  const q = `Price check: ${chip.name}`;
-  noteQuestion(q);
+  const turn = noteQuestion(started.segs, heldOf(itemIds(started.segs)));
   const block = document.createElement("div");
   block.className = "qa";
-  block.innerHTML = `<div class="q">${esc(q)}</div><div class="a">\u2026</div>`;
+  block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">\u2026</div>`;
   thread.appendChild(block);
   beginAnswer(block);
-  renderChip();
-  window.panel.priceCheck();
   thread.scrollTop = thread.scrollHeight;
 }
 
@@ -384,20 +558,18 @@ function beginAnswer(block: HTMLElement): void {
   streamingComponents = undefined;
 }
 
-function submit(question: string): void {
+function submit(segs: Seg[]): void {
   if (!thread) return;
-  noteQuestion(question);
   document.getElementById("peek")?.remove();
+  const turn = noteQuestion(segs, heldOf(itemIds(segs)));
   const block = document.createElement("div");
   block.className = "qa";
-  block.innerHTML = `<div class="q">${esc(question)}</div><div class="a">…</div>`;
+  block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">…</div>`;
   thread.appendChild(block);
   beginAnswer(block);
-  const input = document.getElementById("question") as HTMLInputElement | null;
-  if (input) input.value = "";
-  unsent = "";
-  renderChip();
-  window.panel.ask(question);
+  window.panel.ask(segs);
+  // Sending uses up the set: the box is empty, and the next item starts a new one.
+  setBox([]);
   thread.scrollTop = thread.scrollHeight;
 }
 
@@ -464,6 +636,7 @@ function modelProvider(): ModelChoice["provider"] {
 }
 
 function renderSettings(message = ""): void {
+  if (view === "ask") syncBox();
   histView = undefined;
   view = "settings";
   setHeader("Settings", "poe2c");
@@ -471,7 +644,7 @@ function renderSettings(message = ""): void {
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
-    <div class="hint">The app's only hotkey. It opens the question box, with the item you're hovering if there is one; press it again to close.
+    <div class="hint">The app's only hotkey. It opens the question box; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
     <h2>Your build</h2>
@@ -575,12 +748,18 @@ function renderSettings(message = ""): void {
 
 // ---------- history: arrow-key recall, thread display, history view ----------
 
-/** Under a question that was about another item than the one before it. */
-const itemLabelHtml = (item: string | undefined): string => (item ? `<div class="qitem">About ${esc(item)}</div>` : "");
+/** A question with its items in place, as small tokens; an older question, saved with one item and no place for it, is plain text. */
+function questionHtml(t: LiveTurn): string {
+  if (!t.segs) return esc(t.q);
+  return t.segs.map((s) => ("item" in s ? (t.held?.[s.item] ? staticTokenHtml(t.held[s.item]!) : esc(`[${s.item}]`)) : esc(s.t))).join("");
+}
+
+/** Under an older question that was about an item with no place in its text. */
+const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys(t.held).length ? `<div class="qitem">About ${Object.values(t.held).map(staticTokenHtml).join(" ")}</div>` : "");
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${esc(t.q)}</div>${itemLabelHtml(t.item)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "\u2026"}</div>${sources}</div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}</div>`;
 }
 
 /** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
@@ -595,24 +774,13 @@ function paintStreaming(): void {
         : "\u2026";
 }
 
-/** Wire up the question box: Up/Down recall, the current thread's earlier turns, and the "New" control. */
-function initThreadUI(input: HTMLInputElement): void {
+/** Wire up the conversation under the box: recall's questions, the earlier turns, and the "New" control. */
+function initThreadUI(): void {
   if (!thread) return;
   recall = freshRecall();
   void window.panel.historyRecall().then((list) => {
-    recent = list;
-  });
-  input.addEventListener("input", () => (recall = freshRecall()));
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    if (!arrowTakenByRecall(e.key, input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0)) return;
-    e.preventDefault();
-    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, input.value) : recallNewer(recall, recent);
-    recall = res.recall;
-    if (res.value !== undefined) {
-      input.value = res.value;
-      input.setSelectionRange(res.value.length, res.value.length);
-    }
+    for (const e of list) for (const i of e.items) infos.set(i.id, i);
+    recent = list.map((e) => e.segs);
   });
 
   const bar = document.getElementById("threadbar");
@@ -638,46 +806,52 @@ function refreshThreadBar(): void {
   const bar = document.getElementById("threadbar");
   if (!bar) return;
   bar.innerHTML = convo.length
-    ? `<span>Thread \u00b7 ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
+    ? `<span>Thread · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
     : "";
-  renderChip();
+  refreshBox();
   document.getElementById("newThread")?.addEventListener("click", () => void newThread());
 }
 
 /**
  * Ctrl+N and "New", from any view: the conversation, unsent text and any answer on its way are let go (an answer on its way is still saved
- * to its own thread's history). The item copied while the panel was opened stays attached; an older one doesn't. The cursor goes to the box.
+ * to its own thread's history). The items copied while the panel was opened stay in the box, and nothing else does. The cursor goes to the box.
  */
 async function newThread(): Promise<void> {
+  const before = currentSegs();
   convo = [];
-  resumedItem = undefined;
   answering = false;
   streamingEl = undefined;
-  unsent = "";
   askScroll = 0;
   askAtBottom = true;
   recall = freshRecall();
-  chip = await window.panel.newThread();
+  const fresh = await window.panel.newThread();
+  const kept = keptOnNewThread(before, new Set(fresh));
   notice = "";
   if (view !== "ask") {
     thread = undefined;
+    boxSegs = kept;
+    boxSel = { start: units(kept), end: units(kept) };
     renderAsk();
   } else {
-    const input = document.getElementById("question") as HTMLInputElement | null;
-    if (input) input.value = "";
+    setBox(kept);
     if (thread) thread.innerHTML = "";
     document.getElementById("notice")?.remove();
     refreshThreadBar();
   }
-  document.getElementById("question")?.focus();
+  focusBox();
 }
 
-function noteQuestion(question: string): void {
+/** A question asked: it joins the conversation with its items in place. */
+function noteQuestion(segs: Seg[], held: NonNullable<LiveTurn["held"]>): LiveTurn {
   thread?.querySelectorAll(".qa").forEach((el) => el.classList.add("collapsed"));
-  convo.push({ q: question, a: "", at: Date.now() });
-  recent = [question, ...recent.filter((q) => q !== question)];
+  const hasItems = Object.keys(held).length > 0;
+  const q = plainText(segs, nameOf);
+  const turn: LiveTurn = { q, a: "", at: Date.now(), ...(hasItems ? { segs, held } : {}) };
+  convo.push(turn);
+  recent = [segs, ...recent.filter((r) => plainText(r, nameOf) !== q)];
   recall = freshRecall();
   refreshThreadBar();
+  return turn;
 }
 
 function finishTurn(): void {
@@ -714,6 +888,7 @@ function historyEscape(): void {
 }
 
 function renderHistoryList(): void {
+  if (view === "ask") syncBox();
   histView = "list";
   view = "history";
   setHeader("History", `${histThreads.length} saved thread${histThreads.length === 1 ? "" : "s"}`);
@@ -751,7 +926,7 @@ function renderHistoryRows(): void {
   rows.innerHTML = list.length
     ? list
         .map((t, i) => {
-          const meta = [t.item ?? threadArea(t), `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
+          const meta = [threadLabel(t) ?? threadArea(t), `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
           return `<div class="hrow${i === histAt ? " on" : ""}" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div></div>`;
         })
         .join("")
@@ -764,26 +939,36 @@ function renderHistoryRows(): void {
 
 /**
  * A conversation was picked in the list (a click, or Enter on the highlighted row): straight to the question box with that thread
- * resumed: its item, its answers and components, scrolled to the end, the cursor in the box. Unsent text stays in the box.
+ * resumed: its answers and components with the items in the questions, scrolled to the end, the cursor in the box. Unsent text stays in the box.
+ * A question with no item in it is then about the thread's latest items, as it was before the thread was closed.
  */
 async function resumeThread(id: string): Promise<void> {
   const resumed = await window.panel.historyResume(id);
   if (!resumed) return;
-  convo = resumed.turns.map((x) => ({ ...x }));
+  convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
   answering = false;
   streamingEl = undefined;
   askAtBottom = true;
   recall = freshRecall();
-  resumedItem = latestItem(resumed).item ?? "Conversation";
   histFrom = undefined;
   histView = undefined;
-  chip = { name: resumedItem, rarity: "" };
   notice = "";
+  if (view === "ask") syncBox();
   const next = askState();
   if (next) render(next);
   else renderAsk();
   root.dataset.ready = "1";
-  document.getElementById("question")?.focus();
+  focusBox();
+}
+
+/** A saved turn as the conversation shows it: its items (by ref) with their names. */
+function heldOfThread(t: HistoryTurn, items: readonly ThreadItem[]): LiveTurn {
+  const held: NonNullable<LiveTurn["held"]> = {};
+  for (const h of t.items ?? []) {
+    const item = items.find((i) => i.ref === h.ref);
+    if (item) held[h.ref] = { name: item.name, rarity: item.rarity, at: h.at };
+  }
+  return { ...t, ...(Object.keys(held).length ? { held } : {}) };
 }
 
 // ---------- wiring ----------
@@ -830,20 +1015,15 @@ window.panel.onState((s) => {
   }
   render(s);
 });
-window.panel.onChip((c, n) => {
-  // An item that couldn't be read arrives without a chip: the one attached stays.
-  if (c) {
-    chip = c;
-    document.getElementById("peek")?.remove();
-  }
-  if (view === "ask") {
-    renderChip();
-    setNotice(n ?? "");
-  } else notice = n ?? "";
+window.panel.onItem((info, n) => {
+  // An item that couldn't be read arrives with a message and nothing to add.
+  if (info) addItem(info);
+  else if (view === "ask") setNotice(n ?? "");
+  else if (n) notice = n;
 });
 window.panel.onFocusInput(() => {
   root.dataset.ready = "1";
-  document.getElementById("question")?.focus();
+  focusBox();
 });
 window.panel.onReveal((origin, anchor) => {
   root.style.setProperty("--ox", `${origin.x}px`);
@@ -883,10 +1063,7 @@ window.panel.onAnswer((e) => {
   const last = convo[convo.length - 1];
   const shown = !!streamingEl?.isConnected;
   if (e.type === "start") {
-    if (last && e.item) {
-      last.item = e.item;
-      streamingEl?.parentElement?.querySelector(".q")?.insertAdjacentHTML("afterend", itemLabelHtml(e.item));
-    }
+    // Nothing to draw: the question already shows its items.
   } else if (e.type === "sources") {
     renderSources(e);
   } else if (e.type === "lookup") {
@@ -935,7 +1112,7 @@ document.addEventListener("keydown", (e) => {
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && chip ? () => priceCheck() : undefined;
+    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && hasItemTarget() ? () => void priceCheck() : undefined;
     if (run) {
       e.preventDefault();
       run();
@@ -976,3 +1153,68 @@ function fit(): void {
 new MutationObserver(fit).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
 new ResizeObserver(updateScrollHint).observe(root);
 window.addEventListener("load", fit);
+
+// The app test's way into the box: it reads and edits through the same commands the keyboard would trigger (a synthetic key event never edits).
+(window as unknown as { __box: unknown }).__box = {
+  segs: () => currentSegs(),
+  text: () => plainText(currentSegs(), nameOf),
+  sel: () => currentSel(),
+  items: () => itemIds(currentSegs()).map((id) => infos.get(id)),
+  select: (start: number, end = start) => {
+    const el = liveBox();
+    if (!el) return false;
+    el.focus({ preventScroll: true });
+    writeSel(el, { start, end });
+    boxSel = { start, end };
+    return true;
+  },
+  /** What select-all and typing over the text does, with the items kept: the box's items, each followed by a space, then the text. */
+  fill: (text: string) => {
+    const items = currentSegs().flatMap((x): Seg[] => ("item" in x ? [x, { t: " " }] : []));
+    setBox([...items, ...(text ? [{ t: text }] : [])]);
+    liveBox()?.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  /** Select everything and delete: the items go too. */
+  clear: () => {
+    setBox([]);
+    liveBox()?.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  type: (text: string) => {
+    const el = liveBox();
+    if (!el) return false;
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    insertText(el, text);
+    return true;
+  },
+  command: (name: "backspace" | "delete" | "undo" | "redo" | "left" | "right" | "extendLeft" | "extendRight") => {
+    const el = liveBox();
+    if (!el) return false;
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    const sel = window.getSelection()!;
+    switch (name) {
+      case "backspace": return document.execCommand("delete");
+      case "delete": return document.execCommand("forwardDelete");
+      case "undo": return document.execCommand("undo");
+      case "redo": return document.execCommand("redo");
+      case "left": return (sel.modify("move", "backward", "character"), true);
+      case "right": return (sel.modify("move", "forward", "character"), true);
+      case "extendLeft": return (sel.modify("extend", "backward", "character"), true);
+      case "extendRight": return (sel.modify("extend", "forward", "character"), true);
+    }
+  },
+  clickToken: (index: number) => {
+    const tok = liveBox()?.querySelectorAll<HTMLElement>(".tok")[index];
+    if (!tok) return false;
+    tok.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    return true;
+  },
+  paste: (text: string) => {
+    const el = liveBox();
+    if (!el) return false;
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    data.setData("text/html", `<b>${text}</b>`);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    return true;
+  },
+};

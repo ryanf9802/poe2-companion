@@ -9,6 +9,8 @@ import type { Platform } from "./platform";
  */
 
 let cursor = { x: 300, y: 300 };
+/** The simulated clock runs ahead of the real one by this much: a test passes minutes without waiting. */
+let clockOffset = 0;
 let hovered: string | undefined;
 /** The game answers the copy only after the app stopped waiting for it. */
 let slowGame = false;
@@ -25,6 +27,7 @@ let copyMisses = 0;
 let scriptedAi = false;
 const replies: string[] = [];
 let lastPrompt = "";
+let lastPromptAll: string[] = [];
 let panel: BrowserWindow | undefined;
 let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
 
@@ -33,6 +36,7 @@ export const testAiOn = (): boolean => scriptedAi;
 /** Stand-in for the model call: streams the next scripted reply (or "**OK.**") and remembers what it was told. */
 export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; text?: string }>, onText: (delta: string) => void): Promise<string> {
   lastPrompt = messages[messages.length - 1]?.text ?? "";
+  lastPromptAll = messages.map((m) => m.text ?? "");
   const next = replies.shift() ?? "**OK.**";
   // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
   const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
@@ -68,6 +72,7 @@ export const setSimulatedCursor = (x: number, y: number): void => void (cursor =
 export const testPlatform: Platform = {
   simulated: true,
   cursor: () => ({ ...cursor }),
+  now: () => Date.now() + clockOffset,
   gameIsForeground: () => active === "game",
   rememberGameWindow: () => {
     if (active === "game") gameWindowKnown = true;
@@ -113,6 +118,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "copies": // copy keypresses sent so far, and those that went to a window other than the game
         return { keys: copyKeys, misses: copyMisses };
+      case "advance": // move the clock on by this many minutes
+        clockOffset += Number(c.arg ?? 0) * 60_000;
+        return clockOffset;
       case "copyDelay":
         copyDelay = Number(c.arg ?? 0);
         return true;
@@ -124,6 +132,8 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "prompt":
         return lastPrompt;
+      case "promptAll": // every message of the last prompt, earlier turns included
+        return lastPromptAll;
       case "chord": // a shortcut typed into the focused panel, e.g. "ctrl+h"
         return js(`(() => { const parts = ${JSON.stringify(c.arg)}.split("+"); const key = parts.pop();
           const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
@@ -142,16 +152,27 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         if (active === "panel") await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
         input?.onEscape();
         return true;
-      case "key": // a key typed into the focused control; types the character unless the page handled it
+      case "key": // a key typed into the focused control; types the character unless the page handled it. Returns the box's text.
         return js(`(() => { const el = document.activeElement; const key = ${JSON.stringify(c.arg)};
-          if (el.dispatchEvent(new KeyboardEvent("keydown", { key, code: key.charCodeAt(0) === 96 ? "Backquote" : "", bubbles: true, cancelable: true })) && "value" in el) {
-            el.value += key; el.dispatchEvent(new Event("input", { bubbles: true })); }
-          return el.value ?? null; })()`);
+          const box = window.__box;
+          const free = el.dispatchEvent(new KeyboardEvent("keydown", { key, code: key.charCodeAt(0) === 96 ? "Backquote" : "", bubbles: true, cancelable: true }));
+          if (free && key.length === 1 && el.id === "question") box.type(key);
+          else if (free && key.length === 1 && "value" in el) { el.value += key; el.dispatchEvent(new Event("input", { bubbles: true })); }
+          return el.id === "question" ? box.text() : (el.value ?? null); })()`);
+      case "box": // read or edit the question box through the browser's own commands: { cmd, arg } = "text", "segs", "sel", "items", "select:3:5", "command:undo", "type:abc", "paste:abc", "clickToken:0", "fill:abc"
+        return js(`(() => { const [name, ...rest] = ${JSON.stringify(c.arg)}.split(":"); const box = window.__box; const arg = rest.join(":");
+          if (name === "select") { const [a, b] = rest.map(Number); return box.select(a, b ?? a); }
+          if (name === "command") return box.command(arg);
+          if (name === "type") return box.type(arg);
+          if (name === "paste") return box.paste(arg);
+          if (name === "fill") return box.fill(arg);
+          if (name === "clear") return box.clear();
+          if (name === "clickToken") return box.clickToken(Number(arg));
+          return box[name](); })()`);
       case "fill": // replace what is in the question box, as by selecting it and typing (or deleting) over it
-        return js(`(() => { const el = document.getElementById("question"); if (!el) return false; el.value = ${JSON.stringify(c.arg ?? "")};
-          el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-      case "ask": // type a question and press Enter
-        return js(`(() => { const el = document.getElementById("question"); if (!el) return false; el.value = ${JSON.stringify(c.arg)};
+        return js(`(() => { if (!document.getElementById("question")) return false; window.__box.fill(${JSON.stringify(c.arg ?? "")}); return true; })()`);
+      case "ask": // type a question (nothing: keep what is in the box) and press Enter
+        return js(`(() => { const el = document.getElementById("question"); if (!el) return false; if (${JSON.stringify(c.arg ?? "")}) window.__box.fill(${JSON.stringify(c.arg)});
           el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return true; })()`);
       case "click": // clicking the panel gives it focus, as on the desktop
         if (!(await js(`!!document.querySelector(${JSON.stringify(c.arg)})`))) return false;
@@ -179,7 +200,7 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
             const qb = q && q.getBoundingClientRect(); const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
             return { rootOpen: r.classList.contains("open"), rootOpacity: Number(cs.opacity), rootTransform: cs.transform,
               thread: t ? { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight, scrollTop: t.scrollTop } : null,
-              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, moreHint: !!h && !h.hidden, ready: r.dataset.ready,
+              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
               sourceLinks: [...document.querySelectorAll(".sources button")].map((b) => b.textContent), sourceText: [...document.querySelectorAll(".sources")].map((s) => s.textContent).join(" | ") }; })()`)) as object),
           bounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,

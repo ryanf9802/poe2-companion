@@ -4,7 +4,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 
 ## Cases
 
-`cases/*.json`: arrays of cases. A case has a question, optional hovered `item` (the item attached to the question), a `build`, a `character`, earlier turns in `history` (a turn may name the `item` it was about when the player hovered another one mid-conversation: `follow-item-changed-mid-thread`), the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
+`cases/*.json`: arrays of cases. A case has a question, optional hovered `item` (the item attached to the question) or several `items` (the question writes them as `{1}`, `{2}`, which the runner turns into `[item1: Name]` as the app sends them; a question with none is about the latest items), a `build`, a `character`, earlier turns in `history` (a turn may name the `item` or `items` it held: `follow-item-changed-mid-thread`), the `gameVersion` it was written for, `checks`, and `notes` saying where its facts come from.
 
 | File | What it is |
 |---|---|
@@ -15,6 +15,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | `patchnotes` | 13 questions about what changed and when, answered from the official notes (decision [0024](../docs/decisions/0024-patch-notes.md)). Ids start `patch-`. |
 | `market` | What to search for in the in-game Market (decision [0025](../docs/decisions/0025-market-filters.md)): the model picks the stats, the engine makes the card. Checked on the card (`marketCard`), not on the prose. Ids start `market-`. |
 | `pricecheck` | "Price check", "what's this worth" for the hovered item (decision [0026](../docs/decisions/0026-price-check.md)): a card from the engine, never a price. Ids start `price-`. |
+| `multi-item` | Several items in one message (decision [0016](../docs/decisions/0016-ask-first-panel.md), #86): two drops compared by their position in the sentence, "which of these is best" with four items (compact facts), a follow-up about "the second one", and a Market search for one of two named items. Ids start `items-`. |
 | `place` | Where the player is (decision [0023](../docs/decisions/0023-player-location.md)). A case gives `area`: the id and level from the log, the name, minutes since entering and the areas before. Ids start `place-`. |
 
 The harder cases:

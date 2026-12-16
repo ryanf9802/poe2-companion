@@ -1,0 +1,89 @@
+[
+  {
+    "id": "items-compare-by-position",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "is {2} better than {1}? I only care about damage",
+    "source": "issue #86: two drops in one sentence",
+    "items": ["fixture:RARE_SWORD_SIMPLE", "fixture:RARE_SWORD_ADVANCED"],
+    "notes": "Both swords are called Morbid Saw, so only the ref and the position in the sentence tell them apart: item1 is the first fixture (RARE_SWORD_SIMPLE), item2 the second (RARE_SWORD_ADVANCED). Engine output on 1.0.0.4: item1 97.6 total DPS, item2 109.4. The answer for 'is item2 better than item1' is yes, by about 12%. A model that mixes the refs up says no.",
+    "checks": [
+      { "type": "verdict", "startsWith": ["yes"] },
+      { "type": "matches", "pattern": "\\b109(\\.\\d)?\\b", "label": "gives the second item's DPS (109.4)" },
+      { "type": "matches", "pattern": "\\b97(\\.\\d)?\\b", "label": "gives the first item's DPS (97.6)" },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 70 },
+      { "type": "toolNotUsed", "any": ["currency_rate"] }
+    ],
+    "examples": {
+      "correct": "**Yes: about 12% more damage.**\n\n- **109.4 DPS** against **97.6 DPS**.\n- The extra damage is all physical.",
+      "wrong": "**No.**\n\n- The first has **109.4 DPS**, the second only **97.6**."
+    }
+  },
+  {
+    "id": "items-which-of-four-is-best",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "which of these is best for my build?",
+    "source": "issue #86: a whole set of drops in one question",
+    "items": ["fixture:RARE_SWORD_SIMPLE", "fixture:RARE_SWORD_ADVANCED", "fixture:RARE_HELM", "fixture:RARE_VEST"],
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
+    "build": "Armour/evasion Duelist, physical melee",
+    "notes": "Four items, so the model gets one compact line each (full facts are only for three). Two are two-hand swords (item1 97.6 DPS, item2 109.4 DPS on 1.0.0.4), one a helmet and one a body armour: they are different slots, so only the swords can be ranked, and a good answer says so and picks the second sword for a physical melee build. It never asks which items, because it was given all four.",
+    "checks": [
+      { "type": "boldVerdict" },
+      { "type": "matches", "pattern": "\\b109(\\.\\d)?\\b", "label": "uses the engine's DPS for the better sword" },
+      { "type": "notMatches", "pattern": "(which|what)\\s+(items?|ones?)\\s+(do you mean|are you)|can'?t see (the|any) items", "flags": "i", "label": "doesn't ask what the items are" },
+      { "type": "maxWords", "n": 100 },
+      { "type": "judge", "rubric": "The four items are two two-hand swords (item1 with 97.6 DPS and item2 with 109.4), a helmet and a body armour. A good answer says that the helmet and body armour are other slots, so only the swords can be ranked against each other, picks the sword with 109.4 DPS (the second sword) for a physical melee build, and doesn't rank a sword against armour. It names items by what they are (sword, helmet, body armour) or by ref, and doesn't ask which items the player means." }
+    ],
+    "examples": {
+      "correct": "**The second sword (item2).**\n\n- **109.4 DPS** against **97.6** for the first.\n- The helmet and the body armour are other slots: nothing to rank them against.",
+      "wrong": "**Which items do you mean?**\n\n- I can't see the items, so I can't say."
+    }
+  },
+  {
+    "id": "items-follow-up-second-one",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "how much evasion does the second one have?",
+    "source": "issue #86: a follow-up that names an item by position",
+    "items": ["fixture:RARE_HELM", "fixture:RARE_VEST", "fixture:UNIQUE_BOOTS"],
+    "history": [
+      {
+        "q": "I just found {1}, {2} and {3}. Anything worth keeping?",
+        "a": "**Keep the helmet.**\n\n- [item1: Doom Crown] is solid.\n- [item2: Grim Shell] is a plain body armour.\n- [item3: Bramblejack] is a unique with no great roll.",
+        "items": ["fixture:RARE_HELM", "fixture:RARE_VEST", "fixture:UNIQUE_BOOTS"]
+      }
+    ],
+    "notes": "The follow-up has no token: it is about the conversation's latest items, and 'the second one' is item2, the body armour Grim Shell (RARE_VEST). Engine output on 1.0.0.4: 98 evasion (base 30 + flat 40, 30% increased, 10% quality). The helmet has 153 evasion and a model that takes 'the second' from the answer's order, or counts the first as 0, gets 153 or none.",
+    "checks": [
+      { "type": "matches", "pattern": "\\b98\\b", "label": "gives the body armour's evasion (98)" },
+      { "type": "notMatches", "pattern": "\\b153\\b", "label": "doesn't give the helmet's evasion" },
+      { "type": "notMatches", "pattern": "(which|what)\\s+(one|item)\\s+(do you mean|are you)", "flags": "i", "label": "doesn't ask which one" },
+      { "type": "maxWords", "n": 50 },
+      { "type": "toolNotUsed", "any": ["currency_rate"] }
+    ],
+    "examples": {
+      "correct": "**98 evasion.**\n\n- Grim Shell: base 30 plus 40 flat, 40% more from increases and quality.",
+      "wrong": "**153 evasion.**\n\n- That is the Doom Crown's evasion rating."
+    }
+  },
+  {
+    "id": "items-market-named-token",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "I want a better {1} than this, what should I search for in the Market?",
+    "source": "issue #86: one of two items named in the question",
+    "items": ["fixture:RARE_HELM", "fixture:RARE_VEST"],
+    "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
+    "notes": "The question holds a helmet (item1, Doom Crown) and a body armour (item2, Grim Shell) and asks for a better one of the first. The tools default to the item added last, which is the body armour: a model that doesn't pass item=item1 gets a Body armour card. Checked on the card: slot Helmet.",
+    "checks": [
+      { "type": "toolUsed", "any": ["market_filters"] },
+      { "type": "marketCard", "slot": "Helmet", "minRows": 2, "noMaxPrice": true },
+      { "type": "boldVerdict" },
+      { "type": "maxWords", "n": 60 },
+      { "type": "noInventedSources" }
+    ]
+  }
+]

@@ -64,17 +64,27 @@
       ::-webkit-scrollbar-thumb { background: rgba(217, 178, 106, 0.28); border-radius: 4px; }
       ::-webkit-scrollbar-thumb:hover { background: rgba(217, 178, 106, 0.5); }
       ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-      .field { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
+      .field { display: flex; align-items: flex-start; gap: 6px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
       .field:focus-within { border-color: var(--gold); }
       [data-ready="0"] .field { opacity: 0.75; }
-      .field input[type=text] { flex: 1; min-width: 0; background: none; border: none; padding: 7px 4px 7px 0; }
-      #chipSlot { display: flex; min-width: 0; max-width: 60%; flex: none; }
-      #chipSlot:empty { display: none; }
-      .chip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; background: rgba(255,255,255,0.07); border-radius: 4px; padding: 1px 2px 1px 7px; font-size: 12px; font-weight: 600; color: var(--text); }
-      .chip .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .chip.rarity-Rare .cname { color: var(--rare); } .chip.rarity-Magic .cname { color: var(--magic); } .chip.rarity-Unique .cname { color: var(--unique); } .chip.rarity-Gem .cname { color: var(--gem); }
-      .chip button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
-      .chip button:hover { color: var(--text); }
+      /* The question box: plain text with item tokens. It grows with its text, up to about five lines, then scrolls. */
+      .qbox {
+        flex: 1; min-width: 0; min-height: 22px; max-height: 7.8em; overflow-y: auto; padding: 6px 4px 6px 0; outline: none;
+        white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--text); user-select: text; cursor: text; caret-color: var(--gold);
+      }
+      .qbox.empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+      /* A token is one character to the caret: it can't be edited into, only selected, moved over and deleted. */
+      .tok {
+        display: inline-block; vertical-align: bottom; max-width: min(15em, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        margin: 0 1px; padding: 0 6px; border-radius: 4px; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.1);
+        font-size: 12px; font-weight: 600; line-height: 17px; color: var(--text); cursor: default; user-select: none;
+      }
+      .tok.sel { background: rgba(217, 178, 106, 0.38); border-color: var(--gold); }
+      .tok.sm { font-size: 11.5px; line-height: 15px; padding: 0 5px; max-width: 12em; vertical-align: text-bottom; }
+      .tok.rarity-Rare { color: var(--rare); } .tok.rarity-Magic { color: var(--magic); } .tok.rarity-Unique { color: var(--unique); } .tok.rarity-Gem { color: var(--gem); }
+      .about { margin-top: 5px; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+      .qa .qitem .tok { vertical-align: baseline; }
+      .qa .q .tok { vertical-align: text-bottom; }
       .quick { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 5px 0 0; }
       .qbtn { background: none; border: none; padding: 1px 0; font: inherit; font-size: 11.5px; color: var(--muted); cursor: pointer; border-radius: 3px; }
       .qbtn:hover, .qbtn:focus-visible { color: var(--gold); outline: none; }

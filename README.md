@@ -31,7 +31,7 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 
 ## What it does
 
-- **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. If you were hovering an item, it is already attached. Type, press Enter, read.
+- **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. Over an item, the item goes into your question as a token; press it over more items to ask about several at once ("is [A] better than [B]?"). Type, press Enter, read.
 - **Item cards.** See each mod's tier, its roll and the best single upgrade. Works without an AI key: press Enter on an empty box.
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level, and says what to loosen if nothing turns up. Hover the item you want to replace first and the minimums start above its own stats. It does not show prices for gear.
 - **Price check.** Hover an item, click **Price check** (Ctrl+P) and get the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search. It shows no price for gear; for currency it shows the live exchange rate. Works without an AI key.
@@ -39,7 +39,7 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
-- **Always back where you left off.** Closing the panel loses nothing: the hotkey or the icon brings back the same conversation, its item, anything you typed and where you had scrolled, even an answer that was still on its way. Press **Ctrl+N** for a new thread. Hover another item mid-conversation and it becomes the item of your next question.
+- **Always back where you left off.** Closing the panel loses nothing: the hotkey or the icon brings back the same conversation, anything you typed, with its items and the caret where it was, and where you had scrolled, even an answer that was still on its way. Press **Ctrl+N** for a new thread. Hover another item mid-conversation and it goes into your next question; a question with no item in it is about the latest ones.
 - **History and threads.** Every question is saved, with the item it was about. Pick one in History (a click, or arrows and Enter) and you are back in the question box with that thread resumed, its answers and numbers intact.
 - **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, and when an answer is ready. Click it to open the panel. Drag it where you like.
 
@@ -66,9 +66,9 @@ You need Windows, [Node.js](https://nodejs.org) 22 or newer and [Git](https://gi
    ```
    The first start downloads the game data (a few seconds, so be online). The app lives in the tray; quit it from there.
 2. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
-3. Hover an item and press `` ` ``. The panel opens with the item attached. Press **Enter** on the empty box to see the item card and the best upgrade. That part works with no AI key. Press the hotkey over nothing and the panel opens where you left it.
+3. Hover an item and press `` ` ``. The panel opens with the item in your question. Press **Enter** with only the item in the box to see its card and the best upgrade. That part works with no AI key. Press the hotkey over nothing and the panel opens where you left it.
 4. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
-5. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey again, or clicking back into the game closes the panel. Opening it again brings back what you had.
+5. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Opening it again brings back what you had.
 
 ### Optional: an AI key for written answers
 
@@ -89,7 +89,7 @@ poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). I
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
 
-What leaves your PC: when you ask an AI question, your question, the hovered item's text, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
+What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
 
 What stays on your PC, in the app's data folder (under `%APPDATA%`): your settings, your build line, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 

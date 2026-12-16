@@ -3,6 +3,7 @@ import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
+import type { ItemInfo, Seg } from "./question";
 
 export interface PanelSettings {
   hotkey: string;
@@ -29,16 +30,21 @@ export interface AnswerEvent {
   text?: string;
   sources?: { title: string; url: string }[];
   attribution?: string;
-  /** With "start": the item this question was about, when it differs from the one the thread's earlier questions were about. */
-  item?: string;
   /** With "final": data for the components the answer placed, by marker key. */
   components?: Record<string, ComponentData>;
 }
 
-/** The hovered item, as the question box shows it. */
-export interface Chip {
-  name: string;
-  rarity: string;
+/** A question to bring back with Up and Down: its content with the items as ids the box can ask with again. */
+export interface RecallItem {
+  q: string;
+  segs: Seg[];
+  items: ItemInfo[];
+}
+
+/** What a price check shows as its question: "Price check: [item]". */
+export interface PriceCheckStarted {
+  segs: Seg[];
+  info: ItemInfo;
 }
 
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
@@ -73,9 +79,9 @@ const api = {
   onFocusInput: (cb: () => void) => {
     ipcRenderer.on("focusInput", () => cb());
   },
-  /** The item arrived after the box opened, or (no chip, with a message) the copied item couldn't be read and the attached one stays. */
-  onChip: (cb: (chip: Chip | undefined, notice?: string) => void) => {
-    ipcRenderer.on("chip", (_e, chip: Chip | undefined, notice?: string) => cb(chip, notice));
+  /** An item was copied: it goes into the box as a token. Or (no item, with a message) the copied item couldn't be read and nothing is added. */
+  onItem: (cb: (item: ItemInfo | undefined, notice?: string) => void) => {
+    ipcRenderer.on("item", (_e, item: ItemInfo | undefined, notice?: string) => cb(item, notice));
   },
   /** The panel opens: animate out of the icon, from this point in panel coordinates. */
   onReveal: (cb: (origin: { x: number; y: number }, anchor: "top" | "bottom") => void) => {
@@ -87,13 +93,14 @@ const api = {
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
-  ask: (question: string) => ipcRenderer.send("ask", question),
-  /** Price check of the item in the box: a Market card from the engine, no model. */
-  priceCheck: () => ipcRenderer.send("priceCheck"),
-  removeItem: () => ipcRenderer.send("removeItem"),
-  /** The player typed in the box: a late item then doesn't attach. */
+  /** Send the box's content: text and items by id. */
+  ask: (segs: Seg[]) => ipcRenderer.send("ask", segs),
+  /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model. */
+  priceCheck: (ids: string[]): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids),
+  /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
-  peek: (): Promise<Peek | null> => ipcRenderer.invoke("peek"),
+  /** The card of the item added last among `ids` (else of the conversation's latest). */
+  peek: (ids: string[]): Promise<Peek | null> => ipcRenderer.invoke("peek", ids),
   hide: () => ipcRenderer.send("hide"),
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),
@@ -106,9 +113,9 @@ const api = {
   clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
-  historyRecall: (): Promise<string[]> => ipcRenderer.invoke("history:recall"),
-  /** Ends the conversation. Resolves with the chip that stays: the item copied during this opening, if any. */
-  newThread: (): Promise<Chip | undefined> => ipcRenderer.invoke("thread:new"),
+  historyRecall: (): Promise<RecallItem[]> => ipcRenderer.invoke("history:recall"),
+  /** Ends the conversation. Resolves with the ids of the items copied during this opening: those still in the box stay. */
+  newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>

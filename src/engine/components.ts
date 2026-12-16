@@ -270,7 +270,7 @@ export function compareFacts(c: CompareData): string {
 
 // ---------- resolving markers ----------
 
-/** Look up the report a ref points at: "hovered" or a gear slot id. */
+/** Look up the report a ref points at: an item of the conversation ("item1", ...), "hovered" while there is just one, or a slot id. `label` is the item's name. */
 export type RefLookup = (ref: string) => { report: ItemReport; label: string } | undefined;
 
 /**
@@ -293,6 +293,11 @@ export function resolveMarker(name: string, args: string[], lookup: RefLookup, o
     const a = lookup(args[0]!);
     const b = lookup(args[1]!);
     if (!a || !b) return drop(`no item for ${!a ? args[0] : args[1]}`);
+    // Two items of the conversation are compared under their own names (with their refs when the names are the same).
+    if (args.every((r) => /^item\d+$/.test(r))) {
+      const same = a.label === b.label;
+      return compareItems(a.report, b.report, { a: same ? `${a.label} (${args[0]})` : a.label, b: same ? `${b.label} (${args[1]})` : b.label });
+    }
     const hovered = args[0] === "hovered" || args[1] === "hovered";
     const col = (ref: string, label: string): string => (ref === "hovered" ? "This" : hovered ? "Worn" : label);
     return compareItems(a.report, b.report, { a: col(args[0]!, a.label), b: col(args[1]!, b.label), slot: args[1] === "hovered" ? undefined : b.label });

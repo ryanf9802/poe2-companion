@@ -6,6 +6,7 @@ import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
 import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
 import type { ParsedGem } from "../engine/gem/types";
+import type { PickedItem } from "./context";
 import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
@@ -127,6 +128,8 @@ export const GAME_DATA_TOOL: ToolDef = {
   },
 };
 
+const ITEM_PARAM = str('The ref of the item (item1, item2...) the player means, when the question holds or names several. Leave out for the item added last in the latest question that had items; the result says which one was used.');
+
 export const MARKET_TOOL: ToolDef = {
   name: "market_filters",
   description:
@@ -141,6 +144,7 @@ export const MARKET_TOOL: ToolDef = {
       stats: { type: "array", items: { type: "string" }, description: 'The stats to ask for, 3 to 5, most important first, in plain words ("life", "fire resistance", "movement speed") or as the app lists them. Leave out to use the app\'s default order for the slot.' },
       budget_amount: { type: "number", description: "Only if the player gave a price limit: the number" },
       budget_currency: str('Only with budget_amount: the currency as the player said it, e.g. "Divine Orb", "Exalted Orb"'),
+      item: ITEM_PARAM,
     },
     required: [],
   },
@@ -149,9 +153,9 @@ export const MARKET_TOOL: ToolDef = {
 export const PRICE_TOOL: ToolDef = {
   name: "price_check",
   description:
-    "Price check of the item the player is hovering: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes no input. " +
+    "Price check of an item the player added: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes the item's ref when there are several, else no input. " +
     "It knows a price only when the result says \"Estimate\", and then that is the only price you may state. Otherwise it knows no price or what is for sale: say which stats make the item valuable and which are filler, never a price.",
-  parameters: { type: "object", properties: {} },
+  parameters: { type: "object", properties: { item: ITEM_PARAM } },
 };
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
@@ -193,21 +197,34 @@ export interface MarketBackend {
   level?: () => number | undefined;
   /** The cards this answer's tool calls made, by the id the marker names. */
   cards: Map<string, MarketCardData>;
-  /** The item the player is hovering, for a price check. */
+  /** The one item the answer is about, for a backend with no refs. */
   hovered?: () => ItemReport | undefined;
-  /** The gem the player is hovering, which has no report, for a price check. */
+  /** The gem the answer is about, which has no report, for a price check. */
   hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
+  /** The items of the conversation: the one with this ref, or with none given the item added last in the latest question that had items. */
+  item?: (ref?: string) => PickedItem | { error: string } | undefined;
   /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
   estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
 }
 
-/** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
-export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>): Promise<string> {
+/** The item a tool call is about: from the backend's refs when it has them, else its one hovered item. */
+function itemFor(backend: MarketBackend, ref: unknown): { report?: ItemReport; gem?: { gem: ParsedGem; gameVersion: string }; label?: string; note: string } {
+  const wanted = typeof ref === "string" && ref.trim() ? ref.trim() : undefined;
+  if (backend.item) {
+    const picked = backend.item(wanted);
+    if (picked && "error" in picked) throw new Error(picked.error);
+    return picked ? { report: picked.report, gem: picked.gem, label: picked.label, note: picked.note ? `${picked.note}\n` : "" } : { note: "" };
+  }
   const report = backend.hovered?.();
-  const gem = report ? undefined : backend.hoveredGem?.();
-  if (!report && !gem) throw new Error("The player isn't hovering an item, so there is nothing to price check.");
+  return { report, gem: report ? undefined : backend.hoveredGem?.(), note: "" };
+}
+
+/** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
+export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>, itemRef?: unknown): Promise<string> {
+  const { report, gem, note } = itemFor(backend, itemRef);
+  if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check.");
   const r = report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion);
-  if ("message" in r) return priceMessageFacts(r.message);
+  if ("message" in r) return note + priceMessageFacts(r.message);
   let card: MarketCardData;
   let unlisted = "";
   if ("currency" in r) {
@@ -218,14 +235,14 @@ export async function runPriceCheck(backend: MarketBackend, currency?: (name: st
     } catch (err) {
       if (!r.fallback || !NOT_LISTED.test(err instanceof Error ? err.message : "")) throw err;
     }
-    if (rate !== undefined) return priceMessageFacts(`Currency, no modifiers. ${rate}`);
+    if (rate !== undefined) return note + priceMessageFacts(`Currency, no modifiers. ${rate}`);
     card = r.fallback!;
     unlisted = "The currency exchange has no market for it, so it is searched by name. ";
   } else card = r.card;
   const id = `p${backend.cards.size + 1}`;
   const outcome = await backend.estimate?.(card);
   backend.cards.set(id, outcome?.kind === "estimate" ? { ...card, collapsed: true } : card);
-  return unlisted + priceFacts(card, id, outcome);
+  return note + unlisted + priceFacts(card, id, outcome);
 }
 
 /** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */
@@ -234,14 +251,15 @@ export function runMarketTool(backend: MarketBackend, input: Record<string, unkn
   const stats = Array.isArray(input.stats) ? input.stats.filter((s): s is string => typeof s === "string") : typeof input.stats === "string" ? input.stats.split(",") : [];
   const amount = typeof input.budget_amount === "number" ? input.budget_amount : undefined;
   const currency = typeof input.budget_currency === "string" ? input.budget_currency : "";
+  const { report, label, note } = itemFor(backend, input.item);
   const plan = planMarket(
     { ...(slot ? { slot } : {}), itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined },
-    { index: backend.index, level: backend.level?.(), baseline: baselineOf(backend.hovered?.()) },
+    { index: backend.index, level: backend.level?.(), baseline: baselineOf(report, label) },
   );
   if ("error" in plan) throw new Error(`${plan.error} Kinds of item: ${marketClasses(backend.index).join(", ")}.`);
   const id = `m${backend.cards.size + 1}`;
   backend.cards.set(id, plan.card);
-  return marketFacts(plan, id);
+  return note + marketFacts(plan, id);
 }
 
 /** One query_game_data call. */
@@ -280,10 +298,14 @@ export function makeToolRunner({ wiki, rates, tables, notes, market }: ToolBacke
       }
       case "price_check": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");
-        return runPriceCheck(market, async (name, amount) => {
-          const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
-          return describeRate(await rates.rate(name, other), amount);
-        });
+        return runPriceCheck(
+          market,
+          async (name, amount) => {
+            const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
+            return describeRate(await rates.rate(name, other), amount);
+          },
+          input.item,
+        );
       }
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");

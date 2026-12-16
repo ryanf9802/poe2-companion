@@ -2,6 +2,7 @@ import { analyzeItem, type ItemReport } from "../engine/analyze";
 import type { RefLookup } from "../engine/components";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { parseItem } from "../engine/item/parse";
+import type { ParsedGem } from "../engine/gem/types";
 import { profileSummary, type Profile } from "../engine/profile";
 import { summarizeReport } from "../engine/summary";
 
@@ -24,12 +25,59 @@ export function analyzeText(itemText: string, index: GameDataIndex): ItemReport 
 
 export const factsOf = (report: ItemReport): string => summarizeReport(report);
 
-/** Reports for the refs a component may name. Today that is "hovered", the attached item. */
-export function makeRefLookup(o: { report: ItemReport | undefined }): RefLookup {
-  return (ref) => (ref === "hovered" ? o.report && { report: o.report, label: "This" } : undefined);
+/** An item of the conversation as components and tools see it: its ref, name and, for anything but a gem, the engine's analysis. */
+export interface RefItem {
+  ref: string;
+  name: string;
+  report?: ItemReport;
+  /** A gem has no report, but a price check can still be made of it. */
+  gem?: { gem: ParsedGem; gameVersion: string };
+  /** When it was copied (epoch ms). */
+  at?: number;
+}
+
+/**
+ * Reports for the refs a component may name: the conversation's items by ref (item1, item2...), and "hovered" while there is just one.
+ * An item that is a gem, or can't be analysed, has no component.
+ */
+export function makeRefLookup(items: readonly RefItem[]): RefLookup {
+  const alias = items.length === 1 ? items[0] : undefined;
+  return (ref) => {
+    const found = ref === "hovered" ? alias : items.find((i) => i.ref === ref);
+    return found?.report && { report: found.report, label: found.name };
+  };
 }
 
 /** The character block of the prompt. */
 export function characterText(profile: Profile | undefined): string | undefined {
   return profile ? profileSummary(profile) || undefined : undefined;
+}
+
+/** The item a tool call is about, and what the result tells the model about the choice. */
+export interface PickedItem extends RefItem {
+  /** How the Market card names it as the baseline: "this item" when the conversation has one item, else its name. */
+  label: string;
+  /** Set when there is more than one item in play: which one was used and why. */
+  note?: string;
+}
+
+/**
+ * The item for a tool call. A given ref names it ("hovered" while there is just one item); without one it is `fallback`, the item added last
+ * in the latest question that had items. When the conversation holds several items the result names the one used and the others of that question.
+ */
+export function pickItem(items: readonly RefItem[], latest: readonly string[], fallback: string | undefined, requested?: string): PickedItem | { error: string } | undefined {
+  if (!items.length) return requested ? { error: `The player hasn't added any item, so there is no ${requested}.` } : undefined;
+  const many = items.length > 1;
+  const label = (i: RefItem): string => (many ? i.name : "this item");
+  if (requested) {
+    const found = requested === "hovered" && !many ? items[0] : items.find((i) => i.ref === requested);
+    if (!found) return { error: `There is no item ${requested}. The items are: ${items.map((i) => `${i.ref} (${i.name})`).join(", ")}.` };
+    return { ...found, label: label(found), ...(many ? { note: `Item used: ${found.ref} "${found.name}".` } : {}) };
+  }
+  const found = items.find((i) => i.ref === fallback) ?? items.at(-1)!;
+  const others = latest.filter((r) => r !== found.ref).map((r) => items.find((i) => i.ref === r)).filter((i): i is RefItem => !!i);
+  const note = many
+    ? `Item used: ${found.ref} "${found.name}", the item added last${others.length ? `. The question also holds ${others.map((i) => `${i.ref} "${i.name}"`).join(", ")}: if the player meant one of those, call again with item set to its ref` : ""}.`
+    : undefined;
+  return { ...found, label: label(found), ...(note ? { note } : {}) };
 }

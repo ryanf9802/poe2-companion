@@ -8,8 +8,7 @@ import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
 import { createProvider } from "../answer/providers";
 import { playerModel, resolveModel } from "../answer/models";
-import type { ItemReport } from "../engine/analyze";
-import type { ParsedGem } from "../engine/gem/types";
+import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { MarketCardData } from "../engine/market";
 import { makeToolRunner, toolsFor } from "../answer/tools";
@@ -37,17 +36,15 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "facts" | "history" | "question" | "itemChanged" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "onText"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "onText"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
   gameVersion?: string;
   /** The modifier data. Without it the Market card (decision 0025) isn't offered. */
   index?: GameDataIndex;
-  /** The item the player is hovering, for a price check. */
-  hovered?: () => ItemReport | undefined;
-  /** The gem under the cursor, which has no report, for a price check. */
-  hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
+  /** The conversation's items by ref, for the Market tools and price checks (the default is the item added last in the latest question that had items). */
+  item?: (ref?: string) => PickedItem | { error: string } | undefined;
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -67,10 +64,10 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     search: webSearch ? webSearch.maxUses : model.capabilities.webSearch ? "setting" : "model",
   };
   const record = (r: { usage: AnswerResult["usage"]; rounds: number; lookups: unknown[]; ms: number }, failed?: boolean): void => {
-    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!o.facts, failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
+    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, index, hovered, hoveredGem, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, item, ...rest } = o;
     void _gameVersion;
     const marketCards = new Map<string, MarketCardData>();
     const result = await answer({
@@ -84,7 +81,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, hovered, hoveredGem, estimate: tradeEstimate } }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,

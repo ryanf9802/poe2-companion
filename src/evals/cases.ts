@@ -74,8 +74,12 @@ export function validateCase(raw: unknown, file: string): EvalCase {
   }
   if (c.area !== undefined && (typeof c.area?.id !== "string" || !c.area.id || !Number.isInteger(c.area.level) || (c.area.before ?? []).some((b) => typeof b?.id !== "string"))) fail(where, '"area" needs an "id" and an integer "level"');
   if (c.item !== undefined) resolveItem(c.item, where);
+  if (c.items !== undefined && (!Array.isArray(c.items) || !c.items.length || c.items.length > 24 || c.items.some((i) => typeof i !== "string"))) fail(where, '"items" must be a list of 1 to 24 item texts');
+  for (const i of c.items ?? []) resolveItem(i, where);
+  if (c.items && c.item) fail(where, 'use either "item" or "items"');
+  for (const t of c.history ?? []) for (const i of t.items ?? []) resolveItem(i, where);
   if (c.trade !== undefined && (!c.trade?.league || !c.trade.rates || !Array.isArray(c.trade.stats) || !Array.isArray(c.trade.listings))) fail(where, '"trade" needs "league", "rates", "stats" and "listings"');
-  if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string" || (t.item !== undefined && typeof t.item !== "string")))) fail(where, '"history" must be a list of { q, a, item? }');
+  if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string" || (t.item !== undefined && typeof t.item !== "string") || (t.items !== undefined && !Array.isArray(t.items))))) fail(where, '"history" must be a list of { q, a, item?, items? }');
   for (const t of c.history ?? []) if (t.item !== undefined) resolveItem(t.item, where);
   if (c.examples !== undefined && (typeof c.examples?.correct !== "string" || typeof c.examples?.wrong !== "string" || !c.examples.correct || !c.examples.wrong)) fail(where, '"examples" needs "correct" and "wrong" answers');
   return c as unknown as EvalCase;

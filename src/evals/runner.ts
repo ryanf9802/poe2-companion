@@ -17,9 +17,9 @@ import { webSearchRequest } from "../answer/webSearchConfig";
 import { NO_USAGE, addUsage } from "../answer/types";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { WikiSearch } from "../engine/wiki/search";
-import { resolveItem, usesWeb, versionFits } from "./cases";
+import { usesWeb, versionFits } from "./cases";
 import { runChecks, type Subject } from "./checks";
-import { buildCaseContext, caseHistory, type CaseContext } from "./engine";
+import { buildCaseContext, caseHistory, caseItemPicker, type CaseContext } from "./engine";
 import type { Judge } from "./judge";
 import type { Tape } from "./tape";
 import type { CheckOutcome, EvalCase } from "./types";
@@ -190,9 +190,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}))
       : call.name === "market_filters"
-        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, hovered: () => ctx.report }, call.input ?? {}))
+        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
         : call.name === "price_check"
-          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, hovered: () => ctx.report, estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount))
+          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount), call.input?.item)
           : wikiTools(call);
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
@@ -252,7 +252,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     }
     if (refused.has(m.id)) return skipped(c, m, run, "the provider refused the key");
     // A question that is only a price question is answered by the engine, as in the app: no model, no cost.
-    if (c.item && isPriceQuestion(c.question)) return instantAttempt(c, m, run);
+    if ((c.item || c.items?.length) && isPriceQuestion(c.question)) return instantAttempt(c, m, run);
     const web = usesWeb(c, cfg.web ?? "auto") && m.capabilities.webSearch;
     const budgetKey = `${m.id}${web ? ":web" : ""}`;
     const estimate = budget.tryStart(budgetKey, cfg.estimate(m, web));
@@ -264,9 +264,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     let actual: number | null = null;
     try {
       const ctx = contextOf(c);
-      const itemText = c.item ? resolveItem(c.item) : undefined;
       const player = c.playerVersion ?? cfg.env.gameVersion;
-      const wiki = wikiContextFor(cfg.env.search, c.question, [...itemTerms(itemText), ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player));
+      const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player));
       const gameData = gameDataContextFor(cfg.env.tables, c.question);
       const marketCards = new Map<string, MarketCardData>();
       const tools = runnerFor(c, ctx, marketCards);
@@ -285,10 +284,10 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             gameDataVersion: cfg.env.tables?.gameVersion,
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
-            facts: ctx.facts,
-            history: caseHistory(c, ctx).turns,
-            itemChanged: caseHistory(c, ctx).itemChanged,
-            question: c.question,
+            ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
+            alias: ctx.alias,
+            now: ctx.now,
+            question: ctx.question,
             wiki: wiki?.text,
             patchNotes,
             character: ctx.character,

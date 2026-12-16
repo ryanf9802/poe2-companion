@@ -11,6 +11,8 @@ export interface Platform {
   /** True in the app test: the window stays hidden, and there's no tray, updater or download. */
   simulated: boolean;
   cursor(): { x: number; y: number };
+  /** The clock (epoch ms). The app test moves it to pass minutes without waiting. */
+  now(): number;
   gameIsForeground(): boolean;
   rememberGameWindow(): void;
   focusGame(): void;
@@ -28,6 +30,7 @@ export interface Platform {
 export const realPlatform: Platform = {
   simulated: false,
   cursor: () => screen.getCursorScreenPoint(),
+  now: () => Date.now(),
   gameIsForeground,
   rememberGameWindow,
   focusGame,

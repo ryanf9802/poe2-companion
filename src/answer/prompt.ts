@@ -15,14 +15,15 @@ Keep it short and easy to scan:
 
 Components. Put one on its own line, with a blank line around it, when seeing the item helps more than words:
 - [[item:REF]] draws an item card: name, main stats and mods with tier and roll.
-REF is "hovered", the item the player is hovering, when there is one. Use only refs that exist. The app fills in the numbers from the engine, so don't repeat them in the text: name at most the one or two that make your verdict. Use a component only when it helps; most answers need none. Never use one for a question about the game itself.
+- [[compare:REF_A,REF_B]] draws two items side by side: DPS, defences and every modifier's stat, with the differences. Use it when the player asks which of two is better or what changes between them.
+Items the player added appear in their question as [item1: Name], and the same ref names the item for the rest of the conversation. REF is such a ref ("item2"); "hovered" also works while there is only one item. Use only refs that exist: never a name, never a made-up number. The app fills in the numbers from the engine, so don't repeat them in the text: name at most the one or two that make your verdict. Use a component only when it helps; most answers need none. Never use one for a question about the game itself.
 
 Example:
-Q: is this any good (hovering a rare helmet)
+Q: is this any good ([item1: Doom Crown], a rare helmet)
 A:
 **Decent: two strong mods.**
 
-[[item:hovered]]
+[[item:item1]]
 
 - **T1 life** is the best thing on it.
 - The **fire resistance** is low for its tier.
@@ -88,9 +89,10 @@ const FINDING_WIKI_ONLY = `Finding the answer:
 const MARKET_RULES = `Market filters. When the player wants to find, buy or replace gear, or asks what stats to look for on a slot ("I need a helmet", "ring with fire res under 2 divine", "what stats should I look for on boots"), call market_filters:
 - Pass the slot, 3 to 5 stats that fit the question and the build (most important first, plain words are fine) and the budget only if they gave one. Don't ask first: with no build known, choose life and resistances. For boots, movement speed comes first.
 - Upgrades: when an item is attached, it is the baseline: the tool compares with it, and the slot can be left out. If none is attached, suggest hovering the one they want to replace, and still call the tool when they name a slot. Ask at most one question, and only when its answer would change the search (a budget, for example); otherwise go ahead.
+- Several items: pass \`item\` with the ref of the item the player means ("item2"), always when the question names one of several or holds more than one item. Without \`item\` the tool uses the item added last in the latest question that had items, and its result says which one it used: if that isn't the one they meant, call it again with \`item\`.
 - Answer with a bold one-line verdict, then the [[market:ID]] line the tool gives, and stop there. The card already shows every stat, every minimum, and when to add or loosen a filter: never repeat or explain any of that, and write no list. Add one short sentence only for something the card can't say (a stat that can't roll there, a question they also asked). No sources line.
 - Never invent a minimum, a stat or a price, and never say what is for sale or what anything costs: the app can't see the Market. A budget only goes into the max price filter.
-- Price check ("price check this", "what's this worth", "how much is this", with an item hovered): call price_check, with no input. Answer with a bold one-line verdict naming the one or two stats that make it valuable, then the [[market:ID]] line, then at most one short line. If the result has an "Estimate", the bold verdict is that estimate's price line and you may use its numbers, so "is this worth selling or keeping" can be answered from it; with no estimate, never state, guess or compare a price. You may say which stats are filler. Don't mention or suggest turning on price lookups, except when the player asks how to get gear prices: then say there is an experimental setting, "Estimate gear prices from the trade site", under Experimental in Settings, and that the catch is that it uses trade site endpoints GGG doesn't document and their terms of use don't allow, at the player's own risk. For currency, give the rate it returns. If it says the item can't be checked this way, say that in one line.
+- Price check ("price check this", "what's this worth", "how much is this", with an item attached): call price_check, with \`item\` when the question holds or names several items (no input otherwise). Answer with a bold one-line verdict naming the one or two stats that make it valuable, then the [[market:ID]] line, then at most one short line. If the result has an "Estimate", the bold verdict is that estimate's price line and you may use its numbers, so "is this worth selling or keeping" can be answered from it; with no estimate, never state, guess or compare a price. You may say which stats are filler. Don't mention or suggest turning on price lookups, except when the player asks how to get gear prices: then say there is an experimental setting, "Estimate gear prices from the trade site", under Experimental in Settings, and that the catch is that it uses trade site endpoints GGG doesn't document and their terms of use don't allow, at the player's own risk. For currency, give the rate it returns. If it says the item can't be checked this way, say that in one line.
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
@@ -100,26 +102,40 @@ export function systemPromptFor(gameData: boolean, market = false): string {
 
 export const SYSTEM_PROMPT = systemPromptFor(true);
 
+/** An item a question holds, as the model is told about it: its ref in the conversation, and the engine's facts in full and in one compact line. */
+export interface PromptItem {
+  /** item1, item2...: the ref the model uses in components and tool calls. */
+  ref: string;
+  name: string;
+  /** When the player copied it (epoch ms). */
+  at: number;
+  facts: string;
+  compact: string;
+}
+
 export type Turn = {
   role: "user" | "assistant";
+  /** A question has its items in place as [item1: Name]. */
   content: string;
-  /**
-   * On a question: the facts of the item it was about, when it is the first question sent or brought in a different item than the one before.
-   * Absent on the others, which carry on with the item above them.
-   */
-  facts?: string;
+  /** On a question: the items it holds, in the order they stand. Each is described once, where it first comes up. */
+  items?: PromptItem[];
 };
 
+/** A question with up to this many items gets each one's full facts; with more, one compact line each. */
+export const FULL_FACTS_UP_TO = 3;
+
 export interface PromptInput {
-  /** The engine's facts about the item in question. */
-  facts?: string;
+  /** The items this question holds, in the order they stand in it. */
+  items?: PromptItem[];
+  /** Without items in the question: the items of the latest question that had any, which the question is then about. */
+  latest?: PromptItem[];
+  /** The ref "hovered" stands for, set while the conversation has just one item. */
+  alias?: string;
+  /** The time "captured ... ago" counts from. */
+  now?: number;
   history: Turn[];
+  /** The question as the player wrote it, items in place as [item1: Name]. */
   question: string;
-  /**
-   * The item in `facts` is a different one than the earlier turns were about (decision 0016: the player hovered another item mid-conversation).
-   * Its facts then go with this question; with the same item they are sent once, with the first question.
-   */
-  itemChanged?: boolean;
   /** Excerpts from the first, automatic wiki search. */
   wiki?: string;
   /** Entries from the first, automatic search of the patch notes (decision 0024), for questions about changes. */
@@ -133,6 +149,17 @@ export interface PromptInput {
   freshness?: Freshness;
   /** Where the player is, as one line (src/engine/place). Left out when unknown. */
   place?: string;
+}
+
+/** "just now", "3 minutes ago", "2 hours ago". */
+export function ageText(ms: number): string {
+  const m = Math.floor(Math.max(0, ms) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} minute${m === 1 ? "" : "s"} ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.floor(h / 24);
+  return `${d} day${d === 1 ? "" : "s"} ago`;
 }
 
 /** What the model is told about time and its web search (decision 0021). Dates come from the clock and the wiki's versions table, never from a constant. */
@@ -174,14 +201,26 @@ export function freshnessText(f: Freshness): string {
 
 /** The messages for one question: the engine's facts go first, wiki excerpts with this turn only. Pure, so tests can read what the model is told. */
 export function buildMessages(o: PromptInput): Message[] {
-  /** The item (and the player's character, once per conversation) a question is asked about. */
-  const itemContext = (facts: string | undefined, withPlayer: boolean): string =>
-    (facts
-      ? `Facts from the app's engine about the item the player is hovering (ref "hovered"):\n<facts>\n${facts}\n</facts>`
-      : "The player isn't hovering an item (there is no ref \"hovered\").") +
-    (withPlayer && o.character ? `\n\nThe player's character and build:\n<character>\n${o.character}\n</character>` : "");
-  const earlierItem = "This question was about a different item than the ones before it.";
-  const newItem = "The player has hovered a different item since the earlier questions. This question is about it, and \"hovered\" now means this item.";
+  /** Items already described in an earlier message: they are named by ref, not described again. */
+  const described = new Set<string>();
+  const when = (i: PromptItem): string => (o.now === undefined ? "" : `captured ${ageText(o.now - i.at)}`);
+  /** What a message says about the items it holds: the facts of those not described yet (full for up to three items in the question, else one compact line each). */
+  const itemsBlock = (items: readonly PromptItem[]): string => {
+    if (!items.length) return "";
+    const full = items.length <= FULL_FACTS_UP_TO;
+    const fresh = items.filter((i) => !described.has(i.ref));
+    const lines: string[] = [];
+    for (const i of items) {
+      const alias = o.alias === i.ref ? ' also="hovered"' : "";
+      if (!fresh.includes(i)) lines.push(`- ${i.ref} ${i.name.replace(/"/g, "'")}${alias ? " (also hovered)" : ""}: described above, ${when(i)}`);
+      else if (full) lines.push(`<item ref="${i.ref}" name="${i.name.replace(/"/g, "'")}"${when(i) ? ` captured="${when(i).slice(9)}"` : ""}${alias}>\n${i.facts}\n</item>`);
+      else lines.push(`- ${i.ref}${alias ? " (also hovered)" : ""}${when(i) ? ` (${when(i)})` : ""}: ${i.compact}`);
+    }
+    for (const i of fresh) described.add(i.ref);
+    const head = fresh.length === 0 ? "Items in this question:" : full ? "Facts from the app's engine about the items in this question:" : "Compact facts from the app's engine about the items in this question (one line each):";
+    return `${head}\n${lines.join("\n")}\n\n`;
+  };
+  const characterBlock = o.character ? `The player's character and build:\n<character>\n${o.character}\n</character>\n\n` : "";
   // Wiki excerpts are looked up for the current question, so they go with this turn only.
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
   const notesBlock = o.patchNotes ? `Entries from the official patch notes that matched this question:\n<patch_notes>\n${o.patchNotes}\n</patch_notes>\n\n` : "";
@@ -192,12 +231,17 @@ export function buildMessages(o: PromptInput): Message[] {
 
   const messages: Message[] = o.history.map((turn, i): Message => {
     if (turn.role === "assistant") return { role: "assistant", text: turn.content, toolCalls: [] };
-    // The first message of the conversation carries the item it started with; a question that brought in another item says so.
-    if (i === 0) return { role: "user", text: `${itemContext(turn.facts ?? (o.itemChanged ? undefined : o.facts), true)}\n\nQuestion: ${turn.content}` };
-    if (turn.facts) return { role: "user", text: `${earlierItem}\n${itemContext(turn.facts, false)}\n\nQuestion: ${turn.content}` };
-    return { role: "user", text: turn.content };
+    // The first message of the conversation carries the character, once.
+    const lead = `${i === 0 ? characterBlock : ""}${itemsBlock(turn.items ?? [])}`;
+    return { role: "user", text: lead ? `${lead}Question: ${turn.content}` : turn.content };
   });
-  const itemLead = o.history.length ? (o.itemChanged ? `${newItem}\n${itemContext(o.facts, false)}\n\n` : "") : `${itemContext(o.facts, true)}\n\n`;
-  messages.push({ role: "user", text: `${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
+  const own = o.items ?? [];
+  const latest = own.length ? [] : (o.latest ?? []);
+  let itemLead = itemsBlock(own);
+  if (latest.length) {
+    const names = latest.map((i) => `${i.ref} (${i.name.replace(/"/g, "'")})`).join(", ");
+    itemLead += `${itemsBlock(latest)}This question has no item in it. Unless it says otherwise, it is about the latest items of the conversation: ${names}.\n\n`;
+  } else if (!own.length && !described.size) itemLead += "No item is attached to this conversation (there are no item refs).\n\n";
+  messages.push({ role: "user", text: `${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}Question: ${o.question}` });
   return messages;
 }
