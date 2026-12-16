@@ -1325,7 +1325,7 @@ async function aiOffChecks(): Promise<void> {
   await send("evalJs", { arg: `(() => { const s = document.getElementById("model"); s.value = "__ai_off"; s.dispatchEvent(new Event("change")); })()` });
   await sleep(400);
   const l = await look();
-  check("choosing it says what still works, and shows no key or web search controls", /No request goes to an AI provider/.test(l.text) && /Item cards, price checks/.test(l.text) && (await send<number>("count", { arg: "#webSearch, #apiKey, #removeKey" })) === 0, l.text.slice(0, 600));
+  check("choosing it says what still works, and shows no key or web search controls", /Nothing is sent to an AI provider/.test(l.text) && /Item cards, price checks/.test(l.text) && (await send<number>("count", { arg: "#webSearch, #apiKey, #removeKey" })) === 0, l.text.slice(0, 600));
   check("it is saved on its own, next to the model", saved().aiOff === true && saved().model !== "__ai_off" && (saved().model === undefined || saved().model === modelId), saved());
   await shot("settings-ai-off");
   await click("#back");
@@ -1334,6 +1334,8 @@ async function aiOffChecks(): Promise<void> {
   await send("ask", { arg: "how does glory work" });
   await sleep(500);
   check("a question then never reaches the model (even the scripted one)", (await send<string>("prompt")) === promptOn);
+  const lookup = await look();
+  check("it gets a lookup result from the game data or the wiki, and says where it is from", /Glory/.test(lookup.text.slice(lookup.text.indexOf("how does glory work"))) && /Source:/.test(lookup.sourceText), { text: lookup.text.slice(-250), sources: lookup.sourceText });
   await click("#aiOn");
   await sleep(300);
   check("turning AI on again returns to the same model and hides the link", saved().aiOff === false && (await send<number>("count", { arg: "#aiOn" })) === 0, saved());
