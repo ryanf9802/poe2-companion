@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyOutcome } from "./answer";
 import type { Listing, SearchResponse, TradeApi } from "./client";
 import { HELM_CARD, STATS } from "./fixtures";
-import { estimateFacts, estimateInResult, PriceService, priceText } from "./service";
+import { CURRENCY_NAMES, estimateFacts, estimateInResult, plural, PriceService, priceText } from "./service";
 import { analyzeItem } from "../analyze";
 import { parseItem } from "../item/parse";
 import { priceAnswer } from "../market";
@@ -45,9 +45,7 @@ describe("listings priced in Orbs of Chance", () => {
     const o = await run(new Api(4102, mix(1, 9, "chance")), { "Chaos Orb": 0.5 });
     expect(o).toMatchObject({ kind: "asking", headline: "Most similar ones ask 3 Orbs of Chance." });
     if (o.kind !== "asking") return;
-    expect(o.detail).toContain("9 of the 10 listings checked ask in Orbs of Chance");
-    expect(o.detail).toContain("4,102 are listed on the site");
-    expect(o.detail).toMatch(/nothing is converted or estimated/);
+    expect(o.detail).toBe("9 of the 10 listings checked, out of 4,102 on the site. Orbs of Chance have no Exalted rate right now.");
     expect(priceText(o)).toBe(`**${o.headline}**\n\n${o.detail}`);
     expect(priceText(o)).not.toMatch(/No price/);
   });
@@ -114,5 +112,55 @@ describe("listings that can't be converted and don't agree", () => {
   it("will not name a price from asks that are far apart", async () => {
     const o = await run(new Api(80, [1, 2, 50, 60].map((a, i) => ({ id: `f${i}`, price: { amount: a, currency: "chance" } }))), {});
     expect(o).toMatchObject({ kind: "none", reason: "the 4 listings asking in Orbs of Chance are priced too far apart to price from" });
+  });
+});
+
+describe("a minority that converts is not the market", () => {
+  const chaosRate = { "Chaos Orb": 0.5 };
+  it("3 converted and 7 not: says what the 7 ask, no estimate", async () => {
+    expect(await run(new Api(900, mix(3, 7, "chance")), chaosRate)).toMatchObject({ kind: "asking", headline: "Most similar ones ask 3 Orbs of Chance." });
+  });
+  it("3 converted and 7 in a currency this app doesn't know: an honest reason, no estimate", async () => {
+    const o = await run(new Api(900, mix(3, 7, "zzz-new")), chaosRate);
+    expect(o).toMatchObject({ kind: "none" });
+    expect(JSON.stringify(o)).not.toContain("zzz");
+  });
+  it("3 converted and 7 that ask in scattered currencies: says only 3 could be read", async () => {
+    const odd = [...mix(3, 0, "chance"), ...["wisdom", "scrap", "etcher", "bauble", "whetstone", "gcp", "mirror"].map((c, i) => ({ id: `k${i}`, price: { amount: 1, currency: c } }))];
+    const o = await run(new Api(900, odd), { "Chaos Orb": 0.5 });
+    expect(o).toMatchObject({ kind: "none", reason: "only 3 of the 10 similar listings with a price could be converted to Exalted (no rate for the others' currencies), too few to price from" });
+  });
+  it("5 and 5 is still an estimate, and so is 7 and 3", async () => {
+    expect((await run(new Api(900, mix(5, 5, "chance")), chaosRate)).kind).toBe("estimate");
+    expect((await run(new Api(900, mix(7, 3, "chance")), chaosRate)).kind).toBe("estimate");
+  });
+  it("listings with no price at all are left out of the comparison", async () => {
+    const o = await run(new Api(900, [...mix(3, 2, "chance"), ...[1, 2, 3, 4, 5].map((i) => ({ id: `n${i}` }))]), chaosRate);
+    expect(o.kind).toBe("estimate");
+  });
+});
+
+describe("the currency table", () => {
+  it("pluralises every name", () => {
+    expect(plural("Greater Orb of Transmutation")).toBe("Greater Orbs of Transmutation");
+    expect(plural("Gemcutter's Prism")).toBe("Gemcutter's Prisms");
+    expect(plural("Scroll of Wisdom")).toBe("Scrolls of Wisdom");
+    expect(plural("Hinekora's Lock")).toBe("Hinekora's Locks");
+    expect(plural("Perfect Chaos Orb")).toBe("Perfect Chaos Orbs");
+    expect(plural("Mirror of Kalandra")).toBe("Mirrors of Kalandra");
+    expect(plural("Orb of Chance")).toBe("Orbs of Chance");
+    for (const name of Object.values(CURRENCY_NAMES)) expect(plural(name)).not.toBe(name);
+  });
+  it("has the 38 ids of the site's list", () => {
+    expect(Object.keys(CURRENCY_NAMES)).toHaveLength(38);
+    expect(CURRENCY_NAMES["greater-jewellers-orb"]).toBe("Greater Jeweller's Orb");
+  });
+  it("the stated-price filter catches an amount in any of them, and not a chance to block", () => {
+    const keep = (s: string): string => withoutValueJudgements(`**Head.**\n\n${s}`, "Head.", { numbers: ["3"] });
+    for (const name of Object.values(CURRENCY_NAMES)) {
+      expect(keep(`Sellers ask 40 ${plural(name)}.`), name).not.toContain("40");
+      expect(keep(`Sellers ask 3 ${name}.`), name).toContain("3 ");
+    }
+    for (const s of ["It has 3 chance to block.", "It gives 20% chance to freeze.", "A 5 chance of luck."]) expect(keep(s)).toContain(s);
   });
 });

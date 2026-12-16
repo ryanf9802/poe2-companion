@@ -3,7 +3,7 @@ import { templateOf, textSlots } from "../data/gamedata";
 import type { ParsedMod } from "../item/types";
 import { displayText } from "./catalog";
 import { playerClass } from "../trade/query";
-import { estimateFacts, type PriceOutcome } from "../trade/service";
+import { CURRENCY_NAMES, estimateFacts, plural, type PriceOutcome } from "../trade/service";
 import type { ParsedGem } from "../gem/types";
 import { gemCard, normalCard, notTradable, stackableCard, textCard } from "./otheritems";
 import type { MarketCardData, MarketRow } from "./types";
@@ -491,7 +491,9 @@ const JUDGEMENT = new RegExp(
   "i",
 );
 
-const AMOUNT = /(\d+(?:[.,]\d+)?)\s*(?:x\s*)?(?:exalted|exalts?|ex|divines?|div|regals?|chaos|c|chances?|orbs? of chance|chance orbs?)\b/gi;
+// A number before a currency: the short names players type, and every name and plural of the trade site's currencies (never the bare word "chance").
+const CURRENCY_WORDS = [...new Set(Object.values(CURRENCY_NAMES).flatMap((n) => [n, plural(n)]))].map((n) => n.toLowerCase().replace(/[^a-z0-9' ]/g, "\\$&")).sort((x, y) => y.length - x.length);
+const AMOUNT = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*(?:x\\s*)?(?:${CURRENCY_WORDS.join("|")}|exalted|exalts?|ex|divines?|div|regals?|chaos|c|chance orbs?)\\b`, "gi");
 
 /** With an estimate, a sentence may judge the item, but any price in it must be one of the estimate's own numbers. */
 function foreignAmount(sentence: string, allowed: string[]): boolean {

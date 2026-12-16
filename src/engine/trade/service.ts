@@ -14,24 +14,52 @@ export const CRAFTING_BASE = "Some sellers ask more for it as a crafting base.";
 export const ENOUGH = 5;
 
 /**
- * The site's currency ids, by the exchange's names. An id not here is never guessed at: its listings are not converted, and it is
- * never printed. "chance" was seen in live listings of a unique (3 Orbs of Chance each); the other ids were already here.
+ * The site's currency ids and the names it gives them, from its own list (GET /api/trade2/data/static, read 2026-12-16). Names the
+ * exchange has no rate for are simply not converted. An id not here is never guessed at, and never printed.
  */
-const CURRENCY_NAMES: Record<string, string> = {
-  exalted: "Exalted Orb",
-  divine: "Divine Orb",
-  chaos: "Chaos Orb",
-  regal: "Regal Orb",
-  alch: "Orb of Alchemy",
-  aug: "Orb of Augmentation",
+export const CURRENCY_NAMES: Record<string, string> = {
+  wisdom: "Scroll of Wisdom",
   transmute: "Orb of Transmutation",
-  vaal: "Vaal Orb",
-  annul: "Orb of Annulment",
-  mirror: "Mirror of Kalandra",
+  "greater-orb-of-transmutation": "Greater Orb of Transmutation",
+  "perfect-orb-of-transmutation": "Perfect Orb of Transmutation",
+  aug: "Orb of Augmentation",
+  "greater-orb-of-augmentation": "Greater Orb of Augmentation",
+  "perfect-orb-of-augmentation": "Perfect Orb of Augmentation",
   chance: "Orb of Chance",
+  alch: "Orb of Alchemy",
+  chaos: "Chaos Orb",
+  "greater-chaos-orb": "Greater Chaos Orb",
+  "perfect-chaos-orb": "Perfect Chaos Orb",
+  vaal: "Vaal Orb",
+  regal: "Regal Orb",
+  "greater-regal-orb": "Greater Regal Orb",
+  "perfect-regal-orb": "Perfect Regal Orb",
+  exalted: "Exalted Orb",
+  "greater-exalted-orb": "Greater Exalted Orb",
+  "perfect-exalted-orb": "Perfect Exalted Orb",
+  divine: "Divine Orb",
+  annul: "Orb of Annulment",
+  artificers: "Artificer's Orb",
+  "fracturing-orb": "Fracturing Orb",
+  mirror: "Mirror of Kalandra",
+  "hinekoras-lock": "Hinekora's Lock",
+  "cryptic-key": "Cryptic Key",
+  "lesser-jewellers-orb": "Lesser Jeweller's Orb",
+  "greater-jewellers-orb": "Greater Jeweller's Orb",
+  "perfect-jewellers-orb": "Perfect Jeweller's Orb",
+  scrap: "Armourer's Scrap",
+  whetstone: "Blacksmith's Whetstone",
+  etcher: "Arcanist's Etcher",
+  bauble: "Glassblower's Bauble",
+  gcp: "Gemcutter's Prism",
+  "transmutation-shard": "Transmutation Shard",
+  "chance-shard": "Chance Shard",
+  "regal-shard": "Regal Shard",
+  "artificers-shard": "Artificer's Shard",
 };
 
-const plural = (name: string): string => name.replace(/^Orb of /, "Orbs of ").replace(/^Mirror of /, "Mirrors of ").replace(/Orb$/, "Orbs");
+/** "Orb of Chance" is "Orbs of Chance", "Scroll of Wisdom" "Scrolls of Wisdom", "Chaos Orb" "Chaos Orbs": the word before " of ", else the last. */
+export const plural = (name: string): string => (/ of /.test(name) ? name.replace(/^(.*?) of /, "$1s of ") : `${name}s`);
 
 export interface PriceDeps {
   api: TradeApi;
@@ -123,13 +151,15 @@ export class PriceService {
       return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
     });
     const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
-    if (!r.ok) {
-      const converted = prices.filter((p) => p !== undefined).length;
-      const asked = listings.filter((l) => l.price).length;
-      // Prices that couldn't be converted are not "no price": say what they ask, or why they can't be read.
-      if (converted < MIN_LISTINGS && asked > converted) return sameCurrency(listings, asked, held, { league, searches, loosened: best.loosened, total: best.total });
-      return { kind: "none", reason: r.reason, settled: true };
+    // Prices that couldn't be converted are not "no price", and a minority that could is not the market: the listings come cheapest first,
+    // so the ones with no rate may be the cheap ones. Then say what they ask, or why they can't be read. Listings with no price don't count.
+    const converted = prices.filter((p) => p !== undefined).length;
+    const asked = listings.filter((l) => l.price).length;
+    if (asked > converted && (!r.ok ? converted < MIN_LISTINGS : converted < asked - converted)) {
+      const rest = listings.filter((l, i) => l.price && prices[i] === undefined);
+      return sameCurrency(rest, asked, converted, held, { league, searches, loosened: best.loosened, total: best.total });
     }
+    if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
     const units: Units = {
       regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
       divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
@@ -143,7 +173,7 @@ export class PriceService {
 }
 
 /** Several fetched listings ask in one currency that has no rate: say what they ask, in it. Or, with no name or no agreement, why there is no price. */
-function sameCurrency(listings: Listing[], asked: number, held: number | undefined, at: { league: string; searches: number; loosened: boolean; total: number }): PriceOutcome {
+function sameCurrency(listings: Listing[], asked: number, converted: number, held: number | undefined, at: { league: string; searches: number; loosened: boolean; total: number }): PriceOutcome {
   const groups = new Map<string, number[]>();
   for (const l of listings) {
     if (!l.price) continue;
@@ -151,7 +181,7 @@ function sameCurrency(listings: Listing[], asked: number, held: number | undefin
     groups.set(l.price.currency, [...(groups.get(l.price.currency) ?? []), each]);
   }
   const [id, amounts = []] = [...groups.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
-  const unconverted = { kind: "none" as const, settled: true, reason: `${asked === 1 ? "the one similar listing" : `the ${asked} similar listings`} with a price could not be converted to Exalted (no rate for their currency), too few to price from` };
+  const unconverted = { kind: "none" as const, settled: true, reason: converted ? `only ${converted} of the ${asked} similar listings with a price could be converted to Exalted (no rate for the others' currencies), too few to price from` : `${asked === 1 ? "the one similar listing" : `the ${asked} similar listings`} with a price could not be converted to Exalted (no rate for their currency), too few to price from` };
   if (!id || amounts.length < MIN_LISTINGS) return unconverted;
   const name = CURRENCY_NAMES[id];
   if (!name) return { kind: "none", settled: true, reason: `${amounts.length} of the ${asked} similar listings with a price ask in a currency this app doesn't know, so they can't be priced` };
@@ -163,14 +193,13 @@ function sameCurrency(listings: Listing[], asked: number, held: number | undefin
   const unit = (n: number): string => (n === 1 ? name : plural(name));
   const ask = num(low) === num(high) ? `${num(low)} ${unit(low)}` : `${num(low)} to ${num(high)} ${plural(name)}`;
   const who = amounts.length === asked ? "All" : amounts.length * 2 > asked ? "Most" : "Some";
-  const site = at.total > asked ? `; ${at.total.toLocaleString("en-US")} are listed on the site` : "";
   return {
     kind: "asking",
     league: at.league,
     searches: at.searches,
     loosened: at.loosened,
     headline: `${who} similar ones ask ${ask}.`,
-    detail: `${amounts.length === asked ? `All ${asked}` : `${amounts.length} of the ${asked}`} listings checked ask in ${plural(name)}${site}. These are asking prices; there is no rate to Exalted for them, so nothing is converted or estimated.`,
+    detail: `${amounts.length === asked ? `All ${asked}` : `${amounts.length} of the ${asked}`} listings checked${at.total > asked ? `, out of ${at.total.toLocaleString("en-US")} on the site` : ""}. ${plural(name)} have no Exalted rate right now.`,
     numbers: [...new Set([num(low), num(high), String(amounts.length), String(asked), String(at.total)])],
   };
 }
