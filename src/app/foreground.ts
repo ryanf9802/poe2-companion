@@ -36,3 +36,28 @@ export function rememberGameWindow(): void {
 export function focusGame(): void {
   if (lastGameWindow) SetForegroundWindow(lastGameWindow);
 }
+
+const EnumProc = koffi.proto("bool __stdcall EnumWindowsProc(void *hWnd, intptr_t lParam)");
+const EnumWindows = user32.func("bool __stdcall EnumWindows(EnumWindowsProc *cb, intptr_t lParam)");
+
+/**
+ * Does the game have a window at all, focused or not (minimised, behind another window, still loading)? The updater uses it:
+ * an update never installs while the game runs. If the windows can't be listed, assume it runs.
+ */
+export function gameIsRunning(): boolean {
+  let found = false;
+  try {
+    const cb = koffi.register((hwnd: unknown) => {
+      if (GAME_TITLES.has(titleOf(hwnd).trim())) found = true;
+      return !found;
+    }, koffi.pointer(EnumProc));
+    try {
+      EnumWindows(cb, 0);
+    } finally {
+      koffi.unregister(cb);
+    }
+  } catch {
+    return true;
+  }
+  return found;
+}

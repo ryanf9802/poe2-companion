@@ -1,6 +1,6 @@
 import { screen, type BrowserWindow } from "electron";
 import { copyHoveredItem } from "./capture";
-import { focusGame, gameIsForeground, rememberGameWindow } from "./foreground";
+import { focusGame, gameIsForeground, gameIsRunning, rememberGameWindow } from "./foreground";
 import { startHotkey, stopHotkey, watchEscape } from "./hotkey";
 
 /**
@@ -14,6 +14,8 @@ export interface Platform {
   /** The clock (epoch ms). The app test moves it to pass minutes without waiting. */
   now(): number;
   gameIsForeground(): boolean;
+  /** The game has a window, focused or not. Updates never install while it does. */
+  gameIsRunning(): boolean;
   rememberGameWindow(): void;
   focusGame(): void;
   focusPanel(win: BrowserWindow): void;
@@ -32,6 +34,7 @@ export const realPlatform: Platform = {
   cursor: () => screen.getCursorScreenPoint(),
   now: () => Date.now(),
   gameIsForeground,
+  gameIsRunning,
   rememberGameWindow,
   focusGame,
   focusPanel: (win) => win.focus(),

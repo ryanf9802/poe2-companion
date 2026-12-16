@@ -1,0 +1,51 @@
+name: Update test
+
+# Proves automatic updates end to end (#94): builds two versions against a local feed, installs the older one silently,
+# and checks that it updates itself, restarts, keeps its settings and history, and doesn't run twice.
+# The feed address is fixed when these test installers are built (scripts/update-test/make-config.mjs); a release build can't be redirected.
+on:
+  workflow_dispatch:
+  push:
+    branches: [94-auto-update] # temporary: removed before the final commit
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      # The same steps as the release (release.yml), minus the checks and the slow wiki index: the app starts without those seeds.
+      - name: Build game data seeds
+        run: npm run data
+
+      - name: Build the old and the new installer against the local feed
+        shell: bash
+        run: |
+          node scripts/update-test/make-config.mjs 8099
+          npm run build:app
+          npx electron-builder --win --publish never -c electron-builder.update-test.yml -c.extraMetadata.version=0.9.0 -c.directories.output=update-test/old
+          npx electron-builder --win --publish never -c electron-builder.update-test.yml -c.extraMetadata.version=0.9.1 -c.directories.output=update-test/new
+          ls update-test/old update-test/new
+
+      - name: Install the old version and wait for it to update itself
+        shell: bash
+        run: node scripts/update-test/run.mjs update-test/old/poe2c-Setup-0.9.0.exe update-test/new 8099 0.9.0 0.9.1 update-test/out
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: update-test-logs
+          path: update-test/out
+          if-no-files-found: warn

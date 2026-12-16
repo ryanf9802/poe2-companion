@@ -20,6 +20,7 @@ import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptO
 import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
+import { updateBar, versionLine } from "./updateText";
 import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
@@ -32,6 +33,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const root = $<HTMLElement>("root");
 const header = $<HTMLElement>("header");
 const compat = $<HTMLElement>("compat");
+const updateEl = $<HTMLElement>("update");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
@@ -668,6 +670,8 @@ function renderSettings(message = ""): void {
         When you price check an item, the app sends the search filters for that item (its category and a few modifier values) and nothing about your account.
         It isn't affiliated with or endorsed by Grinding Gear Games.</div>
     </details>
+    <h2>About</h2>
+    <div class="hint" id="versionLine">${esc(versionLine(state?.update))}</div>
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
     <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
   </div>`;
@@ -973,6 +977,26 @@ function heldOfThread(t: HistoryTurn, items: readonly ThreadItem[]): LiveTurn {
 
 // ---------- wiring ----------
 
+/** The quiet update line (#94): an update waiting with its restart button, or "Updated to X" once. */
+function showUpdateBar(next: PanelState): void {
+  const bar = updateBar(next.update);
+  updateEl.hidden = !bar;
+  if (!bar) return;
+  updateEl.innerHTML = `${esc(bar.text)}${bar.restart ? ` ·<button class="linkbtn" id="restartNow">Restart now</button>` : ""}`;
+  document.getElementById("restartNow")?.addEventListener("click", () => window.panel.installUpdate());
+}
+
+// Before an update restarts the app, main asks for the unsent text (items in the box are not kept). After it, the conversation and text come back once.
+window.panel.onDraftRequest(() => window.panel.sendDraft(currentSegs().map((s) => ("t" in s ? s.t : "")).join("")));
+void window.panel.restoredSession().then(async (saved) => {
+  if (!saved) return;
+  if (saved.threadId) {
+    const resumed = await window.panel.historyResume(saved.threadId);
+    if (resumed) convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+  }
+  if (saved.text) boxSegs = normalize([{ t: saved.text }]);
+});
+
 function render(next: PanelState): void {
   state = next;
   settings = next.settings;
@@ -982,6 +1006,7 @@ function render(next: PanelState): void {
   wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
   compat.hidden = !next.compatNotice;
+  showUpdateBar(next);
   // Already on the question box: leave it exactly as it is (the conversation, an answer arriving, scroll, unsent text).
   if (next.kind === "ask" && view === "ask") {
     updatePlaceholder();

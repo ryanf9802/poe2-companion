@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
+import { onSecondStart } from "./singleInstance"; // first: a second copy exits before it starts anything
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -43,9 +44,10 @@ import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult } from "../engine/trade/service";
 import { initTrade, priceService, tradeEstimate } from "./trade";
 import type { MarketCardData } from "../engine/market";
-import { seedData } from "./seed";
+import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
-import { startAutoUpdate } from "./updater";
+import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
+import { saveSession, takeSession, type SavedSession } from "./resumeSession";
 import { noteAnswer, panelGrowsUp, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
@@ -282,6 +284,7 @@ function hidePanel(returnFocus = true): void {
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
   marketPin = false;
+  noticeSeen();
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win);
@@ -319,7 +322,7 @@ function aiOn(): boolean {
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), compatNotice: compatReport().notice });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -550,6 +553,7 @@ function updateTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
+      ...updateMenu(),
       { label: "Settings", click: () => void openSettings() },
       { label: "Open logs folder", click: () => void shell.openPath(logDir()) },
       { type: "separator" },
@@ -575,6 +579,38 @@ ipcMain.on("resize", (_e, height: number) => {
 ipcMain.on("typing", () => {
   typedSincePress = true;
 });
+
+// ---------- updates (#94): see updater.ts ----------
+
+ipcMain.on("installUpdate", () => void installNow("button"));
+/** The conversation to bring back after an update's restart, found at start; the page takes it once. */
+let restoredSession: SavedSession | undefined;
+ipcMain.handle("session:restore", () => {
+  const s = restoredSession;
+  restoredSession = undefined;
+  return s ?? null;
+});
+/** The text in the question box, asked of the page (main doesn't see typing). Empty if the page doesn't answer in time. */
+function askDraft(): Promise<string> {
+  return new Promise((resolve) => {
+    if (!win) return resolve("");
+    const done = (text: string): void => {
+      clearTimeout(timer);
+      ipcMain.removeListener("draft", onDraft);
+      resolve(text);
+    };
+    const onDraft = (_e: unknown, text: unknown): void => done(typeof text === "string" ? text : "");
+    const timer = setTimeout(() => done(""), 1500);
+    ipcMain.once("draft", onDraft);
+    win.webContents.send("draft");
+  });
+}
+/** Right before the installer runs: keep the open conversation and the unsent text. */
+async function saveBeforeUpdate(): Promise<void> {
+  const text = await askDraft();
+  log("sessionSave", { thread: currentThreadId ?? null, chars: text.length });
+  await saveSession(app.getPath("userData"), { ...(currentThreadId ? { threadId: currentThreadId } : {}), text });
+}
 
 // ---------- the items of a question ----------
 
@@ -1004,12 +1040,16 @@ async function runDemo(w: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
-  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron });
+  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron, userData: app.getPath("userData") });
+  // The seed marker holds the version that ran last: read it before seedData writes this one.
+  if (paths.seedDir) noteStart(await lastRunVersion(paths.dataDir));
   if (paths.seedDir) {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));
+  if (restoredSession) log("sessionRestore", { thread: restoredSession.threadId ?? null, chars: restoredSession.text.length });
   initTrade();
   void refreshFromLog();
   await refreshGameVersion();
@@ -1035,7 +1075,7 @@ app.whenReady().then(async () => {
     setPanelOrigin(origin, height);
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
-  log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, game: detectedGameVersion() ?? null, logs: logDir() });
+  log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, threads: listThreads().length, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
     index = await loadGameData();
@@ -1049,7 +1089,14 @@ app.whenReady().then(async () => {
   }
   if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
   else {
-    startAutoUpdate();
+    onSecondStart(() => {
+      log("secondStart");
+      if (win && !panelOpen()) openAsk(true);
+    });
+    startAutoUpdate(
+      { panelOpen, answering: () => busy || answerState === "waiting", gameRunning: () => platform.gameIsRunning(), now: () => platform.now(), beforeInstall: saveBeforeUpdate },
+      updateTray,
+    );
     startNotesUpdates(detectedGameVersion);
   }
   log("started");
