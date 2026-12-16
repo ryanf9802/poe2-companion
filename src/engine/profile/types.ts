@@ -19,7 +19,7 @@ export interface Profile {
     /** Epoch ms of the log line that last set the level, when known. */
     levelAt?: number;
   };
-  /** The player's other characters, by name, so the log taking one back is quick. What is known about them lives in memory (decision 0028). */
+  /** The player's other characters, by name, so the log taking one back is quick. What is known about them lives in memory (decision 0029). */
   parked: Record<string, ParkedCharacter>;
   /** Names that aren't the player: seen joining or leaving the area, or marked "not me". */
   others: string[];

@@ -28,7 +28,7 @@ export interface CaseItem extends RefItem {
 
 export interface CaseContext {
   profile?: Profile;
-  /** What the player has told the app, as the case sets it up (decision 0028). */
+  /** What the player has told the app, as the case sets it up (decision 0029). */
   memory: MemoryFile;
   /** The character being played, when the case has one. */
   who?: { name: string; className: string; level: number };

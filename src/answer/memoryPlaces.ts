@@ -1,4 +1,4 @@
-// The places of memory as the extraction call sees them (decision 0028): one required `place` per fact, spelled out, instead of a section and a
+// The places of memory as the extraction call sees them (decision 0029): one required `place` per fact, spelled out, instead of a section and a
 // key that small models leave half empty. `toEntries` turns what comes back into the entries the engine checks, and is forgiving about what
 // is unambiguous: a missing value is the quote's clause, a key written as the section ("playstyle") is that key, a fact with no key goes to the
 // place that fits it best.
@@ -110,23 +110,72 @@ export type PassiveLookup = (name: string) => { name: string; kind: string } | u
 /** The names in a value like "Resolute Technique and Iron Reflexes". */
 const namesIn = (value: string): string[] => value.split(/\s*(?:,|;|\band\b|&|\/)\s*/i).map((n) => n.trim()).filter(Boolean);
 
+/** The game's classes and ascendancies, to tell a base class from an ascendancy and to know which belongs to which. */
+export interface ClassInfo {
+  /** Lower-case base class names. */
+  base: ReadonlySet<string>;
+  /** Lower-case ascendancy name to its base class (lower case). */
+  ascendancy: ReadonlyMap<string, string>;
+}
+
+/** Built from the game tables (classes and ascendancies). */
+export function classInfoFrom(tables: { rows(table: "classes" | "ascendancies"): readonly Record<string, unknown>[] } | undefined): ClassInfo | undefined {
+  if (!tables) return undefined;
+  const base = new Set(tables.rows("classes").map((r) => String(r.name).toLowerCase()));
+  const ascendancy = new Map(tables.rows("ascendancies").map((r): [string, string] => [String(r.name).toLowerCase(), String(r.class).toLowerCase()]));
+  return base.size ? { base, ascendancy } : undefined;
+}
+
+const escapeRe = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The class a text names: an ascendancy (and its base class) or a base class. */
+export function classNamed(value: string, info: ClassInfo): { base: string; ascendancy?: string } | undefined {
+  const v = value.toLowerCase();
+  const has = (name: string): boolean => new RegExp(`(?:^|[^a-z])${escapeRe(name)}(?:$|[^a-z])`).test(v);
+  for (const [name, base] of info.ascendancy) if (has(name)) return { base, ascendancy: name };
+  for (const name of info.base) if (has(name)) return { base: name };
+  return undefined;
+}
+
 export interface ToEntriesContext {
   /** The player's messages with items as [itemN], for taking a clause as a missing value. */
   widen: (quote: string) => string;
   passive?: PassiveLookup;
   /** What a keystone or notable list holds now, to add to rather than replace. */
   existing: (id: string) => string | undefined;
+  /** Is this quote the player's own words stating a fact? Only such facts are joined with others of their place. */
+  valid?: (quote: string) => boolean;
+  classes?: ClassInfo;
 }
 
 export interface Normalized {
   facts: FactEntry[];
   /** Entries the app couldn't place, for the result text. */
   unplaced: Array<{ label: string; reason: string }>;
+  /** The class the facts of this message state, when they state one. */
+  classStated?: { base: string; ascendancy?: string };
 }
 
-/** Facts, forgiving: the place, a value taken from the quote when missing, lists added to, names made official, two places from one sentence. */
+const MAX_JOIN = 240;
+/** Values of one place, said in one message, are one value: no duplicates, within what a value may hold. */
+export function joinValues(values: string[]): string {
+  const out: string[] = [];
+  let length = 0;
+  for (const v of values.map((x) => x.trim()).filter(Boolean)) {
+    if (out.some((o) => o.toLowerCase() === v.toLowerCase())) continue;
+    if (length + v.length + 2 > MAX_JOIN && out.length) continue;
+    out.push(v);
+    length += v.length + 2;
+  }
+  return out.join("; ");
+}
+
+/**
+ * Facts, forgiving: the place, a value taken from the quote when missing, a class in the right place, lists added to, names made official, two places from
+ * one sentence, a budget joined into its goal, and facts of one place in one message joined into one value.
+ */
 export function toFacts(raw: Array<Record<string, unknown>>, c: ToEntriesContext): Normalized {
-  const out: FactEntry[] = [];
+  let list: FactEntry[] = [];
   const unplaced: Normalized["unplaced"] = [];
   for (const e of raw) {
     const quote = c.widen(text(e.quote));
@@ -134,25 +183,76 @@ export function toFacts(raw: Array<Record<string, unknown>>, c: ToEntriesContext
     const given = text(e.place);
     const place = FACT_SET.has(given) ? given : guessPlace(text(e.section) || given.split(".")[0]!, text(e.key) || given.split(".").slice(1).join(":"), evidence);
     if (!place) {
-      unplaced.push({ label: text(e.place) || text(e.section) || "Entry", reason: "There's no such place in memory." });
+      unplaced.push({ label: given || text(e.section) || "Entry", reason: "There's no such place in memory." });
       continue;
     }
     const { section, key } = splitPlace(place);
     // A missing value is the clause the player said; for passives, the names in it ("I took Resolute Technique").
     const clause = section === "passives" ? text(e.quote).replace(/^(?:i(?:'ve| have)? )?(?:also |just |now )?(?:took|take|taken|allocated|allocate|picked|got|have|run|use|am using)\s+/i, "") : quote;
-    const value = text(e.value) || clause;
-    // Hardcore and solo are two places, and a sentence that says both fills both.
-    if (section === "preferences" && (key === "hardcore" || key === "playMode") && /\b(?:hardcore|hc)\b/i.test(evidence) && /\b(?:ssf|solo|self.?found|trade)\b/i.test(evidence)) {
-      out.push({ section, key: "hardcore", value: /\b(?:hardcore|hc)\b/i.test(text(e.value)) ? text(e.value) : "hardcore", quote });
-      out.push({ section, key: "playMode", value: /\b(?:ssf|solo|self.?found)\b/i.test(evidence) ? "solo self-found (SSF)" : "trade", quote });
+    list.push({ section, key, value: text(e.value) || clause, quote });
+  }
+
+  // A base class is never an ascendancy: "Warrior" belongs in the archetype.
+  let classStated: Normalized["classStated"];
+  if (c.classes) {
+    list = list.map((f) => (f.section === "build" && f.key === "ascendancy" && c.classes!.base.has(f.value.trim().toLowerCase()) && !c.classes!.ascendancy.has(f.value.trim().toLowerCase()) ? { ...f, key: "archetype" } : f));
+    for (const f of list) {
+      if (f.section === "build" && (f.key === "archetype" || f.key === "ascendancy")) {
+        const named = classNamed(f.value, c.classes);
+        if (named && (!classStated || (f.key === "ascendancy" && named.ascendancy))) classStated = named;
+      }
+    }
+  }
+
+  // One item's budget is a goal, not a habit, and the goal holds it: "new helmet, about 5 divines".
+  const upgrades = list.filter((f) => f.section === "goals" && f.key.startsWith("upgrade:"));
+  const isBudget = (f: FactEntry): boolean => (f.section === "preferences" || f.section === "goals") && f.key === "budget";
+  const kept: FactEntry[] = [];
+  for (const f of list) {
+    const goal = isBudget(f) ? upgrades.find((u) => u.quote === f.quote) : undefined;
+    if (!goal) {
+      kept.push(f);
       continue;
     }
-    out.push({ section, key, value, quote });
+    if (!goal.value.toLowerCase().includes(f.value.trim().toLowerCase())) goal.value = joinWith(goal.value, f.value);
   }
-  // One item's budget is a goal, not a habit.
-  const goalQuotes = new Set(out.filter((f) => f.section === "goals").map((f) => f.quote));
-  const facts = out.filter((f) => !(f.section === "preferences" && f.key === "budget" && goalQuotes.has(f.quote)));
-  return { facts: mergePassives(facts, c), unplaced };
+  list = kept;
+
+  // Hardcore and solo are two places, and a sentence that says both fills both (unless the model already did).
+  const have = new Set(list.map((f) => `${f.section}:${f.key}`));
+  for (const f of [...list]) {
+    if (f.section !== "preferences" || (f.key !== "hardcore" && f.key !== "playMode")) continue;
+    const evidence = `${f.quote} ${f.value}`;
+    if (!/\b(?:hardcore|hc)\b/i.test(evidence) || !/\b(?:ssf|solo|self.?found|trade)\b/i.test(evidence)) continue;
+    if (!have.has("preferences:hardcore")) {
+      list.push({ section: "preferences", key: "hardcore", value: "hardcore", quote: f.quote });
+      have.add("preferences:hardcore");
+    }
+    if (!have.has("preferences:playMode")) {
+      list.push({ section: "preferences", key: "playMode", value: /\b(?:ssf|solo|self.?found)\b/i.test(evidence) ? "solo self-found (SSF)" : "trade", quote: f.quote });
+      have.add("preferences:playMode");
+    }
+  }
+
+  return { facts: joinSamePlace(mergePassives(list, c), c), unplaced, ...(classStated ? { classStated } : {}) };
+}
+
+const joinWith = (a: string, b: string): string => `${a.replace(/[.,;\s]+$/, "")}, ${b.trim()}`;
+
+/** Facts for one place in one message are one value. Only facts whose quote holds up are joined, so an unfounded one can't ride along with a founded one. */
+function joinSamePlace(facts: FactEntry[], c: ToEntriesContext): FactEntry[] {
+  const groups = new Map<string, FactEntry[]>();
+  const out: FactEntry[] = [];
+  for (const f of facts) {
+    const id = `${f.section}:${f.key}`;
+    if (c.valid && !c.valid(f.quote)) {
+      out.push(f);
+      continue;
+    }
+    groups.set(id, [...(groups.get(id) ?? []), f]);
+  }
+  for (const group of groups.values()) out.push({ ...group[0]!, value: group.length === 1 ? group[0]!.value : joinValues(group.map((g) => g.value)) });
+  return out;
 }
 
 /** Keystones and notables are lists: new names are checked against the game's passives (official name, and which list), and added to the ones on file. */

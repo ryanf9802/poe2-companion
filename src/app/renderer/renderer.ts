@@ -987,7 +987,7 @@ function heldOfThread(t: HistoryTurn, items: readonly ThreadItem[]): LiveTurn {
   return { ...t, ...(Object.keys(held).length ? { held } : {}) };
 }
 
-// ---------- memory (decision 0028): what the app remembers, per section, with ages; every entry can be forgotten ----------
+// ---------- memory (decision 0029): what the app remembers, per section, with ages; every entry can be forgotten ----------
 
 /** Undo of the latest answer's save or forget, from the line under it. */
 async function undoMemory(): Promise<void> {

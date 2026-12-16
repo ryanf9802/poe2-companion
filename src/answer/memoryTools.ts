@@ -1,4 +1,4 @@
-// The model's way to remember and forget (decision 0028). The tools take structured entries only. The app decides whether each one is
+// The model's way to remember and forget (decision 0029). The tools take structured entries only. The app decides whether each one is
 // saved: the engine (src/engine/memory) checks that it quotes the player's own words and takes item text from the attached items,
 // never from the model. Nothing the model read (the web, the wiki, an item's text) can justify a save.
 import type { ItemReport } from "../engine/analyze";
@@ -22,6 +22,7 @@ import {
   clausesAround,
   normalizeForQuote,
   quoteIsReal,
+  quoteStatesFact,
   remember,
   skillKey,
   slotChoices,
@@ -36,7 +37,7 @@ import {
   type Section,
   type UndoRemember,
 } from "../engine/memory";
-import { EQUIPMENT_PLACES, FACT_PLACES, placeEnumDescription, toFacts, type PassiveLookup } from "./memoryPlaces";
+import { EQUIPMENT_PLACES, FACT_PLACES, classNamed, placeEnumDescription, toFacts, type ClassInfo, type PassiveLookup } from "./memoryPlaces";
 import type { ToolDef } from "./types";
 
 export const MEMORY_TOOLS = ["remember", "forget"];
@@ -52,9 +53,11 @@ export interface MemoryChanges {
   tried: boolean;
   /** The model said it had remembered or forgotten something that wasn't, and the app took the sentence out. */
   corrected: boolean;
+  /** Things the player should be told beside what was saved: a class that disagrees with the game log. */
+  notices: string[];
 }
 
-export const newChanges = (): MemoryChanges => ({ saved: [], refused: [], forgotten: [], undo: [], tried: false, corrected: false });
+export const newChanges = (): MemoryChanges => ({ saved: [], refused: [], forgotten: [], undo: [], tried: false, corrected: false, notices: [] });
 
 /** Everything the tools need from the app. A function for the file, because other saves can happen between two calls. */
 export interface MemoryBackend {
@@ -70,6 +73,8 @@ export interface MemoryBackend {
   changes: MemoryChanges;
   /** The game's passives, to give a keystone or notable the player names its official name and its list. */
   passive?: PassiveLookup;
+  /** The game's classes and ascendancies, to keep a class where it belongs and to compare it with the game log's. */
+  classes?: ClassInfo;
 }
 
 /** "[item1: Doom Crown]" is "[item1]": an item's name never decides whether words are a claim, and a quote may leave the name out. */
@@ -100,7 +105,7 @@ const sectionEnum = ["preferences", "build", "equipment", "skills", "passives", 
 const keyEnum = [...new Set<string>([...PREFERENCE_KEYS, ...BUILD_KEYS, ...PASSIVE_KEYS, ...GOAL_KEYS])];
 
 /**
- * The remember call of the extraction (decision 0028): one required list of facts, each with a place, a value and the player's words. A skill is a fact with
+ * The remember call of the extraction (decision 0029): one required list of facts, each with a place, a value and the player's words. A skill is a fact with
  * place "skill" (value its name, with supports and weapon_set), a worn item one with place equipment.<slot> and the item's ref.
  */
 export const REMEMBER_TOOL: ToolDef = {
@@ -217,9 +222,25 @@ export function runRemember(input: Record<string, unknown>, b: MemoryBackend): s
   const early: RefusedEntry[] = [];
   let index = 0;
 
-  const placed = toFacts(facts, { widen, ...(b.passive ? { passive: b.passive } : {}), existing: (id) => entriesOf(b.read(), owner)[id]?.value });
+  const placed = toFacts(facts, {
+    widen,
+    ...(b.passive ? { passive: b.passive } : {}),
+    ...(b.classes ? { classes: b.classes } : {}),
+    existing: (id) => entriesOf(b.read(), owner)[id]?.value,
+    valid: (quote) => quoteIsReal(quote, messages) && quoteStatesFact(quote, messages),
+  });
   for (const u of placed.unplaced) early.push({ index: index++, ...u });
-  for (const f of placed.facts) proposals.push({ section: f.section, key: f.key, value: f.value, source: "told", quote: f.quote } as unknown as Proposal);
+  // A class that disagrees with the game log is about another character, or a mistake: nothing about the class is saved, and the player is told where to choose.
+  let stated = placed.classStated;
+  let classFacts = placed.facts;
+  const logged = b.classes && who ? classNamed(who.className, b.classes) : undefined;
+  if (stated && logged && stated.base !== logged.base) {
+    classFacts = classFacts.filter((f) => !(f.section === "build" && (f.key === "archetype" || f.key === "ascendancy")));
+    early.push({ index: index++, label: "Class", reason: `The game log shows ${who!.name} as ${who!.className}, which isn't ${stated.ascendancy ?? stated.base}.` });
+    b.changes.notices.push(`Class not saved: the game log shows ${who!.name} as ${who!.className}. If you are playing someone else, choose "Playing" in Memory (Ctrl+M).`);
+    stated = undefined;
+  }
+  for (const f of classFacts) proposals.push({ section: f.section, key: f.key, value: f.value, source: "told", quote: f.quote } as unknown as Proposal);
 
   for (const e of skills) {
     const quote = widen(text(e.quote));
@@ -253,12 +274,28 @@ export function runRemember(input: Record<string, unknown>, b: MemoryBackend): s
   const result = remember(b.read(), proposals, context(b, attached));
   const refused = result.refused.map((r) => ({ ...r }));
   commit(b, result.file, result.saved, [...early, ...refused], result.undo);
+  if (stated && b.classes && result.saved.some((s) => s.id === "build:archetype" || s.id === "build:ascendancy")) dropOtherClass(b, stated.base);
   const lines: string[] = [];
   if (result.saved.length) lines.push(`Saved: ${[...new Set(result.saved.map((s) => s.label))].join(", ")}.`);
   for (const r of [...early, ...refused]) lines.push(`Not saved: ${r.label}. ${r.reason}`);
   if (!result.saved.length) lines.push("Nothing was saved.");
   else lines.push("The app tells the player what was saved: don't list it again, and don't ask whether to save.");
   return lines.join("\n");
+}
+
+/** The player said they play another class: a class or ascendancy on file that belongs to a different base class is out of date, and is forgotten (it can be undone). */
+function dropOtherClass(b: MemoryBackend, base: string): void {
+  const who = b.character();
+  const owner: Owner = who && b.read().characters[who.name] ? { scope: "character", name: who.name } : { scope: "unassigned" };
+  for (const key of ["archetype", "ascendancy"]) {
+    const id = `build:${key}`;
+    const entry = entriesOf(b.read(), owner)[id];
+    const named = entry && classNamed(entry.value, b.classes!);
+    if (!entry || !named || named.base === base) continue;
+    b.changes.forgotten.push({ owner, id, label: entryLabel(entry), section: "build" });
+    b.changes.undo.push({ restore: [{ owner, id, before: entry }] });
+    b.write(forgetEntry(b.read(), owner, id));
+  }
 }
 
 const FORGET_WORDS = /\b(?:forget|remove|delete|clear|erase|wipe|reset|stop remembering|no longer|not (?:wearing|using|running|playing)|don'?t (?:wear|use|run|play|have)|sold|took off|gave away|dropped|replaced)\b/;
@@ -373,7 +410,9 @@ export function describeChanges(c: MemoryChanges): { text: string; undoable: boo
   const parts: string[] = [];
   if (saved.length) parts.push(describeSaved(saved));
   if (forgotten.length) parts.push(describeSaved(forgotten.map((f) => ({ ...f, index: 0, replaced: false }))).replace("Remembered:", "Forgot:"));
-  if (parts.length) return { text: parts.join(" \u00b7 "), undoable: true };
+  const notices = c.notices ?? [];
+  if (parts.length) return { text: [...parts, ...notices].join(" \u00b7 "), undoable: true };
+  if (notices.length) return { text: notices.join(" \u00b7 "), undoable: false };
   if (c.refused.length && (c.tried || c.corrected)) return { text: `Not saved: ${[...new Set(c.refused.map((r) => r.label.toLowerCase()))].join(", ")}`, undoable: false };
   if (c.corrected) return { text: "Nothing was saved", undoable: false };
   return undefined;

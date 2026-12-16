@@ -194,7 +194,7 @@ export interface ToolBackends {
   market?: MarketBackend;
   /** The class and ascendancy names the game log gave (for which passives are options). */
   playerClasses?: () => string[];
-  /** Memory (decision 0028): the remember and forget tools. */
+  /** Memory (decision 0029): the remember and forget tools. */
   memory?: MemoryBackend;
   /** What the player has said in this conversation, so a support they named is marked as already in use. */
   playerText?: () => string;
@@ -214,7 +214,7 @@ export interface MarketBackend {
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
   /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
   estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
-  /** A recent item the player showed and said is theirs, for the kind of gear named (decision 0028). Used only when no item of that kind is attached. */
+  /** A recent item the player showed and said is theirs, for the kind of gear named (decision 0029). Used only when no item of that kind is attached. */
   remembered?: (kind: string | undefined) => RememberedBaseline | undefined;
 }
 

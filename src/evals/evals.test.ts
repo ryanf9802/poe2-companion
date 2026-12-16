@@ -702,7 +702,7 @@ describe("game data values in cases", () => {
   });
 });
 
-describe("memory cases (decision 0028)", async () => {
+describe("memory cases (decision 0029)", async () => {
   const all = await loadCases(path.join(root, "evals/cases"));
   const memoryCases = all.filter((c) => c.id.startsWith("memory-"));
   type Steps = ConstructorParameters<typeof ScriptedProvider>[0];

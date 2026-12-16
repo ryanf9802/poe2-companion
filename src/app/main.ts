@@ -38,6 +38,7 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getProfile, loadProfile, peekGem, refreshFromLog } from "./profile";
 import { currentCharacter, forget, getMemory, loadMemory, memoryOn, memoryScreen, playAs, promptMemory, setMemory, syncCharacter, type ForgetRequest } from "./memory";
+import { classInfoFrom } from "../answer/memoryPlaces";
 import { autoSave, correctMemoryClaims, describeChanges, memoryRefs, mergedUndo, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend } from "../answer/memoryTools";
 import { undoRemember, type UndoRemember } from "../engine/memory";
 import { paths } from "./paths";
@@ -757,7 +758,7 @@ ipcMain.on("focus", () => {
   platform.rememberGameWindow();
   if (win) platform.focusPanel(win);
 });
-// Memory (decision 0028). The screen works without an AI key.
+// Memory (decision 0029). The screen works without an AI key.
 ipcMain.handle("memory:screen", () => memoryScreen(platform.now()));
 ipcMain.handle("memory:play", (_e, name: unknown) => {
   if (typeof name === "string") playAs(name);
@@ -999,7 +1000,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return;
     }
     const items = refItems();
-    // Memory (decision 0028): the player's own words and the items of this question are all that can justify a save.
+    // Memory (decision 0029): the player's own words and the items of this question are all that can justify a save.
     syncCharacter();
     const changes = newChanges();
     const thread = getThread(threadId);
@@ -1013,6 +1014,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
           read: getMemory,
           write: setMemory,
           changes,
+          ...(classInfoFrom(gameTables()) ? { classes: classInfoFrom(gameTables())! } : {}),
           passive: (name) => {
             const row = gameTables()?.find(name, "passives")[0]?.row;
             return row ? { name: String(row.name), kind: String(row.kind) } : undefined;
@@ -1211,7 +1213,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  // Memory first: it takes the old build text out of profile.json before the profile is read and rewritten (decision 0028).
+  // Memory first: it takes the old build text out of profile.json before the profile is read and rewritten (decision 0029).
   await loadMemory();
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
   restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));

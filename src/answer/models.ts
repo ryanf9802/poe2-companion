@@ -63,7 +63,7 @@ export function playerModel(id: string | undefined): ModelInfo {
 }
 
 /**
- * The cheapest model of a provider, for small side calls such as reading what the player said about themselves (decision 0028): the lowest known
+ * The cheapest model of a provider, for small side calls such as reading what the player said about themselves (decision 0029): the lowest known
  * input price, else (prices unknown) a "mini" or "nano" model, else the provider's first model.
  */
 export function cheapestModel(provider: ProviderId): ModelInfo {

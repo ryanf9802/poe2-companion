@@ -1,4 +1,4 @@
-// Reading what the player says about themselves (decision 0028). The answering model doesn't do this while it is busy answering: a small
+// Reading what the player says about themselves (decision 0029). The answering model doesn't do this while it is busy answering: a small
 // separate call does, on the provider's cheapest model, in parallel with the answer. It sees only the player's messages, the schema and what
 // memory already holds. It can only propose: the engine checks every proposal against the player's own words, as for any save.
 import { cheapestModel } from "./models";
@@ -137,7 +137,7 @@ export async function extractMemory(o: ExtractOptions): Promise<ExtractResult> {
     if (!proposals.length) return { ran: true, usage: reply.usage, detail };
     const before = { saved: o.backend.changes.saved.length, refused: o.backend.changes.refused.length };
     runRemember(call!.input, o.backend);
-    detail.saved = o.backend.changes.saved.slice(before.saved).map((s) => s.label);
+    detail.saved = [...new Set(o.backend.changes.saved.slice(before.saved).map((s) => s.label))];
     detail.refused = o.backend.changes.refused.slice(before.refused).map((r) => ({ label: r.label, reason: r.reason }));
     return { ran: true, usage: reply.usage, detail };
   } catch (err) {

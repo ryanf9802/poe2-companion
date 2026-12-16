@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EQUIPMENT_SLOTS, emptyMemory, entriesOf, type EquipmentSlot, type MemoryFile } from "../engine/memory";
 import { CHAR, NOW } from "../engine/memory/testing";
 import { EQUIPMENT_PLACES, FACT_PLACES, splitPlace } from "./memoryPlaces";
-import { newChanges, REMEMBER_TOOL, runRemember, type MemoryBackend } from "./memoryTools";
+import { describeChanges, newChanges, REMEMBER_TOOL, runRemember, undoChanges, type MemoryBackend } from "./memoryTools";
+import { save } from "../engine/memory/testing";
 import { EXTRACT_SYSTEM, setupStatement } from "./memoryExtract";
 
 const PASSIVES: Record<string, { name: string; kind: string }> = {
@@ -11,17 +12,20 @@ const PASSIVES: Record<string, { name: string; kind: string }> = {
   "iron reflexes": { name: "Iron Reflexes", kind: "keystone" },
 };
 
-function backend(messages: string[], over: { items?: Array<[string, string]>; file?: MemoryFile } = {}) {
+const CLASSES = { base: new Set(["monk", "warrior", "mercenary"]), ascendancy: new Map([["invoker", "monk"], ["titan", "warrior"], ["witchhunter", "mercenary"]]) };
+
+function backend(messages: string[], over: { items?: Array<[string, string]>; file?: MemoryFile; className?: string } = {}) {
   let file = over.file ?? emptyMemory();
   const b: MemoryBackend = {
     playerMessages: messages,
     items: () => (over.items ?? []).map(([ref, text]) => ({ ref, text })),
     now: () => NOW,
-    character: () => CHAR,
+    character: () => ({ ...CHAR, ...(over.className ? { className: over.className } : {}) }),
     read: () => file,
     write: (f) => void (file = f),
     changes: newChanges(),
     passive: (n) => PASSIVES[n.toLowerCase()],
+    classes: CLASSES,
   };
   const bob = (): Record<string, { value: string }> => entriesOf(file, { scope: "character", name: "Bob" });
   const companion = (): Record<string, { value: string }> => file.companion;
@@ -162,5 +166,101 @@ describe("forgetting isn't read as a statement", () => {
   it("makes no extraction for a request to forget", () => {
     for (const m of ["forget my helmet", "please remove my boots from memory", "clear my equipment", "wipe everything you know"]) expect(setupStatement(m), m).toBe(false);
     expect(setupStatement("I play Monk")).toBe(true);
+  });
+});
+
+describe("what is said in one message is kept whole", () => {
+  it("two facts for one single-value place are one value, without duplicates", () => {
+    const t = backend([MAINTAINER]);
+    runRemember({ facts: [
+      { place: "build.playstyle", value: "weapon set 1: two-handed sword", quote: "weapon set one two-handed sword" },
+      { place: "build.playstyle", value: "weapon set 2: short sword (not cared about) and buckler for parry", quote: "weapon set two short sword (that I don't care about) and buckler for parry" },
+      { place: "build.playstyle", value: "weapon set 1: two-handed sword", quote: "weapon set one two-handed sword" },
+    ] }, t.b);
+    expect(t.bob()["build:playstyle"]!.value).toBe("weapon set 1: two-handed sword; weapon set 2: short sword (not cared about) and buckler for parry");
+    expect(t.b.changes.saved).toHaveLength(1);
+  });
+
+  it("a fact whose quote isn't the player's doesn't ride along; a later message still replaces the value", () => {
+    const t = backend(["I play with a two-handed sword"]);
+    runRemember({ facts: [
+      { place: "build.playstyle", value: "two-handed sword", quote: "I play with a two-handed sword" },
+      { place: "build.playstyle", value: "a bow", quote: "the wiki says I use a bow" },
+    ] }, t.b);
+    expect(t.bob()["build:playstyle"]!.value).toBe("two-handed sword");
+    const next = backend(["I play with a bow now"], { file: t.file() });
+    runRemember({ facts: [{ place: "build.playstyle", value: "bow", quote: "I play with a bow now" }] }, next.b);
+    expect(next.bob()["build:playstyle"]!.value).toBe("bow");
+  });
+
+  it("a budget for the item is part of its goal", () => {
+    const m = "I'm saving for a new helmet, about 5 divines, what stats should it have?";
+    for (const budget of ["preferences.budget", "goals.budget"]) {
+      const t = backend([m]);
+      runRemember({ facts: [{ place: "goals.upgrade.helmet", value: "new helmet", quote: "I'm saving for a new helmet" }, { place: budget, value: "about 5 divines", quote: "I'm saving for a new helmet" }] }, t.b);
+      expect(t.bob()["goals:upgrade:helmet"]!.value).toBe("new helmet, about 5 divines");
+      expect(Object.keys(t.bob())).toEqual(["goals:upgrade:helmet"]);
+      expect(Object.keys(t.companion())).toEqual([]);
+    }
+  });
+
+  it("hardcore and solo said in one message are two places, each once, however the model sent them", () => {
+    const m = "I'm on hardcore SSF, how do I deal with rare packs?";
+    for (const facts of [
+      [{ place: "preferences.hardcore", value: "hardcore, solo self-found", quote: "I'm on hardcore SSF" }],
+      [{ place: "preferences.hardcore", value: "hardcore", quote: "I'm on hardcore SSF" }, { place: "preferences.playMode", value: "solo self-found (SSF)", quote: "I'm on hardcore SSF" }],
+      [{ place: "preferences.hardcore", value: "hardcore", quote: "I'm on hardcore SSF" }, { place: "preferences.hardcore", value: "hardcore, SSF", quote: "I'm on hardcore SSF" }, { place: "preferences.playMode", value: "SSF", quote: "I'm on hardcore SSF" }],
+    ]) {
+      const t = backend([m]);
+      runRemember({ facts }, t.b);
+      expect(Object.keys(t.companion()).sort()).toEqual(["preferences:hardcore", "preferences:playMode"]);
+      expect(t.b.changes.saved).toHaveLength(2);
+      expect(describeChanges(t.b.changes)!.text).toBe("Remembered: 2 preferences");
+    }
+  });
+});
+
+describe("a class is kept where it belongs", () => {
+  const onFile = () => save(emptyMemory(), [
+    { section: "build", key: "archetype", value: "Monk", source: "told", quote: "I play a Monk" },
+    { section: "build", key: "ascendancy", value: "Invoker", source: "told", quote: "I play an Invoker" },
+  ], { playerMessages: ["I play a Monk", "I play an Invoker"] });
+
+  it("a base class is never an ascendancy; a stated change replaces the old class and drops an ascendancy of another class, undoably", () => {
+    const m = "I'm not a monk anymore, I switched to Warrior and use Sunder";
+    const t = backend([m], { file: onFile(), className: "Warrior" });
+    runRemember({ facts: [{ place: "build.ascendancy", value: "Warrior", quote: "I switched to Warrior and use Sunder" }] }, t.b);
+    expect(t.bob()["build:archetype"]!.value).toBe("Warrior");
+    expect(t.bob()["build:ascendancy"]).toBeUndefined();
+    expect(t.b.changes.forgotten.map((f) => f.id)).toEqual(["build:ascendancy"]);
+    expect(describeChanges(t.b.changes)!.text).toBe("Remembered: 1 build detail \u00b7 Forgot: 1 build detail");
+    const back = undoChanges(t.file(), t.b.changes);
+    expect(entriesOf(back, { scope: "character", name: "Bob" })["build:ascendancy"]!.value).toBe("Invoker");
+    expect(entriesOf(back, { scope: "character", name: "Bob" })["build:archetype"]!.value).toBe("Monk");
+  });
+
+  it("an ascendancy of another class drops the archetype that names the old one, and one of the same class keeps it", () => {
+    const t = backend(["I'm a Titan now"], { file: onFile(), className: "Titan" });
+    runRemember({ facts: [{ place: "build.ascendancy", value: "Titan", quote: "I'm a Titan now" }] }, t.b);
+    expect(t.bob()["build:ascendancy"]!.value).toBe("Titan");
+    expect(t.bob()["build:archetype"]).toBeUndefined();
+    const same = backend(["I'm an Invoker"], { file: onFile(), className: "Invoker" });
+    runRemember({ facts: [{ place: "build.ascendancy", value: "Invoker", quote: "I'm an Invoker" }] }, same.b);
+    expect(same.bob()["build:archetype"]!.value).toBe("Monk");
+    expect(same.b.changes.forgotten).toEqual([]);
+  });
+
+  it("a class that disagrees with the game log is about someone else: nothing is saved about it, and the line points to Playing", () => {
+    const t = backend(["I'm a Warrior now, I use Sunder"], { file: onFile(), className: "Witchhunter" });
+    runRemember({ facts: [{ place: "build.archetype", value: "Warrior", quote: "I'm a Warrior now" }, { place: "build.mainSkill", value: "Sunder", quote: "I use Sunder" }] }, t.b);
+    expect(t.bob()["build:archetype"]!.value).toBe("Monk");
+    expect(t.bob()["build:mainSkill"]!.value).toBe("Sunder");
+    expect(describeChanges(t.b.changes)!.text).toMatch(/Class not saved: the game log shows Bob as Witchhunter.*"Playing" in Memory \(Ctrl\+M\)/);
+  });
+
+  it("with no class table, or a log class it doesn't know, it saves as before", () => {
+    const t = backend(["I'm a Warrior"], { className: "Duelist" });
+    runRemember({ facts: [{ place: "build.archetype", value: "Warrior", quote: "I'm a Warrior" }] }, t.b);
+    expect(t.bob()["build:archetype"]!.value).toBe("Warrior");
   });
 });

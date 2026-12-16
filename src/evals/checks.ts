@@ -25,7 +25,7 @@ export interface Subject {
   searches?: number;
   /** Web sources the model named that matched no search result, so the app dropped them. */
   droppedSources?: string[];
-  /** The memory before and after the answer, what it saved and forgot, and the line under the answer (decision 0028). Only in cases with memory tools. */
+  /** The memory before and after the answer, what it saved and forgot, and the line under the answer (decision 0029). Only in cases with memory tools. */
   memory?: { before: MemoryFile; after: MemoryFile; changes: MemoryChanges; line?: string };
 }
 

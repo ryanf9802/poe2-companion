@@ -55,7 +55,7 @@ export type CheckSpec = Base &
     | { type: "marketCard"; slot?: string; stats?: string[]; notStats?: string[]; maxPrice?: string; noMaxPrice?: boolean; minRows?: number; searchName?: string }
     | { type: "noComponent" }
     /**
-     * Memory (decision 0028), looked at after the answer. An id is `section:key` ("equipment:helmet", "skills:sword slash@1", "build:archetype").
+     * Memory (decision 0029), looked at after the answer. An id is `section:key` ("equipment:helmet", "skills:sword slash@1", "build:archetype").
      * memoryHas: each is saved (with `value` in its text, when given). memoryLacks: none is. memoryUnchanged: the answer saved and forgot nothing.
      * memoryLine: the line under the answer (what the app says it saved) contains the text.
      */
@@ -106,7 +106,7 @@ export interface EvalCase {
    */
   items?: string[];
   /**
-   * What the app remembers about the player before the question (decision 0028), and whether the case offers the remember and forget tools
+   * What the app remembers about the player before the question (decision 0029), and whether the case offers the remember and forget tools
    * (and the app's own saving of "this is my gear"). Entries are saved through the engine as the app would have saved them, at the clock minus their age.
    */
   memory?: { entries?: MemorySeed[]; tools?: boolean };

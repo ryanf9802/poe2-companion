@@ -177,6 +177,39 @@ describe("the call, the reader and the probe", () => {
   });
 });
 
+describe("the probe checks values, and runs against an existing memory", () => {
+  const tables = {
+    rows: (t: string) => (t === "classes" ? [{ name: "Monk" }, { name: "Warrior" }, { name: "Mercenary" }] : [{ name: "Invoker", class: "Monk" }, { name: "Titan", class: "Warrior" }]),
+    find: () => [],
+  };
+  const run = async (ids: string[], answer: (text: string) => unknown[]) => {
+    const { runExtractProbe, PROBE_CASES } = await import("../evals/extractProbe");
+    const { resolveModel } = await import("./models");
+    const lines: string[] = [];
+    const provider = new ScriptedProvider((req) => ({ toolCalls: [{ name: "remember", input: { facts: answer((req.messages[0] as { text: string }).text) } }], usage: { input: 100, output: 20 } }));
+    const score = await runExtractProbe({ provider, model: resolveModel("claude-haiku-5-5"), runs: 1, tables: tables as never, cases: PROBE_CASES.filter((c) => ids.includes(c.id)), print: (l) => lines.push(l) });
+    return { out: lines.join("\n"), score };
+  };
+
+  it("passes when the values are whole, and fails on a lost fact, a stale class or a lost budget", async () => {
+    const maintainer = "armor/evasion/bleed duelist, weapon set one two-handed sword, weapon set two short sword (that I don't care about) and buckler for parry";
+    const good = await run(["maintainer", "saving", "switched", "other-character"], (t) => {
+      if (t.includes("armor/evasion")) return [{ place: "build.playstyle", value: "set 1 two-handed sword", quote: "weapon set one two-handed sword" }, { place: "build.playstyle", value: "set 2 short sword and buckler for parry", quote: "weapon set two short sword (that I don't care about) and buckler for parry" }];
+      if (t.includes("saving for")) return [{ place: "goals.upgrade.helmet", value: "new helmet", quote: "I'm saving for a new helmet" }, { place: "preferences.budget", value: "about 5 divines", quote: "I'm saving for a new helmet" }];
+      if (t.includes("switched")) return [{ place: "build.ascendancy", value: "Warrior", quote: "I switched to Warrior and use Sunder" }];
+      return [{ place: "build.archetype", value: "Warrior", quote: "I'm a Warrior now" }];
+    });
+    expect(good.out).toContain("PASS");
+    expect(good.out).not.toContain("FAIL");
+    expect(good.score).toMatchObject({ pass: 4, total: 4 });
+    expect(good.out).toContain("Class not saved");
+    void maintainer;
+    // Only the second weapon set kept: the values lack the first.
+    const lost = await run(["maintainer"], () => [{ place: "build.playstyle", value: "short sword and buckler for parry", quote: "weapon set two short sword (that I don't care about) and buckler for parry" }]);
+    expect(lost.out).toMatch(/FAIL: the values lack two-handed/);
+  });
+});
+
 describe("item tokens in a quote", () => {
   it("are ignored: another item between the quote's token and its words doesn't refuse it", () => {
     const m = "[item1: Doom Crown] [item2: Boots] this is my gear";

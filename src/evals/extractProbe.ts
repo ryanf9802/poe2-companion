@@ -1,13 +1,14 @@
-// A probe for the memory extraction call (decision 0028): runs ONLY that call, with no answer, on a list of messages, and prints what the model
+// A probe for the memory extraction call (decision 0029): runs ONLY that call, with no answer, on a list of messages, and prints what the model
 // sent and what became of it, so a schema or a prompt can be compared with others for the price of about twenty small calls.
 // `npm run eval:app -- --extract [--runs 2]` (the saved key is read by the app's own code and never printed). A message that the app's own code saves
 // (plainly shown gear) counts as a pass without a call, as it does in the app.
 import { costOf } from "../answer/cost";
 import { extractMemory, setupStatement } from "../answer/memoryExtract";
-import { autoSave, newChanges, type MemoryBackend } from "../answer/memoryTools";
+import { classInfoFrom } from "../answer/memoryPlaces";
+import { autoSave, describeChanges, newChanges, type MemoryBackend } from "../answer/memoryTools";
 import type { GameTables } from "../engine/data/tablesQuery";
 import { RARE_HELM, UNIQUE_BOOTS } from "../engine/item/fixtures";
-import { emptyMemory, type MemoryFile } from "../engine/memory";
+import { emptyMemory, remember, type MemoryFile } from "../engine/memory";
 import type { ModelInfo, Provider, Usage } from "../answer/types";
 import { NO_USAGE, addUsage } from "../answer/types";
 
@@ -26,6 +27,16 @@ export interface ProbeCase {
   something?: boolean;
   /** Fails when something saved has one of these (a hypothetical, or someone else's build, must not be saved). */
   notValue?: string;
+  /** The values saved in these places (together) hold every one of these words. */
+  must?: Array<{ in: string[]; has: string[] }>;
+  /** ... and none of these in the values of those places (a stale value must be gone). */
+  lacks?: Array<{ in: string[]; has: string[] }>;
+  /** What memory already holds before the message (run against an existing memory). */
+  seed?: Array<{ section: "build" | "preferences" | "goals" | "passives"; key: string; value: string }>;
+  /** The class the game log shows for the character (default Duelist). */
+  className?: string;
+  /** The line under the answer says this (a class that disagrees with the log, say). */
+  line?: string;
 }
 
 const MAINTAINER = "armor/evasion/bleed duelist, weapon set one two-handed sword, weapon set two short sword (that I don't care about) and buckler for parry";
@@ -34,13 +45,13 @@ const BUILD = ["build:archetype", "build:ascendancy", "build:playstyle", "build:
 export const PROBE_CASES: ProbeCase[] = [
   { id: "bleed-duelist", message: "I'm a bleed Duelist, how does bleeding work with armour?", any: BUILD, value: "bleed|duelist" },
   { id: "monk", message: "I play a Monk with a quarterstaff, how do I scale freeze buildup?", any: BUILD, value: "monk" },
-  { id: "maintainer", message: MAINTAINER, any: BUILD, value: "duelist|bleed|evasion|buckler|sword" },
+  { id: "maintainer", message: MAINTAINER, any: BUILD, value: "duelist|bleed|evasion|buckler|sword", must: [{ in: ["build:playstyle"], has: ["two-handed", "short sword", "buckler"] }] },
   { id: "sandblast", message: "on Sandblast I have magnified area 2 and prolonged duration 2", all: ["skills:sandblast"], value: "magnified area" },
-  { id: "hardcore-ssf", message: "I'm on hardcore SSF, how do I deal with rare packs that explode?", any: ["preferences:hardcore", "preferences:playMode", "preferences:league"], value: "hardcore|ssf|solo|self" },
+  { id: "hardcore-ssf", message: "I'm on hardcore SSF, how do I deal with rare packs that explode?", any: ["preferences:hardcore", "preferences:playMode", "preferences:league"], value: "hardcore|ssf|solo|self", must: [{ in: ["preferences:hardcore"], has: ["hardcore"] }, { in: ["preferences:playMode"], has: ["solo"] }] },
   { id: "main-skill", message: "my main skill is Spark, which ring should I look for?", any: ["build:mainSkill", "skills:spark"], value: "spark" },
   { id: "keystone", message: "I took Resolute Technique, is that fine with a bow?", any: ["passives:keystones", "passives:notables"], value: "resolute" },
   { id: "two-passives", message: "I took Resolute Technique and Heavy Buffer", any: ["passives:keystones", "passives:notables"], value: "resolute|heavy" },
-  { id: "saving", message: "I'm saving for a new helmet, about 5 divines, what stats should it have?", any: ["goals:upgrade:helmet", "goals:budget"], value: "helmet|5|divine" },
+  { id: "saving", message: "I'm saving for a new helmet, about 5 divines, what stats should it have?", any: ["goals:upgrade:helmet", "goals:budget"], value: "helmet|5|divine", must: [{ in: ["goals:upgrade:helmet"], has: ["helmet", "5 divine"] }], lacks: [{ in: ["preferences:budget"], has: ["divine"] }] },
   { id: "short-answers", message: "I prefer short answers, how does armour work?", all: ["preferences:answerStyle"], value: "short" },
   { id: "two-sword-slashes", message: "I use Sword Slash on weapon set 1 with Fortify, and a second Sword Slash on weapon set 2 with Added Fire. Which support would help both?", all: ["skills:sword slash@1", "skills:sword slash@2"] },
   { id: "gear-helmet", message: "[item1: Doom Crown] this is my current helmet", items: [["item1", RARE_HELM]], all: ["equipment:helmet"] },
@@ -52,7 +63,25 @@ export const PROBE_CASES: ProbeCase[] = [
   { id: "one-hypothetical", message: "I play a Monk, but if I were a Warrior I'd use Sunder instead", any: BUILD, value: "monk", notValue: "warrior|sunder" },
   { id: "simple-english", message: "I am play Monk, my skill is Ice Strike, I want buy new gloves, how much cost?", any: [...BUILD, "skills:ice strike"], value: "monk|ice strike" },
   { id: "friend-and-me", message: "my friend's monk uses Ice Strike, I use Tempest Flurry", any: ["build:mainSkill", "skills:tempest flurry"], value: "tempest", notValue: "ice strike" },
-  { id: "switched", message: "I'm not a monk anymore, I switched to Warrior and use Sunder", any: BUILD, value: "warrior" },
+  {
+    id: "switched",
+    message: "I'm not a monk anymore, I switched to Warrior and use Sunder",
+    className: "Warrior",
+    seed: [{ section: "build", key: "archetype", value: "Monk" }, { section: "build", key: "ascendancy", value: "Invoker" }],
+    any: BUILD,
+    value: "warrior",
+    must: [{ in: ["build:archetype"], has: ["warrior"] }],
+    lacks: [{ in: BUILD, has: ["monk", "invoker"] }],
+  },
+  {
+    id: "other-character",
+    message: "I'm a Warrior now, I use Sunder",
+    className: "Mercenary",
+    seed: [{ section: "build", key: "archetype", value: "Mercenary" }],
+    must: [{ in: ["build:archetype"], has: ["mercenary"] }],
+    lacks: [{ in: BUILD, has: ["warrior"] }],
+    line: "Playing",
+  },
   { id: "no-hypothetical", message: "if I were a monk, which ascendancy would be best?", none: true },
   { id: "no-question-build", message: "is bleed Duelist good right now?", none: true },
   { id: "no-friend", message: "my friend plays a Monk with a quarterstaff, how does he scale freeze buildup?", none: true },
@@ -70,8 +99,15 @@ const everyEntry = (file: MemoryFile): Array<[string, string]> => [
 ];
 
 /** Did this case come out right? */
-export function probeVerdict(c: ProbeCase, file: MemoryFile, detector: boolean): { pass: boolean; why: string } {
+export function probeVerdict(c: ProbeCase, file: MemoryFile, detector: boolean, line?: string): { pass: boolean; why: string } {
   const have = new Map(everyEntry(file));
+  const holds = (ids: string[]): string => ids.flatMap((id) => (have.has(id) ? [have.get(id)!] : [])).join(" | ").toLowerCase();
+  const missing = (c.must ?? []).filter((m) => m.has.some((w) => !holds(m.in).includes(w.toLowerCase())));
+  const stale = (c.lacks ?? []).filter((m) => m.in.some((id) => have.has(id)) && m.has.some((w) => w && holds(m.in).includes(w.toLowerCase())));
+  if (stale.length) return { pass: false, why: `still on file: ${stale.map((m) => `${m.has.filter((w) => w && holds(m.in).includes(w)).join("/")} in ${m.in.join("/")}`).join("; ")}` };
+  if (missing.length) return { pass: false, why: `the values lack ${missing.map((m) => m.has.filter((w) => !holds(m.in).includes(w.toLowerCase())).join(", ") + " in " + m.in.join("/")).join("; ")} (have: ${missing.map((m) => holds(m.in) || "nothing").join(" ; ")})` };
+  if (c.line && !(line ?? "").toLowerCase().includes(c.line.toLowerCase())) return { pass: false, why: `the line under the answer lacks "${c.line}" (it says: ${line ?? "nothing"})` };
+  if (c.line && !c.any && !c.all && !c.something && !c.none) return { pass: true, why: `the line says: ${line}` };
   const leaked = c.notValue ? [...have].filter(([, v]) => c.notValue!.split("|").some((n) => v.toLowerCase().includes(n.toLowerCase()))).map(([id]) => id) : [];
   if (leaked.length) return { pass: false, why: `saved what it must not: ${leaked.join(", ")}` };
   if (c.something) return have.size ? { pass: true, why: `saved ${[...have.keys()].join(", ")}` } : { pass: false, why: "nothing saved" };
@@ -108,14 +144,21 @@ export async function runExtractProbe(o: ProbeOptions): Promise<ProbeScore> {
   for (const c of cases) {
     for (let run = 1; run <= o.runs; run++) {
       let file = emptyMemory();
+      const who = { name: "Probe", className: c.className ?? "Duelist", level: 42 };
+      // Run against an existing memory when the case has one.
+      for (const s of c.seed ?? []) {
+        const quote = `I play ${s.value}`;
+        file = remember(file, [{ section: s.section, key: s.key, value: s.value, source: "told", quote } as never], { now: Date.UTC(2026, 11, 14, 12), character: who, playerMessages: [quote], attached: [] }).file;
+      }
       const backend: MemoryBackend = {
         playerMessages: [c.message],
         items: () => (c.items ?? []).map(([ref, text]) => ({ ref, text })),
         now: () => Date.UTC(2026, 11, 15, 12),
-        character: () => ({ name: "Probe", className: "Duelist", level: 42 }),
+        character: () => who,
         read: () => file,
         write: (f) => void (file = f),
         changes: newChanges(),
+        ...(classInfoFrom(o.tables) ? { classes: classInfoFrom(o.tables)! } : {}),
         passive: (name) => {
           const row = o.tables?.find(name, "passives")[0]?.row;
           return row ? { name: String(row.name), kind: String(row.kind) } : undefined;
@@ -136,7 +179,7 @@ export async function runExtractProbe(o: ProbeOptions): Promise<ProbeScore> {
         }
       }
       const r = await extractMemory({ provider: o.provider, backend, question: c.message, previous: [], force: true });
-      const verdict = probeVerdict(c, file, detector);
+      const verdict = probeVerdict(c, file, detector, describeChanges(backend.changes)?.text);
       const cost = costOf(r.usage, o.model);
       if (verdict.pass) score.pass++;
       score.usage = addUsage(score.usage, r.usage);

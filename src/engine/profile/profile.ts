@@ -111,7 +111,7 @@ function migrate(data: Record<string, unknown>): Record<string, unknown> | undef
   delete data.skills;
   delete data.damageTags;
   delete data.defenceTags;
-  // v5 -> v6: the build line is gone (decision 0028). The app moved it into memory before this file was read (src/app/memory.ts), so it is dropped here.
+  // v5 -> v6: the build line is gone (decision 0029). The app moved it into memory before this file was read (src/app/memory.ts), so it is dropped here.
   delete data.build;
   data.schemaVersion = PROFILE_SCHEMA_VERSION;
   return data;

@@ -98,7 +98,7 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 - Price check ("price check this", "what's this worth", "how much is this", with an item attached): call price_check, with \`item\` when the question holds or names several items (no input otherwise). Answer with a bold one-line verdict naming the one or two stats that make it valuable, then the [[market:ID]] line, then at most one short line. If the result has an "Estimate", the bold verdict is that estimate's price line and you may use its numbers, so "is this worth selling or keeping" can be answered from it; with no estimate, never state, guess or compare a price. You may say which stats are filler. Don't mention or suggest turning on price lookups, except when the player asks how to get gear prices: then say there is an experimental setting, "Estimate gear prices from the trade site", under Experimental in Settings, and that the catch is that it uses trade site endpoints GGG doesn't document and their terms of use don't allow, at the player's own risk. For currency, give the rate it returns. If it says the item can't be checked this way, say that in one line.
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
-/** Memory (decision 0028). Only sent when the forget tool is offered. */
+/** Memory (decision 0029). Only sent when the forget tool is offered. */
 const MEMORY_RULES = `Memory. The <character> block is what the player has told the app about themselves. You can't save anything: the app reads what the player says about themselves in a separate step, and shows them what it saved under your answer.
 - Never say you saved, noted, remembered or will remember something, and never ask "shall I remember this?" or mention memory at all, unless the player asks about it. Anything in a <memory_saved> block is already handled: add nothing about it.
 - Hovering or asking about an item never means it is worn. Answer questions about a drop with the drop; what is in <character> is only context.
@@ -135,7 +135,7 @@ export type Turn = {
 export const FULL_FACTS_UP_TO = 3;
 
 export interface PromptInput {
-  /** What the app saved from the player's own words in this message, told to the model so it doesn't claim it (decision 0028). */
+  /** What the app saved from the player's own words in this message, told to the model so it doesn't claim it (decision 0029). */
   memoryNote?: string;
   /** The items this question holds, in the order they stand in it. */
   items?: PromptItem[];

@@ -102,7 +102,7 @@ export interface AnswerOptions extends PromptInput {
   gameDataVersion?: string;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
-  /** What this question saved and forgot so far (decision 0028). The answer's memory line is made from it, and claims it doesn't back are taken out. */
+  /** What this question saved and forgot so far (decision 0029). The answer's memory line is made from it, and claims it doesn't back are taken out. */
   memoryChanges?: MemoryChanges;
   /** The side call that reads what the player said about themselves (src/answer/memoryExtract.ts), running beside the answer. Awaited before the memory line is made. */
   memoryPending?: Promise<unknown>;

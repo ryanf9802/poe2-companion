@@ -10,6 +10,7 @@ import { todayOf, type PatchInfo } from "../answer/patch";
 import { analyzeText, memoryText } from "../answer/context";
 import { answer } from "../answer/pipeline";
 import { cheapestModel } from "../answer/models";
+import { classInfoFrom } from "../answer/memoryPlaces";
 import { extractMemory, setupStatement, type ExtractDetail } from "../answer/memoryExtract";
 import { autoSave, memoryRefs, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
@@ -105,7 +106,7 @@ export interface Attempt {
   cost: number | null;
   ms: number;
   checks: CheckOutcome[];
-  /** The side call that reads what the player says about themselves (decision 0028), in cases with memory tools: whether the detector fired, and what came back. */
+  /** The side call that reads what the player says about themselves (decision 0029), in cases with memory tools: whether the detector fired, and what came back. */
   extraction?: { detector: boolean; model: string; ran: boolean; error?: string; detail?: ExtractDetail };
   /** All scored checks passed. Null when nothing was scored (skipped, or a case with only judged or unverified checks). */
   passed: boolean | null;
@@ -296,12 +297,12 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
       const gameData = gameDataContextFor(cfg.env.tables, c.question, hints.prior);
       const marketCards = new Map<string, MarketCardData>();
-      // Memory (decision 0028): the same backend the app builds. The player's messages are the earlier questions and this one, never the model's text.
+      // Memory (decision 0029): the same backend the app builds. The player's messages are the earlier questions and this one, never the model's text.
       let file = ctx.memory;
       const changes: MemoryChanges = newChanges();
       const held = ctx.own.length ? ctx.own : ctx.latest;
       const backend: MemoryBackend | undefined = c.memory?.tools
-        ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes, passive: (name) => { const row = cfg.env.tables?.find(name, "passives")[0]?.row; return row ? { name: String(row.name), kind: String(row.kind) } : undefined; } }
+        ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes, ...(classInfoFrom(cfg.env.tables) ? { classes: classInfoFrom(cfg.env.tables)! } : {}), passive: (name) => { const row = cfg.env.tables?.find(name, "passives")[0]?.row; return row ? { name: String(row.name), kind: String(row.kind) } : undefined; } }
         : undefined;
       const memoryNote = backend && autoSave(backend, ctx.question);
       const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file });
