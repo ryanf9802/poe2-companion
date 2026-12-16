@@ -2,6 +2,8 @@ import type { ComponentData, CompareData, ItemCardData } from "../../engine/comp
 import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
+import { KEY_PAGES } from "../links";
+import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
 import {
   filterThreads,
   freshRecall,
@@ -40,7 +42,7 @@ let models: ModelChoice[] = [];
 let build = "";
 let aiReady = false;
 let wikiReady = false;
-let view: "ask" | "settings" | "history" | undefined;
+let view: "ask" | "settings" | "history" | "report" | undefined;
 /**
  * What the page knows of each item it has shown: in the box, in the conversation, in a recalled question. An item is its id (main's registry);
  * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
@@ -426,7 +428,7 @@ function renderAsk(): void {
   content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
     <div class="about" id="about" hidden></div>
-    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
+    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
@@ -630,6 +632,16 @@ async function openSettingsView(): Promise<void> {
   renderSettings();
 }
 
+/** Report a problem: from Settings, the tray (a "report" state) or the link under an answer. */
+function openReportView(about?: ReportAbout): void {
+  if (view !== "report") returnTo = view === "history" ? histFrom : view === "settings" ? returnTo : state;
+  window.panel.focus();
+  view = "report";
+  histView = undefined;
+  setHeader("Report a problem", "poe2c");
+  renderReportView(content, about, () => (returnTo ? render(returnTo) : window.panel.hide()));
+}
+
 /** The provider of the model chosen in Settings. */
 function modelProvider(): ModelChoice["provider"] {
   return models.find((m) => m.id === settings.model)?.provider ?? "anthropic";
@@ -658,7 +670,8 @@ function renderSettings(message = ""): void {
     <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
-      : `<div class="hint" style="margin-bottom:6px">Paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
+      : `<div class="hint" style="margin-bottom:6px">Item cards, the best upgrade and price checks work without a key. To ask questions in your own words, paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
+           <button class="linkbtn" id="getKey" style="text-decoration:underline">Get a key</button> from your account there; the account needs some credit, and an answer costs about a cent or less. The key is checked, then stored encrypted on this PC.</div>
          <div class="row"><input type="password" id="apiKey" placeholder="${modelProvider() === "openai" ? "sk-…" : "sk-ant-…"}" /><button class="btn" id="saveKey">Save</button></div>`}
     <div class="hint" id="costLine" style="margin-top:6px"></div>
     <details class="experimental"${settings.tradeLookups ? " open" : ""}>
@@ -669,8 +682,9 @@ function renderSettings(message = ""): void {
         It isn't affiliated with or endorsed by Grinding Gear Games.</div>
     </details>
     <div class="hint" id="msg" style="margin-top:10px">${esc(message)}</div>
-    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button></div>
+    <div style="margin-top:12px"><button class="linkbtn" id="back">← Back</button> <button class="linkbtn" id="toReport" style="margin-left:12px">Report a problem</button></div>
   </div>`;
+  $("toReport").onclick = () => openReportView();
 
   void window.panel.costSummary().then((line) => {
     const el = document.getElementById("costLine");
@@ -730,6 +744,7 @@ function renderSettings(message = ""): void {
   $<HTMLInputElement>("tradeLookups").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ tradeLookups: (e.target as HTMLInputElement).checked })).settings;
   };
+  document.getElementById("getKey")?.addEventListener("click", () => window.panel.openLink(KEY_PAGES[modelProvider()]));
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
     if (!value) return;
@@ -759,7 +774,7 @@ const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}</div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
 }
 
 /** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
@@ -994,6 +1009,10 @@ function render(next: PanelState): void {
     renderSettings();
     return;
   }
+  if (next.kind === "report") {
+    openReportView();
+    return;
+  }
   renderAsk();
 }
 
@@ -1083,12 +1102,16 @@ window.panel.onAnswer((e) => {
   } else if (e.type === "error") {
     answering = false;
     convo.pop();
-    if (shown) streamingEl!.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
+    if (shown) {
+      streamingEl!.innerHTML = `<span class="no">${esc(e.text ?? "Error")}</span>`;
+      streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? "", e.text ?? "Error"));
+    }
   } else if (e.type === "done") {
     answering = false;
     finishTurn();
     if (shown && streamingText) streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true);
     else if (shown) streamingEl!.textContent = "(no answer)";
+    if (shown) streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? ""));
     if (shown) offerBuild(last?.q ?? "");
   }
   if (follow && thread) thread.scrollTop = thread.scrollHeight;
@@ -1104,7 +1127,11 @@ document.addEventListener(
   },
   true,
 );
-window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}` }));
+document.addEventListener("click", (e) => {
+  const about = aboutFromClick(e.target);
+  if (about) openReportView(about);
+});
+window.addEventListener("error", (e) => window.panel.log("error", { message: e.message, source: `${e.filename}:${e.lineno}`, stack: (e.error as Error | undefined)?.stack?.split("\n").slice(0, 6).join(" | ") }));
 window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection", { reason: String(e.reason) }));
 
 document.addEventListener("keydown", (e) => {
