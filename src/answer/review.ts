@@ -2,6 +2,7 @@ import type { ItemReport } from "../engine/analyze";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import type { GameTables } from "../engine/data/tablesQuery";
 import { loadoutFacts, reviewCard, reviewLoadout, runeTableFrom, sheetOfThread, slotOf, type LoadoutOptions, type LoadoutReport, type Slot } from "../engine/loadout";
+import { planMarket } from "../engine/market";
 import type { MarketCardData } from "../engine/market/types";
 
 // When a question is a gear review (#106), and what the model is told then: the set worked out in code, the player's own numbers, and a
@@ -31,6 +32,52 @@ export function wantsReview(o: { held: readonly ReviewItem[]; thread: readonly R
   if (slotsOf(o.held).size >= 4) return true;
   if (slotsOf(o.thread).size < 4) return false;
   return REQUEST.test(o.question) || HAS_SHEET_NUMBERS.test(o.question);
+}
+
+/**
+ * Whether the item can roll this kind of modifier at all, by its item class and level in the game's modifier data: a sword can't roll
+ * maximum life, so "add a life prefix to it" is never advice. Undefined when the base isn't in the data.
+ */
+export function canRollFor(index: GameDataIndex): NonNullable<LoadoutOptions["canRoll"]> {
+  return (report, what) => {
+    if (!report.base) return undefined;
+    const level = report.item.itemLevel ?? 100;
+    const re = what === "life" ? /to maximum Life/i : /to (?:Fire|Cold|Lightning|all Elemental) Resistances?/i;
+    return index.eligibleMods(report.base).some((m) => m.domain === "item" && m.requiredLevel <= level && re.test(m.text));
+  };
+}
+
+/** What a mid-range roll of life and of one resistance is on each slot at the character's level (the Market's middle tier). Undefined where the data has no bases. */
+export function potentialFor(index: GameDataIndex, level?: number): NonNullable<LoadoutOptions["potential"]> {
+  const cache = new Map<Slot, { life?: number; resistance?: number } | undefined>();
+  return (slot) => {
+    if (cache.has(slot)) return cache.get(slot);
+    const plan = ["helmet", "bodyArmour", "gloves", "boots", "ring", "amulet", "belt"].includes(slot) ? planMarket({ slot, stats: ["maximum Life", "Fire Resistance"], minimums: "mid" }, { index, level }) : undefined;
+    const rows = plan && !("error" in plan) ? plan.card.rows : [];
+    const value = rows.length ? { life: rows.find((r) => /maximum Life/.test(r.text))?.min, resistance: rows.find((r) => /Fire Resistance/.test(r.text))?.min } : undefined;
+    cache.set(slot, value);
+    return value;
+  };
+}
+
+/** Every way a player names the slot of a piece: "ring", "body armour", "helm", "two-handed sword", "weapon". */
+export function slotWords(slot: Slot, itemClass: string): string[] {
+  const base: Partial<Record<Slot, string[]>> = {
+    ring: ["ring", "rings"],
+    boots: ["boots", "boot", "shoes"],
+    bodyArmour: ["body armour", "body armor", "chest", "body"],
+    helmet: ["helmet", "helm", "hat", "head"],
+    gloves: ["gloves", "glove", "gauntlets"],
+    amulet: ["amulet", "necklace"],
+    belt: ["belt"],
+    weapon: ["weapon", "sword", "axe", "mace", "staff", "bow", "wand", "spear", "talisman", "dagger", "sceptre", "claw", "flail", "crossbow", "quarterstaff"],
+    offhand: ["off-hand", "offhand", "buckler", "shield", "focus", "quiver"],
+    charm: ["charm"],
+    lifeFlask: ["life flask", "flask"],
+    manaFlask: ["mana flask", "flask"],
+    utilityFlask: ["flask"],
+  };
+  return [...(base[slot] ?? []), itemClass.replace(/s$/i, "").toLowerCase()];
 }
 
 export interface ReviewInput {
@@ -64,6 +111,8 @@ export interface Review {
   /** What the first line of the answer has to carry when the player gave their numbers: the text to put there, and the figures it must show. */
   lead?: { text: string; figures: number[] };
   facts: string;
+  /** The names of the counted pieces and the phrase for their slot, for naming the slot beside a bare name in the answer. */
+  names: Array<{ name: string; phrase: string; words: string[] }>;
   card?: MarketCardData;
   report: LoadoutReport;
   /** Words for the wiki search instead of the items' names: what the review found short. */
@@ -77,7 +126,7 @@ export function reviewFor(i: ReviewInput): Review | undefined {
   const tagsOf = new Map<string, string[]>((skills ?? []).map((s) => [String(s.name), Array.isArray(s.tags) ? (s.tags as string[]) : []]));
   const names = [...tagsOf.keys()].sort((a, b) => b.length - a.length);
   const sheet = sheetOfThread([...i.previous, i.question]);
-  const report = reviewLoadout(reports, { build: i.build, sheet, level: i.level, area: areaFor({ place: i.place, level: i.level, tables: i.tables }), runes: i.tables ? runeTableFrom(i.tables.rows("augments") as never) : undefined, skills: { names, tags: (n) => tagsOf.get(n) } });
+  const report = reviewLoadout(reports, { build: i.build, sheet, level: i.level, area: areaFor({ place: i.place, level: i.level, tables: i.tables }), canRoll: canRollFor(i.index), potential: potentialFor(i.index, i.level), runes: i.tables ? runeTableFrom(i.tables.rows("augments") as never) : undefined, skills: { names, tags: (n) => tagsOf.get(n) } });
   const made = reviewCard(report, i.index, i.level);
   const top = report.problems[0];
   const res = report.resistance;
@@ -85,11 +134,12 @@ export function reviewFor(i: ReviewInput): Review | undefined {
   const lead = given.length
     ? {
         text: `**Your resistances: ${given.map((e) => `${e} ${res.effective[e]}%`).join(", ")} against the ${res.cap}% cap${given.some((e) => res.gap[e] > 0) ? ` (${given.filter((e) => res.gap[e] > 0).map((e) => `${res.gap[e]} short on ${e}`).join(", ")})` : ""}.**`,
-        figures: [...new Set(given.flatMap((e) => [res.effective[e], ...(res.gap[e] > 0 ? [res.gap[e]] : [])]))],
+        figures: [...new Set([...given.map((e) => res.effective[e]), res.cap])],
       }
     : undefined;
   return {
     ...(lead ? { lead } : {}),
+    names: report.pieces.filter((p) => p.active).map((p) => ({ name: p.name, phrase: p.label.replace(/ \(.*$/, ""), words: slotWords(p.slot, p.report.item.itemClass) })),
     facts: loadoutFacts(report, made ? { cardLabel: made.label, cardSummary: made.summary } : {}),
     ...(made ? { card: made.card } : {}),
     report,

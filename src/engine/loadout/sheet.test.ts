@@ -24,3 +24,12 @@ describe("numbers from the character sheet", () => {
     expect(sheetOfThread(["hello"])).toBeUndefined();
   });
 });
+
+describe("numbers given first", () => {
+  it("reads '8% fire, 12% cold, 9% lightning' as the three numbers, and not a question about a number", async () => {
+    const { parseSheet } = await import("./sheet");
+    expect(parseSheet("8% fire, 12% cold, 9% lightning")).toEqual({ fire: 8, cold: 12, lightning: 9 });
+    expect(parseSheet("is 25% fire resistance enough")).toBeUndefined();
+    expect(parseSheet("I want 30% increased fire damage")).toBeUndefined();
+  });
+});

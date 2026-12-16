@@ -28,6 +28,18 @@ The first outside player of 0.1.0 sent twelve items with "any glaring fixes?". T
 - **The Market card asks for what an ordinary item at the level has:** life at the middle tier is the one must-have, single resistances are nice-to-have, and a total elemental resistance of two middle-tier rolls stands for them.
 - **Dead modifiers on several pieces are one problem**, listed together with the piece to replace first.
 
+## Amended after the maintainer's own set (#106)
+
+His set (16 items, two weapon sets, resistances 8, 12 and 9) showed what the first version got wrong.
+
+- **Flat added elemental damage is never dead.** "Adds 7 to 8 Cold Damage" on a weapon, ring or gloves is real damage, only not the build's focus: it is listed as minor and never a reason to replace anything. "19% increased Lightning Damage" on a ring for a physical build is dead. Build words now include bleed (physical) and the weapons it names (sword, buckler, parry: a melee attack build).
+- **What can roll is read from the game's modifier data.** `canRoll` (the base's eligible modifiers at the item's level) decides whether "no life on X" and "add life or resistance on an open affix" are said at all: a sword has open prefixes and can't roll maximum life. Corrupted, mirrored and unique pieces can't be crafted and have no open affixes; uniques are never candidates for replacement.
+- **What to replace first is a score,** not a dead modifier: for each worn piece (weapons are left out, they compete on damage, which the data can't compare), what a mid-range piece of its slot gives of the missing life and of each short resistance (the Market's middle tier at the character's level, so from the data) against what the piece gives now, plus small parts for modifiers that do nothing (a share of the piece's modifiers: three of six counts, one doesn't), low item level against the character's level and low tiers, times how hard the slot is to replace (a ring 1, boots 0.85 because a replacement has to roll movement speed, a body armour 0.6). Pieces kept for what they give are not candidates. The Market card follows the first. "Weak pieces" is no longer a separate list.
+- **Weapon sets.** The build line names them ("weapon set one two-handed sword, weapon set two short sword (that I don't care about) and buckler"); only set one is counted in the sums and the advice, the other is listed as not counted. Without it the first weapon sent (and its off-hand, for a one-hander) is the main set and the review says so.
+- **A path, not one rune.** With gaps near 65 a +8 rune isn't a plan: the facts list named steps (swap a defence rune for a Greater resistance rune, new sockets, runes to upgrade, the pieces to replace with what a mid-range one adds) and what they bring together against the gap.
+- **Keep** only for a reason that matters for the gaps: a large share (a quarter) of the gear's flat life, or of its resistance. Movement speed isn't one.
+- **Names, slot first.** Every piece is named "your boots (Tide Stride)" in the facts (two rings by what the other lacks: "your ring with mana"), and the first bare mention of a name in the answer gets its slot added by code ("Tide Stride (your boots)").
+
 ## Consequences
 
 - The numbers in a review are exact and consistent (hand-checked against the real set in the tests); the model chooses words.
