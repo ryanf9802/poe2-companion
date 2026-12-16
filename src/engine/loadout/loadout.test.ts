@@ -110,7 +110,10 @@ describe("a real set of twelve items", () => {
 
   it("finds sockets: none shown on the gloves, body armour and helmet; the boots full and corrupted; the talisman full (two Lesser Iron Runes read as one line)", () => {
     const by = Object.fromEntries(r.sockets.map((s) => [s.piece, s]));
-    for (const n of ["Briar Grip", "Thorn Bastion", "Ash Crown"]) expect(by[L[n]!], n).toMatchObject({ sockets: 0, canAdd: true });
+    for (const n of ["Briar Grip", "Thorn Bastion"]) expect(by[L[n]!], n).toMatchObject({ sockets: 0, canAdd: true });
+    // The helmet is one of the pieces the plan replaces: no socket is added to it.
+    expect(by[L["Ash Crown"]!]).toMatchObject({ sockets: 0, canAdd: false });
+    expect(by[L["Ash Crown"]!]!.advice).toBeUndefined();
     expect(by[L["Gale Stride"]!]).toMatchObject({ sockets: 2, filled: 2, empty: 0, corrupted: true, canAdd: false });
     expect(by[L["Surge of the Tide"]!]).toMatchObject({ sockets: 2, filled: 2, empty: 0 });
   });
@@ -147,7 +150,7 @@ describe("a real set of twelve items", () => {
 
   it("gives each fix its size: new sockets with resistance runes are worth far more than the boots' upgrade", () => {
     const sockets = r.problems.find((p) => p.kind === "sockets")!;
-    expect(sockets.reason).toContain("Size: about +54 resistance in total across 3 sockets");
+    expect(sockets.reason).toContain("Size: about +36 resistance in total across 2 sockets");
     expect(r.problems.find((p) => p.kind === "runes")!.reason).toContain("your boots (Gale Stride) +8 cold resistance");
     expect(r.problems.find((p) => p.kind === "runes")!.reason).toContain("small next to new sockets");
   });
@@ -156,9 +159,11 @@ describe("a real set of twelve items", () => {
     expect(r.open).toEqual([]);
     expect(loadoutFacts(r)).toContain("Open affixes: none");
     expect(r.problems[0]!.fix).toContain("no piece has an open suffix");
-    const open = reviewLoadout(reports([GEARSET[3]!.replace(/\{ Suffix Modifier "of Plunder"[^}]*\}\n9\(6-10\)% increased Rarity of Items found\n/, "")]), { build: BUILD });
+    // A piece with an open suffix that the plan doesn't replace: the advice is to add it there.
+    const helm = GEARSET[3]!.replace(/\{ Suffix Modifier "of Plunder"[^}]*\}\n9\(6-10\)% increased Rarity of Items found\n/, "");
+    const open = reviewLoadout(reports([helm, GEARSET[1]!, GEARSET[2]!, GEARSET[5]!, GEARSET[7]!, GEARSET[7]!.replace("Hollow Coil", "Other Coil")]), { build: BUILD, potential: POT, sheet: { fire: 75, cold: 75, lightning: 75 } });
+    expect(open.candidates.slice(0, 3).map((c) => c.piece)).not.toContain("your helmet (Ash Crown)");
     expect(open.open).toEqual([{ piece: "your helmet (Ash Crown)", prefixes: 0, suffixes: 1, life: true, resistance: true }]);
-    expect(open.problems[0]!.fix).toContain("add it on your helmet (Ash Crown) (open suffix");
   });
 
   it("doesn't present item sums as his real resistances, and says what the area is when it is known", () => {
@@ -204,7 +209,9 @@ describe("a real set of twelve items", () => {
   it("gives a path: runes first with their size, then the pieces to replace, never a single rune as the plan", () => {
     expect(r.path.length).toBeGreaterThanOrEqual(4);
     expect(r.path[0]!.text).toContain("add a socket with an Artificer's Orb, then socket Greater");
-    expect(r.path.some((s) => /^replace your ring with chaos damage/.test(s.text))).toBe(true);
+    expect(r.path.some((s) => s.phase === "replace" && s.text.includes("Hollow Coil") && s.text.includes("(no life)"))).toBe(true);
+    expect(r.path.some((s) => s.text.startsWith("Life: no life modifier on"))).toBe(true);
+    expect(r.path.filter((s) => s.phase === "cheap").length).toBeGreaterThanOrEqual(2);
     expect(r.path.reduce((n, s) => n + s.resistance, 0)).toBeGreaterThan(100);
     expect(loadoutFacts(r)).toContain("so one step alone is never the plan");
   });
@@ -271,9 +278,21 @@ describe("a second real set: two weapon sets, resistances far short", () => {
     expect(noLifeBoots.noLife.some((n) => /boots/.test(n))).toBe(false);
   });
 
+  it("adds no craft, socket or small rune upgrade to a piece the plan replaces, unless the gain is large, and then calls it a stopgap", () => {
+    // The boots' Storm rune (+8 lightning) is dropped: the same plan replaces the boots.
+    expect(r.runeUpgrades.map((u) => u.piece)).not.toContain(L["Tide Stride"]);
+    expect(loadoutFacts(r)).not.toContain("Lesser Storm Rune");
+    // Dropping the replacement from the plan (a score of 3 candidates only) brings the upgrade back; with a big enough gain it stays as a stopgap.
+    const big = reviewLoadout(reports(GEARSET2), { build: GEARSET2_BUILD, runes: runeTableFrom([{ name: "Lesser Storm Rune", type: "Rune", requiredLevel: null, effects: "Armour: +10% to Lightning Resistance | Martial Weapon: Adds 1 to 2 Lightning Damage" }, { name: "Greater Storm Rune", type: "Rune", requiredLevel: 30, effects: "Armour: +30% to Lightning Resistance | Martial Weapon: Adds 1 to 4 Lightning Damage" }]), level: 68, potential: POT, sheet: { fire: 8, cold: 12, lightning: 9 } });
+    const boots = big.runeUpgrades.find((u) => /Tide Stride/.test(u.piece));
+    expect(boots?.points).toBe(20);
+    expect(boots?.text).toContain("A stopgap: you are replacing this piece.");
+  });
+
   it("only crafts on what can be crafted: corrupted and unique pieces have no open affixes", () => {
     for (const o of r.open) expect(o.piece).not.toMatch(/Bone Locket|Deathblow|Vile Knight|Sable Fang/);
-    expect(r.open.map((o) => o.piece)).toEqual([L["Tide Stride"]]);
+    // The boots have an open suffix but are the second piece to replace: nothing is crafted on them.
+    expect(r.open).toEqual([]);
   });
 
   it("chooses what to replace by the score: the ring with no life and only its implicit, the boots, the belt; never a weapon, a unique or a kept piece", () => {

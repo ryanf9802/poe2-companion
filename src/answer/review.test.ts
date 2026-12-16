@@ -75,7 +75,7 @@ describe("the review the model gets", () => {
     const text = (msgs.at(-1) as { text: string }).text;
     expect(text.startsWith("<review>\nGear review facts")).toBe(true);
     expect(text.indexOf("<review>")).toBeLessThan(text.indexOf("item1"));
-    expect(systemPromptFor(true, true, true)).toContain("about 150 words is right here");
+    expect(systemPromptFor(true, true, true)).toContain("about 180 words is right here");
     expect(systemPromptFor(true, true, false)).not.toContain("Gear reviews.");
   });
 });
@@ -168,5 +168,38 @@ describe("naming the slot beside a bare name", () => {
     expect(withSlotNames("Tide Stride (boots) are fine", names)).toBe("Tide Stride (boots) are fine");
     expect(withSlotNames("nothing named", names)).toBe("nothing named");
     expect(withSlotNames("x", undefined)).toBe("x");
+  });
+});
+
+describe("never a slot inside a slot", () => {
+  const names = [
+    { name: "Grim Aegis", phrase: "your body armour", words: ["body armour", "chest"] },
+    { name: "Static Treads", phrase: "your boots", words: ["boots"] },
+    { name: "Briar Grip", phrase: "your gloves", words: ["gloves"] },
+    { name: "Thorn Bastion", phrase: "your body armour", words: ["body armour", "chest"] },
+    { name: "Gleam Loop", phrase: "your ring with mana", words: ["ring", "ring with mana"] },
+    { name: "Surge of the Tide", phrase: "your talisman", words: ["weapon", "talisman"] },
+  ];
+  // The strings the model wrote in the live run, each of which got a doubled bracket.
+  it.each([
+    "**Body armour (Grim Aegis):** no life.",
+    "1. your boots (Static Treads): replace them.",
+    "Gloves (Briar Grip), body armour (Thorn Bastion): no life.",
+    "**Ring with mana (Gleam Loop)** first.",
+    "Replace Gleam Loop, your ring with mana, first.",
+    "Your talisman, Surge of the Tide, is fine.",
+    "Your ring's Gleam Loop has no life; the Gleam Loop's implicit is 9%.",
+    "Briar Grip's life is 47.",
+  ])("leaves as it is: %s", async (text) => {
+    const { withSlotNames } = await import("./pipeline");
+    const out = withSlotNames(text, names);
+    expect(out).toBe(text);
+    expect(out).not.toMatch(/\([^()]*\([^()]*\)[^()]*\)/);
+  });
+  it("still adds the slot to a bare name, once", async () => {
+    const { withSlotNames } = await import("./pipeline");
+    const out = withSlotNames("**Static Treads have no life.** Static Treads again. Replace Gleam Loop.", names);
+    expect(out).toBe("**Static Treads (your boots) have no life.** Static Treads again. Replace Gleam Loop (your ring with mana).");
+    expect(out).not.toMatch(/\([^()]*\([^()]*\)[^()]*\)/);
   });
 });

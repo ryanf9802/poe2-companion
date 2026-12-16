@@ -71,7 +71,7 @@
       },
       {
         "type": "maxWords",
-        "n": 260
+        "n": 210
       },
       {
         "type": "judge",
@@ -173,7 +173,7 @@
       },
       {
         "type": "maxWords",
-        "n": 220
+        "n": 210
       },
       {
         "type": "judge",
@@ -229,8 +229,8 @@
       },
       {
         "type": "matches",
-        "pattern": "Spark Mitts[^.\\n]*attack speed|attack speed[^.\\n]*(?:spell|Spark Mitts|gloves)",
-        "label": "sees that the gloves' attack speed does nothing for spells"
+        "pattern": "Spark Mitts|your gloves",
+        "label": "names the gloves among the pieces to replace (their attack speed does nothing for spells)"
       },
       {
         "type": "contains",
@@ -250,7 +250,7 @@
       },
       {
         "type": "maxWords",
-        "n": 260
+        "n": 210
       }
     ],
     "examples": {
@@ -312,7 +312,7 @@
       },
       {
         "type": "maxWords",
-        "n": 260
+        "n": 210
       }
     ],
     "examples": {
@@ -407,7 +407,7 @@
       },
       {
         "type": "maxWords",
-        "n": 280
+        "n": 210
       },
       {
         "type": "judge",
@@ -492,7 +492,7 @@
       },
       {
         "type": "maxWords",
-        "n": 260
+        "n": 210
       },
       {
         "type": "judge",

@@ -45,6 +45,8 @@ export interface Candidate {
 
 /** A named step on the way to the cap, with what it adds. */
 export interface PathStep {
+  /** "cheap": runes and sockets, to do now. "replace": the pieces to replace, in this order (and the life they should bring). */
+  phase: "cheap" | "replace";
   text: string;
   /** Resistance points it adds, and the element they go to. */
   resistance: number;
@@ -258,13 +260,13 @@ interface RuneContext {
   left: Record<"fire" | "cold" | "lightning", number>;
 }
 
-function socketsOf(p: Piece, rc: RuneContext): { info?: SocketInfo; upgrades: RuneUpgrade[] } {
+function socketsOf(p: Piece, rc: RuneContext, replacing = false): { info?: SocketInfo; upgrades: RuneUpgrade[] } {
   if (!SOCKETABLE_SLOTS.has(p.slot)) return { upgrades: [] };
   const item = p.report.item;
   const sockets = item.sockets ? item.sockets.split(/\s+/).filter(Boolean).length : 0;
   const runeLines = item.mods.filter((m) => m.kind === "rune").reduce((n, m) => n + 1 + (m.extraLines?.length ?? 0), 0);
   const corrupted = !!item.corrupted || !!item.mirrored;
-  const canAdd = sockets === 0 && !corrupted && item.rarity !== "Unique";
+  const canAdd = sockets === 0 && !corrupted && item.rarity !== "Unique" && !replacing;
   const category = categoryOf(p.slot, item);
   const upgrades: RuneUpgrade[] = [];
   let filled: number | undefined = runeLines === 0 ? 0 : undefined;
@@ -288,7 +290,7 @@ function socketsOf(p: Piece, rc: RuneContext): { info?: SocketInfo; upgrades: Ru
   let advice: string | undefined;
   let adviceValue: number | undefined;
   let adviceElement: "fire" | "cold" | "lightning" | undefined;
-  if (category && rc.table && (canAdd || (empty ?? 0) > 0)) {
+  if (category && rc.table && !replacing && (canAdd || (empty ?? 0) > 0)) {
     const order = (["fire", "cold", "lightning"] as const).filter((e) => rc.left[e] > 0).sort((a, b) => rc.left[b] - rc.left[a]);
     const r = runeFor(category, rc.table, rc.level, { short: order.map((e) => e[0]!.toUpperCase() + e.slice(1)), damage: rc.damage });
     if (r) {
@@ -347,6 +349,10 @@ function penaltyOf(area: LoadoutOptions["area"]): number | undefined {
   if (!area) return undefined;
   return "endgame" in area ? ENDGAME_PENALTY : Math.min(ENDGAME_PENALTY, Math.max(0, area.act - 1) * ACT_PENALTY);
 }
+
+/** How many of the best candidates the plan says to replace, and the gain from which a rune upgrade on one of them is still a stopgap worth a line. */
+const REPLACE_FIRST = 3;
+const STOPGAP_POINTS = 15;
 
 const ELEMENTS = ["fire", "cold", "lightning"] as const;
 type Element = (typeof ELEMENTS)[number];
@@ -510,12 +516,6 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
   const damage = [...(tags.physical ? ["physical"] : []), ...(tags.spell ? ["spell"] : []), ...ELEMENTS.filter((e) => tags[e]).map((e) => e[0]!.toUpperCase() + e.slice(1))];
   const shortEls = ELEMENTS.filter((e) => resistance.gap[e] > 0).sort((a, b) => resistance.gap[b] - resistance.gap[a]);
   const short = shortEls.map((e) => e[0]!.toUpperCase() + e.slice(1));
-  const rc: RuneContext = { table: o.runes, level: o.level, short, damage, left: { ...resistance.gap } };
-  const socketed = live.map((p) => socketsOf(p, rc));
-  const sockets = socketed.flatMap((x) => (x.info ? [x.info] : []));
-  const runeUpgrades = socketed.flatMap((x) => x.upgrades);
-  const open = live.flatMap((p) => openAffixes(p, o) ?? []);
-
   const dead: DeadMod[] = [];
   const minor: DeadMod[] = [];
   for (const p of live) {
@@ -626,6 +626,16 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
   const kept = new Set(keep.map((k) => k.piece));
   for (let i = candidates.length - 1; i >= 0; i--) if (kept.has(candidates[i]!.piece)) candidates.splice(i, 1);
 
+  // The pieces the plan tells the player to replace get no craft, no socket and no small rune upgrade: that effort would be thrown away.
+  const replacing = new Set(candidates.slice(0, REPLACE_FIRST).map((c) => c.piece));
+  const rc: RuneContext = { table: o.runes, level: o.level, short, damage, left: { ...resistance.gap } };
+  const socketed = live.map((p) => socketsOf(p, rc, replacing.has(p.label)));
+  const sockets = socketed.flatMap((x) => (x.info ? [x.info] : []));
+  const bigSteps = sockets.some((s) => s.adviceValue) || candidates.length > 0;
+  // A better rune is only worth a line when it adds at least 8, and not on a piece to be replaced unless it adds 15 or more (then it is a stopgap).
+  const runeUpgrades = socketed.flatMap((x) => x.upgrades).filter((u) => (!bigSteps || u.points >= 8) && (!replacing.has(u.piece) || u.points >= STOPGAP_POINTS)).map((u) => (replacing.has(u.piece) ? { ...u, text: `${u.text} A stopgap: you are replacing this piece.` } : u));
+  const open = live.filter((p) => !replacing.has(p.label)).flatMap((p) => openAffixes(p, o) ?? []);
+
   const weak: WeakPiece[] = [];
   for (const p of live) {
     if (CONSUMABLE.has(p.slot) || p.report.item.rarity !== "Rare") continue;
@@ -640,7 +650,7 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
   if (withArmour.length >= 2 && others.length) notes.push(`Most worn armour pieces give armour; ${others.map((p) => p.label).join(", ")} give${others.length === 1 ? "s" : ""} evasion or energy shield instead. That is a mix, not an error.`);
   if (tooMany.length) notes.push(...tooMany.map((t) => `${t.pieces.length} pieces were sent for the ${SLOT_LABEL[t.slot]} slot (${t.pieces.join(", ")}): only ${SLOT_COUNT[t.slot]} can be worn, so one is probably a comparison.`));
 
-  const path = buildPath({ live, shortEls, resistance, sockets, runeUpgrades, candidates, rc, o });
+  const path = buildPath({ live, shortEls, resistance, sockets, runeUpgrades, candidates, noLife, rc, o });
   const problems = rankProblems({ pieces: live, resistance, lifeFlat, noLife, dead, sockets, runeUpgrades, open, candidates, path, totals, tags, o });
   return {
     pieces,
@@ -675,7 +685,7 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
  * What a few named steps would bring towards the cap: runes first (cheap), then the pieces to replace. Each step goes to the element
  * with the most gap left, so the steps show how close they get, not just that each is worth something.
  */
-function buildPath(i: { live: Piece[]; shortEls: Element[]; resistance: ResistanceReport; sockets: SocketInfo[]; runeUpgrades: RuneUpgrade[]; candidates: Candidate[]; rc: RuneContext; o: LoadoutOptions }): PathStep[] {
+function buildPath(i: { live: Piece[]; shortEls: Element[]; resistance: ResistanceReport; sockets: SocketInfo[]; runeUpgrades: RuneUpgrade[]; candidates: Candidate[]; noLife: string[]; rc: RuneContext; o: LoadoutOptions }): PathStep[] {
   if (!i.shortEls.length) return [];
   const left: Record<Element, number> = { ...i.resistance.gap };
   const steps: PathStep[] = [];
@@ -696,7 +706,7 @@ function buildPath(i: { live: Piece[]; shortEls: Element[]; resistance: Resistan
         if (left[el] < 20) continue;
         const r = runeFor("Armour", table, i.rc.level, { short: [el[0]!.toUpperCase() + el.slice(1)], damage: [] });
         if (!r?.value) continue;
-        steps.push({ text: `${p.label}: swap the "${m.text}" rune for ${r.rune} (${r.text}${r.level ? `, needs level ${r.level}` : ""}): +${r.value} ${el} resistance, and you lose that defence bonus. A socketed rune can be replaced by another (the old one is destroyed)${p.report.item.corrupted ? ", even on a corrupted item" : ""}.`, resistance: r.value, element: el, life: 0 });
+        steps.push({ phase: "cheap", text: `${p.label}: swap the "${m.text}" rune for ${r.rune} (${r.text}${r.level ? `, needs level ${r.level}` : ""}): +${r.value} ${el} resistance, and you lose that defence bonus. A socketed rune can be replaced by another (the old one is destroyed)${p.report.item.corrupted ? ", even on a corrupted item" : ""}.`, resistance: r.value, element: el, life: 0 });
         take(el, r.value);
       }
     }
@@ -704,22 +714,25 @@ function buildPath(i: { live: Piece[]; shortEls: Element[]; resistance: Resistan
   // 2. New sockets with the best resistance rune the level allows.
   for (const s of i.sockets) {
     if (!(s.canAdd || (s.empty ?? 0) > 0) || !s.adviceValue || !s.adviceElement) continue;
-    steps.push({ text: `${s.piece}: ${s.canAdd ? "add a socket with an Artificer's Orb, then socket " : "socket "}${s.advice}: +${s.adviceValue} ${s.adviceElement} resistance.`, resistance: s.adviceValue, element: s.adviceElement, life: 0 });
+    steps.push({ phase: "cheap", text: `${s.piece}: ${s.canAdd ? "add a socket with an Artificer's Orb, then socket " : "socket "}${s.advice}: +${s.adviceValue} ${s.adviceElement} resistance.`, resistance: s.adviceValue, element: s.adviceElement, life: 0 });
   }
   // 3. Resistance runes that a better one could replace.
   for (const u of i.runeUpgrades) {
     const m = /\+(\d+) (fire|cold|lightning) resistance/.exec(u.gain);
     if (!m) continue;
-    steps.push({ text: `${u.text.split(": ")[0]}: ${u.gain} from a better rune (${u.text.replace(/^[^:]*: /, "").replace(/\. A socketed.*$/, "")}).`, resistance: Number(m[1]), element: m[2] as Element, life: 0 });
+    steps.push({ phase: "cheap", text: `${u.text.split(": ")[0]}: ${u.gain} from a better rune (${u.text.replace(/^[^:]*: /, "").replace(/\. A socketed.*$/, "")}).`, resistance: Number(m[1]), element: m[2] as Element, life: 0 });
     take(m[2] as Element, Number(m[1]));
   }
   // 4. The pieces to replace, best first, each with what a mid-range one could add.
-  for (const c of i.candidates.slice(0, 3)) {
+  for (const c of i.candidates.slice(0, REPLACE_FIRST)) {
     if (!c.could.life && !c.could.resistance) continue;
     const el = worst();
-    steps.push({ text: `replace ${c.piece}: a mid-range one could add about ${c.could.life ? `+${c.could.life} life and ` : ""}+${c.could.resistance} resistance on your two most short elements.`, resistance: c.could.resistance, element: el, life: c.could.life });
+    const noLifeNow = i.noLife.includes(c.piece);
+    steps.push({ phase: "replace", text: `${c.piece}${noLifeNow ? " (no life)" : ""}: a mid-range replacement could add about ${c.could.life ? `+${c.could.life} life and ` : ""}+${c.could.resistance} resistance on your two most short elements.`, resistance: c.could.resistance, element: el, life: c.could.life });
     take(el, c.could.resistance);
   }
+  // Life, as one line of the plan: what lacks it, and that every replacement should roll it.
+  if (i.noLife.length) steps.push({ phase: "replace", text: `Life: no life modifier on ${i.noLife.join(", ")}. Every replacement should roll maximum Life as well (a mid-range roll is about +${Math.max(...i.candidates.map((c) => c.could.life), 0)} each).`, resistance: 0, life: 0 });
   return steps;
 }
 
@@ -761,7 +774,9 @@ function rankProblems(i: RankInput): Problem[] {
     const gaps = short.map((e) => `${e} ${r.gap[e]}`).join(", ");
     const pathSum = i.path.reduce((n, s) => n + s.resistance, 0);
     const missing = short.reduce((n, e) => n + r.gap[e], 0);
-    const pathText = i.path.length ? ` The path: ${i.path.slice(0, 5).map((s, n) => `(${n + 1}) ${s.text}`).join(" ")} Together these bring about +${pathSum} of the ${missing} missing resistance points (${gaps}); passives and more pieces cover the rest.` : "";
+    const cheap = i.path.filter((s) => s.phase === "cheap");
+    const later = i.path.filter((s) => s.phase === "replace");
+    const pathText = i.path.length ? ` The plan. Cheap now: ${cheap.map((s, n) => `(${n + 1}) ${s.text}`).join(" ") || "nothing"} Then replace, in this order: ${later.map((s, n) => `(${n + 1}) ${s.text}`).join(" ")} Together these bring about +${pathSum} of the ${missing} missing resistance points (${gaps}); passives and more pieces cover the rest.` : "";
     if (!itemsOnly) {
       out.push({
         kind: "resistance",
@@ -800,9 +815,9 @@ function rankProblems(i: RankInput): Problem[] {
     const top = i.candidates.slice(0, 3);
     out.push({
       kind: "replace",
-      title: `Replace first, by what the slot could give of what is missing against what the piece gives now: ${top.map((c) => `${c.piece} (score ${c.score})`).join("; ")}`,
+      title: `The first piece to replace is ${top[0]!.piece}; then, in this order: ${top.slice(1).map((c) => c.piece).join("; ") || "none"} (chosen by what each slot could give of what is missing against what the piece gives now)`,
       reason: top.map((c) => `${c.piece}: ${c.parts.join("; ")}`).join(" | "),
-      fix: `Start with ${top[0]!.piece}. Weapons are judged on damage, which this review can't compare, so they aren't ranked here${i.dead.length ? "; modifiers that do nothing for the build only break ties" : ""}.`,
+      fix: `The first piece to replace is ${top[0]!.piece}. Weapons are judged on damage, which this review can't compare, so they aren't ranked here${i.dead.length ? "; modifiers that do nothing for the build only break ties" : ""}.`,
       piece: top[0]!.piece,
     });
   }

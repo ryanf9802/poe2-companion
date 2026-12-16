@@ -25,19 +25,27 @@ export interface FinishedAnswer {
 }
 
 /**
- * Players don't know their rares' names ("what is Tide Stride?"): the first mention of a piece by its bare name gets its slot after it,
- * "Tide Stride (your boots)", unless the model already named the slot beside it.
+ * Players don't know their rares' names ("what is Kraken Span?"): the first mention of a piece by its bare name gets its slot after it,
+ * "Tide Stride (your boots)". Not when the answer already says the slot beside the name (with or without "your", in bold, in a list of
+ * several pieces, in a possessive), and never inside a bracket: "Body armour (Grim Aegis):" is left as it is.
  */
-export function withSlotNames(text: string, pieces: ReadonlyArray<{ name: string; phrase: string }> | undefined): string {
+export function withSlotNames(text: string, pieces: ReadonlyArray<{ name: string; phrase: string; words?: readonly string[] }> | undefined): string {
   let out = text;
   for (const p of pieces ?? []) {
     if (p.name.length < 3) continue;
     const at = out.indexOf(p.name);
     if (at < 0) continue;
-    const before = out.slice(Math.max(0, at - 60), at);
-    const after = out.slice(at + p.name.length, at + p.name.length + 40);
-    // "your boots (Tide Stride)" or "Tide Stride (your boots)" or "Tide Stride (boots)": the slot is there already.
-    if (/\b(?:your|the)\s+[a-z -]{2,40}\(\s*$/i.test(before) || /^\s*\((?:your |the )?[a-z -]{2,40}\)/i.test(after)) continue;
+    const lineStart = out.lastIndexOf("\n", at - 1) + 1;
+    const lineEnd = out.indexOf("\n", at) < 0 ? out.length : out.indexOf("\n", at);
+    // The same sentence and list item: back to the last sentence end or line start, forward to the next.
+    const sentenceBefore = out.slice(lineStart, at).split(/[.!?]\s+/).pop() ?? "";
+    const sentenceAfter = out.slice(at + p.name.length, lineEnd).split(/[.!?]\s+/)[0] ?? "";
+    const before = sentenceBefore.slice(-60);
+    const after = sentenceAfter.slice(0, 40);
+    const words = [...new Set([...(p.words ?? []), p.phrase.replace(/^your\s+/i, "")])].filter(Boolean);
+    const slotWord = new RegExp(`\\b(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i");
+    const open = (before.match(/\(/g)?.length ?? 0) > (before.match(/\)/g)?.length ?? 0);
+    if (open || slotWord.test(before) || slotWord.test(after) || /^['’]s\b/.test(after)) continue;
     out = `${out.slice(0, at + p.name.length)} (${p.phrase})${out.slice(at + p.name.length)}`;
   }
   return out;
@@ -144,7 +152,7 @@ export interface AnswerOptions extends PromptInput {
   /** The line a review's answer must open with when the player gave their numbers (see withReviewLead). */
   reviewLead?: { text: string; figures: number[] };
   /** The names of the pieces a review is about, with the phrase that names their slot (see withSlotNames). */
-  reviewNames?: Array<{ name: string; phrase: string }>;
+  reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
 }

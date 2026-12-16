@@ -100,9 +100,9 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
 /** Gear reviews (#106). Only sent when the question carries a <review> block. */
-const REVIEW_RULES = `Gear reviews. This message has a <review> block: the player sent several pieces, or asked for a review. It overrides the short-answer limits above: about 150 words is right here.
+const REVIEW_RULES = `Gear reviews. This message has a <review> block: the player sent several pieces, or asked for a review. It overrides the short-answer limits above: about 180 words is right here.
 - Start with a bold verdict naming the one biggest problem, with its number ("**Resistances are the biggest problem: about 50 short on fire and cold.**").
-- Then a numbered list of 3 to 5 fixes, in the review's order: which piece, what to look for with the numbers the review gives (never invent one), and the cheap way to get it. Give one line each.
+- Then the plan in two short parts, at most 5 numbered items in all and about 180 words for the whole answer: "**Cheap now:**" (runes and sockets) and "**Then replace, in this order:**" (the pieces, the first one being "the first piece to replace", each with what to look for and the numbers the review gives, never one of your own; say "no life" where the review does). Leave out a rune upgrade under +8 when there are bigger steps.
 - Then one line on what is already good and must be kept (the review's Keep list).
 - Ask a question only when the review lists slots that weren't among the items (a belt, a life flask): they may simply not have been sent. Never call such a slot empty.
 - Use the build in the review: say what matters for it and which modifiers do nothing for it. A different defence type alone isn't a fault.

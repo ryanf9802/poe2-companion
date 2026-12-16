@@ -81,13 +81,16 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string; cardSumm
   }
   if (r.minor.length) out.push("", `Real but minor (flat damage of another element: not a reason to replace anything): ${r.minor.map((m) => `${m.piece}: "${m.line}"`).join("; ")}.`);
   if (r.candidates.length) {
-    out.push("", "What to replace first (a score: what the slot could give of the missing life and resistance against what the piece gives now, plus small parts for modifiers that do nothing, low item level and low tiers; weapons and uniques aren't ranked):");
+    out.push("", "Pieces to replace, in this order (the first one is the first piece to replace; a score: what the slot could give of the missing life and resistance against what the piece gives now, plus small parts for modifiers that do nothing, low item level and low tiers; weapons and uniques aren't ranked):");
     r.candidates.forEach((c, i) => out.push(`${i + 1}. ${c.piece}: score ${c.score}; gives ${c.gives}; ${c.parts.join("; ")}`));
   }
   if (r.path.length) {
     const total = r.path.reduce((n, s) => n + s.resistance, 0);
-    out.push("", `Path to the cap (the gap is ${(["fire", "cold", "lightning"] as const).map((e) => `${e} ${r.resistance.gap[e]}`).join(", ")}; the steps bring about +${total} resistance points together, so one step alone is never the plan):`);
-    r.path.forEach((s, i) => out.push(`${i + 1}. ${s.text}`));
+    out.push("", `Path to the cap (the gap is ${(["fire", "cold", "lightning"] as const).map((e) => `${e} ${r.resistance.gap[e]}`).join(", ")}; the steps bring about +${total} resistance points together, so one step alone is never the plan). Give the answer in the same two parts, at most 5 numbered items in all:`);
+    out.push("Cheap now (runes and sockets):");
+    r.path.filter((s) => s.phase === "cheap").forEach((s, i) => out.push(`${i + 1}. ${s.text}`));
+    out.push("Then replace, in this order:");
+    r.path.filter((s) => s.phase === "replace").forEach((s, i) => out.push(`${i + 1}. ${s.text}`));
   }
 
   out.push("", "Problems, ranked by rule (resistance, life, what to replace first, sockets, runes to upgrade, charms and flasks last). Fix the first first:");

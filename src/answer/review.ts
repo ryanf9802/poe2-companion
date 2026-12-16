@@ -60,6 +60,26 @@ export function potentialFor(index: GameDataIndex, level?: number): NonNullable<
   };
 }
 
+/** Every way a player names the slot of a piece: "ring", "body armour", "helm", "two-handed sword", "weapon". */
+export function slotWords(slot: Slot, itemClass: string): string[] {
+  const base: Partial<Record<Slot, string[]>> = {
+    ring: ["ring", "rings"],
+    boots: ["boots", "boot", "shoes"],
+    bodyArmour: ["body armour", "body armor", "chest", "body"],
+    helmet: ["helmet", "helm", "hat", "head"],
+    gloves: ["gloves", "glove", "gauntlets"],
+    amulet: ["amulet", "necklace"],
+    belt: ["belt"],
+    weapon: ["weapon", "sword", "axe", "mace", "staff", "bow", "wand", "spear", "talisman", "dagger", "sceptre", "claw", "flail", "crossbow", "quarterstaff"],
+    offhand: ["off-hand", "offhand", "buckler", "shield", "focus", "quiver"],
+    charm: ["charm"],
+    lifeFlask: ["life flask", "flask"],
+    manaFlask: ["mana flask", "flask"],
+    utilityFlask: ["flask"],
+  };
+  return [...(base[slot] ?? []), itemClass.replace(/s$/i, "").toLowerCase()];
+}
+
 export interface ReviewInput {
   held: readonly ReviewItem[];
   /** Every item of the conversation, in order. */
@@ -92,7 +112,7 @@ export interface Review {
   lead?: { text: string; figures: number[] };
   facts: string;
   /** The names of the counted pieces and the phrase for their slot, for naming the slot beside a bare name in the answer. */
-  names: Array<{ name: string; phrase: string }>;
+  names: Array<{ name: string; phrase: string; words: string[] }>;
   card?: MarketCardData;
   report: LoadoutReport;
   /** Words for the wiki search instead of the items' names: what the review found short. */
@@ -119,7 +139,7 @@ export function reviewFor(i: ReviewInput): Review | undefined {
     : undefined;
   return {
     ...(lead ? { lead } : {}),
-    names: report.pieces.filter((p) => p.active).map((p) => ({ name: p.name, phrase: p.label.replace(/ \(.*$/, "") })),
+    names: report.pieces.filter((p) => p.active).map((p) => ({ name: p.name, phrase: p.label.replace(/ \(.*$/, ""), words: slotWords(p.slot, p.report.item.itemClass) })),
     facts: loadoutFacts(report, made ? { cardLabel: made.label, cardSummary: made.summary } : {}),
     ...(made ? { card: made.card } : {}),
     report,
