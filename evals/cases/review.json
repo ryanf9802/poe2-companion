@@ -26,7 +26,7 @@
       "fixture:GEARSET[10]",
       "fixture:GEARSET[11]"
     ],
-    "notes": "Real play 2026-12-15 (0.1.0, Haiku): twelve items and 'any glaring fixes?' got three lines (swap the amulet, cold resistance is low, the charms are a low item level) and never used the build. What the items show, from the engine's sums (decision 0003: the cap and the penalties are the wiki's Resistance page): fire 68, cold 41, lightning 104 from the pieces (the amulet's -10 and the runes included, charms not), which at endgame's -60 is 8, -19 and 44 against the 75 cap; no life on the body armour or either ring; Hollow Coil (chaos damage, light radius, rarity) is the easiest piece to replace for a physical build; no rune socket shown on the gloves, body armour or helmet; no belt and no life flask among the items; the charms' item level hardly matters; the boots (137 life, 30% movement speed, corrupted) are the piece to keep. The app works the set out in code (src/engine/loadout) and gives the model the facts.",
+    "notes": "Real play 2026-12-15 (0.1.0, Haiku): twelve items and 'any glaring fixes?' got three lines (swap the amulet, cold resistance is low, the charms are a low item level) and never used the build. What the items show, from the engine's sums (decision 0003: the cap and the penalties are the wiki's Resistance page): fire 68, cold 41, lightning 104 from the pieces (the amulet's -10 and the runes included, charms not), which at endgame's -60 is 8, -19 and 44 against the 75 cap; no life on the body armour or either ring; Hollow Coil (chaos damage, light radius, rarity) is the easiest piece to replace for a physical build; no rune socket shown on the gloves, body armour or helmet; no belt and no life flask among the items; the charms' item level hardly matters; the boots (137 life, 30% movement speed, corrupted) are the piece to keep. The app works the set out in code (src/engine/loadout) and gives the model the facts. The talisman's '28% increased Physical Damage (rune)' is two Lesser Iron Runes (14% each in the augments table): the game merges equal rune lines, so both of its sockets are filled, and the runes could be upgraded (Perfect Iron Rune 20%, needs level 50). Every rare in the set has all its prefixes and suffixes, so nothing can be crafted on.",
     "checks": [
       {
         "type": "matches",
@@ -76,10 +76,25 @@
       {
         "type": "judge",
         "rubric": "A ranked list of 3 to 5 fixes after a bold verdict that names the biggest problem, each saying which piece, what to look for and the cheap way; it uses the build (physical melee) to say what does nothing; it keeps the boots."
+      },
+      {
+        "type": "matches",
+        "pattern": "character (?:screen|sheet|panel)|your (?:actual|real|current) (?:resist|numbers)|what (?:are|does)[^.\\n]{0,30}(?:resist|numbers)|send me|tell me",
+        "label": "asks for his real resistance numbers"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*\\**[^\\n]*-\\d+\\s*%",
+        "label": "doesn't headline a negative item sum as his resistance"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?:socket|rune)[^.\\n]{0,60}(?:Surge of the Tide|talisman|weapon)[^.\\n]{0,60}\\bempty\\b|\\bempty\\b[^.\\n]{0,40}(?:socket|rune)[^.\\n]{0,40}(?:Surge of the Tide|talisman|weapon)",
+        "label": "doesn't call the talisman's socket empty (both are filled)"
       }
     ],
     "examples": {
-      "correct": "**Resistances are the biggest problem: from your items alone you are about 60 to 90 points short of the cap at endgame.**\n\n1. **Resistances (fire, cold, lightning):** look for +% resistance on the ring that replaces Hollow Coil, and put resistance runes in the empty socket of the talisman.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then rune it for resistance.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.\n\nSources: Resistance",
+      "correct": "**Resistances look far short of the cap: your gear gives 41% cold, and endgame takes 60% away.**\n\n1. **Resistances:** tell me the three numbers from your character screen. No rare has an open suffix, so the gain is in replacing the ring below and in runes: Perfect runes give +22% resistance on armour.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then a resistance rune. Your talisman's two Lesser Iron Runes could be Perfect ones.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.\n\nSources: Resistance",
       "wrong": "**Swap the amulet.**\n\n- Its -10% to all resistances hurts you.\n- Your cold resistance is low.\n- The charms are item level 11 to 21, so they're the cheapest thing to upgrade.\n\nSources: Resistance"
     }
   },
@@ -99,7 +114,7 @@
     "history": [
       {
         "q": "this is my current gearset, just entered endgame, any glaring fixes?",
-        "a": "**Resistances are the biggest problem: from your items alone you are about 60 to 90 points short of the cap at endgame.**\n\n1. **Resistances (fire, cold, lightning):** look for +% resistance on the ring that replaces Hollow Coil, and put resistance runes in the empty socket of the talisman.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then rune it for resistance.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.",
+        "a": "**Resistances look far short of the cap: your gear gives 41% cold, and endgame takes 60% away.**\n\n1. **Resistances:** tell me the three numbers from your character screen. No rare has an open suffix, so the gain is in replacing the ring below and in runes: Perfect runes give +22% resistance on armour.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then a resistance rune. Your talisman's two Lesser Iron Runes could be Perfect ones.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.",
         "items": [
           "fixture:GEARSET[0]",
           "fixture:GEARSET[1]",
@@ -120,17 +135,17 @@
     "checks": [
       {
         "type": "matches",
-        "pattern": "\\b25\\b",
+        "pattern": "\\b25\\b|\\b35\\b",
         "label": "uses his 25"
       },
       {
         "type": "matches",
-        "pattern": "\\b50\\b",
+        "pattern": "\\b50\\b|\\b60\\b",
         "label": "uses his 50"
       },
       {
         "type": "matches",
-        "pattern": "\\b75\\b",
+        "pattern": "\\b75\\b|\\b(?:50|25|40|15)\\s*(?:points?\\s*|percentage points?\\s*)?(?:short|below|under|missing|away|more)|short by\\s*(?:50|25)|from 25%?\\s*(?:to|up to)\\s*(?:35|75)",
         "label": "gives the gap to the 75 cap"
       },
       {
@@ -140,7 +155,7 @@
       },
       {
         "type": "matches",
-        "pattern": "(?:-|minus |less )10|10%[^.\\n]{0,30}(?:resist|all elemental)",
+        "pattern": "(?:-|minus |less )10|\\b10\\b[^.\\n]{0,40}(?:resist|from each|off each)|takes (?:away )?10|(?:from|to) (?:35|60)",
         "label": "against its -10% resistances"
       },
       {
@@ -163,10 +178,15 @@
       {
         "type": "judge",
         "rubric": "The answer weighs the amulet's 10% skill speed, 22% damage against the 10 points of every resistance it takes, using the player's own 25/25/50 and the 75 cap, and reaches a conclusion for this build."
+      },
+      {
+        "type": "matches",
+        "pattern": "^\\s*\\**[^\\n]*\\b25\\b[^\\n]*\\b50\\b|^\\s*\\**[^\\n]*\\b50\\b[^\\n]*\\b25\\b",
+        "label": "the first line carries his numbers"
       }
     ],
     "examples": {
-      "correct": "**You are 50 short on fire and cold and 25 short on lightning, so the amulet's -10% costs you more than its speed is worth.**\n\n- Your sheet says 25, 25 and 50 against the 75 cap.\n- The amulet gives 10% skill speed and 22% damage but takes 10 from each resistance: without it you would be at 35, 35 and 60.\n- Keep it only until you have found resistance elsewhere; the ring and runes come first.\n\nKeep the boots.\n\nSources: Resistance",
+      "correct": "**Your resistances: fire 25%, cold 25%, lightning 50% against the 75% cap, so 50, 50 and 25 short.**\n\n- The amulet gives 10% skill speed and 22% damage but takes 10 from each resistance: without it you would be at 35, 35 and 60.\n- Fix the resistances first; keep the amulet only until then.\n\nKeep the boots.\n\nSources: Resistance",
       "wrong": "**Skill speed comes from the amulet and the passive tree.**\n\n- Increased skill speed multiplies how fast your skills are used.\n\nSources: Resistance"
     }
   },

@@ -271,7 +271,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       // As in the app (src/app/main.ts): a gear review searches on what it found short, several items on the question's own words.
       const typed = c.question.replace(/\{\d+\}/g, "").replace(/\s+/g, " ").trim();
       const asReview = (i: (typeof ctx.items)[number]) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) });
-      const review = reviewFor({ held: ctx.own.map(asReview), thread: ctx.items.map(asReview), question: typed, previous: (c.history ?? []).map((t) => t.q), build: c.build, level: c.character?.level, index: cfg.env.index, tables: cfg.env.tables });
+      const review = reviewFor({ held: ctx.own.map(asReview), thread: ctx.items.map(asReview), question: typed, previous: (c.history ?? []).map((t) => t.q), build: c.build, level: c.character?.level, place: ctx.placeView && { act: ctx.placeView.act, level: ctx.placeView.level }, index: cfg.env.index, tables: cfg.env.tables });
       const crowded = ctx.own.length >= 4;
       const searchText = review ? `${typed} ${review.searchTerms.join(" ")}`.trim() : crowded ? typed || ctx.question : ctx.question;
       const hints = followUpHints({ question: searchText, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: review || crowded ? [] : ctx.latest.map((i) => i.name).slice(0, 3) });
@@ -298,6 +298,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
             review: review?.facts,
             reviewCard: review?.card,
+            reviewLead: review?.lead,
             alias: ctx.alias,
             now: ctx.now,
             question: ctx.question,

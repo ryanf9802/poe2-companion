@@ -43,11 +43,11 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string } = {}): 
   out.push(`Against the ${res.cap}% cap (the wiki's default; the maximum can be raised):`);
   for (const e of ["fire", "cold", "lightning"] as const) {
     const sheet = res.from[e] === "sheet";
-    out.push(`- ${e}: ${res.effective[e]}%${sheet ? " (the player's sheet)" : ` (items ${res.fromItems[e]}% less the area's ${res.penalty}%, without passives)`}, ${res.gap[e] > 0 ? `${res.gap[e]} short of the cap` : "at the cap"}`);
+    out.push(`- ${e}: ${res.effective[e]}%${sheet ? " (the player's character sheet)" : ` (gear ${res.fromItems[e]}% less ${res.penaltyAssumed ? "endgame's" : "the area's"} ${res.penalty}%, before passives)`}, ${res.gap[e] > 0 ? `${res.gap[e]} short of the cap` : "at the cap"}`);
   }
   if (Object.values(res.from).some((f) => f === "items")) {
-    out.push(`The area's penalty is -10% per act after the first and -60% at endgame (the wiki's Resistance page).${res.penaltyAssumed ? " The area isn't known, so the endgame's -60% is assumed; passives add to the item sums, so the real numbers are higher." : ""} Say that the sums are from these items only, without passives.`);
-  }
+    out.push(`The penalty is -10% per act after the first and -60% at endgame (the wiki's Resistance page).${res.penaltyAssumed ? " The player's area isn't known, so the endgame's is used." : ` The player's area is known, so ${res.penalty}% is used.`} THESE ARE ITEM SUMS, NOT THE PLAYER'S REAL RESISTANCES: passives add to them. Don't headline a negative number. Say that resistances look far short, give the gear total with the penalty ("${res.fromItems.cold}% cold from gear, and ${res.penaltyAssumed ? "endgame" : "this area"} takes ${res.penalty}% away"), and ask for the three numbers from the character screen.`);
+  } else out.push("The player gave these numbers from their character sheet: state them and the gap in the first line of the answer.");
   for (const pen of r.penalties) {
     out.push(`- ${pen.piece} takes resistance away (${pen.takes.join("; ")}). Without it the three would be fire ${pen.without.fire}%, cold ${pen.without.cold}%, lightning ${pen.without.lightning}% (${(["fire", "cold", "lightning"] as const).map((e) => `${e} ${Math.max(0, r.resistance.cap - pen.without[e])} short`).join(", ")}). It gives in return: ${pen.gives.join("; ") || "nothing else"}. Weigh the two in points, for the build.`);
   }
@@ -60,12 +60,19 @@ export function loadoutFacts(r: LoadoutReport, o: { cardLabel?: string } = {}): 
   out.push(line("Movement speed", t.movement, "%"), line("Spirit", t.spirit));
 
   if (r.sockets.length) {
-    out.push("", "Rune sockets:");
+    out.push("", "Rune sockets (an empty socket is only reported when it is certain; where the runes can't be counted, say nothing about empty sockets):");
     for (const s of r.sockets) {
-      const what = s.sockets ? `${s.sockets} socket${s.sockets === 1 ? "" : "s"}, ${s.filled} filled${s.empty ? `, ${s.empty} EMPTY` : ""}` : s.canAdd ? "no socket shown (an Artificer's Orb could add one)" : s.corrupted ? "no socket shown (corrupted: can't be changed)" : "no socket shown";
-      out.push(`- ${s.piece} (${SLOT_LABEL[s.slot]}): ${what}`);
+      const filled = s.filled === undefined ? "runes can't be counted" : `${s.filled} filled${s.empty ? `, ${s.empty} EMPTY` : ""}`;
+      const what = s.sockets ? `${s.sockets} socket${s.sockets === 1 ? "" : "s"}, ${filled}` : s.canAdd ? "no socket shown (an Artificer's Orb could add one)" : s.corrupted ? "no socket shown (corrupted: can't be changed)" : "no socket shown";
+      out.push(`- ${s.piece} (${SLOT_LABEL[s.slot]}): ${what}${s.advice ? `. Rune for a free socket: ${s.advice}` : ""}`);
     }
+    out.push("Elemental runes give resistance on armour only; on weapons the same runes add damage. Suggest the rune the facts name for that kind of item, with its effect and the level it needs.");
   }
+  if (r.runeUpgrades.length) {
+    out.push("", "Runes already socketed that a better rune could replace (cheap to find):");
+    for (const u of r.runeUpgrades) out.push(`- ${u.text}`);
+  }
+  out.push("", r.open.length ? `Open affixes (these pieces can still be crafted on): ${r.open.map((o) => `${o.piece} (${o.prefixes} prefix, ${o.suffixes} suffix)`).join("; ")}.` : "Open affixes: none. Every rare that isn't corrupted already has all its prefixes and suffixes, so don't tell the player to add modifiers to a piece: the fixes are replacing a piece or runes.");
   if (r.dead.length) {
     out.push("", "Modifiers that do nothing for the stated build (clear mismatches only):");
     for (const d of r.dead) out.push(`- ${d.piece}: "${d.line}": ${d.reason}`);

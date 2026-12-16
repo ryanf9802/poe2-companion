@@ -24,6 +24,17 @@ export interface FinishedAnswer {
   components: Record<string, ComponentData>;
 }
 
+/**
+ * When the player gave their resistance numbers, the first line of the answer carries them and the gap (they are the main fact, and a model
+ * sometimes leaves them out): if it doesn't show every figure, the app puts its own line first.
+ */
+export function withReviewLead(text: string, lead: { text: string; figures: number[] } | undefined): string {
+  if (!lead) return text;
+  const first = text.split("\n").find((l) => l.trim()) ?? "";
+  const shows = (n: number): boolean => new RegExp(`(?<![\\d.])${Math.abs(n)}(?![\\d.])`).test(first);
+  return lead.figures.every(shows) ? text : `${lead.text}\n\n${text}`;
+}
+
 /** The text with the review's card marker on its own line, before the sources line, when the model left it out. */
 export function withReviewMarker(text: string): string {
   if (/^\s*\[\[\s*market\s*:\s*review\s*\]\]\s*$/m.test(text)) return text;
@@ -111,6 +122,8 @@ export interface AnswerOptions extends PromptInput {
   gameDataVersion?: string;
   /** The Market card of a gear review (src/engine/loadout/card.ts), made in code: it goes under the id "review" and is added to the answer if the model left it out. */
   reviewCard?: MarketCardData;
+  /** The line a review's answer must open with when the player gave their numbers (see withReviewLead). */
+  reviewLead?: { text: string; figures: number[] };
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
 }
@@ -157,7 +170,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     });
     // A review's card was made in code: it is in the answer whether or not the model placed its marker.
     const cards = o.reviewCard ? new Map([...(o.marketCards ?? []), ["review", o.reviewCard]]) : o.marketCards;
-    const finished = finishAnswer(o.reviewCard ? withReviewMarker(loop.text) : loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
+    const finished = finishAnswer(o.reviewCard ? withReviewMarker(withReviewLead(loop.text, o.reviewLead)) : withReviewLead(loop.text, o.reviewLead), o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));

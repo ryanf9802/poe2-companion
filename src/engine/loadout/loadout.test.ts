@@ -8,16 +8,33 @@ import { buildTags } from "./buildTags";
 import { loadoutFacts } from "./facts";
 import { GEARSET } from "./fixtures";
 import { reviewLoadout, type LoadoutReport } from "./loadout";
+import { runeTableFrom } from "./runes";
 
 const index = new GameDataIndex(mini as GameData);
 const reports = (texts: string[]) => texts.map((t) => analyzeItem(parseItem(t), index));
 const BUILD = "physical damage druid, Shaman ascendancy, bear skills (Rampage, Maul, Slam, Pounce, Ferocious Roar)";
 const skills = { names: ["Rampage", "Maul", "Pounce", "Ferocious Roar"], tags: (n: string) => ({ Rampage: ["Attack", "Melee", "Slam"], Maul: ["Attack", "Melee", "Strike"], Pounce: ["Attack", "Melee"], "Ferocious Roar": ["Warcry"] })[n] };
+// The augments table's rune rows that matter here (values as in the game data, 1.0.0.4).
+const aug = (name: string, level: number | null, armour: string, martial: string) => ({ name, type: "Rune", requiredLevel: level, effects: `Armour: ${armour} (bonded: +20 to maximum Life) | Martial Weapon: ${martial} (bonded: 20% increased effect of Fully Broken Armour)` });
+const RUNES = runeTableFrom([
+  aug("Lesser Iron Rune", null, "14% increased Armour, Evasion and Energy Shield", "14% increased Physical Damage"),
+  aug("Iron Rune", 15, "16% increased Armour, Evasion and Energy Shield", "16% increased Physical Damage"),
+  aug("Greater Iron Rune", 30, "18% increased Armour, Evasion and Energy Shield", "18% increased Physical Damage"),
+  aug("Perfect Iron Rune", 50, "20% increased Armour, Evasion and Energy Shield", "20% increased Physical Damage"),
+  aug("Lesser Desert Rune", null, "+10% to Fire Resistance", "Adds 4 to 6 Fire Damage"),
+  aug("Greater Desert Rune", 30, "+18% to Fire Resistance", "Adds 13 to 16 Fire Damage"),
+  aug("Perfect Desert Rune", 50, "+22% to Fire Resistance", "Adds 20 to 25 Fire Damage"),
+  aug("Lesser Glacial Rune", null, "+10% to Cold Resistance", "Adds 3 to 5 Cold Damage"),
+  aug("Greater Glacial Rune", 30, "+18% to Cold Resistance", "Adds 10 to 14 Cold Damage"),
+  aug("Perfect Glacial Rune", 50, "+22% to Cold Resistance", "Adds 15 to 20 Cold Damage"),
+  aug("Storm Rune", 15, "+14% to Lightning Resistance", "Adds 1 to 20 Lightning Damage"),
+  aug("Perfect Storm Rune", 50, "+22% to Lightning Resistance", "Adds 1 to 60 Lightning Damage"),
+]);
 const share = (r: LoadoutReport, key: keyof LoadoutReport["totals"]) => Object.fromEntries(r.totals[key].parts.map((p) => [p.piece, p.value]));
 
 // The twelve items of a real endgame set. Every number below was added up by hand from the copies.
 describe("a real set of twelve items", () => {
-  const r = reviewLoadout(reports(GEARSET), { build: BUILD, skills });
+  const r = reviewLoadout(reports(GEARSET), { build: BUILD, skills, runes: RUNES, level: 62 });
 
   it("finds each piece's slot, counts rings and charms, and says what wasn't sent", () => {
     const by = Object.fromEntries(r.slots.map((s) => [s.slot, s.pieces.length]));
@@ -62,7 +79,7 @@ describe("a real set of twelve items", () => {
     expect(s.resistance.gap).toEqual({ fire: 50, cold: 50, lightning: 25 });
     expect(s.resistance.from).toEqual({ fire: "sheet", cold: "sheet", lightning: "sheet" });
     expect(s.lifeFlat).toEqual({ value: 2400, source: "sheet" });
-    expect(s.problems[0]!.title).toContain("fire 25 (50 short), cold 25 (50 short), lightning 50 (25 short)");
+    expect(s.problems[0]!.title).toContain("fire 25% (50 short), cold 25% (50 short), lightning 50% (25 short)");
     // Only what the player gave is replaced.
     const partial = reviewLoadout(reports(GEARSET), { sheet: { fire: 70 } });
     expect(partial.resistance.from).toEqual({ fire: "sheet", cold: "items", lightning: "items" });
@@ -77,11 +94,59 @@ describe("a real set of twelve items", () => {
     expect(pen.gives.join("|")).toContain("22% increased Damage");
   });
 
-  it("finds sockets: none shown on the gloves, body armour and helmet; the boots full and corrupted; one empty on the talisman", () => {
+  it("finds sockets: none shown on the gloves, body armour and helmet; the boots full and corrupted; the talisman full (two Lesser Iron Runes read as one line)", () => {
     const by = Object.fromEntries(r.sockets.map((s) => [s.piece, s]));
     for (const n of ["Briar Grip", "Thorn Bastion", "Ash Crown"]) expect(by[n], n).toMatchObject({ sockets: 0, canAdd: true });
     expect(by["Gale Stride"]).toMatchObject({ sockets: 2, filled: 2, empty: 0, corrupted: true, canAdd: false });
-    expect(by["Surge of the Tide"]).toMatchObject({ sockets: 2, filled: 1, empty: 1 });
+    expect(by["Surge of the Tide"]).toMatchObject({ sockets: 2, filled: 2, empty: 0 });
+  });
+
+  it("calls a socket empty only when it is certain: without the rune table the talisman says nothing about it", () => {
+    const blind = reviewLoadout(reports(GEARSET), { build: BUILD });
+    const t = blind.sockets.find((s) => s.piece === "Surge of the Tide")!;
+    expect(t.filled).toBeUndefined();
+    expect(t.empty).toBeUndefined();
+    expect(loadoutFacts(blind)).toContain("runes can't be counted");
+    expect(blind.problems.some((p) => /empty rune sockets/.test(p.title))).toBe(false);
+  });
+
+  it("suggests runes per kind of item from the table: resistance runes for armour, never for the weapon", () => {
+    const gloves = r.sockets.find((s) => s.piece === "Briar Grip")!;
+    expect(gloves.advice).toMatch(/Perfect Glacial Rune \(\+22% to Cold Resistance, needs level 50\)/);
+    const talisman = reviewLoadout(reports([GEARSET[0]!.replace("Sockets: S S ", "Sockets: S S S ")]), { build: BUILD, runes: RUNES, level: 62 }).sockets[0]!;
+    expect(talisman).toMatchObject({ sockets: 3, filled: 2, empty: 1 });
+    expect(talisman.advice).toMatch(/Perfect Iron Rune \(20% increased Physical Damage, needs level 50\)/);
+  });
+
+  it("finds low runes that a better one could replace, by the level the character has, and even on corrupted items", () => {
+    expect(r.runeUpgrades.map((u) => u.piece)).toEqual(["Surge of the Tide", "Gale Stride", "Gale Stride"]);
+    expect(r.runeUpgrades[0]!.text).toContain("2 x Lesser Iron Rune (14% increased Physical Damage) could be Perfect Iron Rune (20% increased Physical Damage, needs level 50) each");
+    expect(r.runeUpgrades[1]!.text).toContain("1 x Greater Desert Rune (+18% to Fire Resistance) could be Perfect Desert Rune (+22% to Fire Resistance, needs level 50)");
+    expect(r.runeUpgrades[2]!.text).toContain("1 x Lesser Glacial Rune (+10% to Cold Resistance) could be Perfect Glacial Rune (+22% to Cold Resistance, needs level 50)");
+    expect(r.runeUpgrades[2]!.text).toContain("even on a corrupted item");
+    // A level 40 character can't use the Perfect ones: Greater is the best.
+    const low = reviewLoadout(reports(GEARSET), { build: BUILD, runes: RUNES, level: 40 });
+    expect(low.runeUpgrades[0]!.text).toContain("Greater Iron Rune (18% increased Physical Damage, needs level 30)");
+    expect(r.problems.map((p) => p.kind)).toContain("runes");
+  });
+
+  it("lists open prefixes and suffixes, and says none has when every rare is full", () => {
+    expect(r.open).toEqual([]);
+    expect(loadoutFacts(r)).toContain("Open affixes: none");
+    expect(r.problems[0]!.fix).toContain("no piece has an open suffix");
+    const open = reviewLoadout(reports([GEARSET[3]!.replace(/\{ Suffix Modifier "of Plunder"[^}]*\}\n9\(6-10\)% increased Rarity of Items found\n/, "")]), { build: BUILD });
+    expect(open.open).toEqual([{ piece: "Ash Crown", prefixes: 0, suffixes: 1 }]);
+    expect(open.problems[0]!.fix).toContain("add it on Ash Crown (open suffix)");
+  });
+
+  it("doesn't present item sums as his real resistances, and says what the area is when it is known", () => {
+    expect(r.problems[0]!.title).toMatch(/^Resistances look far short of the 75% cap, but these are item sums, not the player's real numbers: from gear fire 68%, cold 41%, lightning 104%, and endgame takes 60% off each/);
+    expect(r.problems[0]!.reason).toContain("ask for the three numbers from the character screen");
+    expect(loadoutFacts(r)).toContain("THESE ARE ITEM SUMS, NOT THE PLAYER'S REAL RESISTANCES");
+    const known = reviewLoadout(reports(GEARSET), { build: BUILD, area: { endgame: true } });
+    expect(known.resistance.penaltyAssumed).toBe(false);
+    expect(loadoutFacts(known)).not.toContain("isn't known");
+    expect(loadoutFacts(known)).toContain("The player's area is known, so 60% is used");
   });
 
   it("finds the modifiers that do nothing for a physical melee build, and none that do", () => {
@@ -96,10 +161,10 @@ describe("a real set of twelve items", () => {
 
   it("ranks the problems by rule: resistance, life, dead modifiers, sockets, low tiers, charms and flasks", () => {
     // (Low tiers need the base data's ladders: the small test data has none for these bases; see the test below.)
-    expect(r.problems.map((p) => p.kind)).toEqual(["resistance", "life", "dead", "sockets", "consumable"]);
+    expect(r.problems.map((p) => p.kind)).toEqual(["resistance", "life", "dead", "sockets", "runes", "consumable"]);
     expect(r.problems[2]!.piece).toBe("Hollow Coil");
     expect(r.problems[1]!.title).toContain("Thorn Bastion");
-    expect(r.problems[4]!.reason).toMatch(/item level hardly decides/);
+    expect(r.problems[5]!.reason).toMatch(/item level hardly decides/);
   });
 
   it("keeps the boots: 137 life and 30% movement speed, corrupted", () => {
@@ -121,10 +186,10 @@ describe("a real set of twelve items", () => {
     expect(facts.split("\n")[1]).toMatch(/^Build \(the player's own words/);
     expect(facts).toContain("Fire resistance: 68% (Briar Grip +23%, Thorn Bastion +19%, Gale Stride +18%, Dusk Band +9%, Rondel of Fragility -10%, Hollow Coil +9%)");
     expect(facts).toContain("Not among the items the player sent: belt, life flask.");
+    expect(facts).toContain("Surge of the Tide (weapon): 2 sockets, 2 filled");
     expect(facts).toContain("never call these slots empty");
     expect(facts).toContain("[[market:review]]");
     expect(facts).toContain("Rondel of Fragility takes resistance away");
-    expect(facts).toContain("without passives");
   });
 });
 

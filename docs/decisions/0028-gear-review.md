@@ -20,6 +20,14 @@ The first outside player of 0.1.0 sent twelve items with "any glaring fixes?". T
 - **What the model gets and gives.** The facts go first in the message, the build at their top; the compact item lines stay. A review is answered at about 150 words: a bold verdict naming the biggest problem, a ranked list of 3 to 5 fixes, one line on what to keep, a question only for missing slots. The Market card for the first piece to replace is built in code from what the review found short (resistances, life) and added to the answer whether or not the model places its marker.
 - **Search.** A review searches on its own words and its top problem ("Resistance"), several items on the question's own words, never on the items' names and classes (they attached a page per charm).
 
+## Amended after the first live runs (#106)
+
+- **Runes are counted from the augments table.** Equal rune lines merge in the copy ("28% increased Physical Damage" is two Lesser Iron Runes of 14%), so the number of runes is worked out from the values the table gives for that kind of item, and a socket is called empty only when every way of reading the lines agrees; otherwise nothing is said about it. Runes are suggested per kind of item from the table (resistance runes on armour, the fitting damage rune on weapons) with the real effect and the level they need, the elements spread over the pieces by the size of the gap. A low rune that a better one of its kind could replace is listed (the wiki's Augment page: augments can be socketed into corrupted items and a socketed one can be replaced by another, the old one being destroyed).
+- **Open affixes.** The review lists the pieces that still have an open prefix or suffix, or says that none has, and the advice follows: no "add a resistance modifier" when nothing is open.
+- **Item sums are not the player's resistances.** Without their numbers the review says resistances look far short, gives the gear total with the area's penalty and asks for the three numbers from the character screen; with them the first line of the answer carries them and the gap (put there by code if the model leaves them out). The area comes from the log's act or, from the endgame's lowest area level on (read from the game tables), the endgame; otherwise it is assumed to be the endgame's and the facts say so.
+- **The Market card asks for what an ordinary item at the level has:** life at the middle tier is the one must-have, single resistances are nice-to-have, and a total elemental resistance of two middle-tier rolls stands for them.
+- **Dead modifiers on several pieces are one problem**, listed together with the piece to replace first.
+
 ## Consequences
 
 - The numbers in a review are exact and consistent (hand-checked against the real set in the tests); the model chooses words.

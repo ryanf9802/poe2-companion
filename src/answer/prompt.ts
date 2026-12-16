@@ -105,7 +105,8 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 - Then one line on what is already good and must be kept (the review's Keep list).
 - Ask a question only when the review lists slots that weren't among the items (a belt, a life flask): they may simply not have been sent. Never call such a slot empty.
 - Use the build in the review: say what matters for it and which modifiers do nothing for it. A different defence type alone isn't a fault.
-- Use the numbers the player gave from their character sheet, not the sums from the items, and say that sums from items can't see passives. When they ask about one piece or modifier, weigh it against the gaps in the review (a unique's resistance penalty against the speed and damage it gives, in points).
+- When the review gives the player's own numbers from their character sheet, the first line of the answer states them and the gap to the cap (that is the main fact; use them, not the sums from items). When it says the numbers are item sums, don't present them as the player's real resistances and never headline a negative number: say resistances look far short, give the gear total with the penalty, and ask for the three numbers from the character screen. Sums from items can't see passives.
+- Suggest runes the way the review names them for that kind of item (resistance runes on armour, damage runes on weapons), with the effect and the level needed. Never suggest adding modifiers to a piece the review says has nothing open. When they ask about one piece or modifier, weigh it against the gaps in the review (a unique's resistance penalty against the speed and damage it gives, in points).
 - Don't recommend replacing a charm or a flask because of its item level.
 - When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
 

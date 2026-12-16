@@ -14,6 +14,13 @@ export interface MarketRequest {
   itemClass?: string;
   /** Stats in order of importance, as the model names them. Empty or absent: the default order for the category. */
   stats?: string[];
+  /**
+   * "mid": ask for the middle tier of what the level allows instead of the second best (a gear review for someone who has just reached the
+   * endgame: the best tiers cost far too much), and make the total elemental resistance, not each resistance, the filter that counts.
+   */
+  minimums?: "mid";
+  /** How many rows start the search (default 2: every filter has to match at once). */
+  mustRows?: number;
   /** The player's price limit, passed through. */
   budget?: { amount: number; currency: string };
 }
@@ -167,10 +174,10 @@ function stepOf(entry: StatEntry): number {
  * (the lowest roll of the only tier there is, when there is one). The best tier alone is rare, so asking for it
  * finds almost nothing; the second best still means a strong roll. Never below the player's own item.
  */
-export function minimumFor(entry: StatEntry, own: number | undefined): Pick<MarketRow, "min" | "basis" | "top" | "tier" | "tierCount"> {
+export function minimumFor(entry: StatEntry, own: number | undefined, mid = false): Pick<MarketRow, "min" | "basis" | "top" | "tier" | "tierCount"> {
   const wearable = entry.tiers.filter((t) => t.wearable);
   const best = wearable[0]!;
-  const asked = wearable[Math.min(1, wearable.length - 1)]!;
+  const asked = wearable[mid ? Math.floor((wearable.length - 1) / 2) : Math.min(1, wearable.length - 1)]!;
   const step = stepOf(entry);
   const common = { top: best.max, tierCount: entry.tiers.length };
   if (own !== undefined && own + step > best.max) return { ...common, min: round(own), basis: "capped", tier: best.tier };
@@ -204,8 +211,10 @@ function loosenSteps(rows: MarketRow[], entries: StatEntry[], maxPrice: string |
 
 const ELEMENTS = /\bto (fire|cold|lightning) resistance$/i;
 
-function pseudoFor(rows: MarketRow[]): MarketPseudo | undefined {
+function pseudoFor(rows: MarketRow[], mid = false): MarketPseudo | undefined {
   const parts = rows.filter((r) => ELEMENTS.test(r.text));
+  // A mid-range total: two resistances' worth at the middle tier (every one of them is a roll an ordinary item has).
+  if (mid && parts.length) return { text: "total Elemental Resistance", min: round(parts[0]!.min * 2) };
   if (parts.length < 2) return undefined;
   return { text: "total Elemental Resistance", min: round(parts.reduce((s, r) => s + r.min, 0)) };
 }
@@ -275,10 +284,10 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; leve
   if (entries.length > MAX_ROWS) entries.length = MAX_ROWS;
 
   // Every filter has to match at once, so the search starts with two: four strong rolls on one item are rare and expensive.
-  const mustCount = Math.min(2, entries.length);
+  const mustCount = Math.min(req.mustRows ?? 2, entries.length);
   const rows: MarketRow[] = entries.map((e, i) => {
     const own = fits ? ownValue(fits.item, e.key) : undefined;
-    const m = minimumFor(e, own);
+    const m = minimumFor(e, own, req.minimums === "mid");
     return { text: e.text, ...pick(m), need: i < mustCount ? "must" : "nice", ...(own !== undefined ? { current: round(own) } : {}) };
   });
   if (!baseline) notes.push("No item is attached, so there is nothing to compare with: these minimums are a starting point.");
@@ -297,7 +306,7 @@ export function planMarket(req: MarketRequest, ctx: { index: GameDataIndex; leve
     ...(maxPrice ? { maxPrice } : {}),
     ...(fits ? { baseline: fits.label } : {}),
     rows,
-    ...(pseudoFor(rows) ? { pseudo: pseudoFor(rows) } : {}),
+    ...(pseudoFor(rows, req.minimums === "mid") ? { pseudo: pseudoFor(rows, req.minimums === "mid") } : {}),
     loosen: loosenSteps(rows, entries, maxPrice),
     notes,
     gameVersion: index.data.gameVersion,

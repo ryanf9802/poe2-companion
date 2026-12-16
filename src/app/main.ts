@@ -929,7 +929,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return { ref, name: t.name, ...(t.text && readCached(t.text)?.report ? { report: readCached(t.text)!.report } : {}) };
     };
     const review = index
-      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: getProfile()?.build, level: getProfile()?.character?.level, index, tables: gameTables() })
+      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: getProfile()?.build, level: getProfile()?.character?.level, place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
       : undefined;
     const crowded = asked.held.length >= 4;
     let terms = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref)).flatMap(itemTerms);
@@ -967,6 +967,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       question,
       review: review?.facts,
       reviewCard: review?.card,
+      reviewLead: review?.lead,
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },

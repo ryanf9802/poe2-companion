@@ -8,9 +8,9 @@ import { GEARSET } from "../engine/loadout/fixtures";
 import { parseItem } from "../engine/item/parse";
 import mini from "../engine/testdata/mini-game-data.json";
 import miniTables from "../engine/testdata/mini-game-tables.json";
-import { reviewFor, wantsReview, type ReviewItem } from "./review";
+import { areaFor, reviewFor, wantsReview, type ReviewItem } from "./review";
 import { buildMessages, systemPromptFor } from "./prompt";
-import { answer, withReviewMarker } from "./pipeline";
+import { answer, withReviewLead, withReviewMarker } from "./pipeline";
 import { ScriptedProvider } from "./providers/scripted";
 
 const index = new GameDataIndex(mini as GameData);
@@ -96,5 +96,62 @@ describe("the review's card in the answer", () => {
     expect(Object.keys(result.components)).toEqual(["market:review"]);
     expect(result.text).toContain("[[market:review]]");
     expect(provider.requests[0]!.system).toContain("Gear reviews.");
+  });
+});
+
+describe("the card asks for what an ordinary item at this level has", () => {
+  const tables = new GameTables(miniTables as unknown as GameTablesFile);
+  const r = reviewFor({ held: all, thread: all, question: "any glaring fixes?", previous: [], build: BUILD, level: 62, index, tables })!;
+
+  it("makes life the one must-have and the single resistances nice-to-have, with a mid-range total elemental resistance", () => {
+    const rows = r.card!.rows;
+    // (The small test data has no life for rings, so its first row, a resistance, is the one must-have.)
+    expect(rows.filter((x) => x.need === "must")).toHaveLength(1);
+    expect(rows[0]!.need).toBe("must");
+    expect(rows.slice(1).every((x) => x.need === "nice")).toBe(true);
+    // Mid tier: neither the best tier nor the second best, and always a roll that exists.
+    for (const row of rows) expect(row.tier).toBeGreaterThan(2);
+    for (const row of rows) expect(row.min).toBeLessThanOrEqual(row.top);
+    expect(r.card!.pseudo).toEqual({ text: "total Elemental Resistance", min: rows.find((x) => /Resistance/.test(x.text))!.min * 2 });
+  });
+});
+
+describe("the area for the resistance penalty", () => {
+  const tables = new GameTables(miniTables as unknown as GameTablesFile);
+  it("is the act of a campaign area, the endgame from the endgame's lowest area level on, and unknown otherwise", () => {
+    expect(areaFor({ place: { act: 3, level: 30 }, tables })).toEqual({ act: 3 });
+    const gate = Math.min(...tables.rows("areas").filter((a) => a.kind === "endgame" || a.kind === "map").map((a) => a.level as number));
+    expect(areaFor({ place: { level: gate }, tables })).toEqual({ endgame: true });
+    expect(areaFor({ level: gate + 1, tables })).toEqual({ endgame: true });
+    expect(areaFor({ place: { level: 20 }, level: 20, tables })).toBeUndefined();
+    expect(areaFor({})).toBeUndefined();
+  });
+  it("makes the facts say the area is known", () => {
+    const r = reviewFor({ held: all, thread: all, question: "any glaring fixes?", previous: [], build: BUILD, place: { level: 65 }, level: 65, index, tables })!;
+    expect(r.facts).toContain("The player's area is known, so 60% is used");
+  });
+});
+
+describe("the player's own numbers lead the answer", () => {
+  const tables = new GameTables(miniTables as unknown as GameTablesFile);
+  const second = reviewFor({ held: [], thread: all, question: "what about the increased skill speed and damage? my cold and fire resistance is around 25% my lightning is around 50", previous: [], build: BUILD, index, tables })!;
+
+  it("has a lead only when the player gave numbers", () => {
+    expect(second.lead).toEqual({ text: "**Your resistances: fire 25%, cold 25%, lightning 50% against the 75% cap (50 short on fire, 50 short on cold, 25 short on lightning).**", figures: [25, 50] });
+    expect(reviewFor({ held: all, thread: all, question: "any glaring fixes?", previous: [], build: BUILD, index, tables })!.lead).toBeUndefined();
+  });
+
+  it("is put first when the model's first line leaves the figures out, and left alone when it has them", () => {
+    const lead = second.lead!;
+    expect(withReviewLead("**The amulet is worth keeping for now.**\n\n- reasons", lead)).toBe(`${lead.text}\n\n**The amulet is worth keeping for now.**\n\n- reasons`);
+    const ok = "**Fire and cold are 25%, lightning 50%: 50 and 25 short.**\n\n- reasons";
+    expect(withReviewLead(ok, lead)).toBe(ok);
+    expect(withReviewLead("**x**", undefined)).toBe("**x**");
+  });
+
+  it("is in the answer of answer()", async () => {
+    const provider = new ScriptedProvider([{ text: "**Keep the amulet for now.**\n\n1. fix resistances\n\nSources: Resistance" }]);
+    const result = await answer({ provider, run: async () => "", history: [], question: "q", review: second.facts, reviewCard: second.card, reviewLead: second.lead });
+    expect(result.text.startsWith("**Your resistances: fire 25%")).toBe(true);
   });
 });

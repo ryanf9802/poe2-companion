@@ -1,5 +1,6 @@
 import type { ItemReport } from "../analyze";
 import { buildTags, deadReason, type BuildTags } from "./buildTags";
+import { categoryOf, fillOf, runeFor, upgradeFor, type RuneTable } from "./runes";
 import { ACT_PENALTY, ENDGAME_PENALTY, LOW_TIER_GAP, RESISTANCE_CAP, SOCKETABLE_SLOTS } from "./rules";
 import type { SheetNumbers } from "./sheet";
 import { CONSUMABLE, SLOT_COUNT, SLOT_LABEL, slotOf, WORN_ORDER, type Slot } from "./slots";
@@ -31,11 +32,28 @@ export interface SocketInfo {
   piece: string;
   slot: Slot;
   sockets: number;
-  filled: number;
-  empty: number;
+  /** Runes socketed, when it is certain (equal rune lines merge, so it is worked out from the augments table). */
+  filled?: number;
+  /** Empty sockets: only when it is certain. Otherwise undefined and nothing is said about it. */
+  empty?: number;
+  /** What to socket, from the augments table: for an empty socket, or a socket an Artificer's Orb would add. */
+  advice?: string;
   /** No socket shown, the item isn't corrupted or unique, and an Artificer's Orb could add one. */
   canAdd: boolean;
   corrupted: boolean;
+}
+
+/** A socketed rune that a better one of the same kind could replace (socketed runes can be overwritten; the old one is destroyed). */
+export interface RuneUpgrade {
+  piece: string;
+  text: string;
+}
+
+/** A piece with an open prefix or suffix: one that can still be crafted on. */
+export interface OpenAffixes {
+  piece: string;
+  prefixes: number;
+  suffixes: number;
 }
 
 export interface DeadMod {
@@ -49,7 +67,7 @@ export interface WeakPiece {
   reasons: string[];
 }
 
-export type ProblemKind = "resistance" | "life" | "dead" | "sockets" | "tier" | "consumable";
+export type ProblemKind = "resistance" | "life" | "dead" | "sockets" | "runes" | "tier" | "consumable";
 
 export interface Problem {
   kind: ProblemKind;
@@ -110,6 +128,8 @@ export interface LoadoutOptions {
   /** Where the player is: an act of the campaign, or the endgame. Leave out when unknown. */
   area?: { act: number } | { endgame: true };
   level?: number;
+  /** The runes of the augments table, for counting socketed runes and suggesting others. */
+  runes?: RuneTable;
 }
 
 export interface LoadoutReport {
@@ -125,6 +145,9 @@ export interface LoadoutReport {
   penalties: Penalty[];
   lifeFlat: { value: number; source: "sheet" | "items" };
   sockets: SocketInfo[];
+  runeUpgrades: RuneUpgrade[];
+  /** Pieces that can still be crafted on, and whether any piece can be. */
+  open: OpenAffixes[];
   dead: DeadMod[];
   weak: WeakPiece[];
   /** Pieces without a life modifier on slots that can roll one. */
@@ -164,14 +187,59 @@ function sumOf(totals: Record<StatKey, Total>, pieces: Piece[]): void {
   }
 }
 
-function socketsOf(p: Piece): SocketInfo | undefined {
-  if (!SOCKETABLE_SLOTS.has(p.slot)) return undefined;
+/** Rune advice words: the elements furthest short first, and what the build's damage is. */
+interface RuneContext {
+  table?: RuneTable;
+  level?: number;
+  short: string[];
+  damage: string[];
+  /** How many suggestions were made, to spread the elements over the pieces: the second socket gets the second element short. */
+  made: number;
+}
+
+function socketsOf(p: Piece, rc: RuneContext): { info?: SocketInfo; upgrades: RuneUpgrade[] } {
+  if (!SOCKETABLE_SLOTS.has(p.slot)) return { upgrades: [] };
   const item = p.report.item;
   const sockets = item.sockets ? item.sockets.split(/\s+/).filter(Boolean).length : 0;
-  const filled = Math.min(sockets, item.mods.filter((m) => m.kind === "rune").length);
+  const runeLines = item.mods.filter((m) => m.kind === "rune").reduce((n, m) => n + 1 + (m.extraLines?.length ?? 0), 0);
   const corrupted = !!item.corrupted || !!item.mirrored;
   const canAdd = sockets === 0 && !corrupted && item.rarity !== "Unique";
-  return { piece: p.label, slot: p.slot, sockets, filled, empty: sockets - filled, canAdd, corrupted };
+  const category = categoryOf(p.slot, item);
+  const upgrades: RuneUpgrade[] = [];
+  let filled: number | undefined = runeLines === 0 ? 0 : undefined;
+  if (runeLines > 0 && category && rc.table) {
+    const fill = fillOf(item, category, rc.table, sockets);
+    filled = fill.filled;
+    for (const l of fill.lines) {
+      const better = l.rune ? upgradeFor(l, category, rc.table, rc.level) : undefined;
+      if (l.rune && l.count && better) {
+        upgrades.push({
+          piece: p.label,
+          text: `${p.label}: ${l.count} x ${l.rune} (${l.line.replace(/\d+(?:\.\d+)?/, String(l.each))}) could be ${better.rune} (${better.text}${better.level ? `, needs level ${better.level}` : ""}) each. A socketed rune can be replaced by another (the old one is destroyed)${corrupted ? ", even on a corrupted item" : ""}.`,
+        });
+      }
+    }
+  }
+  const empty = filled === undefined ? undefined : Math.max(0, sockets - filled);
+  let advice: string | undefined;
+  if (category && rc.table && (canAdd || (empty ?? 0) > 0)) {
+    const turn = rc.short.length ? rc.made % rc.short.length : 0;
+    const r = runeFor(category, rc.table, rc.level, { short: [...rc.short.slice(turn), ...rc.short.slice(0, turn)], damage: rc.damage });
+    if (r) rc.made++;
+    if (r) advice = `${r.rune} (${r.text}${r.level ? `, needs level ${r.level}` : ""})`;
+  }
+  return { info: { piece: p.label, slot: p.slot, sockets, ...(filled !== undefined ? { filled } : {}), ...(empty !== undefined ? { empty } : {}), ...(advice ? { advice } : {}), canAdd, corrupted }, upgrades };
+}
+
+function openAffixes(p: Piece): OpenAffixes | undefined {
+  const item = p.report.item;
+  if (CONSUMABLE.has(p.slot) || item.corrupted || item.mirrored) return undefined;
+  const max = item.rarity === "Rare" ? 3 : item.rarity === "Magic" ? 1 : 0;
+  if (!max) return undefined;
+  const count = (a: "prefix" | "suffix"): number => item.mods.filter((m) => m.affix === a && m.kind !== "implicit" && m.kind !== "rune").length;
+  const prefixes = Math.max(0, max - count("prefix"));
+  const suffixes = Math.max(0, max - count("suffix"));
+  return prefixes || suffixes ? { piece: p.label, prefixes, suffixes } : undefined;
 }
 
 /** Explicit modifier lines of a piece with their tier and how far below the best tier its item level allows each is. */
@@ -252,7 +320,13 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
     const gives = p.report.item.mods.filter((m) => !m.property && !m.unrevealed && m.kind !== "rune").flatMap((m) => [m.text, ...(m.extraLines ?? [])]).filter((l) => !takes.includes(l) && /\d/.test(l)).slice(0, 6);
     penalties.push({ piece: p.label, takes, gives, loses, without: { fire: effective.fire + loses.fire, cold: effective.cold + loses.cold, lightning: effective.lightning + loses.lightning } });
   }
-  const sockets = pieces.map(socketsOf).filter((s): s is SocketInfo => !!s);
+  const damage = [...(tags.physical ? ["physical"] : []), ...(tags.spell ? ["spell"] : []), ...(["fire", "cold", "lightning"] as const).filter((e) => tags[e]).map((e) => e[0]!.toUpperCase() + e.slice(1))];
+  const short = (["fire", "cold", "lightning"] as const).filter((e) => resistance.gap[e] > 0).sort((a, b) => resistance.gap[b] - resistance.gap[a]).map((e) => e[0]!.toUpperCase() + e.slice(1));
+  const rc: RuneContext = { table: o.runes, level: o.level, short, damage, made: 0 };
+  const socketed = pieces.map((p) => socketsOf(p, rc));
+  const sockets = socketed.flatMap((x) => (x.info ? [x.info] : []));
+  const runeUpgrades = socketed.flatMap((x) => x.upgrades);
+  const open = pieces.flatMap((p) => openAffixes(p) ?? []);
   const dead: DeadMod[] = [];
   for (const p of pieces) {
     if (CONSUMABLE.has(p.slot) || p.report.item.rarity === "Unique") continue;
@@ -296,8 +370,8 @@ export function reviewLoadout(reports: ItemReport[], o: LoadoutOptions = {}): Lo
   if (withArmour.length >= 2 && others.length) notes.push(`Most worn armour pieces give armour; ${others.map((p) => p.label).join(", ")} give${others.length === 1 ? "s" : ""} evasion or energy shield instead. That is a mix, not an error.`);
   if (tooMany.length) notes.push(...tooMany.map((t) => `${t.pieces.length} pieces were sent for the ${SLOT_LABEL[t.slot]} slot (${t.pieces.join(", ")}): only ${SLOT_COUNT[t.slot]} can be worn, so one is probably a comparison.`));
 
-  const problems = rankProblems({ pieces, resistance, lifeFlat, noLife, dead, sockets, weak, totals, tags, o });
-  return { pieces, slots, tooMany, missing, totals, resistance, penalties, lifeFlat, sockets, dead, weak, noLife, keep, problems, notes, ...(o.build ? { build: o.build } : {}), tags, ...(sheet ? { sheet } : {}), consumablesSkipped: pieces.filter((p) => CONSUMABLE.has(p.slot)).map((p) => p.label) };
+  const problems = rankProblems({ pieces, resistance, lifeFlat, noLife, dead, sockets, runeUpgrades, open, weak, totals, tags, o });
+  return { pieces, slots, tooMany, missing, totals, resistance, penalties, lifeFlat, sockets, runeUpgrades, open, dead, weak, noLife, keep, problems, notes, ...(o.build ? { build: o.build } : {}), tags, ...(sheet ? { sheet } : {}), consumablesSkipped: pieces.filter((p) => CONSUMABLE.has(p.slot)).map((p) => p.label) };
 }
 
 interface RankInput {
@@ -307,31 +381,51 @@ interface RankInput {
   noLife: string[];
   dead: DeadMod[];
   sockets: SocketInfo[];
+  runeUpgrades: RuneUpgrade[];
+  open: OpenAffixes[];
   weak: WeakPiece[];
   totals: Record<StatKey, Total>;
   tags: BuildTags;
   o: LoadoutOptions;
 }
 
-/** The order is a rule, not a judgement: uncapped elemental resistance, missing life, dead modifiers, missing sockets, low-tier pieces, then charms and flasks. */
+/** What the cheapest way to more resistance is, from what can actually be crafted: open affixes, or none and so a new piece or runes. */
+export function resistanceFix(open: readonly OpenAffixes[], sockets: readonly SocketInfo[]): string {
+  const suffixes = open.filter((o) => o.suffixes > 0).map((o) => o.piece);
+  const runes = sockets.filter((s) => s.advice).map((s) => `${s.piece}: ${s.advice}`);
+  const parts: string[] = [];
+  if (suffixes.length) parts.push(`resistance is a suffix: add it on ${suffixes.join(", ")} (open suffix)`);
+  else parts.push("no piece has an open suffix (every uncorrupted rare is full), so resistance has to come from replacing a piece or from runes");
+  if (runes.length) parts.push(`rune options: ${runes.join("; ")}`);
+  return `${parts.join("; ")}.`;
+}
+
+/** The order is a rule, not a judgement: uncapped elemental resistance, missing life, dead modifiers, missing sockets, runes to upgrade, low-tier pieces, then charms and flasks. */
 function rankProblems(i: RankInput): Problem[] {
   const out: Problem[] = [];
   const r = i.resistance;
   const names = { fire: "fire", cold: "cold", lightning: "lightning" } as const;
   const short = (["fire", "cold", "lightning"] as const).filter((e) => r.gap[e] > 0).sort((a, b) => r.gap[b] - r.gap[a]);
   if (short.length) {
-    const sheetOnly = short.every((e) => r.from[e] === "sheet");
-    const where = sheetOnly
-      ? "from the player's character sheet"
-      : `from these items only, without passives, after the area's -${r.penalty}%${r.penaltyAssumed ? " (assumed: the endgame's, since the area isn't known)" : ""}`;
-    const parts = short.map((e) => `${names[e]} ${r.effective[e]} (${r.gap[e]} short)`);
-    out.push({
-      kind: "resistance",
-      title: `Elemental resistances are below the ${RESISTANCE_CAP}% cap: ${parts.join(", ")}`,
-      reason: `Resistance cuts the elemental damage taken, and the cap is ${RESISTANCE_CAP}%. Numbers ${where}.`,
-      fix: "Resistance modifiers on the pieces with a free affix, resistance runes in empty sockets, and a replacement for any piece that has neither life nor resistance.",
-      needs: short.map((e) => `${names[e][0]!.toUpperCase()}${names[e].slice(1)} Resistance`),
-    });
+    const needs = short.map((e) => `${names[e][0]!.toUpperCase()}${names[e].slice(1)} Resistance`);
+    const itemsOnly = short.some((e) => r.from[e] === "items");
+    if (!itemsOnly) {
+      out.push({
+        kind: "resistance",
+        title: `Elemental resistances are below the ${RESISTANCE_CAP}% cap: ${short.map((e) => `${names[e]} ${r.effective[e]}% (${r.gap[e]} short)`).join(", ")}`,
+        reason: `The player's own numbers from the character sheet. Resistance cuts the elemental damage taken; the cap is ${RESISTANCE_CAP}%.`,
+        fix: resistanceFix(i.open, i.sockets),
+        needs,
+      });
+    } else {
+      out.push({
+        kind: "resistance",
+        title: `Resistances look far short of the ${RESISTANCE_CAP}% cap, but these are item sums, not the player's real numbers: from gear fire ${r.fromItems.fire}%, cold ${r.fromItems.cold}%, lightning ${r.fromItems.lightning}%, and ${r.penaltyAssumed ? "endgame" : "the area"} takes ${r.penalty}% off each (about fire ${r.effective.fire}, cold ${r.effective.cold}, lightning ${r.effective.lightning} before passives)`,
+        reason: `Passives add to the item sums, so say "look far short", quote the gear total with the penalty ("${r.fromItems.cold}% cold from gear, and ${r.penaltyAssumed ? "endgame" : "this area"} takes ${r.penalty}% away"), and ask for the three numbers from the character screen.`,
+        fix: resistanceFix(i.open, i.sockets),
+        needs,
+      });
+    }
   }
   const lifeable = i.pieces.filter((p) => LIFEABLE.includes(p.slot));
   if (i.noLife.length >= 2) {
@@ -339,7 +433,7 @@ function rankProblems(i: RankInput): Problem[] {
       kind: "life",
       title: `No life modifier on ${i.noLife.join(", ")}`,
       reason: `Flat life from gear is ${i.totals.lifeFlat.value}${i.totals.lifeFlat.parts.length ? ` (${i.totals.lifeFlat.parts.map((s) => `${s.piece} ${s.value}`).join(", ")})` : ""} across ${lifeable.length} pieces that can roll it.${i.lifeFlat.source === "sheet" ? ` The player's sheet says ${i.lifeFlat.value} life.` : ""}`,
-      fix: "Add maximum Life to the next piece you replace; every body armour, ring, helmet, glove and boot slot can roll it.",
+      fix: i.open.some((o) => o.prefixes > 0) ? `Life is a prefix: add it where a prefix is open (${i.open.filter((o) => o.prefixes > 0).map((o) => o.piece).join(", ")}), or on the next piece you replace.` : "No piece has an open prefix, so life comes with the next piece you replace; every body armour, ring, helmet, glove and boots slot can roll it.",
       needs: ["maximum Life"],
     });
   }
@@ -348,27 +442,33 @@ function rankProblems(i: RankInput): Problem[] {
   const ranked = [...worst.entries()].sort((a, b) => b[1].length - a[1].length);
   if (ranked.length) {
     const [piece, mods] = ranked[0]!;
+    const others = ranked.slice(1);
+    const list = (m: DeadMod[]): string => m.map((x) => `"${x.line}" (${x.reason})`).join("; ");
     out.push({
       kind: "dead",
-      title: `${piece} does almost nothing for this build: ${mods.map((m) => `"${m.line}" (${m.reason})`).join("; ")}`,
+      title: `${piece} does almost nothing for this build: ${list(mods)}${others.length ? `. The same problem on other pieces: ${others.map(([p, m]) => `${p}: ${list(m)}`).join(". ")}` : ""}`,
       reason: `${ranked.map(([p, m]) => `${p}: ${m.length}`).join("; ")} modifier${i.dead.length === 1 ? "" : "s"} that add no power for the stated build.`,
-      fix: `Replace ${piece} first: it is the easiest piece to improve.`,
+      fix: `Replace ${piece} first: it is the easiest piece to improve${others.length ? `; change ${others.map(([p]) => p).join(", ")} for the same reason when you get to them` : ""}.`,
       piece,
     });
   }
   const noSocket = i.sockets.filter((s) => s.canAdd);
-  const emptySocket = i.sockets.filter((s) => s.empty > 0);
+  const emptySocket = i.sockets.filter((s) => (s.empty ?? 0) > 0);
   if (noSocket.length || emptySocket.length) {
     const bits = [
       noSocket.length ? `no rune socket shown on ${noSocket.map((s) => s.piece).join(", ")}` : "",
       emptySocket.length ? `empty rune sockets on ${emptySocket.map((s) => `${s.piece} (${s.empty})`).join(", ")}` : "",
     ].filter(Boolean);
+    const advice = [...noSocket, ...emptySocket].filter((s) => s.advice).map((s) => `${s.piece}: ${s.advice}`);
     out.push({
       kind: "sockets",
       title: `Sockets: ${bits.join("; ")}`,
       reason: "Runes in sockets add resistance, life or damage without using an affix.",
-      fix: "An Artificer's Orb adds a socket (armour and martial weapons); then socket runes, resistance runes first while resistances are short. Corrupted items can't get one.",
+      fix: `An Artificer's Orb adds a socket (armour and martial weapons, not corrupted items).${advice.length ? ` What to socket, from the augments table: ${advice.join("; ")}.` : ""}`,
     });
+  }
+  if (i.runeUpgrades.length) {
+    out.push({ kind: "runes", title: `Low runes that can be upgraded: ${i.runeUpgrades.map((u) => u.piece).join(", ")}`, reason: "A rune is cheap and replacing it needs no affix.", fix: i.runeUpgrades.map((u) => u.text).join(" ") });
   }
   if (i.weak.length) {
     out.push({ kind: "tier", title: `Weak pieces: ${i.weak.map((w) => `${w.piece} (${w.reasons.join("; ")})`).join("; ")}`, reason: "Low tiers for the item level, or few modifiers.", fix: "Replace or re-craft these after the problems above.", piece: i.weak[0]!.piece });
@@ -378,4 +478,3 @@ function rankProblems(i: RankInput): Problem[] {
   }
   return out;
 }
-

@@ -23,7 +23,8 @@ export function reviewCard(r: LoadoutReport, index: GameDataIndex, level?: numbe
   if (!piece.gain.lifeFlat) add(life);
   add(res);
   add(life);
-  const plan = planMarket({ slot: piece.slot === "weapon" ? undefined : piece.slot, stats: needs.slice(0, 4) }, { index, level, baseline: baselineOf({ item: piece.report.item }, `the ${piece.label}`) });
+  // Life and the total elemental resistance are the filters that count; single resistances are only "nice", the largest gap first.
+  const plan = planMarket({ slot: piece.slot === "weapon" ? undefined : piece.slot, stats: needs.slice(0, 4), minimums: "mid", mustRows: 1 }, { index, level, baseline: baselineOf({ item: piece.report.item }, `the ${piece.label}`) });
   if ("error" in plan) return undefined;
   return { card: plan.card, label: `${piece.slot === "bodyArmour" ? "body armour" : piece.slot}: ${piece.label}`, piece: piece.label };
 }

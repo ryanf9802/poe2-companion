@@ -62,6 +62,8 @@ function wasRead(title: string, s: Subject): boolean {
   if (/^data:/.test(t)) return s.lookups.some((l) => l.name === "query_wiki_table" || l.name === "list_table_fields");
   if (/currency exchange/.test(t)) return s.lookups.some((l) => l.name === "currency_rate");
   if (lower(s.wikiText).includes(t)) return true;
+  // A game data entry of the first search names itself ("Skill Speed (game keyword)"): citing it is citing what was attached.
+  if (s.dataText && lower(s.dataText).includes(t)) return true;
   return s.lookups.some((l) => lower(JSON.stringify(l.input)).includes(t) || lower(l.output).includes(t));
 }
 
