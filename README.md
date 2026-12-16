@@ -75,6 +75,7 @@ You need Windows, [Node.js](https://nodejs.org) 22 or newer and [Git](https://gi
 Without a key you get item cards, the best upgrade and price checks. To ask free-form questions, add a key in **Settings**:
 
 - **Anthropic** (default model: Claude Haiku 5.5; Claude Sonnet 5.5 is a choice for harder questions). You supply your own key from the [Anthropic console](https://console.anthropic.com). OpenAI keys also work.
+- Settings has a **Get a key** link to the provider's key page. The account needs some credit; if the key is wrong or the credit runs out, the answer says so in plain words.
 - The key is checked once, then stored encrypted by Windows on your PC. It never goes into a log or a file you could share.
 - **Cost.** Measured over the project's test questions, an answer costs about **$0.001 on Haiku** and **$0.013 on Sonnet**. Answers that search the web use more tokens, and Anthropic bills the searches themselves separately, which the app does not count yet. Settings shows what you spent today and over 30 days (tokens only).
 - Turn off "Search the web for meta questions" in Settings if you never want searches.
@@ -100,6 +101,18 @@ What stays on your PC, in the app's data folder (under `%APPDATA%`): your settin
 **It doesn't know my character.** The name, class and level come from level-up lines in `Client.txt`. Level up once. If your log is in an unusual place, set the `POE2_CLIENT_LOG` environment variable to its path.
 
 **The numbers look out of date after a patch.** Game data carries the version it was built for. The app checks for newer data when it starts.
+
+## Report a problem
+
+If something goes wrong, the app can save everything needed to find the cause in one file:
+
+1. Click **Something wrong?** under an answer, or open **Settings** and click **Report a problem**, or use **Report a problem** in the tray icon's menu (that one works even if the panel doesn't).
+2. Optionally write what went wrong, then click **Save report**.
+3. The report is saved in your **Downloads** folder and copied like a file. Click into Discord (or an email) and press **Ctrl+V** to attach it. The screen also shows the file's name, with **Copy again** and **Show in folder**.
+
+Nothing is uploaded: you send the file yourself. It holds your note, the answer you were looking at, your latest conversations (your questions and the answers, which can include your character's name), the app's logs from the last 7 days, your settings, and your Windows, app and game versions. It never holds your API keys, and your Windows user name is taken out of file paths. It stays under 8 MB.
+
+**If the app doesn't start**, the logs are in `%APPDATA%\poe2c\logs` (one file per day, kept for 7 days). Zip that folder and send it. The tray menu's **Open logs folder** opens it while the app runs.
 
 ## Contributing
 

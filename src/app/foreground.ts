@@ -1,9 +1,12 @@
 import koffi from "koffi";
+import { log } from "./log";
 
 // Windows user32 helpers: which window is active, and handing focus back to the game.
 const user32 = koffi.load("user32.dll");
 const GetForegroundWindow = user32.func("void * __stdcall GetForegroundWindow()");
 const SetForegroundWindow = user32.func("bool __stdcall SetForegroundWindow(void *hWnd)");
+const GetWindowRect = user32.func("bool __stdcall GetWindowRect(void *hWnd, _Out_ int32_t *rect)");
+const GetWindowLongW = user32.func("int32_t __stdcall GetWindowLongW(void *hWnd, int index)");
 const GetWindowTextW = user32.func("int __stdcall GetWindowTextW(void *hWnd, _Out_ uint16_t *lpString, int nMaxCount)");
 
 const GAME_TITLES = new Set(["Path of Exile 2", "Path of Exile"]);
@@ -34,7 +37,17 @@ export function rememberGameWindow(): void {
 
 /** Give focus back to the game window we took it from. */
 export function focusGame(): void {
-  if (lastGameWindow) SetForegroundWindow(lastGameWindow);
+  if (lastGameWindow && !SetForegroundWindow(lastGameWindow)) log("focusGameFailed");
+}
+
+/** The remembered game window's title, size and mode, for logs and the problem report. Undefined until the game window has been seen. */
+export function gameWindowInfo(): { title: string; width: number; height: number; mode: string } | undefined {
+  if (!lastGameWindow) return undefined;
+  const rect = new Int32Array(4);
+  if (!GetWindowRect(lastGameWindow, rect)) return undefined;
+  const style = GetWindowLongW(lastGameWindow, -16) >>> 0;
+  // A title bar means a normal window; without one it is borderless or full screen.
+  return { title: titleOf(lastGameWindow), width: rect[2]! - rect[0]!, height: rect[3]! - rect[1]!, mode: (style & 0xc00000) === 0xc00000 ? "windowed" : "borderless or fullscreen" };
 }
 
 const EnumProc = koffi.proto("bool __stdcall EnumWindowsProc(void *hWnd, intptr_t lParam)");

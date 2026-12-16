@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shel
 import { onSecondStart } from "./singleInstance"; // first: a second copy exits before it starts anything
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { characterText, itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
@@ -53,6 +54,9 @@ import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady } from "./wiki
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { installCrashLogging, log, logDir } from "./log";
+import { errorInfo } from "./report/errorInfo";
+import { friendlyAiError } from "./aiErrors";
+import { registerReport, reportFromTray, watchPanel } from "./report/flow";
 
 installCrashLogging();
 
@@ -442,6 +446,10 @@ function openAsk(focus = false): void {
 /** The box takes focus: from here on, typing goes into it. */
 function focusAsk(): void {
   showPanel(true);
+  // Windows sometimes refuses to hand focus over; a remote diagnosis would otherwise never know.
+  setTimeout(() => {
+    if (panelOpen() && win && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
+  }, 400);
 }
 
 let pressId = 0;
@@ -482,6 +490,7 @@ async function onHotkey(): Promise<void> {
   }
   log("hotkey", ctx);
   platform.rememberGameWindow();
+  logGameWindow();
   const focused = panelOpen() && platform.panelFocused(win);
   if (focused && cursorOverPanel()) {
     hidePanel();
@@ -503,6 +512,7 @@ async function onHotkey(): Promise<void> {
     if (!pinned && !focused) openAsk();
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
+    if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
     if (!text && (pinned || focused)) {
       hidePanel(false);
       return;
@@ -539,6 +549,23 @@ async function openSettings(): Promise<void> {
   showPanel(true);
 }
 
+/** The game window's title, size and mode, logged when first seen and whenever they change. */
+let lastGameWindow = "";
+function logGameWindow(): void {
+  const info = platform.gameWindow();
+  const key = JSON.stringify(info ?? null);
+  if (!info || key === lastGameWindow) return;
+  lastGameWindow = key;
+  log("gameWindow", info);
+}
+
+/** The report view in the panel (from the tray). */
+function openReport(): void {
+  if (!win) return;
+  sendState({ kind: "report" });
+  showPanel(true);
+}
+
 function applyHotkey(text: string): { ok: boolean; message?: string } {
   if (!text) return { ok: false, message: "A hotkey is required." };
   if (!setHotkey(text)) return { ok: false, message: `${text} isn't a supported key.` };
@@ -555,6 +582,7 @@ function updateTray(): void {
       { label: game ? `Game ${game}` : "Game version not detected", enabled: false },
       ...updateMenu(),
       { label: "Settings", click: () => void openSettings() },
+      { label: "Report a problem", click: () => reportFromTray(platform, win, openReport) },
       { label: "Open logs folder", click: () => void shell.openPath(logDir()) },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
@@ -746,7 +774,8 @@ ipcMain.handle("setKey", async (_e, key: string, provider?: string) => {
     await setApiKey(id, key, getSettings().openaiBaseUrl);
     return { ok: true };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    log("setKeyFailed", errorInfo(err));
+    return { ok: false, message: friendlyAiError(err, true) ?? (err instanceof Error ? err.message : String(err)) };
   }
 });
 ipcMain.handle("clearKey", async (_e, provider?: string) => {
@@ -964,10 +993,11 @@ ipcMain.on("ask", async (event, raw: unknown) => {
     recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const hint = /api key|authentication|credential|401/i.test(message) ? " Check your API key in Settings." : "";
-    log("askFailed", { ms: Date.now() - started, error: message });
-    send({ type: "error", text: message + hint });
+    const raw = err instanceof Error ? err.message : String(err);
+    const friendly = friendlyAiError(err);
+    const hint = !friendly && /api key|authentication|credential|401/i.test(raw) ? " Check your API key in Settings." : "";
+    log("askFailed", { ms: Date.now() - started, ...errorInfo(err) });
+    send({ type: "error", text: (friendly ?? raw) + hint });
   }
 });
 
@@ -1039,8 +1069,11 @@ async function runDemo(w: BrowserWindow): Promise<void> {
   if (process.argv.includes("--exit")) app.quit();
 }
 
+const displaySizes = () => screen.getAllDisplays().map((d) => ({ width: d.size.width, height: d.size.height, scale: d.scaleFactor }));
+
 app.whenReady().then(async () => {
-  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron, userData: app.getPath("userData") });
+  log("start", { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron, windows: os.version(), osRelease: os.release(), arch: os.arch(), displays: displaySizes(), userData: app.getPath("userData") });
+  for (const event of ["display-added", "display-removed", "display-metrics-changed"] as const) screen.on(event as "display-added", () => log("displays", { event, displays: displaySizes() }));
   // The seed marker holds the version that ran last: read it before seedData writes this one.
   if (paths.seedDir) noteStart(await lastRunVersion(paths.dataDir));
   if (paths.seedDir) {
@@ -1054,6 +1087,8 @@ app.whenReady().then(async () => {
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
+  watchPanel(win);
+  registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
   // Both only count while the game or the panel is the active window; the keys work normally everywhere else.

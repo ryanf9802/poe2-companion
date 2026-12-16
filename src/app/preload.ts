@@ -71,7 +71,8 @@ interface Common {
 
 export type PanelState =
   | (Common & { kind: "ask" })
-  | (Common & { kind: "settings" });
+  | (Common & { kind: "settings" })
+  | (Common & { kind: "report" });
 
 type Result = { ok: boolean; message?: string };
 
@@ -130,9 +131,22 @@ const api = {
   sendDraft: (text: string) => ipcRenderer.send("draft", text),
   /** After an update's restart: the conversation and unsent text to bring back, once. */
   restoredSession: (): Promise<{ threadId?: string; text: string } | null> => ipcRenderer.invoke("session:restore"),
+  /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
+  reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
+  reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
+  reportShow: () => ipcRenderer.send("report:show"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
     ipcRenderer.invoke("saveSettings", patch),
 };
+
+/** What the Report view got back: the report is saved (and copied to the clipboard), or why not. */
+export interface ReportResult {
+  ok: boolean;
+  message?: string;
+  name?: string;
+  where?: string;
+  copied?: boolean;
+}
 
 export type PanelApi = typeof api;
 

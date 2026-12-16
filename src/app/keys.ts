@@ -51,3 +51,21 @@ export async function clearApiKey(provider: ProviderId): Promise<void> {
 export function hasCredentials(provider: ProviderId): boolean {
   return Boolean(stored[provider] || ENV[provider].some((name) => process.env[name]) || (provider === "anthropic" && existsSync(path.join(os.homedir(), ".config", "anthropic"))));
 }
+
+/** For the problem report's redaction only: every key value that is loaded (saved or from the environment). Never print or log these. */
+export function knownSecrets(): string[] {
+  return [...Object.values(stored), ...Object.values(ENV).flat().map((name) => process.env[name])].filter((v): v is string => !!v);
+}
+
+/** For the problem report's redaction only: the raw bytes of the encrypted key files, so they are removed if they ever appear in text. */
+export async function keyBlobs(): Promise<Buffer[]> {
+  const blobs: Buffer[] = [];
+  for (const provider of Object.keys(FILES) as ProviderId[]) {
+    try {
+      blobs.push(await readFile(keyFile(provider)));
+    } catch {
+      /* no key saved */
+    }
+  }
+  return blobs;
+}
