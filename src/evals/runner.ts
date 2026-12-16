@@ -1,5 +1,6 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
+import { followUpHints } from "../answer/followUp";
 import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -188,7 +189,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   };
   const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
     call.name === "query_game_data" && cfg.env.tables
-      ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}))
+      ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
         : call.name === "price_check"
@@ -265,8 +266,10 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     try {
       const ctx = contextOf(c);
       const player = c.playerVersion ?? cfg.env.gameVersion;
-      const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player));
-      const gameData = gameDataContextFor(cfg.env.tables, c.question);
+      const hist = caseHistory(c, ctx);
+      const hints = followUpHints({ question: ctx.question, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: ctx.latest.map((i) => i.name).slice(0, 3) });
+      const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
+      const gameData = gameDataContextFor(cfg.env.tables, c.question, hints.prior);
       const marketCards = new Map<string, MarketCardData>();
       const tools = runnerFor(c, ctx, marketCards);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);

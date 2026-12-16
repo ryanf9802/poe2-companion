@@ -137,7 +137,7 @@ describe("correcting wiki pages that predate the patch", () => {
   });
 
   it("prints the correction right after the excerpt it belongs to", () => {
-    const hit = (title: string, edited: string, text: string): WikiHit => ({ title, url: `https://www.poe2wiki.net/wiki/${title}`, heading: "", text, snippet: text, score: 1, revisionTimestamp: `${edited}T10:00:00Z`, license: "x", attribution: "y" });
+    const hit = (title: string, edited: string, text: string): WikiHit => ({ title, url: `https://www.poe2wiki.net/wiki/${title}`, heading: "", text, snippet: text, score: 1, coverage: 1, titled: false, revisionTimestamp: `${edited}T10:00:00Z`, license: "x", attribution: "y" });
     const fix = patchCorrections(notes, "1.0.0b")!;
     const ctx = buildWikiContext([hit("Ricochet III", "2025-12-05", "Supports projectile skills."), hit("Armour", "2026-12-09", "Armour reduces damage.")], 5000, fix);
     expect(ctx.text).toMatch(/\[Ricochet III\].*\nSupports projectile skills\.\nPatch notes about "Ricochet III".*Disabled the Ricochet III Support Gem\.\n\n\[Armour\]/s);

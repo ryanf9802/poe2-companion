@@ -91,7 +91,11 @@ describe("what the AI is told about a hovered gem", () => {
   it("has the parsed details and the description", () => {
     const text = gemFacts(parseGem(GEM_BLOODIED_BLADE));
     expect(text).toContain("Bloodied Blade (skill gem)");
-    expect(text).toContain("level 14 (13 gem +1 bonus), quality 5%, cost 38 Mana, 4 support sockets");
+    expect(text).toContain("level 14 (13 gem +1 bonus), quality 5%, cost 38 Mana");
+    // The number the gem has now is said with what raises it, never as if it were the most.
+    expect(text).toContain("Support sockets: 4 support sockets now (the most is 5). Perfect Jeweller's Orb sets 5.");
+    expect(text).toContain("A Jeweller's Orb sets the number (Lesser Jeweller's Orb: 3, Greater Jeweller's Orb: 4, Perfect Jeweller's Orb: 5), whatever it was before");
+    expect(gemFacts(parseGem(GEM_BLOODIED_BLADE), undefined, true)).not.toContain("A Jeweller's Orb sets");
     expect(text).toContain("Requires: level 52, 51 Str, 51 Dex; weapon: One Hand Sword or Two Hand Sword");
     expect(text).toContain("Description: Whirl forward");
   });

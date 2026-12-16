@@ -1,4 +1,5 @@
 import { cleanText } from "./build";
+import { socketOrbsFrom } from "../gem/sockets";
 import { pobAgrees, type PobTree } from "./pobTree";
 import { TABLE_SCHEMA, type GameTablesFile, type PassiveTextReport, type Row, type TableName } from "./tables";
 
@@ -409,6 +410,10 @@ export function buildKeywords(raw: Record<string, RawKeyword>, drops: Drops): Ro
       drop(drops, "no term or no definition");
       continue;
     }
+    if (/^test$/i.test(name) || /designed to be overwritten|test case/i.test(definition)) {
+      drop(drops, "test entry");
+      continue;
+    }
     if (isDeveloperName(name) || /DNT/.test(definition)) {
       drop(drops, "developer name or text ([DNT...])");
       continue;
@@ -721,6 +726,7 @@ export function buildGameTables(raw: RawExport, gameVersion: string, source: str
       classes,
     },
     dropped,
+    socketOrbs: socketOrbsFrom(raw.baseNames),
     passiveText: passiveTextReport,
   };
 }

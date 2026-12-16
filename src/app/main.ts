@@ -15,7 +15,8 @@ import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
 import { itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
-import { gameContextFor, loadGameTables, refreshGameTables } from "./gameTables";
+import { followUpHints } from "../answer/followUp";
+import { gameContextFor, gameTables, loadGameTables, refreshGameTables } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
@@ -51,7 +52,7 @@ import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateV
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
 import { checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
 import { noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady } from "./wiki";
+import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { installCrashLogging, log, logDir } from "./log";
@@ -384,7 +385,7 @@ function readItem(text: string): ReadItem {
     const gem = parseGem(text);
     if (gem.kind === "unknown" || !gem.name) log("gemUnreadable", gemProblemLog(gem));
     const facts = factsForGem(text);
-    return { gem: true, facts, compact: facts.split("\n").filter((l) => !l.startsWith("More:")).map((l) => l.slice(0, 160)).join("; "), name: gem.name || "Gem", rarity: "Gem" };
+    return { gem: true, facts, compact: factsForGem(text, true).split("\n").map((l) => l.slice(0, 160)).join("; "), name: gem.name || "Gem", rarity: "Gem" };
   }
   if (!index) throw new Error("Game data is still loading. Try again in a moment.");
   const report = analyzeItem(parseItem(text), index);
@@ -919,9 +920,12 @@ ipcMain.on("ask", async (event, raw: unknown) => {
     terms = [...terms, ...placeHint(asked.typed || question, place)];
     const gameVersion = detectedGameVersion() ?? index?.data.gameVersion;
     // Wiki pages older than the current patch get the notes' newer entries beside them; questions about changes also search the notes (decision 0024).
-    const wiki = wikiContextFor(question, terms, patchCorrections(getPatchNotes(), gameVersion));
+    // A short follow-up is searched together with what the conversation is about (src/answer/followUp.ts).
+    const earlier = contextTurns(getThread(threadId), promptItemOf);
+    const hints = followUpHints({ question, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), tables: gameTables(), search: wikiSearchEngine(), itemNames: names.slice(0, 3) });
+    const wiki = wikiContextFor(question, [...terms, ...hints.terms], patchCorrections(getPatchNotes(), gameVersion), hints.followUp);
     const patchNotes = patchNotesContext(getPatchNotes(), question);
-    const gameData = gameContextFor(question);
+    const gameData = gameContextFor(question, hints.prior);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
       const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
@@ -941,7 +945,7 @@ ipcMain.on("ask", async (event, raw: unknown) => {
       latest: asked.latest,
       alias: refs,
       now: platform.now(),
-      history: contextTurns(getThread(threadId), promptItemOf),
+      history: earlier,
       question,
       wiki: wiki?.text,
       patchNotes,

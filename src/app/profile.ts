@@ -5,6 +5,7 @@ import { gemFacts } from "../engine/gem/describe";
 import { parseGem } from "../engine/gem/parse";
 import { gemPeek, type GemPeek } from "../engine/gem/peek";
 import { applyLogEvents, deserialize, emptyProfile, parseLogText, serialize, setBuild, type Profile } from "../engine/profile";
+import { gameTables } from "./gameTables";
 import { LogTail } from "./logTail";
 import { log } from "./log";
 import { feedPlace } from "./place";
@@ -132,6 +133,6 @@ export function peekGem(raw: string): GemPeek {
 }
 
 /** What the AI is told about a hovered gem. */
-export function factsForGem(raw: string): string {
-  return gemFacts(parseGem(raw));
+export function factsForGem(raw: string, compact = false): string {
+  return gemFacts(parseGem(raw), gameTables()?.socketOrbs, compact);
 }

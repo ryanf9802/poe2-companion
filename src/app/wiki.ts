@@ -26,9 +26,12 @@ export function wikiVersion(): string | undefined {
 }
 
 /** Top wiki sections for a question, plus the item's name and base type as weaker hints. */
-export function wikiContextFor(question: string, itemTerms: (string | undefined)[] = [], annotate?: (hit: WikiHit) => string | undefined): WikiContext | undefined {
-  return contextFor(search, question, itemTerms, annotate);
+export function wikiContextFor(question: string, itemTerms: (string | undefined)[] = [], annotate?: (hit: WikiHit) => string | undefined, followUp = false): WikiContext | undefined {
+  return contextFor(search, question, itemTerms, annotate, followUp);
 }
+
+/** The wiki search itself, for naming pages in a text (src/answer/followUp.ts). */
+export const wikiSearchEngine = (): WikiSearch | undefined => search;
 
 /** Lookups the model makes while answering, and live currency rates. */
 export function lookupBackends(): Lookups {

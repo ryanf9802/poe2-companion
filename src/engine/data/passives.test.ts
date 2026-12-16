@@ -3,7 +3,7 @@ import mini from "../testdata/mini-game-tables.json";
 import type { PobTree } from "./pobTree";
 import type { GameTablesFile } from "./tables";
 import { buildAscendancyTables, buildEmotions, passiveAccess, withStunThresholdModifiers, type RawExport } from "./tablesBuild";
-import { GameTables } from "./tablesQuery";
+import { GameTables, supportSummary } from "./tablesQuery";
 
 const stat = (id: string, value: number) => ({ [id]: value });
 const passive = (id: string, name: string, stats: Record<string, number>, o: Record<string, unknown> = {}) => ({ id, name, is_keystone: false, is_notable: true, stats, ...o });
@@ -236,5 +236,47 @@ describe("the first search finds a keyword by its term without the qualifier", (
     expect(names("what is the player stun threshold")).toContain("Player Stun Threshold");
     expect(names("is my heavy attack good")).toEqual([]);
     expect(names("my stun is annoying")).toEqual([]);
+  });
+});
+
+describe("looking a name up without a table, and a skill's recommended supports (#98)", () => {
+  const tables = new GameTables(mini as unknown as GameTablesFile);
+
+  it("searches every table and says which table each hit came from", () => {
+    const r = tables.query({ name: "Brutality II" });
+    expect(r).toContain('found in the skills table');
+    expect(r).toContain("[table: skills]");
+    const many = tables.query({ name: "Spark" });
+    expect(many).toContain("[table: skills]");
+    expect(() => tables.query({ name: "Zzzz Nothing" })).toThrow(/Nothing in any table/);
+    expect(() => tables.query({})).toThrow(/Unknown table/);
+  });
+
+  it("describes each recommended support with what it does and costs, in the game's order, and says the order isn't a ranking", () => {
+    const r = tables.query({ table: "skills", name: "Bloodied Blade" });
+    expect(r).toContain("The order is not a ranking for this player's build");
+    expect(r).toMatch(/- Rapid Attacks I: /);
+    expect(r).toMatch(/10 of 15 shown/);
+    expect(r.indexOf("- Rapid Attacks I")).toBeLessThan(r.indexOf("- Vampirism"));
+    expect(r).not.toMatch(/\nrecommendedSupports:/);
+  });
+
+  it("marks a support the player named in the conversation as already in use", () => {
+    const r = tables.query({ table: "skills", name: "Bloodied Blade" }, { playerText: "I have rapid attacks 1 and open wound on it.\nwhat else?" });
+    expect(r).toMatch(/- Rapid Attacks I \[ALREADY IN USE/);
+    expect(r).toMatch(/- Open Wound \[ALREADY IN USE/);
+    expect(r).not.toMatch(/- Vampirism \[ALREADY/);
+  });
+
+  it("says the maximum and the orbs for a skill with no gem attached, and that the player's number isn't known", () => {
+    const r = tables.query({ table: "skills", name: "Spark" });
+    expect(r).toContain("the player's number for this gem isn't known");
+    expect(r).toContain("Perfect Jeweller's Orb: 5");
+  });
+
+  it("summarises a support: effect, drawback, cost", () => {
+    const row = { name: "Brutality II", stats: "Supported Skills Gain 30% of Damage as Extra Physical Damage; Supported Skills deal 50% less Elemental Damage", costMultiplier: 120 };
+    expect(supportSummary(row)).toBe("Gain 30% of Damage as Extra Physical Damage. Drawback: 50% less Elemental Damage. cost multiplier 120%");
+    expect(supportSummary({ name: "Efficiency", stats: "Supported Skills have 30% less Cost", costMultiplier: 100 })).toBe("30% less Cost");
   });
 });
