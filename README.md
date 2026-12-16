@@ -75,6 +75,7 @@ You need Windows, [Node.js](https://nodejs.org) 22 or newer and [Git](https://gi
 Without a key you get item cards, the best upgrade and price checks. To ask free-form questions, add a key in **Settings**:
 
 - **Anthropic** (default model: Claude Haiku 5.5; Claude Sonnet 5.5 is a choice for harder questions). You supply your own key from the [Anthropic console](https://console.anthropic.com). OpenAI keys also work.
+- Settings has a **Get a key** link to the provider's key page. The account needs some credit; if the key is wrong or the credit runs out, the answer says so in plain words.
 - The key is checked once, then stored encrypted by Windows on your PC. It never goes into a log or a file you could share.
 - **Cost.** Measured over the project's test questions, an answer costs about **$0.001 on Haiku** and **$0.013 on Sonnet**. Answers that search the web use more tokens, and Anthropic bills the searches themselves separately, which the app does not count yet. Settings shows what you spent today and over 30 days (tokens only).
 - Turn off "Search the web for meta questions" in Settings if you never want searches.

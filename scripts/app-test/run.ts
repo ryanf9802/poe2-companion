@@ -613,6 +613,7 @@ async function reportChecks(): Promise<void> {
   await send("ask", { arg: "this one fails" });
   await sleep(600);
   l = await look();
+  check("an answer that ended in an error says so in plain words", /The provider didn't accept your API key\. Check it in Settings\./.test(l.text) && !/\{"type"/.test(l.text), l.text.slice(0, 400));
   check("an answer that ended in an error has the link too", (await send<number>("count", { arg: ".rlink[data-err]" })) === 1, l.text.slice(0, 400));
 
   await click(".rlink[data-err]");
@@ -634,7 +635,7 @@ async function reportChecks(): Promise<void> {
   const entryNames = z.entries.map((e) => e.name);
   check("the zip opens and holds the summary, the logs, the conversations and the costs", z.problems.length === 0 && ["summary.txt", "history.json"].every((n) => entryNames.includes(n)) && entryNames.some((n) => /^logs\/poe2c-\d{4}-\d{2}-\d{2}\.log$/.test(n)), entryNames);
   const summary = z.entries.find((e) => e.name === "summary.txt")!.data.toString();
-  check("the summary has the note, the answer it is about, versions, screens and the error", /It said my key was wrong/.test(summary) && /It ended in an error: .*401/.test(summary) && /Version: /.test(summary) && /Screens/.test(summary) && /Windows: /.test(summary) && /anthropic: no/.test(summary), summary.slice(0, 1500));
+  check("the summary has the note, the answer it is about, versions, screens and the error", /It said my key was wrong/.test(summary) && /It ended in an error: .*didn't accept your API key/.test(summary) && /Version: /.test(summary) && /Screens/.test(summary) && /Windows: /.test(summary) && /anthropic: no/.test(summary), summary.slice(0, 1500));
   check("the log says what a remote diagnosis needs: start, displays, the failed answer with its status", /"event":"start"[^\n]*"displays":\[/.test(text) && /"event":"askFailed"[^\n]*"status":401[^\n]*"type":"invalid_request_error"/.test(text), text.match(/"event":"askFailed"[^\n]*/)?.[0]);
   check("no key and no Windows user name is anywhere in it", !text.includes(KEY.slice(10)) && !text.toLowerCase().includes(account.toLowerCase()), { key: text.includes(KEY.slice(10)), user: text.toLowerCase().includes(account.toLowerCase()) });
   check("the settings are in it, with only the host of any custom address", /hotkey: `/.test(summary) && !/@/.test(summary.split("Settings")[1]?.split("Recent errors")[0] ?? ""), summary.split("Settings")[1]?.slice(0, 400));

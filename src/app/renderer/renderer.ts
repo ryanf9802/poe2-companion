@@ -2,6 +2,7 @@ import type { ComponentData, CompareData, ItemCardData } from "../../engine/comp
 import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
 import { renderMarkdown } from "./markdown";
+import { KEY_PAGES } from "../links";
 import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
 import {
   arrowTakenByRecall,
@@ -255,7 +256,7 @@ function renderAsk(): void {
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
   content.innerHTML = `<div class="askbar"><div class="field"><span id="chipSlot"></span><input type="text" id="question" autocomplete="off" /></div>
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of this item's modifiers to search for in the Market">Price check${keyHint(SHORTCUTS.price)}</button></div>
-    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
+    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
@@ -496,7 +497,8 @@ function renderSettings(message = ""): void {
     <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
     ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
-      : `<div class="hint" style="margin-bottom:6px">Paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key to ask questions about items and the game. It's checked, then stored encrypted on this PC.</div>
+      : `<div class="hint" style="margin-bottom:6px">Item cards, the best upgrade and price checks work without a key. To ask questions in your own words, paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
+           <button class="linkbtn" id="getKey" style="text-decoration:underline">Get a key</button> from your account there; the account needs some credit, and an answer costs about a cent or less. The key is checked, then stored encrypted on this PC.</div>
          <div class="row"><input type="password" id="apiKey" placeholder="${modelProvider() === "openai" ? "sk-…" : "sk-ant-…"}" /><button class="btn" id="saveKey">Save</button></div>`}
     <div class="hint" id="costLine" style="margin-top:6px"></div>
     <details class="experimental"${settings.tradeLookups ? " open" : ""}>
@@ -569,6 +571,7 @@ function renderSettings(message = ""): void {
   $<HTMLInputElement>("tradeLookups").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ tradeLookups: (e.target as HTMLInputElement).checked })).settings;
   };
+  document.getElementById("getKey")?.addEventListener("click", () => window.panel.openLink(KEY_PAGES[modelProvider()]));
   document.getElementById("saveKey")?.addEventListener("click", async () => {
     const value = ($("apiKey") as HTMLInputElement).value.trim();
     if (!value) return;

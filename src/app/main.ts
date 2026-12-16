@@ -50,6 +50,7 @@ import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { installCrashLogging, log, logDir } from "./log";
 import { errorInfo } from "./report/errorInfo";
+import { friendlyAiError } from "./aiErrors";
 import { registerReport, reportFromTray, watchPanel } from "./report/flow";
 
 installCrashLogging();
@@ -610,7 +611,7 @@ ipcMain.handle("setKey", async (_e, key: string, provider?: string) => {
     return { ok: true };
   } catch (err) {
     log("setKeyFailed", errorInfo(err));
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: friendlyAiError(err, true) ?? (err instanceof Error ? err.message : String(err)) };
   }
 });
 ipcMain.handle("clearKey", async (_e, provider?: string) => {
@@ -793,10 +794,11 @@ ipcMain.on("ask", async (event, question: string) => {
     recordTurn({ id: threadId, item: about.name, facts: about.facts }, { q: question, a: answer, at: Date.now(), ...turnItem(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const hint = /api key|authentication|credential|401/i.test(message) ? " Check your API key in Settings." : "";
+    const raw = err instanceof Error ? err.message : String(err);
+    const friendly = friendlyAiError(err);
+    const hint = !friendly && /api key|authentication|credential|401/i.test(raw) ? " Check your API key in Settings." : "";
     log("askFailed", { ms: Date.now() - started, ...errorInfo(err) });
-    send({ type: "error", text: message + hint });
+    send({ type: "error", text: (friendly ?? raw) + hint });
   }
 });
 

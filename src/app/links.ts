@@ -5,9 +5,12 @@ import { EXCHANGE_DOCS } from "../engine/exchange";
 
 const WIKI = /^https:\/\/www\.poe2wiki\.net\/wiki\//;
 
+/** Where a player gets an API key: the two pages Settings links to. */
+export const KEY_PAGES: Record<"anthropic" | "openai", string> = { anthropic: "https://console.anthropic.com/settings/keys", openai: "https://platform.openai.com/api-keys" };
+
 export function linkAllowed(url: unknown, attached: ReadonlySet<string>): url is string {
   if (typeof url !== "string" || url.length > 2000) return false;
-  if (WIKI.test(url) || url === EXCHANGE_DOCS) return true;
+  if (WIKI.test(url) || url === EXCHANGE_DOCS || Object.values(KEY_PAGES).includes(url)) return true;
   return url.startsWith("https://") && attached.has(url);
 }
 
