@@ -40,6 +40,8 @@ His set (16 items, two weapon sets, resistances 8, 12 and 9) showed what the fir
 - **Keep** only for a reason that matters for the gaps: a large share (a quarter) of the gear's flat life, or of its resistance. Movement speed isn't one.
 - **Names, slot first.** Every piece is named "your boots (Tide Stride)" in the facts (two rings by what the other lacks: "your ring with mana"), and the first bare mention of a name in the answer gets its slot added by code ("Tide Stride (your boots)").
 
+- **Polish after the live runs.** The plan is given in two parts, "Cheap now" (runes, sockets) and "Then replace, in this order" (the first one is "the first piece to replace"), with a "Life" line and "(no life)" on the pieces that lack it, at most five numbered items and about 180 words. A piece the plan replaces gets no craft, socket or rune upgrade under +15 (and then it's called a stopgap), and rune upgrades under +8 are left out when there are bigger steps. The slot added beside a bare name is skipped when a word for the slot is in the same sentence or list item, in a possessive or inside a bracket.
+
 ## Consequences
 
 - The numbers in a review are exact and consistent (hand-checked against the real set in the tests); the model chooses words.
