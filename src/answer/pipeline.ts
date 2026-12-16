@@ -5,6 +5,7 @@ import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace } from "./loop";
 import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { correctMemoryClaims, describeChanges, type MemoryChanges } from "./memoryTools";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -101,6 +102,8 @@ export interface AnswerOptions extends PromptInput {
   gameDataVersion?: string;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
+  /** What this question saved and forgot so far (decision 0028). The answer's memory line is made from it, and claims it doesn't back are taken out. */
+  memoryChanges?: MemoryChanges;
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -115,6 +118,8 @@ export interface AnswerResult extends FinishedAnswer {
   webResults: WebResult[];
   /** Optional features that failed and were worked around. */
   warnings: string[];
+  /** What the app saved or forgot for this answer, as the line under it says. Absent when nothing happened. */
+  memory?: { text: string; undoable: boolean };
 }
 
 /** Spent before an answer failed. */
@@ -128,7 +133,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters")),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.tools?.some((t) => t.name === "remember")),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: !!lookup,
       considerOrdinaryNotables: isInstilRecommendation(o.question),
@@ -152,7 +157,10 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
       finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
     }
-    return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
+    // Only what the app saved is said to have been saved: the model's own claims are checked against it.
+    if (o.memoryChanges) finished.text = correctMemoryClaims(finished.text, o.memoryChanges);
+    const memory = o.memoryChanges && describeChanges(o.memoryChanges);
+    return { ...finished, ...(memory ? { memory } : {}), raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);
     throw err;

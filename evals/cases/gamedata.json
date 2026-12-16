@@ -511,7 +511,7 @@
     "source": "real play on 2026-12-15, game 1.0.0.4 (#88)",
     "id": "gd-passives-instil-best",
     "question": "what's the best notable to instil on my amulet for my build?",
-    "build": "Armour/evasion Warrior, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Warrior, physical melee", "daysAgo": 2 }] },
     "character": {
       "name": "Tester",
       "className": "Warrior",

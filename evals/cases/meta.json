@@ -102,7 +102,7 @@
     "category": "meta",
     "question": "what's the strongest thing I could switch to right now?",
     "source": "written for this suite (decision 0021: relate the answer to the player's build)",
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "character": {
       "name": "Brannoch",
       "className": "Duelist",

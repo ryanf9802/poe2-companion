@@ -1,11 +1,14 @@
 import { costOf } from "../answer/cost";
 import { itemTerms } from "../answer/context";
+import type { MemoryFile } from "../engine/memory";
 import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
+import { analyzeText, memoryText } from "../answer/context";
 import { answer } from "../answer/pipeline";
+import { autoSave, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
@@ -62,6 +65,8 @@ export interface RunConfig {
   webSearch?: WebSearchRequest;
   /** Today, YYYY-MM-DD. */
   today?: string;
+  /** The clock a case without its own `now` runs on (the memory's ages count from it). Default: the real one. */
+  now?: () => number;
   onProgress?: (line: string) => void;
 }
 
@@ -175,7 +180,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   const contexts = new Map<string, CaseContext>();
   const contextOf = (c: EvalCase): CaseContext => {
     let ctx = contexts.get(c.id);
-    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index)));
+    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index, c.now ? Date.parse(c.now) : (cfg.now ?? Date.now)())));
     return ctx;
   };
   const wikiTools = cfg.tape.wrap(cfg.env.tools);
@@ -186,14 +191,19 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!s) services.set(c.id, (s = recordedService(c.trade)));
     return s;
   };
-  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
-    call.name === "query_game_data" && cfg.env.tables
+  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>, memory?: { backend: MemoryBackend; file: () => MemoryFile }): ToolRunner => {
+    const remembered = memory && ((kind: string | undefined) => rememberedBaseline(memory.file(), kind, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}), analyze: (raw) => analyzeText(raw, cfg.env.index) }));
+    return (call) =>
+    (call.name === "remember" || call.name === "forget") && memory
+      ? Promise.resolve().then(() => runMemoryTool(call.name, call.input ?? {}, memory.backend))
+      : call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}))
       : call.name === "market_filters"
-        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
+        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), remembered }, call.input ?? {}))
         : call.name === "price_check"
           ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount), call.input?.item)
           : wikiTools(call);
+  };
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
     return wikiTools({ id: "price", name: "currency_rate", input: { have: name, want: other, amount } });
@@ -268,7 +278,15 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player));
       const gameData = gameDataContextFor(cfg.env.tables, c.question);
       const marketCards = new Map<string, MarketCardData>();
-      const tools = runnerFor(c, ctx, marketCards);
+      // Memory (decision 0028): the same backend the app builds. The player's messages are the earlier questions and this one, never the model's text.
+      let file = ctx.memory;
+      const changes: MemoryChanges = newChanges();
+      const held = ctx.own.length ? ctx.own : ctx.latest;
+      const backend: MemoryBackend | undefined = c.memory?.tools
+        ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes }
+        : undefined;
+      const memoryNote = backend && autoSave(backend, ctx.question);
+      const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file });
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
@@ -279,7 +297,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: toolsFor(!!cfg.env.tables, true),
+            tools: toolsFor(!!cfg.env.tables, true, !!backend),
+            ...(backend ? { memoryChanges: changes, ...(memoryNote ? { memoryNote } : {}) } : {}),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
             gameData: gameData && { text: gameData.text, version: gameData.version },
@@ -291,7 +310,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             question: ctx.question,
             wiki: wiki?.text,
             patchNotes,
-            character: ctx.character,
+            character: backend ? memoryText(file, ctx.profile, ctx.now, ctx.who) : ctx.character,
             place: ctx.place,
             freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,
@@ -321,6 +340,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,
+        ...(backend ? { memory: { before: ctx.memory, after: file, changes, line: result.memory?.text } } : {}),
       };
       const judge = cfg.judge;
       const checks = await runChecks(c, subject, {

@@ -97,7 +97,7 @@ export const REMEMBER_TOOL: ToolDef = {
             weapon_set: { type: "integer", enum: [1, 2], description: "Skills only, when the player says which weapon set it is on." },
             supports: { type: "array", items: { type: "string" }, description: "Skills only: names of the supports in its sockets, as the player said or showed them." },
             value: { type: "string", description: "Short text for every section but equipment and skills." },
-            quote: { type: "string", description: "The player's own words that say it, copied exactly from their messages (the short part that says it)." },
+            quote: { type: "string", description: "The player's own words that say it, copied exactly from their messages: the short part that says it, with the words that make it a statement about them (\"I use\", \"this is my\")." },
           },
           required: ["section", "quote"],
         },

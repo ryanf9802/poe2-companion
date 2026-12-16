@@ -277,7 +277,7 @@
       "className": "Duelist",
       "level": 64
     },
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "notes": "Not only a price question, so it goes to the model (engine isolation rule in decision 0026). It calls price_check; the app removes judgements of worth in code, and the answer states no price.",
     "checks": [
       {

@@ -19,7 +19,8 @@ import {
 import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
 import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
 import type { GemPeek } from "../../engine/gem/peek";
-import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
+import type { MemoryScreen } from "../memory";
+import type { ViewEntry, ViewSection } from "../../engine/memory/view";
 import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
@@ -37,10 +38,10 @@ const content = $<HTMLElement>("content");
 let state: PanelState | undefined;
 let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];
-let build = "";
+let memoryWho = "";
 let aiReady = false;
 let wikiReady = false;
-let view: "ask" | "settings" | "history" | undefined;
+let view: "ask" | "settings" | "history" | "memory" | undefined;
 /**
  * What the page knows of each item it has shown: in the box, in the conversation, in a recalled question. An item is its id (main's registry);
  * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
@@ -221,7 +222,7 @@ function formatAnswer(text: string, components: HistoryTurn["components"], final
 
 // ---------- the question box ----------
 
-const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
+const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N", memory: "Ctrl+M" };
 
 // The box is a contenteditable with text and item tokens. While it is on screen the DOM is its content; `boxSegs` and `boxSel` hold it when it is not
 // (Settings or History is up) and its caret between visits. The caret is kept as a position (a token counts one), so it survives the box being
@@ -424,19 +425,18 @@ function renderAsk(): void {
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
   content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qMemory" title="What the app remembers about you and your character">Memory${memoryWho ? `<span class="who">${esc(memoryWho)}</span>` : ""}${keyHint(SHORTCUTS.memory)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
     <div class="about" id="about" hidden></div>
     ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. Add an API key in <button class="linkbtn" id="toSettings">Settings</button>.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
-    ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
   $("qHist").onclick = () => void openHistoryView();
+  $("qMemory").onclick = () => void openMemoryView();
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
   $("qPrice").onclick = () => void priceCheck();
   document.getElementById("toSettings")?.addEventListener("click", () => void openSettingsView());
-  document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
   const box = $("question");
   setSegs(box, boxSegs, (id) => infos.get(id));
@@ -491,44 +491,6 @@ function gemCardHtml(g: GemPeek): string {
     ${stats ? `<div class="summary">${stats}</div>` : ""}${needs ? `<div class="hint">Requires ${esc(needs)}</div>` : ""}</div>`;
 }
 
-/** Replace `hostId`'s content with a tiny build input. Enter or leaving the field saves; Esc cancels. */
-function openBuildInput(hostId: string, prefill: string): void {
-  const host = document.getElementById(hostId);
-  if (!host) return;
-  host.innerHTML = `<input type="text" id="buildInput" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" />`;
-  const input = $<HTMLInputElement>("buildInput");
-  input.value = prefill;
-  let done = false;
-  const finish = async (save: boolean): Promise<void> => {
-    if (done) return;
-    done = true;
-    if (save && input.value.trim()) {
-      build = (await window.panel.setBuild(input.value)).build;
-      host.innerHTML = `<span class="ok">Build saved.</span>`;
-    } else host.innerHTML = "";
-  };
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") void finish(true);
-    else if (e.key === "Escape") {
-      e.stopPropagation();
-      void finish(false);
-    }
-  });
-  input.addEventListener("blur", () => void finish(true));
-  input.focus();
-}
-
-/** After an answer: if the question described the player's build and none is saved, offer to save it. */
-function offerBuild(question: string): void {
-  if (build || !looksLikeBuildStatement(question) || !streamingEl?.parentElement) return;
-  const box = document.createElement("div");
-  box.className = "buildline hint";
-  box.id = "buildOffer";
-  box.innerHTML = `<button class="linkbtn" id="saveAsBuild">Save as my build?</button>`;
-  streamingEl.parentElement.appendChild(box);
-  $("saveAsBuild").onclick = () => openBuildInput("buildOffer", question);
-}
-
 /** The items a question holds, as the conversation keeps them. */
 const heldOf = (ids: readonly string[]): NonNullable<LiveTurn["held"]> => Object.fromEntries(ids.map((id) => [id, { name: nameOf(id), rarity: infos.get(id)?.rarity ?? "", at: infos.get(id)?.at ?? 0 }]));
 
@@ -560,6 +522,12 @@ function beginAnswer(block: HTMLElement): void {
 
 function submit(segs: Seg[]): void {
   if (!thread) return;
+  memUndo = false;
+  thread.querySelectorAll(".memline").forEach((el) => {
+    if (!el.querySelector("[data-memundo]")) return;
+    el.querySelector("[data-memundo]")!.remove();
+    el.textContent = (el.textContent ?? "").replace(/\s*\u00b7\s*$/, "");
+  });
   document.getElementById("peek")?.remove();
   const turn = noteQuestion(segs, heldOf(itemIds(segs)));
   const block = document.createElement("div");
@@ -647,9 +615,6 @@ function renderSettings(message = ""): void {
     <div class="hint">The app's only hotkey. It opens the question box; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
-    <h2>Your build</h2>
-    <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
-    <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
@@ -704,19 +669,6 @@ function renderSettings(message = ""): void {
     };
     document.addEventListener("keydown", onKey, true);
   };
-  const buildField = $<HTMLInputElement>("buildField");
-  const saveBuildField = async (): Promise<void> => {
-    if (buildField.value.trim() === build) return;
-    build = (await window.panel.setBuild(buildField.value)).build;
-    buildField.title = build;
-  };
-  buildField.addEventListener("blur", () => void saveBuildField());
-  buildField.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      void saveBuildField();
-      buildField.blur();
-    }
-  });
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -757,9 +709,16 @@ function questionHtml(t: LiveTurn): string {
 /** Under an older question that was about an item with no place in its text. */
 const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys(t.held).length ? `<div class="qitem">About ${Object.values(t.held).map(staticTokenHtml).join(" ")}</div>` : "");
 
-function turnHtml(t: LiveTurn, collapsed: boolean): string {
+/** The line under an answer that saved or forgot something. Undo works only on the latest answer, while the app still has what to put back. */
+let memUndo = false;
+function memLineHtml(t: LiveTurn, latest: boolean): string {
+  if (!t.memory) return "";
+  return `<div class="memline">${esc(t.memory)}${latest && memUndo ? ` \u00b7 <button class="linkbtn" data-memundo="1">Undo</button>` : ""}</div>`;
+}
+
+function turnHtml(t: LiveTurn, collapsed: boolean, latest = false): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
-  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}</div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${memLineHtml(t, latest)}${sources}</div>`;
 }
 
 /** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
@@ -785,7 +744,7 @@ function initThreadUI(): void {
 
   const bar = document.getElementById("threadbar");
   if (bar) bar.className = "threadbar";
-  thread.innerHTML = convo.map((t, i) => turnHtml(t, i < convo.length - 1)).join("");
+  thread.innerHTML = convo.map((t, i) => turnHtml(t, i < convo.length - 1, i === convo.length - 1)).join("");
   // An answer that arrived while another view was up is drawn as far as it got.
   if (answering && convo.length) {
     streamingEl = thread.querySelector(".qa:last-child .a") as HTMLElement;
@@ -796,6 +755,10 @@ function initThreadUI(): void {
   restoreUntil = performance.now() + 600;
   updateScrollHint();
   thread.onclick = (e) => {
+    if ((e.target as HTMLElement).closest("[data-memundo]")) {
+      void undoMemory();
+      return;
+    }
     const qa = (e.target as HTMLElement).closest(".qa");
     if (qa && qa !== thread?.lastElementChild && (e.target as HTMLElement).closest(".q")) qa.classList.toggle("collapsed");
   };
@@ -817,6 +780,7 @@ function refreshThreadBar(): void {
  * to its own thread's history). The items copied while the panel was opened stay in the box, and nothing else does. The cursor goes to the box.
  */
 async function newThread(): Promise<void> {
+  memUndo = false;
   const before = currentSegs();
   convo = [];
   answering = false;
@@ -945,6 +909,7 @@ function renderHistoryRows(): void {
 async function resumeThread(id: string): Promise<void> {
   const resumed = await window.panel.historyResume(id);
   if (!resumed) return;
+  memUndo = false;
   convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
   answering = false;
   streamingEl = undefined;
@@ -971,12 +936,189 @@ function heldOfThread(t: HistoryTurn, items: readonly ThreadItem[]): LiveTurn {
   return { ...t, ...(Object.keys(held).length ? { held } : {}) };
 }
 
+// ---------- memory (decision 0028): what the app remembers, per section, with ages; every entry can be forgotten ----------
+
+/** Undo of the latest answer's save or forget, from the line under it. */
+async function undoMemory(): Promise<void> {
+  const r = await window.panel.memoryUndo();
+  memUndo = false;
+  const last = convo[convo.length - 1];
+  if (r.ok && last) last.memory = r.text;
+  const line = thread?.querySelector(".qa:last-child .memline");
+  if (line) {
+    if (r.ok) line.textContent = r.text;
+    else line.querySelectorAll("[data-memundo]").forEach((b) => b.remove());
+  }
+}
+
+let memData: MemoryScreen | undefined;
+let memTab: "character" | "companion" = "character";
+/** A wipe waiting for its one confirmation, and whether the player is choosing who they are playing. */
+let memConfirm: "character" | "companion" | "all" | undefined;
+let memPicking = false;
+let memFrom: PanelState | undefined;
+
+async function openMemoryView(): Promise<void> {
+  if (view === "memory") return;
+  memFrom = view === "settings" ? returnTo : view === "history" ? histFrom : state;
+  window.panel.focus();
+  memData = await window.panel.memoryScreen();
+  memoryWho = memData.playing?.name ?? "";
+  memConfirm = undefined;
+  memPicking = false;
+  renderMemory("tab-" + memTab);
+}
+
+function closeMemory(): void {
+  // The box shows who is played as the screen left it, not as the state the panel last opened with.
+  const target = memFrom && ({ ...memFrom, memoryWho } as PanelState);
+  memFrom = undefined;
+  view = undefined;
+  if (target) render(target);
+  else window.panel.hide();
+}
+
+const memEntryHtml = (e: ViewEntry): string => {
+  const tags = [e.tier === "old" ? `<span class="mtag">old</span>` : e.tier === "aging" ? `<span class="mtag soft">older</span>` : "", e.mayHaveChanged ? `<span class="mtag soft">may have changed</span>` : ""].join("");
+  const supports = e.supports ? ` \u00b7 supports ${esc(e.supports.age)}${e.supports.tier === "old" ? " (old)" : ""}` : "";
+  return `<div class="mrow"><div class="mmain"><span class="mlabel">${esc(e.label)}</span> <span class="msum">${esc(e.summary)}</span></div>
+    <div class="mmeta">${esc(e.age)}${supports} ${tags}</div>
+    <button class="linkbtn mforget" data-k="e:${esc(e.id)}" data-forget="entry" data-owner='${esc(JSON.stringify(e.owner))}' data-id="${esc(e.id)}" title="Forget this">Forget</button></div>`;
+};
+
+const memSectionHtml = (s: ViewSection): string =>
+  `<div class="msec"><span>${esc(s.title)}</span><button class="linkbtn" data-k="s:${s.section}" data-forget="section" data-owner='${esc(JSON.stringify(s.entries[0]!.owner))}' data-section="${s.section}">Forget section</button></div>${s.entries.map(memEntryHtml).join("")}`;
+
+function renderMemory(focusKey?: string): void {
+  if (view === "ask") syncBox();
+  histView = undefined;
+  view = "memory";
+  const s = memData!;
+  const character = s.view.character;
+  const sections = memTab === "character" ? character.sections : s.view.companion;
+  setHeader("Memory", s.playing ? `${s.playing.name}${s.playing.className ? `, ${s.playing.className}` : ""}` : "Saved on this PC");
+  content.className = "";
+  const off = s.status !== "ok" ? `<div class="note">Memory is off: its file is from a newer version or can't be read. It is left as it is, and nothing is saved.</div>` : "";
+  const known = s.known.map((n) => `<button class="linkbtn" data-k="p:${esc(n)}" data-play="${esc(n)}">${esc(n)}</button>`).join("");
+  const who =
+    memTab !== "character"
+      ? ""
+      : memPicking
+        ? `<div class="mplay">Playing: ${known}<input type="text" id="mnew" maxlength="40" placeholder="Another name" autocomplete="off" data-k="pn" /><button class="linkbtn" data-k="pc" id="mcancelplay">Cancel</button></div>`
+        : `<div class="mplay">Playing: <b>${esc(s.playing?.name ?? "not known yet")}</b>${s.playing && (s.playing.className || s.playing.level !== undefined) ? ` <span class="hint">${esc([s.playing.className, s.playing.level !== undefined ? `level ${s.playing.level}` : ""].filter(Boolean).join(", "))}</span>` : ""} <button class="linkbtn" data-k="pp" id="mchange">${s.playing ? "Change" : "Choose"}</button></div>`;
+  const empty =
+    memTab === "character"
+      ? "Hover your gear, press the hotkey on each piece, and send 'this is my gear'."
+      : "Say how you play, like 'I play solo self-found', and it will be remembered here.";
+  const wipeOf = (kind: "character" | "companion" | "all", label: string, ask: string): string =>
+    memConfirm === kind
+      ? `<span class="mconfirm">${esc(ask)} <button class="btn" data-k="w:yes" id="mwipeyes">Yes, forget</button> <button class="linkbtn" data-k="w:no" id="mwipeno">Cancel</button></span>`
+      : `<button class="linkbtn" data-k="w:${kind}" data-wipe="${kind}">${esc(label)}</button>`;
+  const hasCharacter = !!character.name || sections.length > 0;
+  content.innerHTML = `<div class="mem"><div class="hbar"><button class="linkbtn" id="mback" data-k="back">\u2190 Back</button>
+    <span class="tabs" role="tablist"><button class="tab${memTab === "character" ? " on" : ""}" role="tab" data-k="tab-character" data-tab="character">Character</button><button class="tab${memTab === "companion" ? " on" : ""}" role="tab" data-k="tab-companion" data-tab="companion">Companion</button></span></div>
+    ${off}${who}
+    <div id="memRows">${sections.length ? sections.map(memSectionHtml).join("") : `<div class="empty">${esc(empty)}</div>`}</div>
+    <div class="mwipes">${memTab === "character" ? (hasCharacter ? wipeOf("character", character.name ? `Forget ${character.name}` : "Forget this memory", `Forget everything about ${character.name ?? "this"}?`) : "") : wipeOf("companion", "Forget preferences", "Forget all preferences?")} ${wipeOf("all", "Forget everything", "Forget all memory?")}</div></div>`;
+  $("mback").onclick = () => closeMemory();
+  content.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => (b.onclick = () => {
+    memTab = b.dataset.tab as typeof memTab;
+    memConfirm = undefined;
+    renderMemory(`tab-${memTab}`);
+  }));
+  content.querySelectorAll<HTMLElement>("[data-forget]").forEach((b) => (b.onclick = () => void forgetMemory(b)));
+  content.querySelectorAll<HTMLElement>("[data-wipe]").forEach((b) => (b.onclick = () => {
+    memConfirm = b.dataset.wipe as typeof memConfirm;
+    renderMemory("w:yes");
+  }));
+  document.getElementById("mwipeno")?.addEventListener("click", () => {
+    memConfirm = undefined;
+    renderMemory();
+  });
+  document.getElementById("mwipeyes")?.addEventListener("click", () => {
+    const kind = memConfirm!;
+    memConfirm = undefined;
+    void changeMemory(() => window.panel.memoryForget(kind === "character" ? (character.name ? { kind: "character", name: character.name } : { kind: "unassigned" }) : { kind }));
+  });
+  document.getElementById("mchange")?.addEventListener("click", () => {
+    memPicking = true;
+    renderMemory("pn");
+  });
+  document.getElementById("mcancelplay")?.addEventListener("click", () => {
+    memPicking = false;
+    renderMemory("pp");
+  });
+  content.querySelectorAll<HTMLElement>("[data-play]").forEach((b) => (b.onclick = () => void play(b.dataset.play!)));
+  document.getElementById("mnew")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.target as HTMLInputElement).value.trim()) {
+      e.preventDefault();
+      void play((e.target as HTMLInputElement).value);
+    }
+  });
+  const target = (focusKey && content.querySelector<HTMLElement>(`[data-k="${CSS.escape(focusKey)}"]`)) || content.querySelector<HTMLElement>(".mforget, .tab.on");
+  setTimeout(() => target?.focus(), 20);
+}
+
+async function changeMemory(run: () => Promise<MemoryScreen>, focusKey?: string): Promise<void> {
+  memData = await run();
+  memoryWho = memData.playing?.name ?? "";
+  renderMemory(focusKey);
+}
+
+function forgetMemory(b: HTMLElement): Promise<void> {
+  const owner = JSON.parse(b.dataset.owner!) as never;
+  // Focus stays near where the player was: the next entry's button, else the tab.
+  const all = [...content.querySelectorAll<HTMLElement>("[data-forget]")];
+  const next = all[all.indexOf(b) + 1] ?? all[all.indexOf(b) - 1];
+  const nextKey = b.dataset.forget === "entry" ? next?.dataset.k : undefined;
+  return changeMemory(() => window.panel.memoryForget(b.dataset.forget === "entry" ? { kind: "entry", owner, id: b.dataset.id! } : { kind: "section", owner, section: b.dataset.section as never }), nextKey);
+}
+
+function play(name: string): Promise<void> {
+  memPicking = false;
+  return changeMemory(() => window.panel.memoryPlay(name), "pp");
+}
+
+/** Keys of the Memory screen: Up and Down move between its controls, Left and Right between the tabs, Esc steps back. Enter works on the focused control. */
+function memoryKey(e: KeyboardEvent): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (memConfirm) {
+      memConfirm = undefined;
+      renderMemory();
+    } else if (memPicking) {
+      memPicking = false;
+      renderMemory("pp");
+    } else closeMemory();
+    return true;
+  }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && active?.classList.contains("tab")) {
+    e.preventDefault();
+    memTab = e.key === "ArrowLeft" ? "character" : "companion";
+    memConfirm = undefined;
+    renderMemory(`tab-${memTab}`);
+    return true;
+  }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const list = [...content.querySelectorAll<HTMLElement>("button, input")].filter((el) => !(el as HTMLButtonElement).disabled);
+    const at = active ? list.indexOf(active) : -1;
+    const to = list[Math.max(0, Math.min(list.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (to) {
+      e.preventDefault();
+      to.focus();
+    }
+    return true;
+  }
+  return false;
+}
+
 // ---------- wiring ----------
 
 function render(next: PanelState): void {
   state = next;
   settings = next.settings;
-  build = next.build;
+  memoryWho = next.memoryWho;
   aiReady = next.aiReady;
   models = next.models;
   wikiReady = next.wikiReady;
@@ -1064,6 +1206,13 @@ window.panel.onAnswer((e) => {
   const shown = !!streamingEl?.isConnected;
   if (e.type === "start") {
     // Nothing to draw: the question already shows its items.
+  } else if (e.type === "memory" && e.memory) {
+    if (last) last.memory = e.memory.text;
+    memUndo = e.memory.undoable;
+    if (shown && streamingEl!.parentElement) {
+      streamingEl!.parentElement.querySelector(".memline")?.remove();
+      streamingEl!.insertAdjacentHTML("afterend", memLineHtml({ memory: e.memory.text } as LiveTurn, true));
+    }
   } else if (e.type === "sources") {
     renderSources(e);
   } else if (e.type === "lookup") {
@@ -1089,7 +1238,6 @@ window.panel.onAnswer((e) => {
     finishTurn();
     if (shown && streamingText) streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true);
     else if (shown) streamingEl!.textContent = "(no answer)";
-    if (shown) offerBuild(last?.q ?? "");
   }
   if (follow && thread) thread.scrollTop = thread.scrollHeight;
   updateScrollHint();
@@ -1112,13 +1260,14 @@ document.addEventListener("keydown", (e) => {
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && hasItemTarget() ? () => void priceCheck() : undefined;
+    const run = k === "m" ? () => void openMemoryView() : k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && hasItemTarget() ? () => void priceCheck() : undefined;
     if (run) {
       e.preventDefault();
       run();
       return;
     }
   }
+  if (view === "memory" && memoryKey(e)) return;
   if (e.key === "Escape") window.panel.log("escape", { history: !!histView });
   if (e.key === "Escape" && histView) {
     e.preventDefault();
