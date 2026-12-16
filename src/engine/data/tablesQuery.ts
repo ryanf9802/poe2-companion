@@ -1,4 +1,5 @@
 import { DEFAULT_SOCKET_ORBS, socketLineForSkill } from "../gem/sockets";
+import type { TableExtras } from "./sources";
 import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
 
 // Asking the game tables questions in code (decision 0022): counting, listing, filtering and looking up by name, so the model
@@ -157,7 +158,10 @@ export class GameTables {
   /** First word of a name -> the names (as words) that start with it, longest first. For finding names in a sentence. */
   private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean; qualified?: boolean }>>();
 
-  constructor(file: GameTablesFile) {
+  constructor(
+    file: GameTablesFile,
+    private readonly extras?: TableExtras,
+  ) {
     this.gameVersion = file.gameVersion;
     this.builtAt = file.builtAt;
     this.socketOrbs = file.socketOrbs?.length ? file.socketOrbs : undefined;
@@ -171,6 +175,7 @@ export class GameTables {
       const kept = r.recommendedSupports.map(tidy).filter((n) => !/^coming soon$/i.test(n) && !gone.has(nameKey(n)));
       return kept.length === r.recommendedSupports.length && kept.every((n, i) => n === (r.recommendedSupports as string[])[i]) ? r : { ...r, recommendedSupports: kept };
     });
+    this.markDeadKeywords();
     for (const table of TABLE_NAMES) {
       for (const row of this.tables[table]) {
         const key = nameKey(String(row.name));
@@ -193,6 +198,12 @@ export class GameTables {
     };
     for (const [key, entries] of this.byName) add(key, entries, false);
     for (const [key, entries] of this.byBase) if (!this.byName.has(key)) add(key, entries, true);
+    // "bleed" is how players say the keyword "Bleeding": a one-word keyword ending in -ing is also found by what is left without it.
+    for (const [key, entries] of [...this.byName]) {
+      const kws = entries.filter((e) => e.table === "keywords");
+      const short = key.endsWith("ing") ? key.slice(0, -3) : "";
+      if (kws.length && !key.includes(" ") && short.length >= 4 && !this.byName.has(short) && !this.byBase.has(short)) add(short, kws, true);
+    }
     // A keyword with a leading qualifier ("Player Stun Threshold", "Enemy Stun Threshold") is also found by the term alone, which is how
     // players say it ("my stun threshold"). Only two or more words remain, so a single everyday word never triggers it.
     const qualified = new Map<string, Entry[]>();
@@ -209,6 +220,31 @@ export class GameTables {
       this.starts.set(words[0]!, list);
     }
     for (const list of this.starts.values()) list.sort((a, b) => b.words.length - a.words.length);
+  }
+
+  /**
+   * A keyword whose every source was removed (Incision: its gems went in 1.0.0 and no passive, skill or item in the tables gives it) is marked
+   * removed too, with what removed it, so a lookup, the first search and the wiki page of the mechanic say so and nobody offers it as a source.
+   * Worked out from the rows: a keyword counts when a removed row's text names it and no row that can still be had does.
+   */
+  private markDeadKeywords(): void {
+    const mentions = (r: Row): string => [r.name, r.description, r.stats, r.text, r.effects, r.definition].filter((x) => typeof x === "string").join(" ");
+    const pools: TableName[] = ["skills", "uniques", "augments", "passives", "ascendancies"];
+    // The removed side counts only a gem's own effect text, with the keyword spelled as the game spells it ("inflict Incision"): a word in a
+    // description ("accurate") or the name of a removed rune is not a source of anything.
+    const gone = this.tables.skills.filter((r) => r.removed);
+    if (!gone.length) return;
+    const live = pools.flatMap((t) => this.tables[t].filter((r) => !r.removed)).map(mentions);
+    this.tables.keywords = this.tables.keywords.map((kw) => {
+      if (kw.removed) return kw;
+      const word = String(kw.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(^|[^\\w])${word}([^\\w]|$)`, "i");
+      const exact = new RegExp(`(^|[^\\w])${word}([^\\w]|$)`);
+      const by = gone.filter((r) => exact.test(String(r.stats ?? "")));
+      if (!by.length || live.some((t) => re.test(t))) return kw;
+      const version = by.map((r) => String(r.removed)).reduce((a, b) => (a > b ? a : b));
+      return { ...kw, removed: version, removedNote: `Every source of it was removed (${by.slice(0, 4).map((r) => `${r.name}, removed in ${r.removed}`).join("; ")}) and nothing in the game data that can still be had gives it` };
+    });
   }
 
   count(table: TableName): number {
@@ -417,7 +453,8 @@ export class GameTables {
       }
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
       const extra = isSkill ? `\n${this.recommendedBlock(entry.row, ctx)}\n${socketLineForSkill(this.socketOrbs ?? DEFAULT_SOCKET_ORBS)}` : "";
-      return `${this.header()}\n${fullEntry(table, entry.row, isSkill ? ["recommendedSupports"] : [])}${extra}${note}${more}`;
+      const sources = table === "keywords" ? this.sourcesBlock(entry.row) : "";
+      return `${this.header()}\n${fullEntry(table, entry.row, isSkill ? ["recommendedSupports"] : [])}${extra}${sources ? `\n${sources}` : ""}${note}${more}`;
     }
     const tiers = this.findTiers(name, table);
     if (tiers.length) {
@@ -429,7 +466,8 @@ export class GameTables {
     }
     const gone = this.findRemovedTiers(name, table);
     if (gone.length) {
-      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them:\n\n${gone
+      const live = this.suggest(name, table, 4);
+      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them${live.length ? `. Things that can still be had with a similar name: ${live.join("; ")}` : ""}:\n\n${gone
         .slice(0, 5)
         .map((e) => fullEntry(table, e.row))
         .join("\n\n")}`;
@@ -462,7 +500,8 @@ export class GameTables {
     const found = hits.length ? hits : tiers;
     const gone = found.length ? [] : TABLE_NAMES.flatMap((t) => this.findRemovedTiers(name, t).slice(0, 4).map((e) => ({ table: t, row: e.row })));
     if (gone.length) {
-      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them:\n\n${gone
+      const live = this.suggest(name, undefined, 4);
+      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them${live.length ? `. Things that can still be had with a similar name (look them up too): ${live.join("; ")}` : ""}:\n\n${gone
         .slice(0, 5)
         .map((h) => `[table: ${h.table}]\n${fullEntry(h.table, h.row)}`)
         .join("\n\n")}`;
@@ -475,6 +514,37 @@ export class GameTables {
     const head = `${this.header()}\n"${name}" found in ${tables.length === 1 ? `the ${tables[0]} table` : `${tables.length} tables (${tables.join(", ")})`}${tiers.length ? ", as tiers" : ""}:`;
     const parts = found.slice(0, 5).map((h) => `[table: ${h.table}]\n${this.lookup(h.table, String(h.row.name), ctx).replace(/^Game data [^\n]*\n/, "")}`);
     return `${head}\n\n${parts.join("\n\n")}${found.length > 5 ? `\n(${found.length - 5} more not shown)` : ""}`;
+  }
+
+  /**
+   * Where Bleeding can come from today, worked out from the rows that can still be had, so an answer doesn't name a source that is gone or
+   * hint at one that never existed (a support that "adds" bleed). Only for the Bleeding keyword. `compact` is the short form for the first search.
+   */
+  private sourcesBlock(row: Row, compact = false): string {
+    if (row.removed || nameKey(String(row.name)) !== "bleeding") return "";
+    const segments = (r: Row): string[] => String(r.stats ?? r.text ?? "").split(/;|\||\n/);
+    const gives = (r: Row): boolean => segments(r).some((s) => /\b(inflicts? Bleeding|Aggravate Bleeding on Hit\b|chance to (inflict )?Bleed)/i.test(s) && !/cannot|increased chance|more chance|calculated/i.test(s) && (r.kind !== "support" || !/\bwhen\b|\bif\b/i.test(s)));
+    const scales = (r: Row): boolean => !gives(r) && segments(r).some((s) => /bleed/i.test(s) && !/immune|cannot inflict/i.test(s));
+    const live = (t: TableName): Row[] => this.tables[t].filter((r) => !r.removed);
+    const list = (rows: Row[], n = 8): string => `${rows.slice(0, n).map((r) => r.name).join(", ")}${rows.length > n ? `, and ${rows.length - n} more` : ""}`;
+    const active = live("skills").filter((r) => r.kind !== "support" && gives(r));
+    const supports = live("skills").filter((r) => r.kind === "support");
+    const giving = supports.filter(gives);
+    const passives = live("passives").filter((r) => r.access !== "oracle only");
+    const passGiving = passives.filter(gives);
+    const lines = [`Where Bleeding can come from today (worked out from the game data's rows that can still be had; the gems Bleed I-IV and Incision were removed):`];
+    lines.push(`- Skills that inflict it themselves: ${active.length ? list(active) : "none"}.`);
+    lines.push(
+      giving.length
+        ? `- Support gems that give it: ${list(giving)}.`
+        : `- Support gems: none that can still be obtained gives Bleeding or a chance to inflict it. Don't suggest a support to "add" bleed${compact ? "" : `. Ones that only scale Bleeding that is already there: ${list(supports.filter(scales))}`}.`,
+    );
+    lines.push(passGiving.length ? `- Passives that give it: ${list(passGiving)}.` : `- Passives: none gives Bleeding or a chance to inflict it${compact ? "" : `. Ones that only scale it: ${list(passives.filter(scales))}`}.`);
+    if (this.extras) {
+      for (const i of this.extras.implicits.filter((x) => /chance to inflict bleed|inflict bleeding/i.test(x.text))) lines.push(`- Weapon bases with this implicit: "${i.text}" (${i.classes.join(", ")}; ${i.bases.length} bases).`);
+      lines.push(this.extras.bleedChanceMods ? `- Random item modifiers with a chance to inflict it: ${this.extras.bleedChanceMods}.` : "- Random item modifiers (prefixes, suffixes, desecrated): none gives a chance to inflict Bleeding.");
+    }
+    return lines.join("\n");
   }
 
   /**
@@ -614,7 +684,8 @@ export class GameTables {
     for (const h of taken) {
       for (const e of h.entries.slice(0, h.alias ? 3 : 2)) {
         if (names.length >= maxEntries) break;
-        const text = `${compactEntry(e.table, e.row)}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
+        const sources = e.table === "keywords" ? this.sourcesBlock(e.row, true) : "";
+        const text = `${compactEntry(e.table, e.row)}${sources ? `\n${sources}` : ""}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
         if (used + text.length > maxChars && parts.length) continue;
         parts.push(text);
         names.push({ table: e.table, name: String(e.row.name) });
@@ -719,7 +790,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "areas":
       return `- ${name} (${row.kind} area${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
     case "keywords":
-      return `- ${name} (game keyword): ${clip(String(row.definition), 420)}`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 420)}`;
     case "uniques":
       return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (unique ${String(row.class)}; the game data has no mods for uniques)`;
     case "emotions":

@@ -51,6 +51,8 @@ export function compareVersions(a: string, b: string): number {
 
 const REMOVED = /^(?:can|will) no longer be (?:obtained|engraved|acquired)|^(?:is|are) no longer obtainable|^has been removed from the game|^removed from the game/i;
 const RESTORED = /re-?enabled|once again be obtained|can be obtained again|re-?added|re-?introduced|has returned|brought back|^introduced to the game|^(?:is|are) available again/i;
+/** A line or an Overview that says the thing can still be had some other way: such a row is not flagged, it is listed as unclear. */
+const STILL_OBTAINABLE = /\b(?:granted|provided|given|dropped|sold|awarded|obtained|acquired|bought|purchased) (?:by|from|through)\b|\bdrops? from\b|\bsold by\b|\bvendors?\b/i;
 const TIER = /^(?:[IVX]{1,4}|\d)$/;
 
 interface Event {
@@ -61,6 +63,10 @@ interface Event {
   family?: boolean;
   /** "Can no longer drop, will be reintroduced later": gone for now, but the notes themselves call it temporary. */
   temporary?: boolean;
+  /** "Can no longer be engraved": it left the gemcutting menu, which for an active skill doesn't mean it is gone (sceptres and items still grant it). */
+  menuOnly?: boolean;
+  /** The whole line the event came from, to read what else it says. */
+  full?: string;
 }
 
 /** "Bleed I, II, III, and IV" -> Bleed I, Bleed II, Bleed III, Bleed IV. A list of whole names ("Admixture, Barbs III") stays as it is. */
@@ -129,6 +135,8 @@ export function findRemovals(file: GameTablesFile, notes?: PatchNotesFile, wiki?
   const report: RemovalReport = { flagged: {}, ambiguous: [], renames: [] };
   const removals = new Map<Row, Removal>();
   const events = new Map<Row, Event[]>();
+  /** The Summary and Overview text of each row's wiki page, for what it says about how the thing is obtained. */
+  const overview = new Map<Row, string>();
   const add = (row: Row, e: Event): void => void events.set(row, [...(events.get(row) ?? []), e]);
 
   const tables: Array<{ table: TableName; ix: Index; sections: RegExp }> = [
@@ -159,9 +167,10 @@ export function findRemovals(file: GameTablesFile, notes?: PatchNotesFile, wiki?
             const removed = REMOVED.test(st.right);
             const restored = RESTORED.test(st.right);
             if (!removed && !restored) continue;
+            const engraved = removed && /no longer be engraved/i.test(st.right) && !/no longer be obtained/i.test(st.right);
             for (const name of namesIn(st.left)) {
               const { rows, family } = rowsFor(name, t.ix);
-              for (const row of rows) add(row, { type: removed ? "removed" : "restored", version: v.version, note: `Patch notes ${v.version}: ${entry.split("\n")[0]!.slice(0, 200)}`, family });
+              for (const row of rows) add(row, { type: removed ? "removed" : "restored", version: v.version, note: `Patch notes ${v.version}: ${entry.split("\n")[0]!.slice(0, 200)}`, family, full: entry, menuOnly: engraved && row.kind !== "support" });
             }
             continue;
           }
@@ -199,11 +208,12 @@ export function findRemovals(file: GameTablesFile, notes?: PatchNotesFile, wiki?
         const key = nameKey(String(row.name));
         const page = pages.get(key) ?? pages.get(`${key} 1`);
         if (!page || (t.table === "skills" && !isGemPage(page))) continue;
+        overview.set(row, page.sections.filter((x) => /^(summary|overview)?$/i.test(x.heading)).map((x) => x.text).join(" "));
         for (const sec of page.sections.filter((x) => /version history$/i.test(x.heading))) {
           for (const m of sec.text.matchAll(/^- \((\d+\.\d+\.\d+[a-z]*)\)\s+(.+)$/gm)) {
             const right = m[2]!.trim();
             const type = REMOVED.test(right) ? "removed" : RESTORED.test(right) ? "restored" : undefined;
-            if (type) add(row, { type, version: m[1]!, note: `Wiki, ${page.title}, Version history ${m[1]}: ${right.slice(0, 160)}` });
+            if (type) add(row, { type, version: m[1]!, note: `Wiki, ${page.title}, Version history ${m[1]}: ${right.slice(0, 160)}`, full: right });
           }
         }
       }
@@ -234,6 +244,15 @@ export function findRemovals(file: GameTablesFile, notes?: PatchNotesFile, wiki?
       if (last[0]!.type === "restored") continue;
       if (last.every((e) => e.temporary)) {
         report.ambiguous.push({ table: t.table, name, why: `${last[0]!.note.slice(0, 150)}: called temporary, and no later notes say it came back` });
+        continue;
+      }
+      if (last.every((e) => e.menuOnly)) {
+        report.ambiguous.push({ table: t.table, name, why: `only "can no longer be engraved" (${last[0]!.note.slice(0, 120)}): it left the gemcutting menu, and an active skill can still be granted by items` });
+        continue;
+      }
+      const other = last.map((e) => e.full ?? "").join(" ").match(STILL_OBTAINABLE) ?? (overview.get(row) ?? "").match(STILL_OBTAINABLE);
+      if (other) {
+        report.ambiguous.push({ table: t.table, name, why: `removal line or wiki overview says it is still obtained another way ("${other[0]}")` });
         continue;
       }
       // Still talked about as live after its removal (an entry that opens with its name, in a gem or item section): leave it alone and say so.

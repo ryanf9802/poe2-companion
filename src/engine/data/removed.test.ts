@@ -144,6 +144,38 @@ describe("what the patch notes remove", () => {
   });
 });
 
+describe("a gem that only left the gemcutting menu, or is still obtained another way", () => {
+  const engraved = "Skeletal Warrior can no longer be engraved in the Gemcutting menu, as it was only provided as a stop-gap. The Skeletal Warrior skill granted by some sceptres now allows you to summon additional skeletons.";
+  const notes = notesOf([
+    {
+      version: "0.2.0",
+      sections: [
+        { path: "Skill Changes", entries: [engraved] },
+        { path: "Support Changes", entries: ["Shock Siphon can no longer be engraved in the Gemcutting menu. Existing copies of this support will still function."] },
+      ],
+    },
+    {
+      version: "1.0.0",
+      sections: [{ path: "Support Gem Changes", entries: ["Lineage One: Can no longer be obtained.", "Dropped Gem: Can no longer be obtained, but it is still dropped by a boss.", "Plain Gem: Can no longer be obtained."] }],
+    },
+  ]);
+  const file = tablesWith([gem("Skeletal Warrior", { kind: "skill" }), gem("Shock Siphon"), gem("Lineage One", { lineage: true }), gem("Dropped Gem"), gem("Plain Gem"), gem("Granted Gem")]);
+  const report = applyRemovals(file, notes, wikiOf(page("Granted Gem", "Granted Gem (Support Skill Gem)\nGranted Gem is a support gem. It is granted by equipping a Rattling Sceptre.", "- (1.0.0) Can no longer be obtained.")));
+  it("doesn't flag an active skill for leaving the gemcutting menu (Skeletal Warrior is granted by sceptres)", () => {
+    expect(names(file)).not.toContain("Skeletal Warrior");
+    expect(report.ambiguous.find((a) => a.name === "Skeletal Warrior")?.why).toContain("can no longer be engraved");
+  });
+  it("lets 'engraved' count for a support", () => {
+    expect(names(file)).toContain("Shock Siphon");
+  });
+  it("doesn't flag a row whose line or wiki overview says it is still obtained another way, and lists it as unclear", () => {
+    expect(names(file)).not.toContain("Dropped Gem");
+    expect(names(file)).not.toContain("Granted Gem");
+    expect(report.ambiguous.map((a) => a.name)).toEqual(expect.arrayContaining(["Dropped Gem", "Granted Gem"]));
+    expect(names(file)).toEqual(expect.arrayContaining(["Lineage One", "Plain Gem"]));
+  });
+});
+
 describe("the latest event wins across versions and sources", () => {
   it("keeps a gem live that came back", () => {
     const notes = notesOf([
@@ -298,6 +330,55 @@ describe("what the game tables do with removed rows", () => {
   });
 });
 
+describe("mechanics whose every source is gone, and where Bleeding comes from today", () => {
+  const skills = [
+    gem("Incision", { removed: "1.0.0", removedNote: "n", stats: "Hits from Supported Skills inflict Incision; 3% more Magnitude of Bleeding" }),
+    gem("Bleed III", { removed: "1.0.0", removedNote: "n", stats: "Supported Skills have 100% chance to inflict Bleeding" }),
+    gem("Deep Cuts I", { stats: "75% more Magnitude of Bleeding inflicted with Supported Skills; Supported Skills deal 25% less Damage with Hits" }),
+    gem("First Blood", { stats: "Supported Skills have 100% increased chance to inflict Bleeding against Enemies on full Life" }),
+    gem("Gouge", { stats: "Supported Skills Trigger Flesh Chunks when they inflict Bleeding" }),
+    gem("Bloodied Blade", { kind: "skill", stats: "Explosion: Inflicts Bleeding" }),
+  ];
+  const file = tablesWith(skills, {
+    keywords: [
+      { name: "Bleeding", definition: "Bleeding is an Ailment that deals damage over time." },
+      { name: "Incision", definition: "Incision is a Debuff: each stack applies 10% chance to be inflicted with Bleeding." },
+      { name: "Accurate", definition: "Monster has 200% increased Accuracy Rating." },
+    ],
+    passives: [{ name: "Staggering Wounds", kind: "notable", text: "15% increased Magnitude of Bleeding you inflict", access: "normal" }],
+  });
+  file.tables.skills.push(gem("Overreach", { removed: "1.0.0", removedNote: "n", description: "An accurate thing.", stats: "Supported Skills are accurate" }));
+  const tables = new GameTables(file, {
+    implicits: [{ text: "(15-25)% chance to inflict Bleeding on Hit", classes: ["Two Hand Axe"], bases: ["Stone Axe"] }],
+    bleedChanceMods: 0,
+  });
+  it("marks a keyword removed when only removed rows give it, and says so in a lookup", () => {
+    const text = tables.query({ table: "keywords", name: "Incision" });
+    expect(text).toContain("Removed from the game in 1.0.0, can't be obtained");
+    expect(tables.rows("keywords").find((r) => r.name === "Accurate")!.removed).toBeUndefined();
+    expect(tables.contextFor("what is incision?")?.text).toContain("REMOVED FROM THE GAME");
+    expect(tables.removedEntries().map((e) => e.name)).toContain("Incision");
+  });
+  it("says where Bleeding can come from today, derived from the rows", () => {
+    const text = tables.query({ table: "keywords", name: "Bleeding" });
+    expect(text).toContain("Skills that inflict it themselves: Bloodied Blade");
+    expect(text).toMatch(/Support gems: none that can still be obtained gives Bleeding/);
+    expect(text).toContain("Deep Cuts I");
+    expect(text).not.toMatch(/Support gems that give it/);
+    expect(text).toContain("(15-25)% chance to inflict Bleeding on Hit");
+    expect(text).toContain("Random item modifiers (prefixes, suffixes, desecrated): none gives a chance");
+  });
+  it("lists a support that really gives it when one exists", () => {
+    const more = tablesWith([...skills, gem("Wound Maker", { stats: "Supported Skills have 30% chance to inflict Bleeding" })], { keywords: file.tables.keywords });
+    expect(new GameTables(more).query({ table: "keywords", name: "Bleeding" })).toContain("Support gems that give it: Wound Maker");
+  });
+  it("finds the Bleeding keyword from 'bleed' in a question, with where it comes from", () => {
+    const ctx = tables.contextFor("how does bleed on enemies work? how does magnitude affect it?");
+    expect(ctx?.text).toContain("Bleeding (game keyword)");
+    expect(ctx?.text).toContain("Support gems: none");
+  });
+});
+
 describe("the wiki search and lookups", () => {
   const data = wikiOf(
     page("Bleed III", "Bleed III (Support Skill Gem)\nTags: Support, Physical\nSupports any skill that Hits, causing it to inflict Bleeding."),
@@ -366,7 +447,7 @@ describe.skipIf(!real)("the real data", () => {
     for (const n of ["Bleed I", "Bleed II", "Bleed III", "Bleed IV", "Poison I", "Poison III", "Incision", "Volatility", "Catharsis", "Armour Break", "Armour Break III", "Branching Fissures I", "Branching Fissures II", "Inexorable Critical", "Fire Penetration II", "Ruthless", "Rime", "Tremors", "Pin II", "Pin III"]) expect(flagged.has(n), n).toBe(true);
   });
   it("keeps live what is live", () => {
-    for (const n of ["Break Endurance", "Convalescence", "Surprise Attack", "Elemental Penetration", "Grim Feast", "Pin", "Sandblast"]) expect(flagged.has(n), n).toBe(false);
+    for (const n of ["Break Endurance", "Convalescence", "Surprise Attack", "Elemental Penetration", "Grim Feast", "Pin", "Sandblast", "Skeletal Warrior"]) expect(flagged.has(n), n).toBe(false);
   });
   it("flags what it should in uniques and augments", () => {
     expect(file.tables.uniques.filter((r) => r.removed).map((r) => r.name)).toEqual(["The Road Warrior"]);
@@ -381,6 +462,12 @@ describe.skipIf(!real)("the real data", () => {
       expect(flagged.has(n), `${r.name}: ${n}`).toBe(false);
       expect(n).not.toMatch(/DNT|Coming Soon/);
     }
+  });
+  it("marks Incision as a mechanic with no source left, and finds no support that gives Bleeding", () => {
+    const tables = new GameTables(file);
+    expect(tables.rows("keywords").filter((r) => r.removed).map((r) => r.name)).toContain("Incision");
+    expect(tables.rows("keywords").find((r) => r.name === "Bleeding")!.removed).toBeUndefined();
+    expect(tables.query({ table: "keywords", name: "Bleeding" })).toMatch(/Support gems: none that can still be obtained gives Bleeding/);
   });
   it("finds the removals again from the same input", () => {
     expect(findRemovals(file, read<PatchNotesFile>("patch-notes.json"), read<WikiIndexFile>("wiki-index.json")).removals.size).toBe(flagged.size + file.tables.uniques.filter((r) => r.removed).length + file.tables.augments.filter((r) => r.removed).length);

@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
 import { applyRemovals } from "../engine/data/removed";
+import { extrasFromGameData } from "../engine/data/sources";
+import type { GameData } from "../engine/data/types";
 import { PATCH_NOTES_FILE, type PatchNotesFile } from "../engine/patchnotes/types";
 import { GameTables, type GameContext } from "../engine/data/tablesQuery";
 import { ExchangeRates } from "../engine/exchange";
@@ -56,7 +58,9 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
     const notes = await read<PatchNotesFile>(PATCH_NOTES_FILE).catch(() => undefined);
     const wiki = await read<WikiIndexFile>(WIKI_INDEX_FILE).catch(() => undefined);
     applyRemovals(file, notes, wiki?.schema === 1 ? wiki : undefined);
-    return new GameTables(file);
+    // Item data (weapon implicits, random modifiers) lets the lookup of an ailment say where it can still come from.
+    const items = await read<GameData>("game-data.json").catch(() => undefined);
+    return new GameTables(file, items?.bases && items.mods && items.implicits ? extrasFromGameData(items) : undefined);
   } catch {
     return undefined;
   }
