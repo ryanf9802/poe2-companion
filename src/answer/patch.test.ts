@@ -2,13 +2,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PatchNotes } from "../engine/patchnotes/notes";
 import type { PatchNotesFile } from "../engine/patchnotes/types";
-import { currentPatch, patchFromNotes } from "./patch";
+import { exactVersion } from "../engine/patchnotes/update";
+import { currentPatch, patchFromNotes, patchOf } from "./patch";
 
 const version = (v: string, date?: string) => ({ version: v, title: `Version ${v}`, url: `https://www.poe2wiki.net/wiki/Version_${v}`, ...(date ? { date } : {}), revisionTimestamp: "2026-12-15T00:00:00Z", sections: [] });
 const notes = (...versions: ReturnType<typeof version>[]) => new PatchNotes({ schema: 1, builtAt: "x", source: "x", license: { name: "x", url: "x" }, versions } as unknown as PatchNotesFile);
 const noWiki = { query: async () => ({}) };
 
 describe("the release date of the current patch", () => {
+  it("is found for the game data's own version, 1.0.0.4.3 (five parts), as for 1.0.0.4 and 1.0.0b", () => {
+    for (const v of ["1.0.0", "1.0.0b", "1.0.0.4", "1.0.0.4.3"]) expect(patchOf(v), v).toBe("1.0.0");
+    expect(patchOf("nonsense")).toBeUndefined();
+    expect(exactVersion("1.0.0.4.3")).toBe("1.0.0");
+    expect(exactVersion("1.0.0b")).toBe("1.0.0b");
+    expect(patchFromNotes(notes(version("1.0.0", "2026-12-11")), "1.0.0.4.3")).toMatchObject({ version: "1.0.0", date: "2026-12-11" });
+  });
+
   it("comes from the patch notes' entry for the major patch, for any hotfix of it", () => {
     const n = notes(version("0.5.5h", "2026-11-17"), version("1.0.0", "2026-12-11"));
     expect(patchFromNotes(n, "1.0.0.4")).toEqual({ version: "1.0.0", date: "2026-12-11", source: "patch notes" });

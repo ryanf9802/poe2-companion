@@ -13,7 +13,7 @@ Decision 0003 says the app detects the player's game version and says so when it
 
 **Declaring targets.** `TARGET_GAME_VERSIONS` in `src/app/compat.ts` lists the versions a release targets, for example `["1.0.x"]`. It is the only place to edit when a release is verified against a new patch.
 
-**Comparing.** Versions are `major.minor.patch`. Hotfix letters (`1.0.0b`) and the data export's fourth number (`1.0.0.4`) are ignored. A target `1.0.0` matches that patch only; `1.0.x` matches every patch of 1.0.
+**Comparing.** Versions are `major.minor.patch`. Hotfix letters (`1.0.0b`) and the data export's further numbers (`1.0.0.4`, `1.0.0.4.3`: any number of them) are ignored. A target `1.0.0` matches that patch only; `1.0.x` matches every patch of 1.0.
 
 **States and what the player sees:**
 
