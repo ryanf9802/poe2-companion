@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeItem } from "../analyze";
 import { parseItem } from "../item/parse";
-import { isPriceQuestion, priceAnswer, priceCheck, priceHeadline, withoutValueJudgements, type PriceCheck } from "./pricecheck";
+import { isPriceQuestion, priceAnswer, priceCheck, priceHeadline, priceTargets, withoutValueJudgements, type PriceCheck } from "./pricecheck";
 import { PRICE_BOW, PRICE_CURRENCY, PRICE_GEM, PRICE_HELM, PRICE_MAGIC, PRICE_NORMAL, PRICE_QUEST, PRICE_UNIQUE, priceIndex } from "./pricefixtures";
 import type { MarketCardData } from "./types";
 
@@ -121,17 +121,44 @@ describe("what can't be price checked this way", () => {
   });
 });
 
-describe("isPriceQuestion", () => {
-  it("accepts a question that is only a price question", () => {
-    for (const q of ["price check", "Price check?", "price check this", "pc", "PC!", "price this", "what's this worth", "Whats this worth?", "what\u2019s this worth", "how much is this", "how much is this worth?", "is this worth anything", "what can I sell this for?", "price check please"]) {
+describe("isPriceQuestion: a typed price request, by its own words (the items taken out)", () => {
+  it("accepts the ways a player asks for a price", () => {
+    for (const q of [
+      "price check", "pc", "price?", "price", "estimated cost?", "how much is this worth", "how much", "what's it worth", "worth?", "value?",
+      "what's this worth", "how much should I sell it for", "what can I sell this for", "is this worth anything", "pricecheck", "p/c",
+      // more of the same shapes
+      "Price check?", "price check this", "PC!", "price this", "Whats this worth?", "what\u2019s this worth", "how much is this", "how much is it?",
+      "how much does this cost", "what is it worth", "what's the price", "what's its value", "whats it worth?", "price check please", "please pc",
+      "is it worth anything?", "how much can I get for this", "what could I get for it", "how much do I ask for it", "estimated price", "est value?",
+      "how much are these worth", "pc this", "value", "cost?", "price check it", "what can i sell it for", "appraise this",
+    ]) {
       expect(isPriceQuestion(q), q).toBe(true);
     }
   });
 
-  it("sends everything else to the model", () => {
-    for (const q of ["is this worth equipping", "how much dps is this", "what's this worth for my build", "price check and is it better than mine", "is this better than mine", "how much is this worth to me in dps", "what is a price check", "pc build", ""]) {
+  it("sends every other question to the model", () => {
+    for (const q of [
+      "is it worth using?", "is this worth equipping", "worth upgrading to?", "is it worth it to craft on", "what's this worth to my build",
+      "how much damage", "how much life", "how much more dps", "price check this and tell me if I should use it",
+      // more of the same kind
+      "is this better than mine", "how much dps is this", "what's this worth for my build", "price check and is it better than mine",
+      "how much is this worth to me in dps", "what is a price check", "pc build", "", "   ", "?", "is this worth upgrading", "how much armour",
+      "how much does this cost to craft", "what can I sell this for if I corrupt it", "worth it?", "is it worth crafting", "price of living",
+      "how much should I invest", "should I sell this", "what's the best price check tool",
+    ]) {
       expect(isPriceQuestion(q), q).toBe(false);
     }
+  });
+});
+
+describe("priceTargets: which items a price request checks", () => {
+  it("is every item the question holds, in order, each once", () => {
+    expect(priceTargets(["item2", "item1"], "item3")).toEqual(["item2", "item1"]);
+    expect(priceTargets(["item1", "item1", "item2"], undefined)).toEqual(["item1", "item2"]);
+  });
+  it("is the latest item of the thread when the question holds none, and nothing when there is none", () => {
+    expect(priceTargets([], "item3")).toEqual(["item3"]);
+    expect(priceTargets([], undefined)).toEqual([]);
   });
 });
 

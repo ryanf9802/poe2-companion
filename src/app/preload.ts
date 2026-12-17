@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
-import type { HistoryTurn, Thread, ThreadItem } from "./history";
+import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
 
@@ -37,13 +37,6 @@ export interface AnswerEvent {
   attribution?: string;
   /** With "final": data for the components the answer placed, by marker key. */
   components?: Record<string, ComponentData>;
-}
-
-/** A thread started from a price check ("Ask about this" in the price check window): its first turn, the items it holds, and the item for the box. */
-export interface PriceThread {
-  turn: HistoryTurn;
-  items: ThreadItem[];
-  info: ItemInfo | null;
 }
 
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
@@ -98,16 +91,8 @@ const api = {
   },
   /** Send the box's content: text and items by id. */
   ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
-  /** "Ask about this" in the price check window: the panel opens on a new thread whose first turn is that price check. */
-  onSeedThread: (cb: (thread: PriceThread) => void) => {
-    ipcRenderer.on("seedThread", (_e, thread) => cb(thread));
-  },
   /** The box holds an unsent draft, or no longer does: with one, the hotkey reopens this thread instead of starting a new one. */
   boxDraft: (has: boolean) => ipcRenderer.send("boxDraft", has),
-  /** "Ask about this" puts another thread on screen: the draft of the one leaving stays with it (this is its id, or null when it isn't saved yet). */
-  onParkDraft: (cb: (threadId: string | null) => void) => {
-    ipcRenderer.on("parkDraft", (_e, id) => cb(id));
-  },
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */
@@ -140,7 +125,7 @@ const api = {
   /** After an update's restart: the conversation and unsent text to bring back, once. */
   restoredSession: (): Promise<{ threadId?: string; text: string } | null> => ipcRenderer.invoke("session:restore"),
   /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
-  reportSave: (note: string, about?: { question?: string; error?: string; priceCheck?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
+  reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
   reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
   reportShow: () => ipcRenderer.send("report:show"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>

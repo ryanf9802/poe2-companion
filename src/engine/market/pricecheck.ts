@@ -388,14 +388,6 @@ export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome
   return [`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`, ...priceLines(c, outcome)].join("\n");
 }
 
-/**
- * A price check kept as the first turn of a thread ("Ask about this"): what the model is told the answer was. The player saw the card and the app's
- * result; follow-ups may use them, and the only price they may state is the app's.
- */
-export function priceContext(c: MarketCardData, outcome?: PriceOutcome): string {
-  return [`The player price checked ${c.name} (game ${c.gameVersion}); the app showed them its card and this result. The card is not repeated here: say what it means when asked, don't recite it.`, ...priceLines(c, outcome)].join("\n");
-}
-
 function priceLines(c: MarketCardData, outcome?: PriceOutcome): string[] {
   const out: string[] = [];
   if (outcome?.kind === "estimate" || outcome?.kind === "asking") out.push(...estimateFacts(outcome));
@@ -438,27 +430,52 @@ export function priceHeadline(c: MarketCardData): string {
 
 // ---------- the question that is only a price check ----------
 
-const PRICE_QUESTIONS: RegExp[] = [
-  /^(please )?(price ?check|pc)( (this|it|that))?( please)?$/,
-  /^price (this|it|that)( please)?$/,
-  /^(what'?s|what is|whats) (this|it|that) worth$/,
-  /^how much is (this|it|that)( worth)?$/,
-  /^is (this|it|that) worth anything$/,
-  /^what can i sell (this|it|that) for$/,
+/** "this", "it", "that", "these": what a price request points at (the item itself comes from the question's tokens, or the thread). */
+const IT = "(?:this|it|that|this one|that one|this item|these|them|those|its)";
+const PRICE_WORD = "(?:price|cost|value|worth)";
+/**
+ * A typed price request, by its words with the items taken out of them: the whole text must be one of these shapes, with nothing else asked
+ * ("is it worth using?", "what's this worth to my build", "how much damage" are not: they go to the model, which has the price_check tool
+ * for the mixed ones such as "price check this and tell me if I should use it"). Matched after the text is lowercased and its punctuation removed.
+ */
+const PRICE_REQUESTS: RegExp[] = [
+  // "price check", "pc", "p/c", "pricecheck", "price", "value", "worth", "estimated cost", each optionally "this".
+  new RegExp(`^(?:please )?(?:price ?check|pricecheck|pc|p/c|price|value|cost|(?:est(?:imated|imate)?) (?:cost|price|value|worth))(?: ${IT})?(?: please)?$`),
+  // Just "worth?" (not "worth it?", which asks whether it is worthwhile).
+  /^(?:please )?worth$/,
+  // "price this", "value it", "appraise this".
+  new RegExp(`^(?:please )?(?:price|value|appraise|check the price of|price up) ${IT}(?: please)?$`),
+  // "what's this worth", "what is the price", "whats its value".
+  new RegExp(`^(?:please )?(?:what'?s|what is|whats) (?:${IT}|the|its|it'?s) ?(?:${IT})? ?${PRICE_WORD}(?: of ${IT})?$`),
+  // "how much", "how much is this", "how much is this worth", "how much does it cost".
+  new RegExp(`^(?:please )?how much(?: (?:is|are|does|would|will|do))?(?: ${IT})?(?: (?:worth|cost|go for|sell for|be worth))?$`),
+  // "how much should I sell it for", "how much can I get for this", "how much do I ask for it".
+  new RegExp(`^(?:please )?how much (?:should|can|could|do|would) i (?:sell|list|price|ask for|get for|get|ask)(?: ${IT})?(?: for)?$`),
+  // "what can I sell this for", "what could I get for it".
+  new RegExp(`^(?:please )?what (?:can|could|should) i (?:sell|list|get for|get|ask for|price)(?: ${IT})?(?: for)?$`),
+  // "is this worth anything", "is it worth much", "is this worth selling".
+  new RegExp(`^(?:please )?is ${IT} worth (?:anything|something|much|a lot|selling|listing)$`),
 ];
 
-/**
- * Is the whole question just a price check ("price check?", "what's this worth")? Strict on purpose: anything more
- * ("is this worth equipping", "what's this worth for my build", "price check and is it better than mine") goes to the model.
- */
+/** Is the whole question just a price request ("price check", "pc", "how much is this worth")? Pass the question's own words, without its items. */
 export function isPriceQuestion(question: string): boolean {
   const q = question
     .toLowerCase()
     .replace(/[\u2019`]/g, "'")
-    .replace(/[?!.,]+/g, " ")
+    .replace(/[?!.,;:]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return PRICE_QUESTIONS.some((re) => re.test(q));
+  return !!q && PRICE_REQUESTS.some((re) => re.test(q));
+}
+
+/**
+ * The items a pure price request checks, in order: every item the question holds (so "pc [a] [b]" checks both), or with none the thread's latest
+ * item (the one added last). Refs, in the order they should be answered.
+ */
+export function priceTargets(held: readonly string[], addedLast: string | undefined): string[] {
+  const own = held.filter((r, i) => held.indexOf(r) === i);
+  if (own.length) return own;
+  return addedLast ? [addedLast] : [];
 }
 
 export interface InstantPrice {
@@ -471,7 +488,7 @@ export interface InstantPrice {
   fallback?: MarketCardData;
 }
 
-/** The whole answer to a price question, from the engine alone: what the price check window shows. */
+/** The whole answer to a price question, from the engine alone: what the Price check button shows. */
 export function priceAnswer(report: ItemReport): InstantPrice {
   return answerOf(priceCheck(report));
 }

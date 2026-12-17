@@ -4,7 +4,6 @@ import path from "node:path";
 import { jsLiteral } from "./jsLiteral";
 import { makeReportClipboard } from "./report/reportClipboard";
 import type { Platform } from "./platform";
-import { pressCtrl } from "./copyKeys";
 
 /**
  * The simulated desktop for the app test (scripts/app-test), used only with POE2C_APP_TEST set.
@@ -50,11 +49,7 @@ const simClipboard = makeReportClipboard({
   },
   sequence: () => clipSeq,
 });
-let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void; onPriceKey: () => void } | undefined;
-/** The simulated player's Ctrl (held for the price key), and the Ctrl the app itself pressed for its copy keypress: after a copy none may be left down. */
-let playerCtrl = false;
-let appCtrlDown = false;
-const ctrlSent: string[] = [];
+let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
 
 export const testAiOn = (): boolean => scriptedAi;
 
@@ -98,27 +93,7 @@ const extraCommands = new Map<string, (c: Command) => unknown>();
 export const registerTestCommand = (name: string, run: (c: Command) => unknown): void => void extraCommands.set(name, run);
 export const setSimulatedCursor = (x: number, y: number): void => void (cursor = { x, y });
 
-async function simulatedCopy(onLate?: (text: string) => void, opts: { ctrlMayBeHeld?: boolean } = {}): Promise<string | undefined> {
-  const releaseCtrl = await pressCtrl(
-    {
-      ctrlHeld: () => playerCtrl,
-      toggleCtrl: (dir) => {
-        ctrlSent.push(dir);
-        appCtrlDown = dir === "down";
-      },
-      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-      now: Date.now,
-    },
-    !!opts.ctrlMayBeHeld,
-  );
-  try {
-    return await simulatedCopyKeys(onLate);
-  } finally {
-    releaseCtrl();
-  }
-}
-
-async function simulatedCopyKeys(onLate?: (text: string) => void): Promise<string | undefined> {
+async function simulatedCopy(onLate?: (text: string) => void): Promise<string | undefined> {
   copyKeys++;
   // The keypress goes to the active window; only the game answers it.
   const target = active;
@@ -156,7 +131,7 @@ export const testPlatform: Platform = {
   },
   copyFileToClipboard: (file) => simClipboard.copy(file),
   showFile: (file) => void shown.push(file),
-  copyItem: async (onLate, opts) => {
+  copyItem: async (onLate) => {
     // The real item copy saves and restores the clipboard's text, which loses a file; the app puts it back (see reportClipboard.ts).
     const held = simClipboard.holds();
     if (held) {
@@ -164,13 +139,13 @@ export const testPlatform: Platform = {
       clipFile = undefined;
     }
     try {
-      return await simulatedCopy(onLate, opts);
+      return await simulatedCopy(onLate);
     } finally {
       await simClipboard.restore(held);
     }
   },
-  startInput: (shouldFire, onHotkey, onEscape, onPriceKey) => {
-    input = { shouldFire, onHotkey, onEscape, onPriceKey };
+  startInput: (shouldFire, onHotkey, onEscape) => {
+    input = { shouldFire, onHotkey, onEscape };
   },
   stopInput: () => {
     input = undefined;
@@ -247,15 +222,6 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "hotkey":
         if (input?.shouldFire()) input.onHotkey();
         return true;
-      case "priceKey": // the price check key (Ctrl plus the hotkey) while the player holds Ctrl: "hold" keeps it down until "ctrl:up", a number lets go after that many ms
-        playerCtrl = true;
-        if (c.arg && /^\d+$/.test(c.arg)) setTimeout(() => (playerCtrl = false), Number(c.arg));
-        if (input?.shouldFire()) input.onPriceKey();
-        if (!c.arg || c.arg === "tap") setTimeout(() => (playerCtrl = false), 30);
-        return true;
-      case "ctrl": // "up": the player lets go of Ctrl. "log": the Ctrl presses the app sent, and whether one is left down
-        if (c.arg === "up") playerCtrl = false;
-        return { sent: [...ctrlSent], appDown: appCtrlDown, playerDown: playerCtrl };
       case "escape": // reaches the panel page only when the panel has focus; the key hook always sees it
         if (active === "panel") await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
         input?.onEscape();

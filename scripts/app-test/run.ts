@@ -45,6 +45,11 @@ writeFileSync(
       { id: "oldprice", created: Date.now() - 9000, updated: Date.now() - 9000, items: [{ ref: "item1", name: "Old Sword", rarity: "Rare" }],
         turns: [{ q: "Price check: [Old Sword]", a: "**Start with maximum Life.**\n\n[[market:p1]]", at: Date.now() - 9000, segs: [{ t: "Price check: " }, { item: "item1" }], items: [{ ref: "item1", at: 0 }],
           components: { "market:p1": { type: "market", name: "Old Sword", slot: "Two Hand Sword", category: "Two Hand Sword", gameVersion: "1.0.0", loosen: ["Drop the last filter"], notes: [], rows: [{ text: "+# to maximum Life", min: 60, need: "must", basis: "item", top: 79, tier: 2, tierCount: 6, current: 70, range: [60, 79] }] } } }] },
+      // Started from a price check (the one-day price view): its first turn carries what the model read apart from what the player saw.
+      { id: "oldcontext", created: Date.now() - 9500, updated: Date.now() - 9500, items: [{ ref: "item1", name: "Old Helm", rarity: "Rare" }],
+        turns: [{ q: "Price check: [Old Helm]", a: "**Start with maximum Life.**\n\n[[market:p1]]", context: "The player price checked Old Helm.", at: Date.now() - 9500, segs: [{ t: "Price check: " }, { item: "item1" }], items: [{ ref: "item1", at: 0 }],
+          components: { "market:p1": { type: "market", name: "Old Helm", slot: "Helmet", category: "Helmet", gameVersion: "1.0.0", loosen: [], notes: [], rows: [{ text: "+# to maximum Life", min: 60, need: "must", basis: "item", top: 79, tier: 2, tierCount: 6, current: 70, range: [60, 79] }] } } },
+          { q: "is that a fair price", a: "It is a **fair price**.", at: Date.now() - 9400 }] },
       { id: "legacy", item: "Old Sword", facts: "LEGACY SWORD FACTS", created: Date.now() - 5000, updated: Date.now() - 5000, turns: [{ q: "legacy question", a: "**Old.**", at: Date.now() - 5000 }] },
     ],
   }),
@@ -147,52 +152,6 @@ const clickIcon = async (fromGame = true) => {
   await send("iconUp", c);
   await sleep(300);
 };
-/** The price check window (src/app/priceWindow.ts), as the app test's command sees it. */
-interface PriceLook {
-  open: boolean;
-  bounds: Electron.Rectangle;
-  intended: { width: number; height: number };
-  workArea: Electron.Rectangle;
-  scale: number;
-  opacity: number;
-  focusable: boolean;
-  focused: boolean;
-  cursor: { x: number; y: number };
-  text: string;
-  title: string;
-  buttons: string[];
-  overflow: { x: number; y: number };
-}
-const priceLook = () => send<PriceLook>("priceLook");
-/** The price check key (Ctrl plus the hotkey): `arg` "hold" keeps the simulated Ctrl down, a number lets it go after that many ms. */
-const pricePress = async (arg?: string) => {
-  await send("priceKey", arg ? { arg } : {});
-  await sleep(700);
-};
-/** The price check key with the cursor over an item (or nothing), and the window's state after. */
-const priceOf = async (item: string | undefined, x = 300, y = 300): Promise<PriceLook> => {
-  await send("hover", { x, y, arg: item });
-  await pricePress();
-  return priceLook();
-};
-const priceClick = async (selector: string) => {
-  const found = await send<boolean>("priceClick", { arg: selector });
-  await sleep(200);
-  return found;
-};
-let priceShots = 0;
-async function priceShot(name: string): Promise<void> {
-  const file = path.join(out, `price-${String(++priceShots).padStart(2, "0")}-${name}.png`);
-  for (let i = 0; i < 4; i++) {
-    try {
-      await send("priceShot", { arg: file });
-      return;
-    } catch {
-      await sleep(200);
-    }
-  }
-  throw new Error(`Couldn't capture ${name}`);
-}
 /** The cursor over the panel, with nothing under it. */
 const overPanel = async () => {
   const b = (await look()).bounds;
@@ -421,41 +380,62 @@ async function priceCheckChecks(): Promise<void> {
   await sleep(300);
   await send("hover", { x: 300, y: 800 });
   await press();
-  check("the panel has no Price check button and Ctrl+P does nothing in it", !/Price check/.test((await look()).text) && (await send("chord", { arg: "ctrl+p" })) === false, (await look()).text.slice(0, 200));
+  check("the panel has no Price check button, and Ctrl+P does nothing in it", !/Price check/.test((await look()).text) && (await send("chord", { arg: "ctrl+p" })) === false, (await look()).text.slice(0, 200));
   await send("escape");
   await sleep(300);
-  let p = await priceOf(RARE_HELM);
-  check("the price check key over an item opens the price check window", p.open && /Doom Crown/.test(p.title), p);
-  check("the card shows straight away, from the engine", /Price check/.test(p.text) && /\+# to maximum Life/.test(p.text) && /\+#% to Fire Resistance/.test(p.text), p.text.slice(0, 500));
-  check("each row has the item's own roll and the tier, and a minimum at or below it", /rolled 78 of 60–79/.test(p.text) && /≥ 60/.test(p.text) && /rolled 22 of 21–25/.test(p.text), p.text.slice(0, 600));
-  check("low tiers are named as left out, with the reason", /Left out:.*Cold Resistance.*low tier/.test(p.text), p.text);
-  check("it says what to do with no results, and states no price", /No results\? Lower/.test(p.text) && !/\b\d+\s*(Divine|Exalted|Chaos)/.test(p.text), p.text);
-  check("it shows the item's defences", /169 armour/.test(p.text), p.text.slice(0, 300));
-  await priceShot("price-check-rare");
+  await only(RARE_HELM);
+  let l = await look();
+  check("still no button or key when an item is hovered: a price check is asked for in words", !/Price check/.test(l.text), l.text.slice(0, 300));
+  check("and there is no model: AI answers are off", !/Ask a question/.test(l.text) || /AI answers are off/.test(l.text), l.text.slice(0, 200));
+  await send("ask", { arg: "price check" });
+  await sleep(400);
+  l = await look();
+  check("the card shows straight away, from the engine", /Doom Crown price check/.test(l.text) && /\+# to maximum Life/.test(l.text) && /\+#% to Fire Resistance/.test(l.text), l.text.slice(0, 500));
+  check("each row has the item's own roll and the tier, and a minimum at or below it", /rolled 78 of 60\u201379/.test(l.text) && /\u2265 60/.test(l.text) && /rolled 22 of 21\u201325/.test(l.text), l.text.slice(0, 600));
+  check("low tiers are named as left out, with the reason", /Left out:.*Cold Resistance.*low tier/.test(l.text), l.text);
+  check("it says what to do with no results, and states no price", /No results\? Lower/.test(l.text) && !/\b\d+\s*(Divine|Exalted|Chaos)/.test(l.text), l.text);
+  check("it shows the item's defences", /169 armour/.test(l.text), l.text.slice(0, 300));
+  await shot("price-check-rare");
   await send("clickGame");
   await sleep(400);
   await send("hover", { x: 1500, y: 900 });
   await sleep(600);
-  check("the window stays up while the player uses the Market", (await priceLook()).open, await priceLook());
-  await priceClick(".mcopy");
+  check("the panel stays up while the player uses the Market, like any Market card", settled(await look(), true), await look());
+  await click(".mcopy");
+  await sleep(200);
   check("Copy works on it too", (await send<string>("copiedText")) === "+# to maximum Life");
   await send("escape");
   await sleep(300);
-  check("Esc in the game closes it, as it closes the Market", !(await priceLook()).open, await priceLook());
+  check("Esc closes it", settled(await look(), false), await look());
 
-  p = await priceOf(RARE_SWORD_ADVANCED);
-  check("a weapon shows its DPS and names the roll that has two numbers", /\d+(\.\d)? DPS \(all physical\)/.test(p.text) && /Also rolls, no minimum .*Adds 9 to 15 Physical Damage/.test(p.text), p.text.slice(0, 700));
-  await priceShot("price-check-weapon");
-  p = await priceOf(UNIQUE_BOOTS);
-  check("a unique is searched by name, and the window now holds it instead", /Search by name: Bramblejack/.test(p.text) && /Bramblejack/.test(p.title) && !/Morbid/.test(p.text), p.text.slice(0, 400));
-  await priceShot("price-check-unique");
-  p = await priceOf(MAGIC_RING);
-  check("a magic item gets a card: its base type and its modifiers to copy", /Search for: Iron Ring/.test(p.text) && /\+# to Dexterity/.test(p.text) && !/too few modifiers/.test(p.text), p.text.slice(0, 300));
+  await only(RARE_SWORD_ADVANCED);
+  await send("ask", { arg: "pc" });
+  await sleep(400);
+  l = await look();
+  check("a weapon shows its DPS and names the roll that has two numbers", /\d+(\.\d)? DPS \(all physical\)/.test(l.text) && /Also rolls, no minimum .*Adds 9 to 15 Physical Damage/.test(l.text), l.text.slice(0, 700));
+  await shot("price-check-weapon");
+  await send("escape");
+  await sleep(300);
+
+  await only(UNIQUE_BOOTS);
+  await send("ask", { arg: "price check" });
+  await sleep(400);
+  l = await look();
+  check("a unique is searched by name", /Search by name: Bramblejack/.test(l.text) && (await send<number>("count", { arg: ".mkt-name .mcopy" })) === 1, l.text.slice(0, 400));
+  await shot("price-check-unique");
+  await send("escape");
+  await sleep(300);
+
+  await only(MAGIC_RING);
+  await newThread(); // the cards above would be counted
+  await send("ask", { arg: "price check" });
+  await sleep(400);
+  l = await look();
+  check("a magic item gets a card: its base type and its modifiers to copy", /Search for: Iron Ring/.test(l.text) && /\+# to Dexterity/.test(l.text) && !/too few modifiers/.test(l.text) && (await send<number>("count", { arg: ".mkt" })) === 1, l.text.slice(0, 300));
   await send("escape");
   await sleep(300);
 
   console.log("\nPrice check as a question");
-  let l: Look;
   await send("ai", { arg: "on" });
   await only(RARE_HELM);
   const promptBefore = await send<string>("prompt");
@@ -484,13 +464,22 @@ async function tradeChecks(): Promise<void> {
     const c = await calls();
     return c.searches + c.fetches + c.stats === 0;
   };
-  const priceNow = async (): Promise<PriceLook> => priceOf(RARE_HELM);
+  const priceNow = async (): Promise<Look> => {
+    await send("clickGame");
+    await sleep(300);
+    await send("hover", { x: 300, y: 300, arg: RARE_HELM });
+    await press();
+    await newThread();
+    await send("ask", { arg: "price check" });
+    await sleep(500);
+    return look();
+  };
   await send("ai", { arg: "off" });
   await send("tradeReset");
 
   // Off by default: price check is the filter card, and nothing is sent.
-  let l: { text: string } = await priceNow();
-  check("off by default: the filter card shows as before, with no hint of the setting", /Doom Crown Price check/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/List it for|Show filters|trade site|Experimental/.test(l.text), l.text.slice(0, 400));
+  let l = await priceNow();
+  check("off by default: the filter card shows as before, with no hint of the setting", /Doom Crown price check/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/List it for|Show filters|trade site|Experimental/.test(l.text), l.text.slice(0, 400));
   check("and the trade client was never called", await none(), await calls());
   await send("escape");
   await sleep(300);
@@ -513,12 +502,12 @@ async function tradeChecks(): Promise<void> {
   await send("escape");
   await sleep(300);
 
-  const scenario = async (name: string, shotName?: string): Promise<PriceLook> => {
+  const scenario = async (name: string, shotName?: string): Promise<Look> => {
     await send("tradeScenario", { arg: name });
     await send("escape");
     await sleep(300);
     const r = await priceNow();
-    if (shotName) await priceShot(shotName);
+    if (shotName) await shot(shotName);
     return r;
   };
 
@@ -526,10 +515,11 @@ async function tradeChecks(): Promise<void> {
   check("a normal price: one bold line in Exalted and the range under it", /List it for about 3 Exalted\./.test(l.text) && /2 to 6 Exalted from the cheapest 9 of 30 similar listings/.test(l.text), l.text.slice(0, 400));
   check("the filters are behind Show filters, not shown", /Show filters/.test(l.text) && !/\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
   check("it made at most 3 searches and 1 fetch", (await calls()).searches <= 3 && (await calls()).fetches === 1, await calls());
-  await priceClick(".mkt-fold summary");
-  l = await priceLook();
+  await click(".mkt-fold summary");
+  await sleep(200);
+  l = await look();
   check("Show filters opens the card", /\+# to maximum Life/.test(l.text) && /Copy/.test(l.text));
-  await priceShot("price-estimate-filters");
+  await shot("price-estimate-filters");
   const before = await calls();
   await send("escape");
   await sleep(300);
@@ -568,12 +558,17 @@ async function tradeChecks(): Promise<void> {
   await send("tradeScenario", { arg: "normal" });
   await send("escape");
   await sleep(300);
-  l = await priceOf(MAGIC_FLASK);
+  await only(MAGIC_FLASK);
+  await newThread();
+  await send("ask", { arg: "price check" });
+  await sleep(500);
+  l = await look();
   check("a magic flask gets a price, not 'too few modifiers'", /List it for about 3 Exalted\./.test(l.text) && !/too few modifiers/.test(l.text), l.text.slice(0, 300));
-  await priceClick(".mkt-fold summary");
-  l = await priceLook();
+  await click(".mkt-fold summary");
+  await sleep(200);
+  l = await look();
   check("its filters are the base type and its modifiers", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Recovery rate/.test(l.text), l.text.slice(0, 500));
-  await priceShot("price-estimate-flask");
+  await shot("price-estimate-flask");
   await send("escape");
   await sleep(300);
 
@@ -613,9 +608,13 @@ async function tradeChecks(): Promise<void> {
   await send("escape");
   await sleep(300);
   // With lookups off a magic flask still gets the card: its base type and modifiers as Copy rows, not a sentence about too few modifiers.
-  l = await priceOf(MAGIC_FLASK);
-  check("lookups off, a magic flask gets the card with its base type and modifiers to copy", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Recovery rate/.test(l.text) && /#% increased Charges per use/.test(l.text) && !/too few modifiers|List it for/.test(l.text) && (l.text.match(/Copy/g) ?? []).length >= 3 && (await none()), l.text.slice(0, 400));
-  await priceShot("price-card-flask");
+  await only(MAGIC_FLASK);
+  await newThread();
+  await send("ask", { arg: "price check" });
+  await sleep(500);
+  l = await look();
+  check("lookups off, a magic flask gets the card with its base type and modifiers to copy", /Search for: Ultimate Life Flask/.test(l.text) && /#% increased Recovery rate/.test(l.text) && /#% increased Charges per use/.test(l.text) && !/too few modifiers|List it for/.test(l.text) && (await send<number>("evalJs", { arg: "document.querySelectorAll('.mkt .mcopy').length" })) >= 3 && (await none()), l.text.slice(0, 400));
+  await shot("price-card-flask");
   await send("escape");
   await sleep(300);
   await send("ai", { arg: "on" });
@@ -975,13 +974,15 @@ async function leftOffChecks(): Promise<void> {
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await clickIcon();
   await press();
+  await send("ask", { arg: "how much is this worth" });
+  await sleep(500);
   l = await look();
-  check("the item goes into the box as a token, in the conversation that was there", l.tokens.length === 1 && l.tokens[0]!.name === "Doom Crown" && /is this any good/.test(l.text), l.text.slice(-300));
+  check("a typed price request is a turn of the conversation, about the item added last", /Doom Crown how much is this worth/.test(l.text) && /rolled 78 of 60–79/.test(l.text) && /is this any good/.test(l.text), l.text.slice(-300));
   await askScripted("is it worth equipping", "**Maybe.**");
-  check("and a question holds that item, which the model hasn't been told about yet", /<item ref="item3" name="Doom Crown"/.test(await send<string>("prompt")), await send("prompt"));
+  check("and a question after that is about that latest item", /latest items of the conversation: item3/.test(await send<string>("prompt")), await send("prompt"));
   const savedNow = savedHistory().threads.find((t) => t.turns.some((x) => x.q === "[Glinting Iron Ring of the Lynx] is this any good"));
   const turns = savedNow?.turns ?? [];
-  check("history saves each question's items by ref, with the thread's items once", turns.map((t) => t.items?.map((i) => i.ref).join(",") ?? "").join("|") === "item1|item2||item3" && savedNow?.items.map((i) => i.name).join("|") === "Glinting Iron Ring of the Lynx|Morbid Saw|Doom Crown" && savedNow.items.every((i) => !!i.text) && turns[1]?.segs?.some((s) => "item" in s && s.item === "item2") === true, turns.map((t) => [t.q, t.items]));
+  check("history saves each question's items by ref, with the thread's items once", turns.map((t) => t.items?.map((i) => i.ref).join(",") ?? "").join("|") === "item1|item2||item3|" && savedNow?.items.map((i) => i.name).join("|") === "Glinting Iron Ring of the Lynx|Morbid Saw|Doom Crown" && savedNow.items.every((i) => !!i.text) && turns[1]?.segs?.some((s) => "item" in s && s.item === "item2") === true, turns.map((t) => [t.q, t.items]));
   await send("clickGame");
   await sleep(300);
   await press();
@@ -990,7 +991,7 @@ async function leftOffChecks(): Promise<void> {
   await send("evalJs", { arg: `document.querySelectorAll(".qa.collapsed .q").forEach((q) => q.click())` });
   await sleep(100);
   l = await look();
-  check("and the resumed thread shows them in the questions", (await send<number>("evalJs", { arg: `document.querySelectorAll("#thread .q .tok").length` })) === 3 && !/Price check: Doom Crown/.test(l.text), l.text.slice(0, 400));
+  check("and the resumed thread shows them in the questions", (await send<number>("evalJs", { arg: `document.querySelectorAll("#thread .q .tok").length` })) === 3 && /Doom Crown how much is this worth/.test(l.text), l.text.slice(0, 400));
   await shot("history-other-item");
   await send("escape");
   await send("clickGame");
@@ -1671,158 +1672,101 @@ async function panelFlowChecks(): Promise<void> {
 }
 
 /**
- * The price check window (decisions 0016 and 0026, amended): the price check key (Ctrl plus the hotkey) over an item opens it beside the cursor, apart
- * from the panel and without taking focus. Nothing about it goes into a thread or history; "Ask about this" turns it into a thread; a report names it.
+ * A price request typed in words ("price check", "pc", "how much is this worth"), with an item in the question or in the thread (decision 0026,
+ * amended): a turn of the thread, answered by the engine with no model, saved in history, reportable like any answer. No key, window or button.
  */
-async function priceWindowChecks(): Promise<void> {
-  console.log("\nPrice check window: beside the cursor, apart from the panel");
-  const threadsOnDisk = () => (JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: { id: string; turns: { q: string; a: string; context?: string }[] }[] }).threads;
+async function priceRequestChecks(): Promise<void> {
+  console.log("\nA price request typed in words");
+  const threadsOnDisk = () => (JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: { id: string; turns: { q: string; a: string; components?: Record<string, unknown> }[] }[] }).threads;
   const thread = async (): Promise<string> => send<string>("evalJs", { arg: `document.getElementById("thread")?.innerText ?? ""` });
   const reportDir = path.join(userData, "report-out");
   const reports = () => (existsSync(reportDir) ? readdirSync(reportDir).filter((f) => f.endsWith(".zip")).sort() : []);
-  const copies = () => send<{ keys: number; misses: number }>("copies");
-  const inside = (b: Electron.Rectangle, w: Electron.Rectangle) => b.x >= w.x && b.y >= w.y && b.x + b.width <= w.x + w.width && b.y + b.height <= w.y + w.height;
-  const covers = (b: Electron.Rectangle, c: { x: number; y: number }) => c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
   let l: Look;
-  let p: PriceLook;
-  await send("ai", { arg: "on" });
   await send("replyClear");
+  // With AI off: no model, no key, and it still works.
+  await send("ai", { arg: "off" });
   await send("clickGame");
   await sleep(300);
-  if ((await priceLook()).open) await priceClick("#close");
-
-  // --- the key over an item ---
-  const keys0 = (await copies()).keys;
-  p = await priceOf(RARE_HELM, 500, 400);
-  l = await look();
-  check("the price check key over an item opens the window beside the cursor, not over it, inside the work area", p.open && !covers(p.bounds, { x: 500, y: 400 }) && inside(p.bounds, p.workArea) && p.bounds.x > 500, p);
-  check("its size is the one the app set, at this display's scale", Math.abs(p.bounds.width - p.intended.width) <= 2 && Math.abs(p.bounds.height - p.intended.height) <= 2 && p.opacity === 1, p);
-  check("it never takes focus: the game keeps it, and it can't be focused", !p.focusable && !p.focused && l.active === "game", [p.focusable, p.focused, l.active]);
-  check("one copy keypress was sent, and it reached the game", (await copies()).keys === keys0 + 1 && (await copies()).misses === 0, await copies());
-  check("the panel was not opened by it", !l.open, l);
-  check("the card is in it, with Ask about this and Something wrong?", /Doom Crown/.test(p.title) && /\+# to maximum Life/.test(p.text) && p.buttons.includes("pAsk") && p.buttons.includes("pWrong") && p.buttons.includes("close"), p);
-  await priceShot("window-beside-cursor");
-
-  // --- both open at once ---
-  await send("hover", { x: 300, y: 800 });
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
-  l = await look();
-  const panelBefore = l.bounds;
-  check("the plain hotkey opens the panel while the price window stays up: both are open", l.open && l.active === "panel" && (await priceLook()).open, [l.open, (await priceLook()).open]);
-  await send("hover", { x: 500, y: 400, arg: RARE_SWORD_ADVANCED });
-  await send("priceKey");
-  await sleep(800);
-  l = await look();
-  p = await priceLook();
-  check("the price check key with the panel focused borrows the game's focus for the copy, replaces the window's item, and leaves the panel where it was, focused as before", p.open && /Morbid Saw/.test(p.title) && l.open && l.bounds.x === panelBefore.x && l.bounds.y === panelBefore.y && l.active === "panel" && l.inputFocused && (await copies()).misses === 0, [p.title, l.open, l.active, l.bounds, panelBefore]);
-  check("the panel's own content is untouched", l.tokens.length === 0 && l.boxText === "", l);
-  await priceShot("window-with-panel-open");
-  await shot("panel-with-price-window");
-  await send("clickGame");
-  await sleep(400);
-  check("the panel closing (a click in the game) doesn't close the price window", !(await look()).open && (await priceLook()).open, [(await look()).open, (await priceLook()).open]);
-
-  // --- over nothing ---
-  await send("hover", { x: 700, y: 500 });
-  await pricePress();
-  check("the price check key over nothing closes the window", !(await priceLook()).open && !(await look()).open, await priceLook());
-  const keys1 = (await copies()).keys;
-  await pricePress();
-  check("and over nothing with it closed does nothing visible", !(await priceLook()).open && !(await look()).open && (await copies()).keys === keys1 + 1, await priceLook());
-
-  // --- Ctrl held for the copy ---
-  console.log("\nPrice check key: the player's Ctrl and the copy keypress");
-  await send("hover", { x: 500, y: 400, arg: RARE_HELM });
-  const sent0 = (await send<{ sent: string[] }>("ctrl")).sent.length;
-  await send("priceKey", { arg: "hold" });
-  await sleep(1100);
-  let c = await send<{ sent: string[]; appDown: boolean; playerDown: boolean }>("ctrl");
-  check("with Ctrl held throughout, the copy sends no Ctrl of its own: none is let go early and none is left down", c.sent.length === sent0 && !c.appDown && c.playerDown && (await priceLook()).open, c);
-  await send("ctrl", { arg: "up" });
-  await send("clickGame");
-  await send("hover", { x: 500, y: 400, arg: RARE_SWORD_ADVANCED });
-  await send("priceKey", { arg: "150" });
-  await sleep(900);
-  c = await send("ctrl");
-  check("with Ctrl let go a moment later, the copy waits for it, then presses and releases its own: nothing is left down", c.sent.slice(sent0).join() === "down,up" && !c.appDown && !c.playerDown && /Morbid Saw/.test((await priceLook()).title), c);
-  await send("hover", { x: 500, y: 400, arg: RARE_HELM });
-  await send("priceKey");
-  await sleep(900);
-  c = await send("ctrl");
-  check("with a quick tap of the key, the same: one Ctrl down and up, none stuck", c.sent.slice(sent0).join() === "down,up,down,up" && !c.appDown && /Doom Crown/.test((await priceLook()).title), c);
-  const hot = await send<{ hotkey?: { keycode: number; ctrl: boolean }; price?: { keycode: number; ctrl: boolean } }>("hotkeys");
-  check("the hook has the hotkey plain and the price key with Ctrl", !!hot.hotkey && !hot.hotkey.ctrl && !!hot.price && hot.price.ctrl && hot.price.keycode === hot.hotkey.keycode, hot);
-
-  // --- clicks in the window ---
-  console.log("\nPrice check window: its buttons");
-  await send("hover", { x: 500, y: 400, arg: RARE_HELM });
-  await pricePress();
-  await priceClick(".mcopy");
-  check("a Copy button copies, and the game keeps focus", (await send<string>("copiedText")) === "+# to maximum Life" && (await look()).active === "game", await look());
-  const savedBefore = threadsOnDisk().map((t) => t.turns.length).join();
-  check("nothing about the price check is in history", !threadsOnDisk().some((t) => t.turns.some((x) => /^Price check: \[Doom Crown\]/.test(x.q) && t.id !== "oldprice")), threadsOnDisk().length);
-  await priceClick("#pAsk");
-  await sleep(700);
-  l = await look();
-  p = await priceLook();
-  check("Ask about this opens the panel on a new thread with the item in the box and the price check as its first turn, and gives the panel focus", l.open && l.active === "panel" && l.inputFocused && l.tokens.length === 1 && /Price check:/.test(await thread()) && /\+# to maximum Life/.test(await thread()), (await thread()).slice(0, 200));
-  check("and the window has closed: it became a thread", !p.open, p);
-  check("which isn't saved before a question is asked", threadsOnDisk().map((t) => t.turns.length).join() === savedBefore);
-  await shot("window-ask-about");
-  await send("reply", { arg: "**It is a fair price.**" });
-  await send("ask", { arg: "flow is that a good price" });
+  await newThread();
+  await send("ask", { arg: "pc" });
   await sleep(600);
-  const prompt = JSON.stringify(await send("promptAll"));
-  const t2 = threadsOnDisk().find((t) => t.turns.some((x) => x.q.endsWith("flow is that a good price")));
-  check("the model is given the price check: the card's filters and the app's own result", /price checked Doom Crown/.test(prompt) && /to maximum Life/.test(prompt), prompt.slice(0, 400));
-  check("the thread is saved with the price check first, apart from what the model reads", t2?.turns.length === 2 && /^Price check: /.test(t2.turns[0]!.q) && !!t2.turns[0]!.context && /\[\[market:p1\]\]/.test(t2.turns[0]!.a), t2?.turns.map((x) => x.q));
-  await sleep(5300);
-  await send("clickGame");
+  l = await look();
+  check("with AI off, an item and \"pc\" give the card in the thread, from the engine", /Doom Crown pc/.test(l.text) && /\+# to maximum Life/.test(l.text) && /rolled 78 of 60–79/.test(l.text), l.text.slice(0, 400));
+  check("the question is the player's own words, not \"Price check: [item]\"", !/Price check: /.test(l.text), l.text.slice(0, 200));
+  await shot("price-request-ai-off");
   await sleep(300);
-
-  // --- a report from the window ---
-  await send("hover", { x: 500, y: 400, arg: RARE_HELM });
-  await pricePress();
+  const saved = threadsOnDisk().find((t) => t.turns.some((x) => /pc$/.test(x.q)));
+  check("and it is saved in the thread, with its card", !!saved && Object.keys(saved.turns.at(-1)!.components ?? {}).join() === "market:p1", saved?.turns.map((x) => x.q));
+  check("there is no price check key, window or control: Ctrl+P does nothing and the Ctrl+hotkey press opens nothing extra", (await send("chord", { arg: "ctrl+p" })) === false && (await send("count", { arg: "#qPrice" })) === 0, await look());
+  // A follow-up and a report on the price turn.
+  await send("ai", { arg: "on" });
+  const promptBefore = await send<string>("prompt");
+  await send("ask", { arg: "how much is this worth?" });
+  await sleep(600);
+  check("with AI on too, a pure price request never calls the model", (await send<string>("prompt")) === promptBefore && /how much is this worth\?/.test(await thread()), (await thread()).slice(-200));
   const reportsBefore = reports().length;
-  await priceClick("#pWrong");
-  await sleep(1800);
-  p = await priceLook();
-  check("Something wrong? saves a report without a keyboard, and says it was copied", /Report copied\. Paste it into Discord with Ctrl\+V\./.test(p.text) && reports().length === reportsBefore + 1, p.text.slice(-200));
+  await click(".qa:last-child .rlink");
+  await sleep(200);
+  await click("#repSave");
+  await sleep(1500);
+  check("Something wrong? on the price turn saves a report that finds the turn in history", reports().length === reportsBefore + 1, reports());
   const zip = readZip(readFileSync(path.join(reportDir, reports().at(-1)!)));
   const summary = zip.entries.find((e) => e.name === "summary.txt")?.data.toString() ?? "";
-  const names = zip.entries.map((e) => e.name);
-  check("the report names the price check, what was shown, the card and what the lookup said", /The price check this is about/.test(summary) && /Item: Doom Crown/.test(summary) && /\+# to maximum Life/.test(summary) && /What the trade lookup said/.test(summary) && !/wasn't found/.test(summary), summary.slice(0, 800));
-  check("with the saved price checks and the log lines from while it ran", names.includes("pricechecks.json") && names.includes("pricecheck-log.txt") && /priceCheck/.test(zip.entries.find((e) => e.name === "pricecheck-log.txt")!.data.toString()), names);
-  await priceClick("#close");
-  check("the close button closes it", !(await priceLook()).open, await priceLook());
+  check("naming its question and its answer", /The answer this is about/.test(summary) && /how much is this worth\?/.test(summary) && /The answer they saw/.test(summary), summary.slice(0, 900));
+  await click("#repBack");
 
-  // --- the hotkey setting moves the price key ---
-  console.log("\nPrice check key follows the hotkey");
-  const setHotkey = (h: string) => send<boolean>("evalJs", { arg: `window.panel.saveSettings({ hotkey: ${JSON.stringify(h)} }).then((r) => r.ok)` });
-  await send("hover", { x: 300, y: 800 });
+  // Questions that only mention worth go to the model.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
-  check("the hotkey can be changed", (await setHotkey("F2")) === true);
-  const hk = await send<{ hotkey?: { keycode: number; ctrl: boolean }; price?: { keycode: number; ctrl: boolean } }>("hotkeys");
-  check("and the price key is Ctrl plus the new one", !!hk.hotkey && !hk.hotkey.ctrl && !!hk.price && hk.price.ctrl && hk.price.keycode === hk.hotkey.keycode, hk);
+  await send("reply", { arg: "**Probably.**" });
+  await send("ask", { arg: "is it worth using?" });
+  await sleep(600);
+  check("\"is it worth using?\" goes to the model", /Probably\./.test((await look()).text) && /is it worth using/.test(await send<string>("prompt")), (await look()).text.slice(-200));
+  await send("reply", { arg: "**Depends.**" });
+  await send("ask", { arg: "what's this worth to my build" });
+  await sleep(600);
+  check("so does \"what's this worth to my build\"", /Depends\./.test((await look()).text), (await look()).text.slice(-200));
+  // A mixed question: the model has the price_check tool.
+  await send("reply", { arg: "@price {}\n**Fine to use.**\n\n[[market:p1]]" });
+  await send("ask", { arg: "price check this and tell me if I should use it" });
+  await sleep(800);
+  l = await look();
+  check("a mixed question goes to the model, which still gets a price from its tool", /Fine to use\./.test(l.text) && /rolled 78 of 60–79/.test(l.text), l.text.slice(-300));
+
+  // Several items: each is checked, in order.
+  await newThread();
   await send("clickGame");
   await sleep(300);
+  await send("ai", { arg: "off" });
+  await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
-  await click("#qSettings");
-  check("Settings shows it next to the hotkey", /Ctrl\+F2/.test((await look()).text) && /always the hotkey with Ctrl held/.test((await look()).text), (await look()).text.slice(0, 400));
-  await shot("settings-price-key");
-  await click("#back");
-  check("a hotkey that already uses Ctrl leaves no separate price key, and Settings says so", (await setHotkey("Control+F2")) === true && (await send<{ price?: unknown }>("hotkeys")).price === undefined, await send("hotkeys"));
-  await send("clickGame");
-  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
   await press();
-  await click("#qSettings");
-  check("Settings explains it", /no price check key/.test((await look()).text), (await look()).text.slice(0, 300));
-  await click("#back");
-  check("and the hotkey goes back to the default", (await setHotkey("`")) === true && (await send<{ price?: { ctrl: boolean } }>("hotkeys")).price?.ctrl === true);
+  await send("ask", { arg: "pc" });
+  await sleep(800);
+  l = await look();
+  const order = [l.text.indexOf("Doom Crown"), l.text.indexOf("Morbid Saw")];
+  const cards = (await thread()).match(/rolled \d+ of/g)?.length ?? 0;
+  check("with two items, \"pc\" checks both, each under its name, in order", order[0]! >= 0 && order[1]! > order[0]! && cards >= 2 && /Gallant Helm/.test(l.text), [order, cards]);
+  await shot("price-request-two-items");
+
+  // With no item in the question, the thread's latest item.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: UNIQUE_BOOTS });
+  await press();
+  await send("ask", { arg: "what's it worth" });
+  await sleep(600);
+  await send("ask", { arg: "price?" });
+  await sleep(600);
+  await send("evalJs", { arg: `document.querySelectorAll(".qa.collapsed .q").forEach((q) => q.click())` });
+  check("with no item in the question it is about the thread's latest item", ((await thread()).match(/Search by name: Bramblejack/g)?.length ?? 0) === 2, (await thread()).slice(-300));
   await send("clickGame");
   await sleep(300);
 
-  // --- old history ---
+  // Old history: price check turns as they were saved, and a context turn.
   await send("hover", { x: 300, y: 800 });
   await press();
   await click("#qHist");
@@ -1831,38 +1775,13 @@ async function priceWindowChecks(): Promise<void> {
   l = await look();
   check("a thread saved with a price check as a turn still opens, card and all", /Price check: Old Sword/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 300));
   await shot("price-old-history");
+  await click("#qHist");
+  await click('.hrow[data-id="oldcontext"]');
+  await sleep(300);
+  l = await look();
+  check("and one started from a price check (a turn the model reads differently) opens too", /Price check: Old Helm/.test(l.text) && /fair price/.test(l.text), l.text.slice(0, 300));
   await send("clickGame");
   await sleep(300);
-}
-
-/** The price check window at other display scales, and with the cursor against each edge of the screen. */
-async function priceWindowPlacementChecks(scale: number): Promise<void> {
-  console.log(`\nPrice check window: ${Math.round(scale * 100)}% display scale, and the screen's edges`);
-  const covers = (b: Electron.Rectangle, c: { x: number; y: number }) => c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
-  await stop();
-  extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
-  await start();
-  await send("ai", { arg: "on" });
-  await send("clickGame");
-  await sleep(300);
-  let p = await priceOf(RARE_HELM, 500, 400);
-  check(`at ${Math.round(scale * 100)}% the window is the size the app set, inside the work area, and the display says so`, p.open && Math.abs(p.scale - scale) < 0.01 && Math.abs(p.bounds.width - p.intended.width) <= 2 && Math.abs(p.bounds.height - p.intended.height) <= 2 && p.bounds.x >= p.workArea.x && p.bounds.x + p.bounds.width <= p.workArea.x + p.workArea.width, p);
-  check("its content fits: no sideways scroll, and no scroll needed for a card this short", p.overflow.x <= 1 && p.overflow.y <= 4, p.overflow);
-  await priceShot(`window-scale-${Math.round(scale * 100)}`);
-  const w = p.workArea;
-  const spots: Array<[string, number, number]> = [
-    ["the right edge", w.x + w.width - 3, w.y + Math.round(w.height / 2)],
-    ["the bottom edge", w.x + Math.round(w.width / 2), w.y + w.height - 3],
-    ["the bottom right corner", w.x + w.width - 3, w.y + w.height - 3],
-    ["the top left corner", w.x + 3, w.y + 3],
-    ["the left edge", w.x + 3, w.y + Math.round(w.height / 2)],
-  ];
-  for (const [name, x, y] of spots) {
-    p = await priceOf(RARE_HELM, x, y);
-    check(`with the cursor at ${name}: inside the work area and never over the cursor`, p.open && p.bounds.x >= w.x && p.bounds.y >= w.y && p.bounds.x + p.bounds.width <= w.x + w.width && p.bounds.y + p.bounds.height <= w.y + w.height && !covers(p.bounds, { x, y }), [name, p.bounds, { x, y }, w]);
-    if (name === "the bottom right corner") await priceShot(`window-corner-${Math.round(scale * 100)}`);
-  }
-  await priceClick("#close");
 }
 
 /** An unsent draft survives the panel closing, however it closed (decision 0016, amended): the next press reopens that thread with the draft as it was. */
@@ -1968,24 +1887,6 @@ async function draftChecks(): Promise<void> {
   check("an answer that finished unseen and a draft: the thread with its answer, and the draft", /draft unseen question/.test(await thread()) && /Unseen answer\./.test(await thread()) && l.boxText === "half a thought", [l.boxText, (await thread()).slice(0, 100)]);
   await sleep(5300);
 
-  // "Ask about this" from the price window keeps the draft with its thread.
-  await send("clickGame");
-  await sleep(300);
-  await send("hover", { x: 300, y: 800 });
-  await press();
-  check("the draft is there", (await look()).boxText === "half a thought");
-  await send("clickGame");
-  await sleep(300);
-  await priceOf(RARE_HELM, 500, 400);
-  await priceClick("#pAsk");
-  await sleep(700);
-  l = await look();
-  check("Ask about this starts its own thread: the price check and the item, not the draft", l.open && l.tokens.length === 1 && /Price check:/.test(await thread()) && !/half a thought/.test(l.boxText ?? ""), [l.boxText, (await thread()).slice(0, 100)]);
-  await realKey("ctrl+a");
-  await realKey("Backspace");
-  await realKey("ArrowUp");
-  await sleep(500);
-  check("and the draft is back with its own thread when the player returns to it", /draft unseen question/.test(await thread()) && (await look()).boxText === "half a thought", [(await look()).boxText, (await thread()).slice(0, 100)]);
   await clearBox();
   await send("clickGame");
   await sleep(300);
@@ -1996,8 +1897,7 @@ async function main(): Promise<void> {
     await start();
     await panelFlowChecks();
     await draftChecks();
-    await priceWindowChecks();
-    await priceWindowPlacementChecks(1.25);
+    await priceRequestChecks();
     const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
     check("no errors in the app log", errors.length === 0, errors);
     return;
@@ -2604,12 +2504,9 @@ async function main(): Promise<void> {
   await stillWorkingChecks();
   await panelFlowChecks();
   await draftChecks();
-  await priceWindowChecks();
-  await priceWindowPlacementChecks(1.25);
-  await priceWindowPlacementChecks(1.5);
+  await priceRequestChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
-  extraArgs = [];
   await stop();
   await start();
   await press();

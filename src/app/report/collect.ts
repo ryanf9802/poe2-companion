@@ -17,8 +17,6 @@ export interface ReportAbout {
   question?: string;
   /** The message shown instead of an answer, when it ended in an error. */
   error?: string;
-  /** A price check (its own view, not part of a thread): its id in pricechecks.json. */
-  priceCheck?: string;
 }
 
 export interface ReportInput {
@@ -38,8 +36,6 @@ export interface ReportInput {
   logs: { name: string; text: string }[];
   /** History threads, newest first, as they are in history.json. Treated as opaque JSON, so new fields go through. */
   threads: unknown[];
-  /** The last price checks, newest first, as pricechecks.json holds them (opaque JSON). */
-  priceChecks?: unknown[];
   /** The cost file's text, if there is one. */
   costs?: string;
   /** More files to include as they are (memory, once it exists): a name and the text. */
@@ -80,31 +76,6 @@ export function findAbout(threads: readonly unknown[], about: ReportAbout | unde
   return { thread, turn };
 }
 
-interface CheckLike {
-  id?: unknown;
-  at?: unknown;
-  startedAt?: unknown;
-}
-
-/** The price check a report is about, if it is about one and the file still has it. */
-export function findPriceCheck(checks: readonly unknown[] | undefined, about: ReportAbout | undefined): CheckLike | undefined {
-  return about?.priceCheck ? (checks ?? []).find((c) => (c as CheckLike)?.id === about.priceCheck) as CheckLike | undefined : undefined;
-}
-
-/** The log lines from `from` to `to` (epoch ms), across the kept days: what the app did while a price check ran. */
-export function logBetween(logs: readonly { name: string; text: string }[], from: number, to: number): string[] {
-  const out: string[] = [];
-  for (const l of logs) {
-    for (const raw of l.text.split(/\r?\n/)) {
-      if (!raw.startsWith("{")) continue;
-      const m = /"t":"([^"]+)"/.exec(raw);
-      const at = m ? Date.parse(m[1]!) : NaN;
-      if (Number.isFinite(at) && at >= from && at <= to) out.push(raw);
-    }
-  }
-  return out;
-}
-
 /** The events in the logs that are errors, newest last: what went wrong recently, at a glance. */
 export function recentErrors(logs: readonly { name: string; text: string }[], max = 20): string[] {
   const out: string[] = [];
@@ -126,17 +97,6 @@ export function recentErrors(logs: readonly { name: string; text: string }[], ma
   return out.slice(-max);
 }
 
-/** What a price check showed and what the trade lookup said, for the summary. */
-function priceCheckLines(c: Record<string, unknown>): string[] {
-  const out: string[] = [line("Item", c.name), line("Rarity", c.rarity), line("Shown as", c.q), line("Checked at", typeof c.at === "number" ? iso(new Date(c.at)) : undefined)];
-  if (c.error) out.push(line("It ended in an error", c.error));
-  out.push("  What the player saw:", ...String(c.text ?? "").split("\n").filter(Boolean).map((l) => `    ${l}`));
-  const card = Object.values((c.components ?? {}) as Record<string, { rows?: { text?: string; min?: unknown; need?: string }[]; category?: string; searchName?: string }>)[0];
-  if (card) out.push(line("Card", [card.category, card.searchName ? `by name "${card.searchName}"` : ""].filter(Boolean).join(", ")), ...(card.rows ?? []).map((r) => `    ${r.need ?? ""}: ${r.text} >= ${String(r.min)}`));
-  out.push("  What the trade lookup said:", `    ${c.outcome === undefined ? "no lookup ran (the setting is off, or the item has no card)" : JSON.stringify(c.outcome).slice(0, 1500)}`);
-  return out;
-}
-
 /** summary.txt. */
 export function buildSummary(input: ReportInput, notes: readonly string[] = []): string {
   const { app, system, game, data } = input;
@@ -144,10 +104,7 @@ export function buildSummary(input: ReportInput, notes: readonly string[] = []):
   const L: string[] = [];
   L.push("poe2c problem report", `Made ${iso(input.now)}`, "");
   L.push("What went wrong (the player's words)", input.note.trim() ? input.note.trim() : "  (nothing written)", "");
-  const check = findPriceCheck(input.priceChecks, input.about) as Record<string, unknown> | undefined;
-  if (input.about?.priceCheck) {
-    L.push("The price check this is about", ...(check ? priceCheckLines(check) : ["  It wasn't found among the saved price checks."]), "");
-  } else if (input.about) {
+  if (input.about) {
     L.push("The answer this is about");
     L.push(line("Question", input.about.question));
     if (input.about.threadId) L.push(line("Conversation", input.about.threadId) + (found.turn !== undefined ? `, question number ${found.turn + 1}` : ""));
@@ -178,7 +135,7 @@ export function buildSummary(input: ReportInput, notes: readonly string[] = []):
     L.push("The answer they saw", `  Q: ${String(t.q)}`, `  A: ${String(t.a ?? "").slice(0, 2000)}`, "");
   }
   if (notes.length) L.push("Left out to keep the file small", ...notes.map((n) => `  ${n}`), "");
-  L.push("Files in this report", "  summary.txt, logs/ (the kept days), history.json (latest conversations), pricechecks.json (the last price checks), costs.jsonl (answer costs)" + (input.extra?.length ? `, ${input.extra.map((f) => f.name).join(", ")}` : ""), "  No API keys are in it. Windows user name is replaced in paths.", "");
+  L.push("Files in this report", "  summary.txt, logs/ (the kept days), history.json (latest conversations), costs.jsonl (answer costs)" + (input.extra?.length ? `, ${input.extra.map((f) => f.name).join(", ")}` : ""), "  No API keys are in it. Windows user name is replaced in paths.", "");
   return L.join("\r\n");
 }
 
@@ -216,14 +173,6 @@ export function assemble(input: ReportInput, trim: { dropLogs: number; logBytes?
   }
   const found = findAbout(threads, input.about);
   const marker = input.about?.threadId ? { thread: input.about.threadId, turn: found.turn, question: input.about.question } : undefined;
-  if (input.priceChecks?.length || input.about?.priceCheck) {
-    const reported = findPriceCheck(input.priceChecks, input.about);
-    files.push({ name: "pricechecks.json", text: JSON.stringify({ version: 1, ...(input.about?.priceCheck ? { reported: input.about.priceCheck } : {}), checks: input.priceChecks ?? [] }, null, 1) });
-    if (reported && typeof reported.at === "number") {
-      const lines = logBetween(input.logs, (typeof reported.startedAt === "number" ? reported.startedAt : reported.at) - 2000, reported.at + 3000);
-      files.push({ name: "pricecheck-log.txt", text: lines.length ? lines.join("\n") + "\n" : "(no log lines in that time)\n" });
-    }
-  }
   files.push({ name: "history.json", text: JSON.stringify({ version: 1, ...(marker ? { reported: marker } : {}), threads }, null, 1) });
   if (input.costs) files.push({ name: "costs.jsonl", text: tail(input.costs, COST_LINES) });
   for (const f of input.extra ?? []) files.push({ name: f.name, text: f.text });

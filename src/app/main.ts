@@ -33,21 +33,17 @@ import { aiIsOff } from "./aiGate";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
-import { addedLast, bringIn, contextTurns, itemsOf, noItems, type HistoryTurn, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
-import { getPriceCheck, loadPriceChecks, recordPriceCheck } from "./priceStore";
+import { addedLast, bringIn, contextTurns, itemsOf, noItems, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
 import { isItem, mapItems, modelText, normalize, plainText, type ItemInfo, type Seg } from "./question";
 import { getThread, listThreads, loadHistory, newThreadId, recordTurn } from "./historyStore";
-import { hotkeysNow, pauseHotkey, setHotkey, setPriceHotkey } from "./hotkey";
-import { priceAccelerator } from "./priceKey";
-import { createPriceWindow, type PriceWindow } from "./priceWindow";
-import type { PriceEvent } from "./pricePreload";
+import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
-import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceContext, priceHeadline, withoutValueJudgements } from "../engine/market";
+import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult, type PriceOutcome } from "../engine/trade/service";
@@ -74,8 +70,6 @@ const platform = testMode() ? testPlatform : realPlatform;
 
 
 let win: BrowserWindow | undefined;
-/** The price check window (priceWindow.ts): beside the cursor, apart from the panel. */
-let priceWin: PriceWindow | undefined;
 let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
 /**
@@ -470,17 +464,13 @@ function startFreshThread(): void {
   dropAnswer();
   currentThreadId = undefined;
   threadItems = noItems();
-  pendingSeed = undefined;
 }
 
-/** "Ask about this" on a price check: the new thread's first turn, kept in memory and saved with the first question (an unasked one is never history). */
 /** The question box holds an unsent draft (the page says when it changes). Session only: it isn't kept across a restart. */
 let boxHasDraft = false;
 ipcMain.on("boxDraft", (_e, has: unknown) => {
   boxHasDraft = has === true;
 });
-
-let pendingSeed: { threadId: string; turn: HistoryTurn } | undefined;
 
 /** The box takes focus: from here on, typing goes into it. */
 function focusAsk(): void {
@@ -617,8 +607,6 @@ function applyHotkey(text: string): { ok: boolean; message?: string } {
   if (!text) return { ok: false, message: "A hotkey is required." };
   if (!setHotkey(text)) return { ok: false, message: `${text} isn't a supported key.` };
   registeredHotkey = text;
-  // The price check key follows the hotkey (priceKey.ts).
-  setPriceHotkey(priceAccelerator(text));
   updateTray();
   return { ok: true };
 }
@@ -653,7 +641,6 @@ ipcMain.on("resize", (_e, height: number) => {
   if (h === undefined) return;
   placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
 });
-if (platform.simulated) registerTestCommand("hotkeys", () => hotkeysNow());
 if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
 ipcMain.on("typing", () => {
   typedSincePress = true;
@@ -923,7 +910,9 @@ async function priceResult(itemText: string | undefined, lookup: () => void): Pr
 }
 
 /**
- * A price question typed into a thread ("what's this worth"): the same check, as a turn of that thread. No model, no key.
+ * A typed price request ("price check", "pc", "how much is this worth", with an item in the question or in the thread): a turn of the thread, answered
+ * by the engine with no model and no key, as the Price check button once did. The turn shows the player's own words. Each item the question holds is
+ * checked in order; with none, the thread's latest item. Each gets its card (market:p1, market:p2, ...).
  */
 async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string, qid?: number): Promise<void> {
   const id = askId;
@@ -931,16 +920,27 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
   const send = answerSender(event, id, qid);
   send({ type: "start" });
   currentSources = [];
-  const target = asked.held.length ? threadItems.items.find((i) => i.ref === asked.held.at(-1)!.ref) : threadItems.items.find((i) => i.ref === addedLast(threadItems.latest));
-  const result = await priceResult(target?.text, () => send({ type: "lookup", text: "Checking prices" }));
-  if (!result) {
+  const refs = priceTargets(asked.held.map((h) => h.ref), addedLast(threadItems.latest));
+  const parts: string[] = [];
+  const components: Record<string, ComponentData> = {};
+  for (const ref of refs) {
+    const target = threadItems.items.find((i) => i.ref === ref);
+    const result = await priceResult(target?.text, () => send({ type: "lookup", text: "Checking prices" }));
+    if (!result) continue;
+    log("priceCheck", { item: result.name, rarity: result.rarity, asked: !!question, of: refs.length });
+    // One item: its answer as it is. Several: each under its name, with a card of its own.
+    const key = `market:p${parts.length + 1}`;
+    const text = result.text.replace("[[market:p1]]", `[[${key}]]`);
+    parts.push(refs.length > 1 ? `**${result.name}**\n\n${text}` : text);
+    for (const [k, v] of Object.entries(result.components)) components[k === "market:p1" ? key : k] = v;
+  }
+  if (!parts.length) {
     send({ type: "error", text: "There is no item to price check." });
     return;
   }
-  log("priceCheck", { item: result.name, rarity: result.rarity, asked: !!question });
-  const { text, components } = result;
+  const text = parts.join("\n\n");
   send({ type: "final", text, components });
-  log("answer", { priceCheck: true, rows: (components["market:p1"] as MarketCardData | undefined)?.rows.length ?? 0 });
+  log("answer", { priceCheck: true, cards: Object.keys(components).length });
   recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: text, at: Date.now(), ...turnOf(asked), ...(Object.keys(components).length ? { components } : {}) });
   send({ type: "done" });
 }
@@ -948,160 +948,14 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
 /** What a turn saves of its items: the question with items in place, and which items they are. */
 const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : {});
 
-/**
- * The price check window (decision 0026, amended): the item under the cursor, checked on its own. Nothing about it is added to a thread or to history;
- * the last few checks are kept apart (priceStore.ts) for a report and for "Ask about this".
- */
-async function runPriceView(pid: string, c: Captured): Promise<void> {
-  const startedAt = Date.now();
-  const send = (e: Omit<PriceEvent, "pid">): void => priceWin?.result({ pid, ...e });
-  log("priceCheck", { pid, item: c.name, rarity: c.rarity, view: true });
-  try {
-    const result = await priceResult(c.text, () => send({ type: "lookup", text: "Checking prices" }));
-    if (!result) {
-      send({ type: "error", text: "There is no item to price check." });
-      return;
-    }
-    const card = result.components["market:p1"] as MarketCardData | undefined;
-    const plain = result.text.replace(/\[\[[^\]]*\]\]/g, "").replace(/\n{3,}/g, "\n\n").trim();
-    recordPriceCheck({
-      id: pid,
-      at: Date.now(),
-      startedAt,
-      name: result.name,
-      rarity: result.rarity,
-      itemText: c.text,
-      q: `Price check: [${result.name}]`,
-      text: result.text,
-      ...(Object.keys(result.components).length ? { components: result.components } : {}),
-      context: card ? priceContext(card, result.outcome) : plain,
-      ...(result.outcome ? { outcome: result.outcome } : {}),
-    });
-    log("answer", { priceCheck: true, pid, rows: card?.rows.length ?? 0 });
-    send({ type: "final", text: result.text, components: result.components });
-  } catch (err) {
-    log("priceCheckFailed", { pid, ...errorInfo(err) });
-    recordPriceCheck({ id: pid, at: Date.now(), startedAt, name: c.name, rarity: c.rarity, itemText: c.text, q: `Price check: [${c.name}]`, text: "", context: "", error: "The price check failed." });
-    send({ type: "error", text: "The price check failed." });
-  }
-}
-
-/**
- * The price check key (Ctrl plus the hotkey, priceKey.ts), pressed in the game: the item under the cursor is price checked in the price check window, one
- * copy keypress as for any press (decision 0005) and nothing else sent. A plain hotkey never fires it and it never fires the hotkey. Over nothing it closes
- * the window if it is open, and does nothing else. The panel and the window are independent: neither opens, closes or moves the other. If the panel has
- * focus the game gets it back first, as for a hotkey press, because the copy keypress must reach the game.
- */
-async function onPriceKey(): Promise<void> {
-  if (!win || !priceWin || busy) {
-    log("priceKeyIgnored", { busy });
-    return;
-  }
-  platform.rememberGameWindow();
-  busy = true;
-  try {
-    const press = ++pressId;
-    const focused = panelOpen() && platform.panelFocused(win);
-    if (focused) {
-      handingBack = true;
-      platform.focusGame();
-      await sleep(FOCUS_SETTLE_MS);
-    }
-    const cursor = platform.cursor();
-    const text = await platform.copyItem((late) => {
-      // The game answered after we stopped waiting: still the same press, and the window is not showing a newer one.
-      if (press === pressId) void openPriceCheck(late, cursor);
-    }, { ctrlMayBeHeld: true });
-    log("priceKey", { item: itemLabel(text) ?? null, window: priceWin.isOpen(), refocus: focused });
-    // The panel stays as it was, focus and caret included: the copy only borrowed the game's focus for a moment, as a hotkey press does.
-    if (focused && panelOpen()) focusAsk();
-    if (!text) {
-      priceWin.close();
-      return;
-    }
-    await openPriceCheck(text, cursor);
-  } catch (err) {
-    log("priceKeyFailed", err instanceof Error ? err : { error: String(err) });
-  } finally {
-    busy = false;
-  }
-}
-
-/** Show the price check of an item as copied, beside the cursor: the window opens at once, the result follows. */
-async function openPriceCheck(text: string, cursor: { x: number; y: number }): Promise<void> {
-  if (!priceWin) return;
-  void saveCapture(text);
-  const pid = randomUUID().slice(0, 8);
-  try {
-    const item = readCached(text) ?? readItem(text);
-    const c = register(text, item.name, item.rarity, platform.now());
-    priceWin.show(cursor, { pid, name: c.name, rarity: c.rarity });
-    void refreshFromLog();
-    await runPriceView(pid, c);
-  } catch (err) {
-    log("priceCheckFailed", { pid, ...errorInfo(err) });
-    priceWin.show(cursor, { pid, name: "Price check", rarity: "" });
-    priceWin.result({ pid, type: "error", text: err instanceof Error ? err.message : "That item couldn't be read." });
-  }
-}
-
-/** A Copy button in the price check window: the text goes on the clipboard, and the game keeps focus (the window never had it). */
-ipcMain.on("pw:copy", (e, text: unknown) => {
-  if (e.sender !== priceWin?.contents() || typeof text !== "string") return;
-  if (platform.simulated) copiedInTest = text;
-  else clipboard.writeText(text);
-});
-
-/**
- * "Ask about this" in the price check window: a new thread with the item and the price check as its first turn (what the player saw, and for the model the
- * card and the app's result), so a question can follow. The turn is saved with that first question, not before. The panel opens on it and takes focus, as
- * for a hotkey press, and the window closes: it has become a thread.
- */
-ipcMain.on("pw:askAbout", (e, pid: unknown) => {
-  if (e.sender !== priceWin?.contents()) return;
-  const rec = getPriceCheck(typeof pid === "string" ? pid : undefined);
-  if (!rec || !win) return;
-  // A draft in the box stays with the thread it was typed in: the panel parks it under that thread's id.
-  win.webContents.send("parkDraft", currentThreadId ?? null);
-  startFreshThread();
-  const threadId = newThreadId();
-  currentThreadId = threadId;
-  const c = rec.itemText ? register(rec.itemText, rec.name, rec.rarity, platform.now()) : undefined;
-  const brought = c ? bringIn(threadItems, [{ name: c.name, rarity: c.rarity, text: c.text, at: c.at }]) : undefined;
-  if (brought) threadItems = brought.state;
-  const ref = brought?.refs[0];
-  const turn: HistoryTurn = {
-    q: rec.q,
-    a: rec.text,
-    at: Date.now(),
-    ...(rec.components && Object.keys(rec.components).length ? { components: rec.components } : {}),
-    ...(rec.context ? { context: rec.context } : {}),
-    ...(ref && c ? { segs: [{ t: "Price check: " }, { item: ref }] satisfies Seg[], items: [{ ref, at: c.at }] } : {}),
-  };
-  pendingSeed = { threadId, turn };
-  log("priceAskAbout", { pid: rec.id, item: rec.name });
-  // The panel opens on a new thread (the page lets go of the last one), then gets the seeded one, and takes focus as a hotkey press does.
-  sendState({ kind: "ask", fresh: true });
-  win.webContents.send("seedThread", { turn, items: threadItems.items, info: c ? infoOf(c) : null });
-  syncMarketPin();
-  showPanel(true);
-  priceWin?.close();
-});
-
 ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   const segs = cleanSegs(raw);
   if (!segs.length) return;
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const asked = askedWith(segs);
-  // A thread started from a price check keeps that first turn in memory until a question is asked in it.
-  if (pendingSeed?.threadId === threadId) {
-    recordTurn({ id: threadId, items: threadItems.items }, pendingSeed.turn);
-    pendingSeed = undefined;
-  }
-  // A question that is only a price question, about one item, never needs the model.
-  const candidates = asked.held.length ? asked.held.map((h) => h.ref) : threadItems.latest.map((l) => l.ref);
-  if (candidates.length === 1 && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
+  // A question that is only a price request, about an item (its own, or the thread's latest), never needs the model.
+  if ((asked.held.length || threadItems.latest.length) && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
   const question = asked.modelQuestion;
   const id = askId;
   const send = answerSender(event, id, qid);
@@ -1291,7 +1145,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadPriceChecks(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
   // The wiki pages of gems the game can't give any more stay out of search results unless a question names them (decision 0022).
   whenTablesLoaded((t) => wikiSearchEngine()?.setRemoved(t?.removedEntries() ?? []));
   restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));
@@ -1301,7 +1155,6 @@ app.whenReady().then(async () => {
   await refreshGameVersion();
   win = createWindow();
   watchPanel(win);
-  priceWin = createPriceWindow(platform, appDir);
   registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
@@ -1318,12 +1171,7 @@ app.whenReady().then(async () => {
         hidePanel();
         return;
       }
-      if (priceWin?.isOpen() && inUse()) {
-        log("escape", { priceWindow: true });
-        priceWin.close();
-      }
     },
-    () => void onPriceKey(),
   );
   startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
     setPanelOrigin(origin, height);

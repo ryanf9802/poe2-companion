@@ -8,8 +8,6 @@ const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;",
 export interface ReportAbout {
   question?: string;
   error?: string;
-  /** A price check (its own view, not part of a thread): its id. */
-  priceCheck?: string;
 }
 
 /** Under an answer: small and quiet. `error` is the message shown in place of an answer. */
@@ -27,13 +25,13 @@ export function aboutFromClick(target: EventTarget | null): ReportAbout | undefi
 export function renderReportView(host: HTMLElement, about: ReportAbout | undefined, back: () => void): void {
   host.className = "";
   host.innerHTML = `<div class="settings report">
-    ${about?.question ? `<div class="hint">About ${about.priceCheck ? "the price check" : "your question"}: <b>${esc(shortText(about.question, 160))}</b></div>` : ""}
+    ${about?.question ? `<div class="hint">About your question: <b>${esc(shortText(about.question, 160))}</b></div>` : ""}
     <h2>What went wrong?</h2>
     <textarea id="repNote" rows="4" maxlength="4000" placeholder="Optional. A few words help, like what you asked and what you expected."></textarea>
     <div class="row"><button class="btn" id="repSave">Save report</button></div>
     <div class="hint" id="repOut"></div>
     <div class="hint" style="margin-top:8px">This saves one file. Nothing is sent anywhere: you send it yourself.
-      It holds your note, the answer (or price check) you were looking at, your recent conversations (your questions and the answers, which can include your character's name),
+      It holds your note, the answer you were looking at, your recent conversations (your questions and the answers, which can include your character's name),
       the app's logs from the last 7 days, your settings, and your Windows and game versions.
       It never holds your API keys, and your Windows user name is taken out of file paths.</div>
     <div style="margin-top:12px"><button class="linkbtn" id="repBack">\u2190 Back</button></div>
