@@ -51,9 +51,15 @@ export function parseHotkey(text: string): ParsedHotkey | undefined {
 }
 
 let current: ParsedHotkey | undefined;
+/** The price check key (priceKey.ts): the hotkey with Ctrl, or undefined when the hotkey already has it. */
+let price: ParsedHotkey | undefined;
 let paused = false;
 let held = false;
+let priceHeld = false;
 let started = false;
+/** Is a Ctrl key down right now, as the keyboard hook last saw it? Only meant for the moments right after a Ctrl+key press (see copyKeys.ts). */
+let ctrlDown = false;
+export const ctrlHeld = (): boolean => ctrlDown;
 
 export function setHotkey(text: string): boolean {
   const parsed = parseHotkey(text);
@@ -62,22 +68,41 @@ export function setHotkey(text: string): boolean {
   return true;
 }
 
+export function setPriceHotkey(text: string | undefined): void {
+  price = text ? parseHotkey(text) : undefined;
+}
+
 export function pauseHotkey(value: boolean): void {
   paused = value;
 }
 
-export function startHotkey(shouldFire: () => boolean, onPress: () => void): void {
+/** The two keys as the hook holds them now (for the app test, and the unit test of what each one fires). */
+export const hotkeysNow = (): { hotkey?: ParsedHotkey; price?: ParsedHotkey } => ({ hotkey: current, price });
+
+export const matches = (k: ParsedHotkey, e: { keycode: number; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): boolean =>
+  e.keycode === k.keycode && e.ctrlKey === k.ctrl && e.altKey === k.alt && e.shiftKey === k.shift;
+
+/** `onPress` is the hotkey, `onPrice` the price check key. Neither fires for the other: the modifiers must match exactly. */
+export function startHotkey(shouldFire: () => boolean, onPress: () => void, onPrice: () => void = () => undefined): void {
   if (started) return;
   started = true;
   uIOhook.on("keydown", (e) => {
-    if (!current || paused || e.keycode !== current.keycode) return;
-    if (e.ctrlKey !== current.ctrl || e.altKey !== current.alt || e.shiftKey !== current.shift) return;
-    if (held) return; // ignore key repeat while held
-    held = true;
-    if (shouldFire()) onPress();
+    if (e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight) ctrlDown = true;
+    if (paused) return;
+    if (current && matches(current, e)) {
+      if (held) return; // ignore key repeat while held
+      held = true;
+      if (shouldFire()) onPress();
+    } else if (price && matches(price, e)) {
+      if (priceHeld) return;
+      priceHeld = true;
+      if (shouldFire()) onPrice();
+    }
   });
   uIOhook.on("keyup", (e) => {
+    if (e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight) ctrlDown = false;
     if (current && e.keycode === current.keycode) held = false;
+    if (price && e.keycode === price.keycode) priceHeld = false;
   });
   uIOhook.start();
 }

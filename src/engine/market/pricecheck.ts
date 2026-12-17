@@ -471,7 +471,7 @@ export interface InstantPrice {
   fallback?: MarketCardData;
 }
 
-/** The whole answer to a price question, from the engine alone: what the Price check button shows. */
+/** The whole answer to a price question, from the engine alone: what the price check window shows. */
 export function priceAnswer(report: ItemReport): InstantPrice {
   return answerOf(priceCheck(report));
 }

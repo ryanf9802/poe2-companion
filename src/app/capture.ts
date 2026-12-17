@@ -2,6 +2,8 @@ import { clipboard } from "electron";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 import { looksLikeItem, normalizeItemText } from "../engine/item/parse";
 import { reportClipboard } from "./report/realClipboard";
+import { pressCtrl } from "./copyKeys";
+import { ctrlHeld } from "./hotkey";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Longer than one frame at 30 fps, so the game sees each key go down before the next change. */
@@ -24,7 +26,7 @@ let giveUpWaiting = false;
  * Returns undefined when nothing item-like was copied in time (cursor over nothing). If an item still turns up
  * shortly after, `onLate` gets it.
  */
-export async function copyHoveredItem(onLate?: (text: string) => void): Promise<string | undefined> {
+export async function copyHoveredItem(onLate?: (text: string) => void, opts: { ctrlMayBeHeld?: boolean } = {}): Promise<string | undefined> {
   giveUpWaiting = true;
   await settling;
   giveUpWaiting = false;
@@ -44,7 +46,11 @@ export async function copyHoveredItem(onLate?: (text: string) => void): Promise<
 
   let text = "";
   let pressed = 0;
-  uIOhook.keyToggle(UiohookKey.Ctrl, "down");
+  // The price check key is Ctrl plus the hotkey: wait for the player to let go of Ctrl rather than let go of it for them (copyKeys.ts).
+  const releaseCtrl = await pressCtrl(
+    { ctrlHeld, toggleCtrl: (dir) => uIOhook.keyToggle(UiohookKey.Ctrl, dir), sleep: (ms) => sleep(ms).then(() => undefined), now: Date.now },
+    !!opts.ctrlMayBeHeld,
+  );
   try {
     await sleep(KEY_HOLD_MS);
     pressed = Date.now();
@@ -56,7 +62,7 @@ export async function copyHoveredItem(onLate?: (text: string) => void): Promise<
     }
     if (!text) text = await read(pressed + ANSWER_MS);
   } finally {
-    uIOhook.keyToggle(UiohookKey.Ctrl, "up");
+    releaseCtrl();
     if (text) {
       await clipboard.writeText(previous);
       await reportClipboard.restore(heldReport);

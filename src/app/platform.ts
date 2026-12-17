@@ -24,9 +24,9 @@ export interface Platform {
   /** Put the window on screen without taking focus. */
   present(win: BrowserWindow): void;
   /** Copy the item under the cursor. `onLate` gets it when the game answers after we stopped waiting. */
-  copyItem(onLate?: (text: string) => void): Promise<string | undefined>;
-  /** Start listening for the hotkey (only when `shouldFire`) and Esc. */
-  startInput(shouldFire: () => boolean, onHotkey: () => void, onEscape: () => void): void;
+  copyItem(onLate?: (text: string) => void, opts?: { ctrlMayBeHeld?: boolean }): Promise<string | undefined>;
+  /** Start listening for the hotkey and the price check key (only when `shouldFire`) and Esc. */
+  startInput(shouldFire: () => boolean, onHotkey: () => void, onEscape: () => void, onPriceKey: () => void): void;
   stopInput(): void;
   /** The game window's title, size and mode, once it has been seen. */
   gameWindow(): { title: string; width: number; height: number; mode: string } | undefined;
@@ -50,8 +50,8 @@ export const realPlatform: Platform = {
   panelFocused: (win) => !!win?.isFocused(),
   present: (win) => win.showInactive(),
   copyItem: copyHoveredItem,
-  startInput: (shouldFire, onHotkey, onEscape) => {
-    startHotkey(shouldFire, onHotkey);
+  startInput: (shouldFire, onHotkey, onEscape, onPriceKey) => {
+    startHotkey(shouldFire, onHotkey, onPriceKey);
     watchEscape(onEscape);
   },
   stopInput: stopHotkey,

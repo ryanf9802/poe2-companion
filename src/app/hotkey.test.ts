@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { UiohookKey } from "uiohook-napi";
-import { parseHotkey } from "./hotkey";
+import { matches, parseHotkey } from "./hotkey";
 
 describe("parseHotkey", () => {
   it("parses a bare backquote", () => {
@@ -18,5 +18,17 @@ describe("parseHotkey", () => {
   it("rejects unknown keys", () => {
     expect(parseHotkey("Control+Banana")).toBeUndefined();
     expect(parseHotkey("")).toBeUndefined();
+  });
+});
+
+describe("what each key fires", () => {
+  const plain = parseHotkey("`")!;
+  const price = parseHotkey("Control+`")!;
+  const press = (ctrl: boolean) => ({ keycode: UiohookKey.Backquote, ctrlKey: ctrl, altKey: false, shiftKey: false });
+  it("the plain hotkey doesn't fire the price key, and the price key doesn't fire the hotkey", () => {
+    expect(matches(plain, press(false))).toBe(true);
+    expect(matches(price, press(false))).toBe(false);
+    expect(matches(plain, press(true))).toBe(false);
+    expect(matches(price, press(true))).toBe(true);
   });
 });

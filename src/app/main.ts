@@ -37,7 +37,10 @@ import { addedLast, bringIn, contextTurns, itemsOf, noItems, type HistoryTurn, t
 import { getPriceCheck, loadPriceChecks, recordPriceCheck } from "./priceStore";
 import { isItem, mapItems, modelText, normalize, plainText, type ItemInfo, type Seg } from "./question";
 import { getThread, listThreads, loadHistory, newThreadId, recordTurn } from "./historyStore";
-import { pauseHotkey, setHotkey } from "./hotkey";
+import { hotkeysNow, pauseHotkey, setHotkey, setPriceHotkey } from "./hotkey";
+import { priceAccelerator } from "./priceKey";
+import { createPriceWindow, type PriceWindow } from "./priceWindow";
+import type { PriceEvent } from "./pricePreload";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
@@ -71,6 +74,8 @@ const platform = testMode() ? testPlatform : realPlatform;
 
 
 let win: BrowserWindow | undefined;
+/** The price check window (priceWindow.ts): beside the cursor, apart from the panel. */
+let priceWin: PriceWindow | undefined;
 let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
 /**
@@ -604,6 +609,8 @@ function applyHotkey(text: string): { ok: boolean; message?: string } {
   if (!text) return { ok: false, message: "A hotkey is required." };
   if (!setHotkey(text)) return { ok: false, message: `${text} isn't a supported key.` };
   registeredHotkey = text;
+  // The price check key follows the hotkey (priceKey.ts).
+  setPriceHotkey(priceAccelerator(text));
   updateTray();
   return { ok: true };
 }
@@ -638,6 +645,7 @@ ipcMain.on("resize", (_e, height: number) => {
   if (h === undefined) return;
   placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
 });
+if (platform.simulated) registerTestCommand("hotkeys", () => hotkeysNow());
 if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
 ipcMain.on("typing", () => {
   typedSincePress = true;
@@ -932,33 +940,13 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
 /** What a turn saves of its items: the question with items in place, and which items they are. */
 const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : {});
 
-/** What the price view is sent while a check runs and when it ends (the answer's channel belongs to the thread). */
-interface PriceEvent {
-  pid: string;
-  type: "lookup" | "final" | "error";
-  text?: string;
-  components?: Record<string, ComponentData>;
-}
-
 /**
- * The Price check control and Ctrl+P (decision 0026, amended): a view of its own for the item added last of those in the box (else of the conversation's
- * latest question). Nothing is added to the thread or its history; the last few checks are kept apart (priceStore.ts) for a report and for "Ask about this".
- * Answers with the item, then the page gets the result as "price" events. Undefined when there is nothing to check.
+ * The price check window (decision 0026, amended): the item under the cursor, checked on its own. Nothing about it is added to a thread or to history;
+ * the last few checks are kept apart (priceStore.ts) for a report and for "Ask about this".
  */
-ipcMain.handle("priceCheck", (event, ids: unknown) => {
-  const c = targetOf(ids);
-  if (!c) return undefined;
-  const pid = randomUUID().slice(0, 8);
-  // The result is made after this reply, so the page has drawn the view first.
-  setImmediate(() => void runPriceView(event.sender, pid, c));
-  return { pid, info: infoOf(c) };
-});
-
-async function runPriceView(sender: Electron.WebContents, pid: string, c: Captured): Promise<void> {
+async function runPriceView(pid: string, c: Captured): Promise<void> {
   const startedAt = Date.now();
-  const send = (e: Omit<PriceEvent, "pid">): void => {
-    if (!sender.isDestroyed()) sender.send("price", { pid, ...e } satisfies PriceEvent);
-  };
+  const send = (e: Omit<PriceEvent, "pid">): void => priceWin?.result({ pid, ...e });
   log("priceCheck", { pid, item: c.name, rarity: c.rarity, view: true });
   try {
     const result = await priceResult(c.text, () => send({ type: "lookup", text: "Checking prices" }));
@@ -990,24 +978,85 @@ async function runPriceView(sender: Electron.WebContents, pid: string, c: Captur
   }
 }
 
-/** The price view has a Market card on screen: like any, the panel stays up while the player uses the game's Market. Back, or any other view, lets go. */
-ipcMain.on("pricePin", (_e, on: unknown) => {
-  if (on === true) marketPin = panelOpen();
-  else syncMarketPin();
+/**
+ * The price check key (Ctrl plus the hotkey, priceKey.ts), pressed in the game: the item under the cursor is price checked in the price check window, one
+ * copy keypress as for any press (decision 0005) and nothing else sent. A plain hotkey never fires it and it never fires the hotkey. Over nothing it closes
+ * the window if it is open, and does nothing else. The panel and the window are independent: neither opens, closes or moves the other. If the panel has
+ * focus the game gets it back first, as for a hotkey press, because the copy keypress must reach the game.
+ */
+async function onPriceKey(): Promise<void> {
+  if (!win || !priceWin || busy) {
+    log("priceKeyIgnored", { busy });
+    return;
+  }
+  platform.rememberGameWindow();
+  busy = true;
+  try {
+    const press = ++pressId;
+    const focused = panelOpen() && platform.panelFocused(win);
+    if (focused) {
+      handingBack = true;
+      platform.focusGame();
+      await sleep(FOCUS_SETTLE_MS);
+    }
+    const cursor = platform.cursor();
+    const text = await platform.copyItem((late) => {
+      // The game answered after we stopped waiting: still the same press, and the window is not showing a newer one.
+      if (press === pressId) void openPriceCheck(late, cursor);
+    }, { ctrlMayBeHeld: true });
+    log("priceKey", { item: itemLabel(text) ?? null, window: priceWin.isOpen(), refocus: focused });
+    // The panel stays as it was, focus and caret included: the copy only borrowed the game's focus for a moment, as a hotkey press does.
+    if (focused && panelOpen()) focusAsk();
+    if (!text) {
+      priceWin.close();
+      return;
+    }
+    await openPriceCheck(text, cursor);
+  } catch (err) {
+    log("priceKeyFailed", err instanceof Error ? err : { error: String(err) });
+  } finally {
+    busy = false;
+  }
+}
+
+/** Show the price check of an item as copied, beside the cursor: the window opens at once, the result follows. */
+async function openPriceCheck(text: string, cursor: { x: number; y: number }): Promise<void> {
+  if (!priceWin) return;
+  void saveCapture(text);
+  const pid = randomUUID().slice(0, 8);
+  try {
+    const item = readCached(text) ?? readItem(text);
+    const c = register(text, item.name, item.rarity, platform.now());
+    priceWin.show(cursor, { pid, name: c.name, rarity: c.rarity });
+    void refreshFromLog();
+    await runPriceView(pid, c);
+  } catch (err) {
+    log("priceCheckFailed", { pid, ...errorInfo(err) });
+    priceWin.show(cursor, { pid, name: "Price check", rarity: "" });
+    priceWin.result({ pid, type: "error", text: err instanceof Error ? err.message : "That item couldn't be read." });
+  }
+}
+
+/** A Copy button in the price check window: the text goes on the clipboard, and the game keeps focus (the window never had it). */
+ipcMain.on("pw:copy", (e, text: unknown) => {
+  if (e.sender !== priceWin?.contents() || typeof text !== "string") return;
+  if (platform.simulated) copiedInTest = text;
+  else clipboard.writeText(text);
 });
 
 /**
- * "Ask about this" on a price check: a new thread with the item and the price check as its first turn (what the player saw, and for the model the card
- * and the app's result), so a question can follow. The turn is saved with that first question, not before. Returns the turn to draw and its items.
+ * "Ask about this" in the price check window: a new thread with the item and the price check as its first turn (what the player saw, and for the model the
+ * card and the app's result), so a question can follow. The turn is saved with that first question, not before. The panel opens on it and takes focus, as
+ * for a hotkey press, and the window closes: it has become a thread.
  */
-ipcMain.handle("price:askAbout", (_e, pid: unknown) => {
+ipcMain.on("pw:askAbout", (e, pid: unknown) => {
+  if (e.sender !== priceWin?.contents()) return;
   const rec = getPriceCheck(typeof pid === "string" ? pid : undefined);
-  if (!rec) return null;
+  if (!rec || !win) return;
   startFreshThread();
   const threadId = newThreadId();
   currentThreadId = threadId;
   const c = rec.itemText ? register(rec.itemText, rec.name, rec.rarity, platform.now()) : undefined;
-  if (c) freshIds.add(c.id);
   const brought = c ? bringIn(threadItems, [{ name: c.name, rarity: c.rarity, text: c.text, at: c.at }]) : undefined;
   if (brought) threadItems = brought.state;
   const ref = brought?.refs[0];
@@ -1021,7 +1070,12 @@ ipcMain.handle("price:askAbout", (_e, pid: unknown) => {
   };
   pendingSeed = { threadId, turn };
   log("priceAskAbout", { pid: rec.id, item: rec.name });
-  return { turn, items: threadItems.items, info: c ? infoOf(c) : null };
+  // The panel opens on a new thread (the page lets go of the last one), then gets the seeded one, and takes focus as a hotkey press does.
+  sendState({ kind: "ask", fresh: true });
+  win.webContents.send("seedThread", { turn, items: threadItems.items, info: c ? infoOf(c) : null });
+  syncMarketPin();
+  showPanel(true);
+  priceWin?.close();
 });
 
 ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
@@ -1237,6 +1291,7 @@ app.whenReady().then(async () => {
   await refreshGameVersion();
   win = createWindow();
   watchPanel(win);
+  priceWin = createPriceWindow(platform, appDir);
   registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
@@ -1253,7 +1308,12 @@ app.whenReady().then(async () => {
         hidePanel();
         return;
       }
+      if (priceWin?.isOpen() && inUse()) {
+        log("escape", { priceWindow: true });
+        priceWin.close();
+      }
     },
+    () => void onPriceKey(),
   );
   startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
     setPanelOrigin(origin, height);

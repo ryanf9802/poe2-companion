@@ -39,21 +39,7 @@ export interface AnswerEvent {
   components?: Record<string, ComponentData>;
 }
 
-/** A price check begun: its id and the item. Its result follows as "price" events. */
-export interface PriceCheckStarted {
-  pid: string;
-  info: ItemInfo;
-}
-
-/** A price check's progress and result, for its own view (never part of a thread). */
-export interface PriceEvent {
-  pid: string;
-  type: "lookup" | "final" | "error";
-  text?: string;
-  components?: Record<string, ComponentData>;
-}
-
-/** A thread started from a price check: its first turn, the items it holds, and the item for the box. */
+/** A thread started from a price check ("Ask about this" in the price check window): its first turn, the items it holds, and the item for the box. */
 export interface PriceThread {
   turn: HistoryTurn;
   items: ThreadItem[];
@@ -112,15 +98,10 @@ const api = {
   },
   /** Send the box's content: text and items by id. */
   ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
-  /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model, no thread. */
-  priceCheck: (ids: string[]): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids),
-  onPrice: (cb: (event: PriceEvent) => void) => {
-    ipcRenderer.on("price", (_e, event) => cb(event));
+  /** "Ask about this" in the price check window: the panel opens on a new thread whose first turn is that price check. */
+  onSeedThread: (cb: (thread: PriceThread) => void) => {
+    ipcRenderer.on("seedThread", (_e, thread) => cb(thread));
   },
-  /** The price view is on screen (true) or has gone: the panel stays up for the game's Market while it is. */
-  pricePin: (on: boolean) => ipcRenderer.send("pricePin", on),
-  /** "Ask about this": a new thread whose first turn is that price check. */
-  priceAskAbout: (pid: string): Promise<PriceThread | null> => ipcRenderer.invoke("price:askAbout", pid),
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */
