@@ -277,3 +277,29 @@ describe.skipIf(!real)("the real trees", () => {
     expect(real.contextFor("what does this do?", { itemTexts: ["Incurable Hide\n--------\nApplies a Greater Forgemark in place of a modifier"] })?.text).toContain("Greater Forgemarks transform into Fractured Modifiers with a Minimum Modifier Level of 35");
   });
 });
+
+describe("class starts shared by two classes", () => {
+  const rawShared = (): RawTree => ({
+    passives: {
+      1: node(1, "WITCH"), 2: node(2, "RANGER"), 3: node(3, "Step"), 4: node(4, "Gem", { is_notable: true }),
+      30: node(30, "Necro", { is_ascendancy_starting_node: true, ascendancy: "Witch3" }),
+      31: node(31, "Storm", { is_ascendancy_starting_node: true, ascendancy: "Sorceress1" }),
+      32: node(32, "Dead", { is_ascendancy_starting_node: true, ascendancy: "Ranger1" }),
+    } as never,
+    groups: [group([1, [3, 30, 31]], [3, [4]], [4, []], [2, [32]], [30, []], [31, []], [32, []])] as never,
+    roots: [1, 2],
+  });
+  const classOf = (id: string): string | undefined => ({ Witch3: "Witch", Sorceress1: "Sorceress", Ranger1: "Ranger" })[id];
+  it("lists every class that hangs off a start, so a Sorceress starts where the Witch does", async () => {
+    const { rootNames } = await import("./treeTables");
+    const roots = rootNames(rawShared(), classOf);
+    expect(roots).toEqual([
+      { hash: 1, name: "Witch", classes: ["Witch", "Sorceress"] },
+      { hash: 2, name: "Ranger", classes: ["Ranger"] },
+    ]);
+    const routes = new TreeRoutes({ roots, nodes: [[1, "Witch", "small", "", 0, [3]], [3, "Step", "small", "", 0, [1, 4]], [4, "Gem", "notable", "", 0, [3]]] }, nameKey);
+    expect(routes.rootNamed("Sorceress")?.hash).toBe(1);
+    expect(routes.route("Sorceress", "Gem").route?.points).toBe(2);
+    expect(routes.rootNamed("Monk")).toBeUndefined();
+  });
+});

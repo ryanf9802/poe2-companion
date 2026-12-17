@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 4;
+export const TABLE_SCHEMA = 5;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";

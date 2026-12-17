@@ -6,8 +6,8 @@
 export type StoredNode = [number, string, string, string, 0 | 1, number[], (0 | 1)?];
 
 export interface StoredTree {
-  /** Where a route can start: a class (main tree) or a subtree's start (atlas). */
-  roots: Array<{ hash: number; name: string }>;
+  /** Where a route can start: a class (main tree) or a subtree's start (atlas). The six starts of the main tree are each shared by two classes: `classes` lists every class whose ascendancies hang off it. */
+  roots: Array<{ hash: number; name: string; classes?: string[] }>;
   nodes: StoredNode[];
 }
 
@@ -81,7 +81,7 @@ const SPECIAL_KINDS = new Set(["notable", "keystone", "choice", "choice option"]
 export class TreeRoutes {
   readonly nodes = new Map<number, TreeNode>();
   private readonly byName = new Map<string, TreeNode[]>();
-  readonly roots: Array<{ hash: number; name: string }>;
+  readonly roots: Array<{ hash: number; name: string; classes?: string[] }>;
 
   constructor(
     stored: StoredTree,
@@ -102,9 +102,10 @@ export class TreeRoutes {
     return this.byName.get(this.norm(name)) ?? [];
   }
 
-  rootNamed(name: string): { hash: number; name: string } | undefined {
+  /** The start of a class: by the start's own name, or by any class that shares it (Sorceress starts where Witch does). */
+  rootNamed(name: string): { hash: number; name: string; classes?: string[] } | undefined {
     const key = this.norm(name);
-    return this.roots.find((r) => this.norm(r.name) === key);
+    return this.roots.find((r) => this.norm(r.name) === key) ?? this.roots.find((r) => r.classes?.some((c) => this.norm(c) === key));
   }
 
   /** A node can be walked through when it is in the route's area (the main tree, or one ascendancy), not a class start, and not Oracle-only (unless the player is one). The atlas has one area. */

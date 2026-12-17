@@ -54,16 +54,18 @@ export function storeTree(tree: RawTree, kindOf: (p: RawTreeNode) => string, are
 }
 
 /** The classes' names for the tree's start nodes: a start node is next to its classes' ascendancy start nodes. */
-export function rootNames(tree: RawTree, classOfAscendancy: (ascendancyId: string) => string | undefined): Array<{ hash: number; name: string }> {
+export function rootNames(tree: RawTree, classOfAscendancy: (ascendancyId: string) => string | undefined): Array<{ hash: number; name: string; classes?: string[] }> {
   const adj = adjacency(tree);
   return tree.roots.map((hash) => {
     const own = tree.passives[String(hash)]?.name ?? String(hash);
+    // Two classes start at each of the six starts: every class whose ascendancy starts hang off this one is listed.
+    const classes: string[] = [];
     for (const h of adj.get(hash) ?? []) {
       const n = tree.passives[String(h)];
       const cls = n?.is_ascendancy_starting_node && n.ascendancy ? classOfAscendancy(n.ascendancy) : undefined;
-      if (cls) return { hash, name: cls };
+      if (cls && !classes.includes(cls)) classes.push(cls);
     }
-    return { hash, name: own.charAt(0) + own.slice(1).toLowerCase() };
+    return { hash, name: classes[0] ?? own.charAt(0) + own.slice(1).toLowerCase(), ...(classes.length ? { classes } : {}) };
   });
 }
 
