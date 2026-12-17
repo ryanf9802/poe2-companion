@@ -3,6 +3,7 @@ import { ModelTimeoutError, TIMEOUT_MESSAGE, type StallInfo } from "../answer/pr
 import { itemTerms } from "../answer/context";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
+import { forgemarkFacts } from "../answer/forgemark";
 import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -281,7 +282,10 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const searchText = review ? `${typed} ${review.searchTerms.join(" ")}`.trim() : crowded ? typed || ctx.question : ctx.question;
       const hints = followUpHints({ question: searchText, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: review || crowded ? [] : ctx.latest.map((i) => i.name).slice(0, 3) });
       const wiki = wikiContextFor(cfg.env.search, searchText, [...(review || crowded ? [] : ctx.latest.flatMap((i) => itemTerms(i.text))), ...(review?.searchTerms ?? []), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
-      const gameData = gameDataContextFor(cfg.env.tables, review || crowded ? searchText : c.question, hints.prior, review || crowded ? [] : ctx.latest.map((i) => i.text).slice(0, 3));
+      const heldTexts = review || crowded ? [] : ctx.latest.map((i) => i.text).slice(0, 3);
+      let gameData = gameDataContextFor(cfg.env.tables, review || crowded ? searchText : c.question, hints.prior, heldTexts);
+      const forged = forgemarkFacts({ question: searchText, itemTexts: heldTexts, tables: cfg.env.tables, index: cfg.env.index });
+      if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? cfg.env.tables?.gameVersion ?? "" };
       const marketCards = new Map<string, MarketCardData>();
       const tools = runnerFor(c, ctx, marketCards);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
@@ -298,6 +302,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             tools: toolsFor(!!cfg.env.tables, true),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
+            ...(cfg.env.tables ? { knownName: (n: string) => cfg.env.tables!.hasName(n) } : {}),
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
             refNames: ctx.items.map((i) => ({ ref: i.ref, name: i.name })),

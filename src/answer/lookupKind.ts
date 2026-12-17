@@ -1,3 +1,4 @@
+import { asksAboutAtlasTree, asksAboutPassiveTree } from "../engine/data/trees";
 import type { Turn } from "./prompt";
 
 // Questions where the model must look something up before it answers (decision 0022, amended for #88). Small models skip the
@@ -102,7 +103,7 @@ export function isReportedPrice(question: string, history: readonly (Pick<Turn, 
   return SEE_PRICE.some((re) => re.test(q));
 }
 
-export type LookupKind = "screen" | "pushback" | "price";
+export type LookupKind = "screen" | "pushback" | "price" | "tree";
 
 export function lookupKindOf(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): LookupKind | undefined {
   // A price the player sees beats the estimate: no lookup, and no defending it.
@@ -110,6 +111,7 @@ export function lookupKindOf(question: string, history: readonly (Pick<Turn, "ro
   // A pushback about a screen location is both; the note for it covers screens too.
   if (isPushback(question, history)) return "pushback";
   if (isScreenLocationQuestion(question)) return "screen";
+  if (asksAboutAtlasTree(question) || asksAboutPassiveTree(question)) return "tree";
   return undefined;
 }
 
@@ -120,8 +122,14 @@ const PUSHBACK_NOTE = `The player is doubting or disputing your last answer. Don
 const PRICE_NOTE = `The player says what they see in the game's Market for similar items. What they see beats the app's estimate, which came from a few listings: accept it plainly, don't repeat or defend the estimate, and don't say "the estimate still says". Tell them to list near the cheapest similar one they see, at the price they gave. You have not seen those listings: say nothing about them (that they are worse, bait, rare, unsold, a different roll or why they cost what they do), and give no other price. Don't call price_check again.`;
 
 /** The block put in front of the question (decision 0022). */
+const TREE_NOTE = `This question is about the passive tree or the atlas tree. Look in the game data (query_game_data: atlas_passives, passives, and route and near for routes and distances) before you answer: node names, what they do, how they connect and what a route costs come from it, and the tree changed in 1.0.0. A web guide or wiki page may give opinions on which nodes to take, but name only nodes the game data has: a name only a guide or old wiki page gives is from an older version, so leave it out or say so. Routes are counted from a fresh start: say the player's own allocated nodes aren't known.`;
+
+/** Asked once when a tree question was answered without a single game data lookup (a web search alone isn't enough). */
+export const GAME_DATA_NUDGE = "You haven't looked at the game data yet, and this question is about the passive tree or the atlas tree. Look it up now with query_game_data (atlas_passives, passives, route, near) and answer from what it returns, following the lookup_required note. Names that only a web page gave are from an older tree.";
+
 export function lookupNote(kind: LookupKind): string {
   if (kind === "price") return `<player_report>\n${PRICE_NOTE}\n</player_report>`;
+  if (kind === "tree") return `<lookup_required>\n${TREE_NOTE}\n</lookup_required>`;
   return `<lookup_required>\n${kind === "screen" ? SCREEN_NOTE : PUSHBACK_NOTE}\n</lookup_required>`;
 }
 

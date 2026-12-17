@@ -3,7 +3,7 @@
 // tables file in a compact form and rebuilt into maps when the tables load.
 
 /** A node as stored: [hash, name, kind, area, oracleOnly (0/1), connected hashes]. `area` is the ascendancy (main tree) or the atlas subtree. */
-export type StoredNode = [number, string, string, string, 0 | 1, number[]];
+export type StoredNode = [number, string, string, string, 0 | 1, number[], (0 | 1)?];
 
 export interface StoredTree {
   /** Where a route can start: a class (main tree) or a subtree's start (atlas). */
@@ -23,6 +23,7 @@ export interface RawTreeNode {
   is_multiple_choice_option?: boolean;
   is_ascendancy_starting_node?: boolean;
   is_atlas_root?: boolean;
+  is_free?: boolean;
   atlas_subtree?: { id?: string };
 }
 
@@ -54,6 +55,8 @@ export interface TreeNode {
   kind: string;
   area: string;
   oracle: boolean;
+  /** Costs no point to take: some ascendancy passives are free (the weapon masteries), and the options of a choice. */
+  free: boolean;
   links: number[];
 }
 
@@ -65,8 +68,10 @@ export interface RouteOptions {
 export interface Route {
   from: string;
   to: string;
-  /** The nodes to allocate after the start, in order, the target last. */
+  /** The nodes to allocate after the start, in order, the target last. Free ones are in it, marked `free`. */
   steps: TreeNode[];
+  /** What the route costs: the steps that aren't free. */
+  points: number;
   /** The target's area is an ascendancy: the steps cost ascendancy points, not passive points. */
   ascendancy: string | undefined;
 }
@@ -85,8 +90,8 @@ export class TreeRoutes {
     private readonly anyArea = false,
   ) {
     this.roots = stored.roots;
-    for (const [hash, name, kind, area, oracle, links] of stored.nodes) {
-      const n: TreeNode = { hash, name, kind, area, oracle: oracle === 1, links };
+    for (const [hash, name, kind, area, oracle, links, free] of stored.nodes) {
+      const n: TreeNode = { hash, name, kind, area, oracle: oracle === 1, free: free === 1, links };
       this.nodes.set(hash, n);
       if (name) this.byName.set(norm(name), [...(this.byName.get(norm(name)) ?? []), n]);
     }
@@ -109,20 +114,40 @@ export class TreeRoutes {
     return !n.oracle || !!o.oracle;
   }
 
-  private bfs(start: number, area: string, o: RouteOptions, goal?: (n: TreeNode) => boolean): { prev: Map<number, number>; order: number[]; hit?: number } {
+  /**
+   * Lowest-cost search from a start: a free passive costs 0 and any other 1 (a point). Returns the visit order (cheapest first), the cost of reaching each
+   * node (counting the node itself) and how to trace back.
+   */
+  private bfs(start: number, area: string, o: RouteOptions, goal?: (n: TreeNode) => boolean): { prev: Map<number, number>; order: number[]; cost: Map<number, number>; hit?: number } {
     const prev = new Map<number, number>([[start, -1]]);
-    const order = [start];
-    for (let i = 0; i < order.length; i++) {
-      const cur = this.nodes.get(order[i]!)!;
-      if (i > 0 && goal?.(cur)) return { prev, order, hit: cur.hash };
-      for (const next of cur.links) {
-        const n = this.nodes.get(next);
-        if (!n || prev.has(next) || !this.open(n, area, o, start)) continue;
-        prev.set(next, order[i]!);
-        order.push(next);
+    const cost = new Map<number, number>([[start, 0]]);
+    const order: number[] = [];
+    const done = new Set<number>();
+    let level: number[] = [start];
+    let points = 0;
+    while (level.length) {
+      const next: number[] = [];
+      for (let i = 0; i < level.length; i++) {
+        const h = level[i]!;
+        if (done.has(h) || cost.get(h) !== points) continue;
+        done.add(h);
+        order.push(h);
+        const cur = this.nodes.get(h)!;
+        if (h !== start && goal?.(cur)) return { prev, order, cost, hit: h };
+        for (const link of cur.links) {
+          const n = this.nodes.get(link);
+          if (!n || done.has(link) || !this.open(n, area, o, start)) continue;
+          const c = points + (n.free ? 0 : 1);
+          if (cost.has(link) && cost.get(link)! <= c) continue;
+          cost.set(link, c);
+          prev.set(link, h);
+          (c === points ? level : next).push(link);
+        }
       }
+      level = next;
+      points++;
     }
-    return { prev, order };
+    return { prev, order, cost };
   }
 
   private trace(prev: Map<number, number>, end: number): TreeNode[] {
@@ -163,10 +188,20 @@ export class TreeRoutes {
         const { prev, hit } = this.bfs(begin.hash, area, o, (n) => n.hash === target.hash);
         if (hit === undefined) continue;
         const path = this.trace(prev, hit).slice(1);
-        if (!best || path.length < best.steps.length) best = { from: (startRoot && begin === start ? startRoot.name : begin.name) || from, to: target.name, steps: path, ascendancy: area || undefined };
+        const points = path.filter((n) => !n.free).length;
+        if (!best || points < best.points || (points === best.points && path.length < best.steps.length)) best = { from: (startRoot && begin === start ? startRoot.name : begin.name) || from, to: target.name, steps: path, points, ascendancy: area || undefined };
       }
     }
     return best ? { route: best, instances: targets.length } : { why: blocked ?? `No route from "${from}" to "${to}" through passives that can be taken.`, instances: targets.length };
+  }
+
+  /** Every passive reachable from a start (a class, atlas start or passive) and what each costs to take, cheapest first. For overviews. */
+  reachFrom(from: string, o: RouteOptions = {}): Array<{ node: TreeNode; cost: number }> {
+    const root = this.rootNamed(from);
+    const start = root ? this.nodes.get(root.hash) : this.find(from)[0];
+    if (!start) return [];
+    const { order, cost } = this.bfs(start.hash, this.anyArea ? "" : start.area, o);
+    return order.slice(1).map((h) => ({ node: this.nodes.get(h)!, cost: cost.get(h)! }));
   }
 
   /** The notables and keystones nearest to a passive, with their distance in passives to allocate from it. Nearest first. */
@@ -174,9 +209,7 @@ export class TreeRoutes {
     const starts = this.find(name);
     if (!starts.length) return { found: [], why: `No passive is named "${name}".`, instances: 0 };
     const start = starts[0]!;
-    const { prev, order } = this.bfs(start.hash, this.anyArea ? "" : start.area, o);
-    const dist = new Map<number, number>([[start.hash, 0]]);
-    for (const h of order.slice(1)) dist.set(h, dist.get(prev.get(h)!)! + 1);
+    const { order, cost: dist } = this.bfs(start.hash, this.anyArea ? "" : start.area, o);
     const found = order
       .slice(1)
       .map((h) => this.nodes.get(h)!)
@@ -185,4 +218,20 @@ export class TreeRoutes {
       .map((node) => ({ node, distance: dist.get(node.hash)! }));
     return { from: start, found, instances: starts.length };
   }
+}
+
+/**
+ * A question about which atlas nodes to take or the way through the atlas tree ("what's the best route on the atlas skill tree"): the first search
+ * then puts an overview of the tree in front of the model, and the answer must have looked at the game data.
+ */
+export function asksAboutAtlasTree(question: string): boolean {
+  const q = question.toLowerCase();
+  if (!/\batlas\b/.test(q)) return false;
+  return /\b(tree|nodes?|passives?|route|path|points?|skill tree)\b/.test(q);
+}
+
+/** A question about the passive tree itself (which nodes, what route), as opposed to a single passive. */
+export function asksAboutPassiveTree(question: string): boolean {
+  const q = question.toLowerCase();
+  return /\b(passive|skill) tree\b/.test(q) && /\b(route|path|best|which|take|worth|nodes?|points?|allocate)\b/.test(q);
 }

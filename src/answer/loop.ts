@@ -1,4 +1,5 @@
-import { COULDNT_CONFIRM, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { nodeNamesNudge } from "./nodeNames";
+import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
@@ -37,6 +38,13 @@ export interface LoopOptions {
    * search made, is asked once to search the web first.
    */
   webIfUnconfirmed?: boolean;
+  /** A passive or atlas tree question: an answer with no game data lookup is asked once to make one (a web search alone is not enough). */
+  requireGameData?: boolean;
+  /**
+   * The names in the answer that no table has but a source the model read gave (src/answer/nodeNames.ts): when there are any, the model is asked
+   * once to remove them or say they are from an older version. Gets the answer and the text of what the model read.
+   */
+  checkNames?: (answer: string, wikiText: string[], webSearched: boolean) => string[];
   /** A recommendation about instilling: asked once to look at ordinary notables too if only the instil-exclusive ones were searched. */
   considerOrdinaryNotables?: boolean;
   /** A web search is starting (its query, when known). */
@@ -88,6 +96,8 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let nudged = false;
   let webNudged = false;
   let ordinaryNudged = false;
+  let dataNudged = false;
+  let namesChecked = false;
   let stalls = 0;
   const stallInfo: LoopResult["stallInfo"] = [];
   // The whole question gets one limit, lookups included; a web search question more.
@@ -130,6 +140,23 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         o.onLookup?.("Looking it up");
         messages.push(message, { role: "user", text: LOOKUP_NUDGE });
         continue;
+      }
+      if (o.requireGameData && !dataNudged && reply.stop === "answered" && !message.toolCalls.length && !lookups.some((l) => l.name === "query_game_data" && !l.error)) {
+        dataNudged = true;
+        warnings.push("tree question answered without the game data; asked again");
+        o.onLookup?.("Looking at the game data");
+        messages.push(message, { role: "user", text: GAME_DATA_NUDGE });
+        continue;
+      }
+      if (o.checkNames && !namesChecked && reply.stop === "answered" && !message.toolCalls.length) {
+        namesChecked = true;
+        const unknown = o.checkNames(message.text, lookups.filter((l) => !l.error && /wiki/.test(l.name)).map((l) => l.output), webResults.size > 0 || usage.searches > 0);
+        if (unknown.length) {
+          warnings.push(`names not in the current tree (${unknown.join(", ")}); asked again`);
+          o.onLookup?.("Checking the node names");
+          messages.push(message, { role: "user", text: nodeNamesNudge(unknown) });
+          continue;
+        }
       }
       if (o.considerOrdinaryNotables && !ordinaryNudged && reply.stop === "answered" && !message.toolCalls.length && onlyOffTreeLooked(lookups)) {
         ordinaryNudged = true;

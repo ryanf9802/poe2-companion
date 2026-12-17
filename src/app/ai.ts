@@ -85,6 +85,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,
+      ...(tables ? { knownName: (n: string) => tables.hasName(n) } : {}),
       onTool: (info) => log("lookup", info),
       onComponentDropped: (marker, why) => log("componentDropped", { marker, why }),
     });

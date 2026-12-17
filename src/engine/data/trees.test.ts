@@ -110,6 +110,36 @@ describe("what the lists mean", () => {
   });
 });
 
+describe("the notes on passive results", () => {
+  const f = structuredClone(file) as GameTablesFile;
+  f.tables.passives.push(
+    { name: "Jewel Socket", kind: "jewel socket", access: "normal", ascendancy: null, class: null, text: null, copies: 6 },
+    { name: "Mute Notable", kind: "notable", access: "normal", ascendancy: null, class: null, text: null, copies: 1 },
+    { name: "Option Text", kind: "choice option", access: "normal", ascendancy: "Smith", class: "Alpha", text: "Hits are Lucky", parent: "Pick", copies: 1 },
+  );
+  const t = new GameTables(f);
+  it("counts only the kinds that should have text as missing it, and not the jewel sockets", () => {
+    const text = t.query({ table: "passives", where: [{ field: "text", op: "contains", value: "Shock" }] });
+    const before = tables.query({ table: "passives", where: [{ field: "text", op: "contains", value: "Shock" }] });
+    const n = (s: string) => Number(/Incomplete: (\d+) of the (\d+)/.exec(s)![1]);
+    // The made-up notable without text is one more; the six jewel sockets are none.
+    expect(n(text)).toBe(n(before) + 1);
+  });
+  it("shows the choice of a choice option a text search returns", () => {
+    const text = t.query({ table: "passives", where: [{ field: "text", op: "contains", value: "Lucky" }, { field: "kind", op: "equals", value: "choice option" }] });
+    expect(text).toContain("parent");
+    expect(text).toContain("Option Text | choice option");
+    expect(text).toMatch(/Option Text .*\| Pick/);
+  });
+  it("keeps the note about small passives out of plain counts and groupings", () => {
+    const kinds = /small passive|choice option|jewel socket/;
+    expect(t.query({ table: "passives", count: true })).not.toMatch(kinds);
+    expect(t.query({ table: "passives", where: [{ field: "access", op: "equals", value: "oracle only" }], count: true })).not.toMatch(kinds);
+    expect(t.query({ table: "passives", group_by: "kind" })).not.toMatch(kinds);
+    expect(t.query({ table: "passives", where: [{ field: "text", op: "contains", value: "Lucky" }] })).toMatch(kinds);
+  });
+});
+
 describe("the atlas table", () => {
   it("has the text with its links resolved, the options a choice names and the connections", () => {
     const rows = Object.fromEntries(file.tables.atlas_passives.map((r) => [r.name, r]));
@@ -134,6 +164,18 @@ describe("routes", () => {
     expect(r.steps.map((n) => n.name)).toEqual(["Forge Step", "Pick", "Pick Left"]);
     expect(passive.route("Forge Step", "Hammer").why).toMatch(/ascendancy passive/);
     expect(passive.nearest("Hammer", 5).found.map((f) => f.node.name)).not.toContain("Pick");
+  });
+  it("counts a free passive as no point, lists it marked free, and routes at the lowest cost", () => {
+    const r = passive.route("Alpha", "Pick Left").route!;
+    expect(r.steps.map((n) => [n.name, n.free])).toEqual([["Forge Step", false], ["Pick", false], ["Pick Left", true]]);
+    expect(r.points).toBe(2);
+    const text = tables.query({ route: { from: "Alpha", to: "Pick Left" } });
+    expect(text).toContain("counting the target: 2 (3 passives, 1 of them free)");
+    expect(text).toContain("Pick Left (choice option, Smith, free: costs no point)");
+    // A notable that is an option but isn't flagged free still costs its point (Path of Building leaves out only the flagged ones).
+    expect(passive.route("Alpha", "Pick Right").route!.points).toBe(3);
+    // Near counts points the same way: the free option is at distance 0 from the choice.
+    expect(passive.nearest("Pick", 5).found.map((f) => [f.node.name, f.distance])).toEqual([["Pick Right", 1]]);
   });
   it("leaves Oracle-only passives out unless the player is an Oracle", () => {
     expect(passive.route("Beta", "Oracle's Gift").why).toMatch(/Oracle only/);
@@ -190,6 +232,8 @@ describe.skipIf(!real)("the real trees", () => {
     expect(real.query({ table: "passives", name: "Vaal Artefacts" })).toContain("Life Leech recovers based on your Fire damage as well as Physical damage");
     const asc = real.query({ table: "passives", where: [{ field: "ascendancy", op: "equals", value: "Master at Arms" }] });
     expect(asc).toContain("35 rows");
+    expect(real.query({ route: { from: "Duelist", to: "Vaal Artefacts" } })).toContain("counting the target: 4 (5 passives, 1 of them free)");
+    expect(real.query({ route: { from: "Duelist", to: "Weapon Mastery: Malice" } })).toContain("counting the target: 2 (3 passives, 1 of them free)");
     for (const n of ["Vaal Artefacts", "Karui Artefacts", "Maraketh Artefacts", "Warband: Training", "Weapon Mastery: Malice"]) expect(asc).toContain(n);
     expect(asc).not.toContain("INCOMPLETE");
     expect(f.tables.passives.find((r) => r.name === "Lessons in War")!.options).toHaveLength(12);

@@ -840,12 +840,14 @@ export function buildTreeGraphs(raw: RawExport): { passive?: StoredTree; atlas?:
       (p) => (p.ascendancy ? asc(p.ascendancy)?.name ?? p.ascendancy : ""),
       (p) => /^oracle[_\d]/i.test(p.id ?? "") || !!raw.pob?.nodes[p.id ?? ""]?.oracle,
       rootNames(tree, (id) => asc(id)?.character?.[1]),
+      // Free to take: the export's `is_free` (Path of Building's isFreeAllocate), and the options of a choice, which its ascendancy-point count leaves out.
+      (p) => !!p.is_free || (!!p.is_multiple_choice_option && !!p.ascendancy),
     );
   }
   if (raw.atlas) {
     const tree: RawTree = { passives: raw.atlas.passives, groups: raw.atlas.groups, roots: raw.atlas.roots };
     const roots = raw.atlas.roots.map((hash) => ({ hash, name: raw.atlas!.passives[String(hash)]?.atlas_subtree?.id ?? "Main" }));
-    const stored = storeTree(tree, (p) => (p.is_atlas_root ? "start" : p.is_keystone ? "keystone" : p.is_notable ? "notable" : "small"), (p) => p.atlas_subtree?.id ?? "", () => false, roots);
+    const stored = storeTree(tree, (p) => (p.is_atlas_root ? "start" : p.is_keystone ? "keystone" : p.is_notable ? "notable" : "small"), (p) => p.atlas_subtree?.id ?? "", () => false, roots, (p) => !!p.is_free);
     for (const n of stored.nodes) {
       const r = roots.find((x) => x.hash === n[0]);
       if (r) n[1] = `${r.name} start`;

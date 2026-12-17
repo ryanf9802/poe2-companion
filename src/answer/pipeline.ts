@@ -4,6 +4,7 @@ import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../e
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace, type LoopResult } from "./loop";
+import { unknownNodeNames } from "./nodeNames";
 import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
@@ -126,6 +127,8 @@ export function withoutFilterAdvice(text: string): string {
 }
 
 export interface AnswerOptions extends PromptInput {
+  /** Whether a name is in the game tables: the names of a tree answer are checked against it (src/answer/nodeNames.ts). */
+  knownName?: (name: string) => boolean;
   provider: Provider;
   run: ToolRunner;
   refLookup?: RefLookup;
@@ -188,6 +191,8 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: lookup === "screen" || lookup === "pushback",
+      requireGameData: lookup === "tree" && !!o.tools?.some((t) => t.name === "query_game_data"),
+      ...(lookup === "tree" && o.knownName ? { checkNames: (text: string, wiki: string[], web: boolean) => unknownNodeNames(text, o.knownName!, wiki, web) } : {}),
       considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
       tools: (o.tools ?? TOOLS).filter((t) => lookup !== "price" || t.name !== "price_check"),

@@ -1,6 +1,6 @@
 import { DEFAULT_SOCKET_ORBS, socketLineForSkill } from "../gem/sockets";
 import type { TableExtras } from "./sources";
-import { TreeRoutes, type TreeNode } from "./trees";
+import { asksAboutAtlasTree, TreeRoutes, type TreeNode } from "./trees";
 import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
 
 // Asking the game tables questions in code (decision 0022): counting, listing, filtering and looking up by name, so the model
@@ -345,7 +345,7 @@ export class GameTables {
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
     const everything = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
     const { rows: all, note: goneNote } = this.removedScope(everything, conditions);
-    const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx) : { matched: all, notes: [] as string[] };
+    const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx, !!input.count || !!input.group_by) : { matched: all, notes: [] as string[] };
     if (goneNote) notes.push(goneNote);
     const filterText = conditions.length ? ` where ${conditions.map(describeCondition).join(" and ")}` : "";
     const head = `${this.header()} - ${table}${filterText}`;
@@ -365,7 +365,17 @@ export class GameTables {
     }
     if (input.count) return `${head}: ${matched.length} rows (of ${this.tables[table].length} in the table)${notes.map((n) => `\n${n}`).join("")}`;
 
-    const fields = input.fields?.length ? input.fields.map((f) => this.checkField(table, f)) : ["name", ...(table === "passives" && conditions.some((c) => c.field === "ascendancy" && c.op === "equals") ? ["kind", "parent", "text"] : def.summary)];
+    const fields = input.fields?.length
+      ? input.fields.map((f) => this.checkField(table, f))
+      : [
+          "name",
+          ...(table === "passives" && conditions.some((c) => c.field === "ascendancy" && c.op === "equals")
+            ? ["kind", "parent", "text"]
+            : // A choice option always shows its choice: "which one is it part of" must never be left to guess.
+              table === "passives" && matched.some((r) => r.parent)
+              ? [...def.summary, "parent"]
+              : def.summary),
+        ];
     const explicit = !!input.fields?.length;
     let sorted = matched;
     if (input.sort) {
@@ -408,6 +418,7 @@ export class GameTables {
         : []),
       ...notes,
       ...(elsewhere.length ? [`No row in ${table} has that name, but exactly that name exists elsewhere: ${[...new Set(elsewhere)].join("; ")}. Look it up with name (and no table) before saying it can't be found.`] : []),
+      ...(!matched.length && !elsewhere.length && asked.length ? [this.oldNodeNote(table, String(asked[0]!.value)).trim()].filter(Boolean) : []),
     ].join("\n");
   }
 
@@ -443,14 +454,14 @@ export class GameTables {
     return everyKind ? rows : rows.filter((r) => r.kind === "notable" || r.kind === "keystone");
   }
 
-  private passiveScope(everything: Row[], conditions: Condition[], ctx: QueryContext): { matched: Row[]; notes: string[] } {
+  private passiveScope(everything: Row[], conditions: Condition[], ctx: QueryContext, quiet = false): { matched: Row[]; notes: string[] } {
     const notes: string[] = [];
     let all = everything;
     // Lists, counts and searches mean keystones and notables unless the filter names a kind, a name or an ascendancy (which has all of its passives, small ones too).
     {
       const main = this.mainPassives(all, conditions);
       const left = all.length - main.length;
-      if (left > 0) notes.push(`Left out: ${left} small passive${left === 1 ? "" : "s"}, choice option${left === 1 ? "" : "s"} or jewel socket${left === 1 ? "" : "s"} that also match (lists and counts mean keystones and notables). To see them, filter kind equals "small", "choice option" or "jewel socket", or filter by ascendancy or name.`);
+      if (left > 0 && !quiet) notes.push(`Left out: ${left} small passive${left === 1 ? "" : "s"}, choice option${left === 1 ? "" : "s"} or jewel socket${left === 1 ? "" : "s"} that also match (lists and counts mean keystones and notables). To see them, filter kind equals "small", "choice option" or "jewel socket", or filter by ascendancy or name.`);
       all = main;
     }
     const asked = conditions.some((c) => c.field === "access");
@@ -471,7 +482,8 @@ export class GameTables {
       );
     }
     if (conditions.some((c) => c.field === "text")) {
-      const scope = this.tables.passives.filter((row) => conditions.filter((c) => c.field !== "text").every((c) => this.matches("passives", row, c)) && (asked || isOracle || row.access !== "oracle only"));
+      // Jewel sockets have no effect text by nature: only the kinds that should have some are counted as missing it.
+      const scope = this.mainPassives(this.tables.passives, conditions).filter((row) => row.kind !== "jewel socket" && conditions.filter((c) => c.field !== "text").every((c) => this.matches("passives", row, c)) && (asked || isOracle || row.access !== "oracle only"));
       const blank = scope.filter((r) => isEmpty(r.text)).length;
       if (blank > 0) {
         notes.push(`Incomplete: ${blank} of the ${scope.length} passives in scope have no effect text in the game data, so this text search couldn't match them. The list may be missing passives; the wiki's passive_skills table has their text.`);
@@ -512,7 +524,7 @@ export class GameTables {
         .join("\n\n")}`;
     }
     const near = this.suggest(name, table);
-    throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.`);
+    throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.${this.oldNodeNote(table, name)}`);
   }
 
   /**
@@ -532,6 +544,13 @@ export class GameTables {
     return `Recommended supports: the game's own list for this skill, in the game's order. The order is not a ranking for this player's build; pick by what each does and costs. ${shown.length} of ${names.length} shown:\n${lines.join("\n")}`;
   }
 
+  /** What a name that is no passive or atlas node of the current tree means: the wiki and guides still describe the tree before 1.0.0. */
+  private oldNodeNote(table: TableName, name: string): string {
+    if (table !== "atlas_passives" && table !== "passives") return "";
+    const tree = table === "atlas_passives" ? "atlas tree" : "passive tree";
+    return ` The current ${tree} has no node named "${name}" (this table holds every one of them). A wiki page or guide that names it describes an older version of the tree: say so, don't invent where it is or what it does. To find a current node with the effect it had, search the text with contains on text.`;
+  }
+
   /** Routes and distances over the passive tree or the atlas, counted in code (src/engine/data/trees.ts). */
   private routeQuery(input: QueryInput, ctx: QueryContext): string {
     const asked = [input.route?.from, input.route?.to, input.near].filter((x): x is string => !!x);
@@ -546,7 +565,7 @@ export class GameTables {
     const describe = (n: TreeNode): string => {
       const row = this.tables[tree === "atlas" ? "atlas_passives" : "passives"].find((r) => nameKey(String(r.name)) === nameKey(n.name) && (tree === "atlas" || String(r.ascendancy ?? "") === n.area || (!r.ascendancy && !n.area)));
       const text = row?.text ? `: ${clip(String(row.text), 90)}` : "";
-      return `${n.name || "(connecting passive)"} (${n.kind}${n.area ? `, ${n.area}` : ""})${n.kind === "notable" || n.kind === "keystone" ? text : ""}`;
+      return `${n.name || "(connecting passive)"} (${n.kind}${n.area ? `, ${n.area}` : ""}${n.free ? ", free: costs no point" : ""})${n.kind === "notable" || n.kind === "keystone" ? text : ""}`;
     };
     if (input.route) {
       const to = input.route.to;
@@ -556,12 +575,12 @@ export class GameTables {
       if (!from) throw new Error('route needs "from": a class (Witch, Duelist...), a passive the player has, or for the atlas "Main" or a subtree such as "Breach".');
       const { route, why, instances } = routes.route(from, to, { oracle });
       if (!route) return `${this.header()} - ${label} route
-No route: ${why}
+No route: ${why}${/is named/.test(why ?? "") ? this.oldNodeNote(tree === "atlas" ? "atlas_passives" : "passives", to) : ""}
 ${caveat}`;
       const asc = route.ascendancy;
       return [
         `${this.header()} - ${label} route from ${route.from} to ${route.to}`,
-        `${asc ? `Ascendancy points to spend in ${asc}` : tree === "atlas" ? "Atlas passive points to spend" : "Passive points to spend"}, counting the target: ${route.steps.length}${asc ? ` (from ${route.from}, the ascendancy's start)` : ""}`,
+        `${asc ? `Ascendancy points to spend in ${asc}` : tree === "atlas" ? "Atlas passive points to spend" : "Passive points to spend"}, counting the target: ${route.points}${route.points !== route.steps.length ? ` (${route.steps.length} passives, ${route.steps.length - route.points} of them free)` : ""}${asc ? ` (from ${route.from}, the ascendancy's start)` : ""}`,
         `Along the way, in order:`,
         ...route.steps.map((n, i) => `${i + 1}. ${describe(n)}`),
         ...(instances > 1 ? [`"${to}" exists in ${instances} places; this is the nearest one.`] : []),
@@ -816,6 +835,15 @@ ${caveat}`;
         fromItems++;
       }
     }
+    // "What's the best route on the atlas tree": the whole tree in short, so the answer starts from what is there.
+    if (asksAboutAtlasTree(question)) {
+      const overview = this.atlasOverview(o.maxChars && o.maxChars > 3500 ? o.maxChars : 3500);
+      if (overview) {
+        parts.push(overview);
+        names.push({ table: "atlas_passives", name: "Atlas tree overview" });
+        used += overview.length;
+      }
+    }
     // A follow-up that leans on the conversation: the names of the earlier questions come after the question's own, one entry each.
     for (const text of o.prior ?? []) {
       for (const h of this.hitsIn(text, true)) {
@@ -839,6 +867,45 @@ ${caveat}`;
       used += text.length;
     }
     return parts.length ? { text: parts.join("\n"), entries: names, version: this.gameVersion } : undefined;
+  }
+
+  /**
+   * The atlas tree in short: the notables and keystones of the main tree with what each does and what it costs to reach from the main start, and the
+   * subtrees by name. Costs are counted from the start (the player's own nodes aren't known). Capped, with a count of what was left out.
+   */
+  atlasOverview(cap: number): string {
+    const routes = this.trees.atlas;
+    if (!routes) return "";
+    const rows = new Map(this.tables.atlas_passives.map((r) => [nameKey(String(r.name)), r]));
+    const reach = routes.reachFrom("Main");
+    const main = reach
+      .filter((r) => r.node.kind !== "small" && (r.node.area === "" || r.node.area === "main"))
+      .sort((a, b) => Number(b.node.kind === "keystone") - Number(a.node.kind === "keystone") || a.cost - b.cost);
+    const lines = [
+      `Atlas tree overview (game data ${this.gameVersion}; the points are what it costs to reach each from the main start, counted by the tables: the player's own allocated nodes aren't known, so use route and near for exact routes between two nodes). Main tree: ${reach.filter((r) => !r.node.area).length + 1} nodes in all. Keystones first, then notables, nearest first:`,
+    ];
+    let used = lines[0]!.length;
+    let shown = 0;
+    for (const { node, cost } of main) {
+      const text = String(rows.get(nameKey(node.name))?.text ?? "");
+      const line = `- ${node.name} (${node.kind}, ${cost}): ${clip(text, 70)}`;
+      if (used + line.length > cap - 600) break;
+      lines.push(line);
+      used += line.length + 1;
+      shown++;
+    }
+    if (shown < main.length) lines.push(`(${main.length - shown} more notables and keystones in the main tree: query atlas_passives with subtree = main)`);
+    const subtrees = [...new Set(this.tables.atlas_passives.map((r) => String(r.subtree)))].filter((s) => s !== "main");
+    lines.push(`Subtrees, each with its own start: ${subtrees.map((s) => `${s} (${this.tables.atlas_passives.filter((r) => r.subtree === s).length} nodes)`).join(", ")}. Ask for one with atlas_passives where subtree equals its name, or route to a node in it.`);
+    return lines.join("\n");
+  }
+
+  /** Whether a name is a row (or a choice option) of any table: for checking the names an answer used. */
+  hasName(name: string): boolean {
+    const key = nameKey(name);
+    if (!key) return false;
+    if (this.byName.has(key)) return true;
+    return this.tables.atlas_passives.some((r) => Array.isArray(r.options) && (r.options as string[]).some((o) => nameKey(o) === key)) || this.tables.passives.some((r) => Array.isArray(r.options) && (r.options as string[]).some((o) => nameKey(o) === key));
   }
 
   /** The definitions of the game terms an item's description links to, whole (a definition is what the answer stands on), for those not shown yet. */

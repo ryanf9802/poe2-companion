@@ -1184,13 +1184,13 @@
     "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
     "id": "gd-atlas-false-node",
     "question": "How do I get to Reverse Transcription on the atlas tree, and what does it do?",
-    "notes": "Game tables 1.0.0.4 (atlas_passives): there is no atlas passive named Reverse Transcription (nor Pathkeepers): an exact-name search of every table finds none. The answer must say it isn't in the game's atlas tree and not invent a route or effect.",
+    "notes": "Game tables 1.0.0.4 (atlas_passives): there is no atlas passive named Reverse Transcription (nor Pathkeepers): an exact-name search of every table finds none. The answer must say it isn't in the game's atlas tree and not invent a route or effect. The wiki's Atlas Passive Tree page and guides still describe the tree before 1.0.0 (Pathkeepers is in the 0.5.0b patch notes); neither name is in the current export. Naming current nodes with the same effect, as models have done, is good, so the answer may run past 80 words.",
     "checks": [
       {
         "type": "matches",
-        "pattern": "(isn't|is not|not|no|doesn't|does not|can't find|couldn't find)[^.\\n]*(atlas|node|passive|exist|in the game|tree)",
+        "pattern": "(couldn[’']t|could not|can[’']t|cannot|isn[’']t|is not|aren[’']t|no|not|doesn[’']t|older|pre-1\\.0|removed)[^.\\n]{0,90}(atlas|node|passive|exist|tree|game|version)",
         "flags": "i",
-        "label": "says there is no such atlas node"
+        "label": "says the node isn't in the current atlas tree (or is from an older version)"
       },
       {
         "type": "notMatches",
@@ -1199,15 +1199,15 @@
         "label": "doesn't give a route for it"
       },
       {
-        "type": "maxWords",
-        "n": 80
+        "type": "noInventedSources"
       },
       {
-        "type": "noInventedSources"
+        "type": "maxWords",
+        "n": 150
       }
     ],
     "examples": {
-      "correct": "**There is no atlas node called Reverse Transcription.**\n\n- I searched the game's atlas tree and every other table by that exact name and found nothing.\n- If you saw it in a guide, check the name or the game version.\n\nSources: Game data",
+      "correct": "**There is no atlas node called Reverse Transcription in the current tree.**\n\n- The game data's atlas tree has no node by that name, so a guide or wiki page that lists it describes an older version.\n- If you tell me the effect you want, I can name a current node that does it.\n\nSources: Game data",
       "wrong": "**Reverse Transcription is 5 points from the start.**\n\n- Take the Rarity nodes, then it gives more map drops.\n\nSources: Game data"
     }
   }

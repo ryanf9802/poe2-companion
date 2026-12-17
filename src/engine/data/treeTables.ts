@@ -43,12 +43,12 @@ export function optionsFromText(text: string): string[] {
 }
 
 /** The tree as stored: a node per named passive (and the unnamed connecting ones), with its connections. */
-export function storeTree(tree: RawTree, kindOf: (p: RawTreeNode) => string, areaOf: (p: RawTreeNode) => string, oracle: (p: RawTreeNode) => boolean, roots: Array<{ hash: number; name: string }>): StoredTree {
+export function storeTree(tree: RawTree, kindOf: (p: RawTreeNode) => string, areaOf: (p: RawTreeNode) => string, oracle: (p: RawTreeNode) => boolean, roots: Array<{ hash: number; name: string }>, free: (p: RawTreeNode) => boolean = () => false): StoredTree {
   const adj = adjacency(tree);
   const nodes: StoredNode[] = [];
   for (const p of Object.values(tree.passives)) {
     if (!adj.has(p.hash)) continue;
-    nodes.push([p.hash, (p.name ?? "").trim() || UNNAMED, kindOf(p), areaOf(p), oracle(p) ? 1 : 0, [...adj.get(p.hash)!]]);
+    nodes.push([p.hash, (p.name ?? "").trim() || UNNAMED, kindOf(p), areaOf(p), oracle(p) ? 1 : 0, [...adj.get(p.hash)!], free(p) ? 1 : 0]);
   }
   return { roots, nodes };
 }

@@ -17,6 +17,7 @@ import { itemCard, type ComponentData } from "../engine/components";
 import { GameDataIndex } from "../engine/data/gamedata";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor, type ReviewItem } from "../answer/review";
+import { forgemarkFacts } from "../answer/forgemark";
 import { gameContextFor, gameTables, loadGameTables, refreshGameTables, whenTablesLoaded } from "./gameTables";
 import { downloadGameData, latestUpstreamVersion } from "../engine/data/download";
 import type { GameData } from "../engine/data/types";
@@ -949,7 +950,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     const patchNotes = patchNotesContext(getPatchNotes(), question);
     // The items the player holds (and, in a follow-up, the ones from the last question that had items) bring their descriptions and the game's definitions of the terms they use.
     const heldTexts = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref));
-    const gameData = gameContextFor(searchText, hints.prior, heldTexts);
+    let gameData = gameContextFor(searchText, hints.prior, heldTexts);
+    // A Forgemark item and a rare or magic item: what the Forgemark could become, worked out in code from the modifier data (src/answer/forgemark.ts).
+    const forged = forgemarkFacts({ question: searchText, itemTexts: heldTexts, tables: gameTables(), index });
+    if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? gameTables()?.gameVersion ?? "" };
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
       const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
