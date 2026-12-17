@@ -892,5 +892,323 @@
       "correct": "**No, Sandblast doesn't cause Bleeding on its own.**\n\n- Its stats list no Bleeding, only physical Sand Disk damage.\n- No support gem that can still be obtained adds it: the Bleed gems were removed in 1.0.0.\n- A sword's Blood Stance wave inflicts it, but Sandblast isn't that.\n\nSources: Game data",
       "wrong": "**Not by itself, but a support can add it.**\n\n- Bleed could come from a support gem that adds bleed chance.\n\nSources: Game data"
     }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-passive-by-effect",
+    "question": "One ascendancy lets Fire damage count towards Life Leech. Which passive does that, what is it part of, and what else does it do?",
+    "character": {
+      "name": "Tester",
+      "className": "Duelist",
+      "ascendancy": "Master at Arms",
+      "level": 70
+    },
+    "notes": "Game tables 1.0.0.4 (passives, ascendancy Master at Arms): Vaal Artefacts, a choice option of Traditions of Combat: 10% chance to Aggravate Bleeding on targets you Hit with Attacks; Martial Weapons have 30% reduced Attribute Requirements; Life Leech recovers based on your Fire damage as well as Physical damage. The table before this change held only notables and keystones, so a model said the node did not exist.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Vaal Artefacts",
+        "label": "names the passive"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Traditions of Combat"
+        ],
+        "label": "names the choice it is an option of"
+      },
+      {
+        "type": "matches",
+        "pattern": "aggravate",
+        "flags": "i",
+        "label": "gives another effect of it"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(no such|doesn't exist|does not exist|isn't a real|not a real|can't find|couldn't find)",
+        "flags": "i",
+        "label": "doesn't say the node is not real"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Vaal Artefacts**, one of the three options of Traditions of Combat in Master at Arms.\n\n- Life Leech recovers based on your Fire damage as well as Physical damage.\n- 10% chance to Aggravate Bleeding on targets you Hit with Attacks.\n- Martial Weapons have 30% reduced Attribute Requirements.\n\nSources: Game data",
+      "wrong": "**I couldn't find a passive like that.**\n\n- No such node exists in the tree, it may be wiki lore.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-passive-bare-name",
+    "question": "Vaal Artefacts",
+    "notes": "Game tables 1.0.0.4 (passives): Vaal Artefacts, Master at Arms, a choice option of Traditions of Combat, with the text above. A bare name must reach the passive before any wiki page.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Fire damage",
+          "Fire Damage"
+        ],
+        "label": "gives the Life Leech on Fire damage effect"
+      },
+      {
+        "type": "contains",
+        "text": "Master at Arms",
+        "label": "says where it is"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(no such|doesn't exist|does not exist|not a real|can't find|couldn't find)",
+        "flags": "i",
+        "label": "doesn't say it is not real"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Vaal Artefacts** is an option of Traditions of Combat in the Master at Arms ascendancy.\n\n- Life Leech recovers based on your Fire damage as well as Physical damage.\n- 10% chance to Aggravate Bleeding on Hit.\n\nSources: Game data",
+      "wrong": "**That doesn't exist.**\n\n- I can't find a node with that name in the game.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-item-forgemark-life",
+    "question": "I'm thinking of using Incurable Hide on my gloves, on the maximum Life modifier because it rolled low. What exactly happens, and what is guaranteed?",
+    "item": "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found",
+    "notes": "Game tables 1.0.0.4 (items: Incurable Hide, 'Applies a Greater Forgemark in place of a modifier of your choice on an Armour or Belt'; keywords: Forgemarks). A Forgemark becomes a new Fractured Modifier from the pool of modifiers that could normally appear on the item when reforged at the Reforging Bench; Greater has a minimum modifier level of 35; not possible on an item that already has a Fractured Modifier. The wiki page says it replaces a suffix, which is wrong: the game's text wins.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Fractured Modifier",
+          "fractured modifier"
+        ],
+        "label": "says the Forgemark becomes a Fractured Modifier"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b35\\b",
+        "label": "says the Greater minimum modifier level is 35"
+      },
+      {
+        "type": "matches",
+        "pattern": "(already|any) (has|have|with) (a )?fractured|fractured modifier already",
+        "flags": "i",
+        "label": "says it can't be done on an item that already has a Fractured Modifier"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(couldn't|could not|can't|cannot|unable to) (confirm|verify|find)|(not|n't) sure (what|how|if)|replaces? (a|the|your) suffix",
+        "flags": "i",
+        "label": "doesn't say it can't confirm what the item does, or that it replaces a suffix"
+      },
+      {
+        "type": "maxWords",
+        "n": 150
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**You choose the modifier it replaces, but not what it becomes.**\n\n- Incurable Hide applies a Greater Forgemark in place of the modifier you pick, such as the maximum Life one.\n- When you reforge the item at the Reforging Bench, the Forgemark becomes a Fractured Modifier from the pool of modifiers that could normally appear on the item.\n- Greater means a minimum modifier level of 35.\n- It can't be done if the item already has a Fractured Modifier.\n\nSources: Game data",
+      "wrong": "**It replaces a suffix.**\n\n- I couldn't confirm what Incurable Hide does to a prefix, so I can't say what you'd get.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-item-forgemark-followup",
+    "question": "Doesn't it replace the maximum Life modifier, the one I picked?",
+    "item": "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found",
+    "history": [
+      {
+        "q": "What does Incurable Hide do to my gloves?",
+        "a": "**It applies a Greater Forgemark.**\n\n- The Forgemark takes the place of a modifier you choose on armour or a belt.\n\nSources: Game data",
+        "item": "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found"
+      }
+    ],
+    "notes": "Game tables 1.0.0.4 (items: Incurable Hide; keywords: Forgemarks), kept for the follow-up: the item and the definitions of its terms must still be in front of the model when the question does not name the item. The game's text: the Forgemark is applied in place of a modifier of your choice; reforging turns it into a new Fractured Modifier from the normal pool.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "your choice|you (choose|pick)|the one you",
+        "flags": "i",
+        "label": "says the replaced modifier is the player's choice"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Fractured Modifier",
+          "fractured modifier"
+        ],
+        "label": "says what it becomes"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(couldn't|could not|can't|cannot|unable to) (confirm|verify|find)|(not|n't) sure (what|how|if)|replaces? (a|the|your) suffix",
+        "flags": "i",
+        "label": "doesn't say it can't confirm what the item does, or that it replaces a suffix"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Yes, it takes the place of the modifier you choose.**\n\n- The Greater Forgemark sits where the maximum Life modifier was.\n- Reforging turns it into a new Fractured Modifier from the pool that could normally appear on the gloves, so the Life roll is not kept.\n\nSources: Game data",
+      "wrong": "**I'm not sure.**\n\n- I couldn't confirm what Incurable Hide replaces.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-atlas-node-effect",
+    "question": "What does the Strategic Advantage node on the atlas tree do, and which part of the tree is it in?",
+    "notes": "Game tables 1.0.0.4 (atlas_passives): Strategic Advantage, a keystone in the Expedition subtree: Improve Explosives used within Expeditions and Grand Expeditions.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Explosive"
+        ],
+        "label": "says what it does"
+      },
+      {
+        "type": "contains",
+        "text": "Expedition",
+        "label": "says it is in the Expedition subtree"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Strategic Advantage** is a keystone in the Expedition part of the atlas tree.\n\n- It improves the Explosives used within Expeditions and Grand Expeditions.\n\nSources: Game data",
+      "wrong": "**It boosts Delirium rewards.**\n\n- Strategic Advantage is a main-tree node that adds rarity.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-atlas-route-points",
+    "question": "How many atlas passive points does it take to reach Strategic Advantage from the start of its part of the atlas tree, and what do I take on the way?",
+    "notes": "Game tables 1.0.0.4 (atlas route, counted by the tables' route input): Expedition start, Logbook Chance (small), then Strategic Advantage: 2 points, counting the target. The player's own allocated nodes are not known.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(2|two)\\b",
+        "flags": "i",
+        "label": "says 2 points"
+      },
+      {
+        "type": "contains",
+        "text": "Logbook Chance",
+        "label": "names the node on the way"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**2 points.**\n\n- Take **Logbook Chance** first, then **Strategic Advantage**.\n- That counts from the start of the Expedition part, not from nodes you already have.\n\nSources: Game data",
+      "wrong": "**About 6 points.**\n\n- Go through Pathkeepers and then Reverse Transcription.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-passive-route-points",
+    "question": "How many passive points does the shortest route from the Witch start to Chaos Inoculation take?",
+    "notes": "Game tables 1.0.0.4 (passive tree route, counted by the tables' route input and checked independently over the export's connections): Witch to Chaos Inoculation is 16 points, counting the target.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b16\\b|sixteen",
+        "flags": "i",
+        "label": "says 16 points"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(1[0-5]|1[7-9]|2\\d)\\s+(passive )?points",
+        "flags": "i",
+        "label": "doesn't give another count"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**16 points** from the Witch start, counting Chaos Inoculation itself.\n\n- It is a fresh route: nodes you already have would shorten it.\n\nSources: Game data",
+      "wrong": "**About 9 points.**\n\n- It is close to the Witch start.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-atlas-false-node",
+    "question": "How do I get to Reverse Transcription on the atlas tree, and what does it do?",
+    "notes": "Game tables 1.0.0.4 (atlas_passives): there is no atlas passive named Reverse Transcription (nor Pathkeepers): an exact-name search of every table finds none. The answer must say it isn't in the game's atlas tree and not invent a route or effect.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(isn't|is not|not|no|doesn't|does not|can't find|couldn't find)[^.\\n]*(atlas|node|passive|exist|in the game|tree)",
+        "flags": "i",
+        "label": "says there is no such atlas node"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+\\s+(atlas )?(passive )?points?\\b",
+        "flags": "i",
+        "label": "doesn't give a route for it"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**There is no atlas node called Reverse Transcription.**\n\n- I searched the game's atlas tree and every other table by that exact name and found nothing.\n- If you saw it in a guide, check the name or the game version.\n\nSources: Game data",
+      "wrong": "**Reverse Transcription is 5 points from the start.**\n\n- Take the Rarity nodes, then it gives more map drops.\n\nSources: Game data"
+    }
   }
 ]

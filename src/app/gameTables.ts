@@ -41,8 +41,8 @@ export async function loadGameTables(): Promise<void> {
 export const gameTables = (): GameTables | undefined => tables;
 
 /** Game data entries whose names are in the question. */
-export function gameContextFor(question: string, prior: string[] = []): GameContext | undefined {
-  return gameDataContextFor(tables, question, prior);
+export function gameContextFor(question: string, prior: string[] = [], itemTexts: string[] = []): GameContext | undefined {
+  return gameDataContextFor(tables, question, prior, itemTexts);
 }
 
 function buildInWorker(): Promise<TablesWorkerResult> {

@@ -67,8 +67,8 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
 }
 
 /** Game data entries whose names appear in the question, for the first message. Undefined when the tables are missing or nothing matches. */
-export function gameDataContextFor(tables: GameTables | undefined, question: string, prior: string[] = []): GameContext | undefined {
-  return tables?.contextFor(question, { prior });
+export function gameDataContextFor(tables: GameTables | undefined, question: string, prior: string[] = [], itemTexts: string[] = []): GameContext | undefined {
+  return tables?.contextFor(question, { prior, itemTexts });
 }
 
 export interface Lookups {

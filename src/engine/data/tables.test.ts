@@ -244,9 +244,10 @@ describe("the smaller tables", () => {
     expect(dropped.classes).toMatchObject({ "no released ascendancy": 1 });
   });
 
-  it("passives: only keystones and notables, from used ascendancies, with wording from item modifiers", () => {
+  it("passives: keystones, notables and small ones, from used ascendancies, with wording from item modifiers", () => {
     const byName = Object.fromEntries(tables.passives.map((p) => [p.name, p]));
-    expect(Object.keys(byName).sort()).toEqual(["Altered Flesh", "Mystery", "Shock Chance", "Zealot's Oath"]);
+    expect(Object.keys(byName).sort()).toEqual(["Altered Flesh", "Mystery", "Plain", "Shock Chance", "Zealot's Oath"]);
+    expect(byName["Plain"]).toMatchObject({ kind: "small" });
     expect(byName["Shock Chance"]).toMatchObject({ kind: "notable", ascendancy: null, text: "15% increased chance to Shock" });
     expect(byName["Altered Flesh"]).toMatchObject({ ascendancy: "Infernalist", class: "Witch", text: "10% reduced chance to Shock" });
     // One stat has no wording: say nothing rather than half the effect.

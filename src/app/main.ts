@@ -947,7 +947,9 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     const hints = followUpHints({ question: searchText, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), tables: gameTables(), search: wikiSearchEngine(), itemNames: names.slice(0, 3) });
     const wiki = wikiContextFor(searchText, [...terms, ...hints.terms], patchCorrections(getPatchNotes(), gameVersion), hints.followUp);
     const patchNotes = patchNotesContext(getPatchNotes(), question);
-    const gameData = gameContextFor(searchText, hints.prior);
+    // The items the player holds (and, in a follow-up, the ones from the last question that had items) bring their descriptions and the game's definitions of the terms they use.
+    const heldTexts = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref));
+    const gameData = gameContextFor(searchText, hints.prior, heldTexts);
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
     if (!aiOn()) {
       const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];

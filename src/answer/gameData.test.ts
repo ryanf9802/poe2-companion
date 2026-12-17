@@ -32,7 +32,7 @@ describe("the tools the model is offered", () => {
     expect(GAME_DATA_TOOL.description).toContain("- areas:");
     expect(GAME_DATA_TOOL.description).toContain("recommendedSupports (list:");
     expect(GAME_DATA_TOOL.description).toContain("never count rows yourself");
-    expect(GAME_DATA_TOOL.description.length).toBeLessThan(9000);
+    expect(GAME_DATA_TOOL.description.length).toBeLessThan(12000);
   });
 });
 

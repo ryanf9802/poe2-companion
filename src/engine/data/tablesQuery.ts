@@ -1,5 +1,6 @@
 import { DEFAULT_SOCKET_ORBS, socketLineForSkill } from "../gem/sockets";
 import type { TableExtras } from "./sources";
+import { TreeRoutes, type TreeNode } from "./trees";
 import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
 
 // Asking the game tables questions in code (decision 0022): counting, listing, filtering and looking up by name, so the model
@@ -63,6 +64,12 @@ export interface QueryInput {
   count?: boolean;
   /** Count the rows per value of this field. */
   group_by?: string;
+  /** The shortest route between two passives (or from a class start, or an atlas start): how many points and which passives on the way. */
+  route?: { from?: string; to: string };
+  /** The notables and keystones nearest to this passive, with the distance in passives. */
+  near?: string;
+  /** Which tree route and near mean: "passive" (the default) or "atlas". Worked out from the names when left out. */
+  tree?: string;
 }
 
 export interface QueryContext {
@@ -160,6 +167,8 @@ export class GameTables {
   /** First word of a name -> the names (as words) that start with it, longest first. For finding names in a sentence. */
   private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean; qualified?: boolean }>>();
 
+  private readonly trees: { passive?: TreeRoutes; atlas?: TreeRoutes } = {};
+
   constructor(
     file: GameTablesFile,
     private readonly extras?: TableExtras,
@@ -178,6 +187,8 @@ export class GameTables {
       return kept.length === r.recommendedSupports.length && kept.every((n, i) => n === (r.recommendedSupports as string[])[i]) ? r : { ...r, recommendedSupports: kept };
     });
     this.markDeadKeywords();
+    if (file.trees?.passive) this.trees.passive = new TreeRoutes(file.trees.passive, nameKey);
+    if (file.trees?.atlas) this.trees.atlas = new TreeRoutes(file.trees.atlas, nameKey, true);
     for (const table of TABLE_NAMES) {
       for (const row of this.tables[table]) {
         const key = nameKey(String(row.name));
@@ -307,7 +318,8 @@ export class GameTables {
   countWhere(table: TableName, where: Condition[]): number {
     const conditions = where.map((c) => this.checkCondition(table, c));
     // Rows the game can't give any more aren't counted (the same as in a query), unless the condition asks for them.
-    return this.removedScope(this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))), conditions).rows.length;
+    const rows = this.removedScope(this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))), conditions).rows;
+    return table === "passives" ? this.mainPassives(rows, conditions).length : rows.length;
   }
 
   /** One field of the entry with this name. */
@@ -324,6 +336,7 @@ export class GameTables {
 
   /** Run a query and say the result in text. Throws a message the model can act on when the input is wrong. */
   query(input: QueryInput, ctx: QueryContext = {}): string {
+    if (input.route || input.near) return this.routeQuery(input, ctx);
     // A name with no table is looked up in every table (a model rarely knows which one holds a thing).
     if (!String(input.table ?? "").trim() && input.name !== undefined && String(input.name).trim()) return this.lookupAnywhere(String(input.name), ctx);
     const table = this.checkTable(input.table ?? "");
@@ -352,7 +365,7 @@ export class GameTables {
     }
     if (input.count) return `${head}: ${matched.length} rows (of ${this.tables[table].length} in the table)${notes.map((n) => `\n${n}`).join("")}`;
 
-    const fields = input.fields?.length ? input.fields.map((f) => this.checkField(table, f)) : ["name", ...def.summary];
+    const fields = input.fields?.length ? input.fields.map((f) => this.checkField(table, f)) : ["name", ...(table === "passives" && conditions.some((c) => c.field === "ascendancy" && c.op === "equals") ? ["kind", "parent", "text"] : def.summary)];
     const explicit = !!input.fields?.length;
     let sorted = matched;
     if (input.sort) {
@@ -368,24 +381,33 @@ export class GameTables {
         return desc ? -c : c;
       });
     }
-    const limit = Math.min(Math.max(1, Math.round(Number(input.limit ?? DEFAULT_LIMIT)) || DEFAULT_LIMIT), MAX_LIMIT);
+    // All of an ascendancy's passives, never cut at the usual 25: a list that stops short made a model say a real passive didn't exist.
+    const wholeAscendancy = table === "passives" && conditions.some((c) => c.field === "ascendancy" && c.op === "equals");
+    const limit = Math.min(Math.max(1, Math.round(Number(input.limit ?? (wholeAscendancy ? MAX_LIMIT : DEFAULT_LIMIT))) || DEFAULT_LIMIT), MAX_LIMIT);
+    const charCap = wholeAscendancy ? 16000 : MAX_CHARS;
     const lines: string[] = [];
     let used = 0;
     let shown = 0;
     for (const row of sorted.slice(0, limit)) {
       const line = `${row.removed ? `[REMOVED in ${row.removed}, can't be obtained] ` : ""}${fields.map((f) => show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)).join(" | ")}`;
-      if (used + line.length > MAX_CHARS && shown > 0) break;
+      if (used + line.length > charCap && shown > 0) break;
       lines.push(line);
       used += line.length + 1;
       shown++;
     }
     const why = shown < Math.min(limit, sorted.length) ? "output size" : shown < sorted.length ? `limit ${limit}` : "";
+    // Nothing matched in this table: a row with exactly that name may be in another one (a passive asked for in the atlas table, an item in skills).
+    const asked = conditions.filter((c) => c.field === "name" && (c.op === "equals" || c.op === "contains") && String(c.value ?? "").trim());
+    const elsewhere = !matched.length && asked.length ? asked.flatMap((c) => TABLE_NAMES.filter((t) => t !== table).flatMap((t) => this.find(String(c.value), t).slice(0, 2).map((e) => `${e.row.name} (in ${t})`))) : [];
     return [
       `${head}: ${matched.length} rows${shown < matched.length ? `, showing the first ${shown} (cut by ${why})` : ""}`,
       fields.join(" | "),
       ...lines,
-      ...(shown < matched.length ? ["(There are more rows. Add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.)"] : []),
+      ...(shown < matched.length
+        ? [`INCOMPLETE LIST: ${shown} of ${matched.length} rows are shown and ${matched.length - shown} more exist that you have not seen. Do NOT conclude that something is missing or doesn't exist because it isn't in these rows: look it up by exact name (name), add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.`]
+        : []),
       ...notes,
+      ...(elsewhere.length ? [`No row in ${table} has that name, but exactly that name exists elsewhere: ${[...new Set(elsewhere)].join("; ")}. Look it up with name (and no table) before saying it can't be found.`] : []),
     ].join("\n");
   }
 
@@ -415,8 +437,22 @@ export class GameTables {
    * the player is an Oracle, and the result says how many were left out and why. A filter on `text` can't see passives that have
    * no effect text, and the result says how many those are.
    */
-  private passiveScope(all: Row[], conditions: Condition[], ctx: QueryContext): { matched: Row[]; notes: string[] } {
+  /** Keystones and notables, unless the filter asks for something else by naming a kind, a name, a choice or an ascendancy. */
+  private mainPassives(rows: Row[], conditions: Condition[]): Row[] {
+    const everyKind = conditions.some((c) => ["kind", "name", "options", "parent", "ascendancy", "copies"].includes(c.field));
+    return everyKind ? rows : rows.filter((r) => r.kind === "notable" || r.kind === "keystone");
+  }
+
+  private passiveScope(everything: Row[], conditions: Condition[], ctx: QueryContext): { matched: Row[]; notes: string[] } {
     const notes: string[] = [];
+    let all = everything;
+    // Lists, counts and searches mean keystones and notables unless the filter names a kind, a name or an ascendancy (which has all of its passives, small ones too).
+    {
+      const main = this.mainPassives(all, conditions);
+      const left = all.length - main.length;
+      if (left > 0) notes.push(`Left out: ${left} small passive${left === 1 ? "" : "s"}, choice option${left === 1 ? "" : "s"} or jewel socket${left === 1 ? "" : "s"} that also match (lists and counts mean keystones and notables). To see them, filter kind equals "small", "choice option" or "jewel socket", or filter by ascendancy or name.`);
+      all = main;
+    }
     const asked = conditions.some((c) => c.field === "access");
     const isOracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
     let matched = all;
@@ -494,6 +530,52 @@ export class GameTables {
       return `- ${n}${inUse ? " [ALREADY IN USE: the player named it, don't suggest it again]" : ""}${support ? `: ${supportSummary(support)}` : ""}`;
     });
     return `Recommended supports: the game's own list for this skill, in the game's order. The order is not a ranking for this player's build; pick by what each does and costs. ${shown.length} of ${names.length} shown:\n${lines.join("\n")}`;
+  }
+
+  /** Routes and distances over the passive tree or the atlas, counted in code (src/engine/data/trees.ts). */
+  private routeQuery(input: QueryInput, ctx: QueryContext): string {
+    const asked = [input.route?.from, input.route?.to, input.near].filter((x): x is string => !!x);
+    const known = (r: TreeRoutes | undefined): boolean => !!r && asked.every((n) => r.find(n).length > 0 || r.rootNamed(n));
+    const wanted = String(input.tree ?? "").toLowerCase();
+    const tree: "passive" | "atlas" = wanted === "atlas" || wanted === "passive" ? wanted : known(this.trees.passive) || !known(this.trees.atlas) ? "passive" : "atlas";
+    const routes = this.trees[tree];
+    const label = tree === "atlas" ? "atlas tree" : "passive tree";
+    if (!routes) throw new Error(`The ${label} isn't in the game data on this PC.`);
+    const oracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
+    const caveat = `This counts a fresh route from the start: the player's own allocated passives aren't known, so passives they already have would shorten it.${tree === "passive" ? ` Ascendancy passives can't be walked through from the main tree${oracle ? "" : ", and Oracle-only passives are left out for a player who isn't an Oracle"}.` : ""}`;
+    const describe = (n: TreeNode): string => {
+      const row = this.tables[tree === "atlas" ? "atlas_passives" : "passives"].find((r) => nameKey(String(r.name)) === nameKey(n.name) && (tree === "atlas" || String(r.ascendancy ?? "") === n.area || (!r.ascendancy && !n.area)));
+      const text = row?.text ? `: ${clip(String(row.text), 90)}` : "";
+      return `${n.name || "(connecting passive)"} (${n.kind}${n.area ? `, ${n.area}` : ""})${n.kind === "notable" || n.kind === "keystone" ? text : ""}`;
+    };
+    if (input.route) {
+      const to = input.route.to;
+      // Each atlas subtree has its own start: a route to one of its passives begins there unless the player says otherwise.
+      const target = routes.find(to)[0];
+      const from = input.route.from?.trim() || (tree === "atlas" ? target?.area || "Main" : (ctx.playerClasses ?? []).find((c) => routes.rootNamed(c)) ?? "");
+      if (!from) throw new Error('route needs "from": a class (Witch, Duelist...), a passive the player has, or for the atlas "Main" or a subtree such as "Breach".');
+      const { route, why, instances } = routes.route(from, to, { oracle });
+      if (!route) return `${this.header()} - ${label} route
+No route: ${why}
+${caveat}`;
+      const asc = route.ascendancy;
+      return [
+        `${this.header()} - ${label} route from ${route.from} to ${route.to}`,
+        `${asc ? `Ascendancy points to spend in ${asc}` : tree === "atlas" ? "Atlas passive points to spend" : "Passive points to spend"}, counting the target: ${route.steps.length}${asc ? ` (from ${route.from}, the ascendancy's start)` : ""}`,
+        `Along the way, in order:`,
+        ...route.steps.map((n, i) => `${i + 1}. ${describe(n)}`),
+        ...(instances > 1 ? [`"${to}" exists in ${instances} places; this is the nearest one.`] : []),
+        caveat,
+      ].join("\n");
+    }
+    const { from, found, why, instances } = routes.nearest(input.near!, 10, { oracle });
+    if (!from) return `${this.header()} - ${label}\n${why}`;
+    return [
+      `${this.header()} - ${label}: notables and keystones nearest to ${from.name}`,
+      ...found.map((f) => `${f.distance} point${f.distance === 1 ? "" : "s"}: ${describe(f.node)}`),
+      ...(instances > 1 ? [`"${input.near}" exists in ${instances} places; distances are from the first.`] : []),
+      caveat,
+    ].join("\n");
   }
 
   /** A name with no table: every table's exact entries, each saying which table it came from. */
@@ -665,6 +747,8 @@ export class GameTables {
           if (live.length) entries = live;
           else if (cand.words.length === 1 && !asksWhat && !/\b(gem|gems|support|supports|socket|sockets)\b/i.test(question)) continue;
         }
+        // Small passives ("Attack Speed", "Armour and Evasion") are named in passing far more than asked about.
+        if (entries.every((e) => e.table === "passives" && (e.row.kind === "small" || e.row.kind === "jewel socket")) && !asksWhat) continue;
         if (cand.qualified && (mine || theirs)) {
           // Enemy words win over "I": "how do I lower a boss's stun threshold" is about the boss.
           const wanted = entries.filter((e) => QUALIFIERS_PLAYER.has(nameTokens(String(e.row.name))[0]!) === !theirs);
@@ -689,19 +773,22 @@ export class GameTables {
    * Entries whose names appear in the question, as short text for the model's first message (decision 0022).
    * A name made only of everyday words ("Pin", "Deep Cuts", "Spirit") counts only when the question asks what it is.
    */
-  contextFor(question: string, o: { maxEntries?: number; maxChars?: number; prior?: string[] } = {}): GameContext | undefined {
+  contextFor(question: string, o: { maxEntries?: number; maxChars?: number; prior?: string[]; itemTexts?: string[] } = {}): GameContext | undefined {
     const words = nameTokens(question);
     const taken = this.hitsIn(question);
     const maxEntries = o.maxEntries ?? 4;
     const maxChars = o.maxChars ?? 1800;
     const parts: string[] = [];
     const names: Array<{ table: TableName; name: string }> = [];
+    /** Keyword definitions already in the context (an item brings the ones its description links to). */
+    const shown = new Set<string>();
     let used = 0;
     for (const h of taken) {
       for (const e of h.entries.slice(0, h.alias ? 3 : 2)) {
         if (names.length >= maxEntries) break;
         const sources = e.table === "keywords" ? this.sourcesBlock(e.row, true) : "";
-        const text = `${compactEntry(e.table, e.row)}${sources ? `\n${sources}` : ""}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
+        if (e.table === "keywords") shown.add(String(e.row.name));
+        const text = `${compactEntry(e.table, e.row)}${sources ? `\n${sources}` : ""}${e.table === "items" ? this.itemTerms(e.row, shown) : ""}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
         // A keyword's definition is what the answer stands on: it is never left out for room, and never cut.
         if (used + text.length > maxChars && parts.length && e.table !== "keywords") continue;
         parts.push(text);
@@ -709,12 +796,33 @@ export class GameTables {
         used += text.length;
       }
     }
+    // Items the player holds (an attached currency item, say): the item itself with the definitions of the terms it links to, and the keywords its own text names.
+    // These come from what is held, not from the question: a follow-up keeps them because the held items stay in the conversation.
+    let fromItems = 0;
+    for (const raw of o.itemTexts ?? []) {
+      // The header lines ("Rarity: Currency", "Stack Size: 1/20") name keywords of their own that say nothing about this item.
+      const text = raw
+        .split(/\r?\n/)
+        .filter((l) => !/^\s*(Item Class|Rarity|Stack Size|Requires?|Item Level|Quality|Sockets?|Level|Limited to|Area Level|Waystone Tier):/i.test(l))
+        .join("\n");
+      for (const h of this.hitsIn(text, true)) {
+        const e = h.entries.find((x) => x.table === "items" || x.table === "keywords");
+        if (!e || fromItems >= 4 || shown.has(String(e.row.name)) || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
+        const entry = `${compactEntry(e.table, e.row)}${e.table === "items" ? this.itemTerms(e.row, shown) : ""}`;
+        if (e.table === "keywords") shown.add(String(e.row.name));
+        parts.push(entry);
+        names.push({ table: e.table, name: String(e.row.name) });
+        used += entry.length;
+        fromItems++;
+      }
+    }
     // A follow-up that leans on the conversation: the names of the earlier questions come after the question's own, one entry each.
     for (const text of o.prior ?? []) {
       for (const h of this.hitsIn(text, true)) {
         const e = h.entries[0];
-        if (!e || names.length >= maxEntries || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
-        const entry = compactEntry(e.table, e.row);
+        if (!e || names.length >= maxEntries + fromItems || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
+        const entry = `${compactEntry(e.table, e.row)}${e.table === "items" ? this.itemTerms(e.row, shown) : ""}`;
+        if (e.table === "keywords") shown.add(String(e.row.name));
         if (used + entry.length > maxChars && parts.length && e.table !== "keywords") continue;
         parts.push(entry);
         names.push({ table: e.table, name: String(e.row.name) });
@@ -731,6 +839,16 @@ export class GameTables {
       used += text.length;
     }
     return parts.length ? { text: parts.join("\n"), entries: names, version: this.gameVersion } : undefined;
+  }
+
+  /** The definitions of the game terms an item's description links to, whole (a definition is what the answer stands on), for those not shown yet. */
+  private itemTerms(row: Row, shown: Set<string>): string {
+    const terms = (Array.isArray(row.keywords) ? (row.keywords as string[]) : []).filter((k) => !shown.has(k));
+    const defs = terms.map((k) => this.find(k, "keywords")[0]?.row).filter((r): r is Row => !!r);
+    for (const r of defs) shown.add(String(r.name));
+    return defs.length
+      ? `\nThe game's own definitions of the terms it uses (the game's text is right where a wiki page differs):\n${defs.map((r) => `- ${r.name}: ${String(r.definition)}`).join("\n")}`
+      : "";
   }
 
   /** Keywords of three or more words, most of them in the question and at least one of those not an everyday word. Best two. */
@@ -815,7 +933,11 @@ export function compactEntry(table: TableName, row: Row): string {
     case "passives":
       return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "off the tree" ? ", NOT ON THE TREE: an instil-exclusive notable (ordinary tree notables can be instilled too)" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
     case "ascendancies":
-      return `- ${name} (${row.class} ascendancy; notables: ${clip(list(row.notables), 260)})`;
+      return `- ${name} (${row.class} ascendancy; ${row.passiveCount ?? row.notableCount} passives: ${clip(list(row.passives ?? row.notables), 900)}. Look up its passives by filtering passives on ascendancy = ${name}: the list there is complete)`;
+    case "atlas_passives":
+      return `- ${name} (atlas ${row.kind}, ${row.subtree === "main" ? "main tree" : `${row.subtree} subtree`})${row.text ? `: ${clip(String(row.text), 400)}` : ": no effect text in the game data"}${list(row.options) ? `. Options: ${list(row.options)}` : ""}`;
+    case "items":
+      return `- ${name} (item, ${row.class}; the game's own text, which is right where a wiki page differs): ${clip(String(row.description ?? ""), 500)}${row.directions ? ` How to use it: ${row.directions}` : ""}`;
     case "classes":
       return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;
     case "augments":

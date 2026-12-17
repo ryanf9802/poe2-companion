@@ -3,10 +3,12 @@
  * classes), built from the repoe-fork/poe2 export next to the mods and bases (decision 0022). Held in `data/game-tables.json`.
  */
 
+import type { StoredTree } from "./trees";
+
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 3;
+export const TABLE_SCHEMA = 4;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -122,15 +124,20 @@ export const TABLE_DEFS = {
       class: s("The class it belongs to"),
       notables: l("Names of its notable passives"),
       notableCount: n("How many notable passives it has"),
+      passives: l("Every passive it has: notables, choice options and small passives"),
+      passiveCount: n("How many passives it has in all"),
     },
   },
   passives: {
     about:
-      "Keystones and notable passives of the passive tree, and the notables of each ascendancy. `access` says who can take one: some notables are hidden passives only an Oracle with The Unseen Path can take, and some exist only by instilling an amulet; lists leave the Oracle-only ones out unless asked. The effect text comes from Path of Building's tree data where it has the passive, else is rebuilt from item modifier wording, so a few effects have none (text is empty); a search of the text can't see those.",
+      "Every named passive of the passive tree and of each ascendancy: keystones, notables, small passives, the options of a choice (a choice names its options, an option its choice) and jewel sockets. Lists, counts and text searches mean keystones and notables unless the filter names another kind. `access` says who can take one: some notables are hidden passives only an Oracle with The Unseen Path can take, and some exist only by instilling an amulet; lists leave the Oracle-only ones out unless asked. The effect text comes from Path of Building's tree data where it has the passive, else is rebuilt from item modifier wording, so a few effects have none (text is empty); a search of the text can't see those.",
     summary: ["kind", "access", "ascendancy", "text"],
     fields: {
       name: s("Passive name"),
-      kind: s('"keystone" or "notable"'),
+      kind: s('"keystone", "notable", "small", "choice option" (one of the passives a choice such as Traditions of Combat offers) or "jewel socket"'),
+      options: l("For a choice: the names of the passives it offers"),
+      parent: s("For a choice option: the choice it belongs to"),
+      copies: n("How many places in the tree have this same passive (small ones repeat; 67 are jewel sockets)"),
       access: s('"normal" (on the passive tree for anyone who can reach it), "oracle only" (a hidden passive that only an Oracle with the Oracle\'s The Unseen Path can take; no other class can) or "off the tree" (one of the notables that are not on the passive tree at all and can be had only by instilling an amulet. Ordinary tree notables can be instilled too, so this is NOT the list of notables that can be instilled)'),
       ascendancy: s("The ascendancy it belongs to, empty for the main tree"),
       class: s("The class of that ascendancy"),
@@ -148,6 +155,33 @@ export const TABLE_DEFS = {
       dropLevel: n("Level it first drops at"),
       ancientName: s("Name of its Time-Lost version"),
       effect: s("What it does"),
+    },
+  },
+  atlas_passives: {
+    about:
+      "The atlas passive tree: every named passive of the atlas (the main tree and the Expedition, Delirium, Abyss, Incursion, Breach and Ritual subtrees), with what it does and the passives it is connected to. A choice node says which options it offers when its text names them. Routes and distances over the atlas come from the `route` and `near` inputs, not from counting rows.",
+    summary: ["kind", "subtree", "text"],
+    fields: {
+      name: s("Passive name"),
+      kind: s('"keystone", "notable" or "small"'),
+      subtree: s('"main" or the subtree it is in: Expedition, Delirium, Abyss, Incursion, Breach or Ritual'),
+      text: s("What it does"),
+      options: l("For a choice node: the options its text names"),
+      choice: b("A node that asks the player to choose a bonus"),
+      connections: l("Names of the passives it is directly connected to"),
+    },
+  },
+  items: {
+    about:
+      "Currency, omens, fragments, breachstones, incubators, uncut gems and other items that have a description in the game files, with their description and directions exactly as the game words them. `keywords` names the game terms the description links to (look them up in keywords: Forgemarks, Fractured Modifiers). Released items only; soul cores are in augments.",
+    summary: ["class", "description"],
+    fields: {
+      name: s("Item name, such as Incurable Hide"),
+      class: s("Item class, such as Stackable Currency or Omen"),
+      description: s("What it does, as the game words it"),
+      directions: s("How to use it"),
+      dropLevel: n("Level it first drops at"),
+      keywords: l("Game terms its description links to (names of keywords rows)"),
     },
   },
   classes: {
@@ -179,6 +213,8 @@ export interface GameTablesFile {
   tables: Record<TableName, Row[]>;
   /** How many raw entries each cleaning rule removed, by table and rule. For the build log and the tests. */
   dropped: Record<string, Record<string, number>>;
+  /** The passive tree and atlas tree as graphs, for routes (src/engine/data/trees.ts). */
+  trees?: { passive?: StoredTree; atlas?: StoredTree };
   /** Where the passives' effect text came from (decision 0022), for the build log and the tests. Absent in files built before. */
   passiveText?: PassiveTextReport;
 }

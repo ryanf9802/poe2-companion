@@ -281,7 +281,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const searchText = review ? `${typed} ${review.searchTerms.join(" ")}`.trim() : crowded ? typed || ctx.question : ctx.question;
       const hints = followUpHints({ question: searchText, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: review || crowded ? [] : ctx.latest.map((i) => i.name).slice(0, 3) });
       const wiki = wikiContextFor(cfg.env.search, searchText, [...(review || crowded ? [] : ctx.latest.flatMap((i) => itemTerms(i.text))), ...(review?.searchTerms ?? []), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
-      const gameData = gameDataContextFor(cfg.env.tables, review || crowded ? searchText : c.question, hints.prior);
+      const gameData = gameDataContextFor(cfg.env.tables, review || crowded ? searchText : c.question, hints.prior, review || crowded ? [] : ctx.latest.map((i) => i.text).slice(0, 3));
       const marketCards = new Map<string, MarketCardData>();
       const tools = runnerFor(c, ctx, marketCards);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);

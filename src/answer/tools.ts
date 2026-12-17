@@ -98,7 +98,7 @@ export const GAME_DATA_TOOL: ToolDef = {
     `The game's own current data for the player's game version, held locally and exact. Use it first for counts, lists, stats, levels, costs, requirements and definitions. The tool does the counting, filtering and sorting: never count rows yourself. ` +
     `Two ways to use it. (1) name: look one thing up by its exact name (give table when you know it; without table every table is searched and each hit says which one it came from) (any case, apostrophes optional, "II" or "2" for tiers, plural fine) and get its whole entry; a gem's entry has its description, numbers at levels 1, 10 and 20, quality and the game's recommended supports, and when the player saved that skill, also which sockets are free and which recommended supports aren't in it yet. ` +
     `(2) where, fields, sort, limit, count and group_by to filter and list rows, count them (count: true), or count them per value of a field (group_by). Rows shown are capped and the result says when it was cut; use count or group_by for totals. ` +
-    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value), isEmpty and hasValue (the field is empty, or filled; no value: use isEmpty for "has no ascendancy" or "no effect text"). All conditions must hold. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
+    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value), isEmpty and hasValue (the field is empty, or filled; no value: use isEmpty for "has no ascendancy" or "no effect text"). All conditions must hold. For how a passive or atlas node is reached or how far apart two are, use route or near: the tool follows the tree's real connections (it doesn't know which passives the player already has). A list ending "INCOMPLETE LIST" is cut: nothing may be concluded from what isn't in it; look the name up exactly. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
     `Tables:\n${gameDataDescription()}`,
   parameters: {
     type: "object",
@@ -123,6 +123,14 @@ export const GAME_DATA_TOOL: ToolDef = {
       limit: { type: "integer", description: "Rows to show. Default 25, at most 100" },
       count: { type: "boolean", description: "Only the number of matching rows" },
       group_by: str("A field: count the matching rows per value of it (a list field counts each item)"),
+      route: {
+        type: "object",
+        description: "The shortest route between two passives, counted by the tool (never count steps yourself): to (a passive name), from (a class such as Witch, a passive, or for the atlas Main or a subtree such as Breach; leave out for the player's class or the target's atlas subtree). Gives the points to spend and the passives on the way.",
+        properties: { from: { type: "string" }, to: { type: "string" } },
+        required: ["to"],
+      },
+      near: str("A passive's name: the notables and keystones nearest to it, with the distance in passives"),
+      tree: str('"passive" (default) or "atlas": which tree route and near mean. Worked out from the names when left out'),
     },
     required: [],
   },
@@ -345,5 +353,9 @@ function gameQuery(input: Record<string, unknown>): QueryInput {
   if (typeof input.limit === "number") q.limit = input.limit;
   if (typeof input.count === "boolean") q.count = input.count;
   if (typeof input.group_by === "string") q.group_by = input.group_by;
+  const route = input.route;
+  if (route && typeof route === "object") q.route = { to: String((route as Record<string, unknown>).to ?? ""), ...(typeof (route as Record<string, unknown>).from === "string" ? { from: String((route as Record<string, unknown>).from) } : {}) };
+  if (typeof input.near === "string") q.near = input.near;
+  if (typeof input.tree === "string") q.tree = input.tree;
   return q;
 }
