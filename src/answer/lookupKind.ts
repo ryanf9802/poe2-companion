@@ -103,7 +103,7 @@ export function isReportedPrice(question: string, history: readonly (Pick<Turn, 
   return SEE_PRICE.some((re) => re.test(q));
 }
 
-export type LookupKind = "screen" | "pushback" | "price" | "tree";
+export type LookupKind = "screen" | "pushback" | "price" | "tree" | "place";
 
 export function lookupKindOf(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): LookupKind | undefined {
   // A price the player sees beats the estimate: no lookup, and no defending it.
@@ -112,6 +112,7 @@ export function lookupKindOf(question: string, history: readonly (Pick<Turn, "ro
   if (isPushback(question, history)) return "pushback";
   if (isScreenLocationQuestion(question)) return "screen";
   if (asksAboutAtlasTree(question) || asksAboutPassiveTree(question)) return "tree";
+  if (isWorldLocationQuestion(question)) return "place";
   return undefined;
 }
 
@@ -122,6 +123,13 @@ const PUSHBACK_NOTE = `The player is doubting or disputing your last answer. Don
 const PRICE_NOTE = `The player says what they see in the game's Market for similar items. What they see beats the app's estimate, which came from a few listings: accept it plainly, don't repeat or defend the estimate, and don't say "the estimate still says". Tell them to list near the cheapest similar one they see, at the price they gave. You have not seen those listings: say nothing about them (that they are worse, bait, rare, unsold, a different roll or why they cost what they do), and give no other price. Don't call price_check again.`;
 
 /** The block put in front of the question (decision 0022). */
+/** "Where is the Reliquary Vault", "where can I find X": about the game world, not the interface. */
+export function isWorldLocationQuestion(question: string): boolean {
+  return /\bwhere(?:'s|\s+(?:is|are))\b/i.test(question.replace(/\s+/g, " "));
+}
+
+const PLACE_NOTE = `This question asks where something is in the game world or how to reach it. Look it up before you answer (the wiki, the game data and, if you have it, the web). Give a place, a direction or a way to get there only if a source you read says so, and name it the way the source does. If no source gives where it is, say so plainly in one line, and give what the sources do say (for example that it is reached through the Atlas, or what you need to get in). Never give compass directions or screen positions from memory.`;
+
 const TREE_NOTE = `This question is about the passive tree or the atlas tree. Look in the game data (query_game_data: atlas_passives, passives, and route and near for routes and distances) before you answer: node names, what they do, how they connect and what a route costs come from it, and the tree changed in 1.0.0. A web guide or wiki page may give opinions on which nodes to take, but name only nodes the game data has: a name only a guide or old wiki page gives is from an older version, so leave it out or say so. Routes are counted from a fresh start: say the player's own allocated nodes aren't known.`;
 
 /** Asked once when a tree question was answered without a single game data lookup (a web search alone isn't enough). */
@@ -129,6 +137,7 @@ export const GAME_DATA_NUDGE = "You haven't looked at the game data yet, and thi
 
 export function lookupNote(kind: LookupKind): string {
   if (kind === "price") return `<player_report>\n${PRICE_NOTE}\n</player_report>`;
+  if (kind === "place") return `<lookup_required>\n${PLACE_NOTE}\n</lookup_required>`;
   if (kind === "tree") return `<lookup_required>\n${TREE_NOTE}\n</lookup_required>`;
   return `<lookup_required>\n${kind === "screen" ? SCREEN_NOTE : PUSHBACK_NOTE}\n</lookup_required>`;
 }

@@ -8,6 +8,7 @@ import path from "node:path";
 import { buildPatchNotes } from "../src/engine/patchnotes/build";
 import { PATCH_NOTES_FILE, type PatchNotesFile } from "../src/engine/patchnotes/types";
 import { buildWikiIndex } from "../src/engine/wiki/build";
+import { buildWikiItems, WIKI_ITEMS_FILE } from "../src/engine/wiki/items";
 import { WikiClient, wikiUserAgent } from "../src/engine/wiki/fetch";
 import type { WikiIndexFile } from "../src/engine/wiki/types";
 
@@ -39,6 +40,14 @@ async function main(): Promise<void> {
       `wiki version ${index.latestVersion ?? "unknown"}. ${stats.fetched} downloaded, ${stats.reused} reused, ${stats.skipped} empty or redirects skipped, ${client.requests} API requests.`,
   );
   if (!process.argv.includes("--no-notes")) await notes(client, outDir, full);
+  await wikiItems(client, outDir);
+}
+
+/** The names of the items the PoE2 wiki lists, so the tables can drop the Path of Exile 1 items the game files still carry. */
+async function wikiItems(client: WikiClient, outDir: string): Promise<void> {
+  const built = await buildWikiItems(client);
+  await writeFile(path.join(outDir, WIKI_ITEMS_FILE), JSON.stringify(built));
+  console.log(`Wrote ${path.join(outDir, WIKI_ITEMS_FILE)}: ${built.items.length} items`);
 }
 
 async function notes(client: WikiClient, outDir: string, full: boolean): Promise<void> {

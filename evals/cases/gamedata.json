@@ -1210,5 +1210,132 @@
       "correct": "**There is no atlas node called Reverse Transcription in the current tree.**\n\n- The game data's atlas tree has no node by that name, so a guide or wiki page that lists it describes an older version.\n- If you tell me the effect you want, I can name a current node that does it.\n\nSources: Game data",
       "wrong": "**Reverse Transcription is 5 points from the start.**\n\n- Take the Rarity nodes, then it gives more map drops.\n\nSources: Game data"
     }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) after a player report that answers didn't explain from the top down and invented a place's position",
+    "id": "gd-vault-key-what",
+    "question": "I picked up a Twilight Reliquary Key. Its text says: \"Open a Reliquary portal by using this item at The Reliquary Vault. Can only be used once.\" What is this?",
+    "notes": "Game tables 1.0.0.4 (keywords: The Reliquary Vault, 'a Vaal Vault which can be accessed by using Reliquary Keys found throughout the Atlas') and the wiki's Reliquary key page; the item's own text says what it does. A top-down answer says what the item is (a key), what it is for (it opens a portal into the vault, once), and defines the vault (a Vaal Vault reached from the Atlas) in a few words, with no invented position and no hedge about the variant's name.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\bkey\\b",
+        "flags": "i",
+        "label": "says it is a key"
+      },
+      {
+        "type": "contains",
+        "text": "Atlas",
+        "label": "says the vault is reached from the Atlas"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(once|single[- ]use|one[- ]time)\\b",
+        "flags": "i",
+        "label": "says it can be used once"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(north|south|east|west)(ern)?\\b|\\b(top|bottom|upper|lower)[ -](left|right)\\b|north-?east|north-?west|south-?east|south-?west",
+        "flags": "i",
+        "label": "gives no direction"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn[’']t|does not|isn[’']t|not) (list|include|say|have)[^.\\n]*(variant|twilight)",
+        "flags": "i",
+        "label": "doesn't hedge about the variant's name"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**It's a key to a bonus area.**\n\n- It opens a portal into **The Reliquary Vault**, a Vaal Vault you reach from the Atlas, your endgame map.\n- Use it once, at the vault, to get in.\n- Reliquary keys drop throughout the Atlas.\n\nSources: Game data",
+      "wrong": "**It's a Reliquary Vault key.**\n\n- Use it at The Reliquary Vault, northeast of the starting point.\n- The game data doesn't list the Twilight variant specifically.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) after a player report that answers didn't explain from the top down and invented a place's position",
+    "id": "gd-place-no-source",
+    "question": "Where is The Reliquary Vault?",
+    "notes": "Game tables 1.0.0.4 (keywords: The Reliquary Vault) and the wiki: the sources say the vault is entered with Reliquary Keys through its screen on the Atlas, and give no position on any map. An answer says what is known (reached from the Atlas with a key) and that no source gives a location; it must not give a direction.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Atlas",
+        "label": "says it is reached from the Atlas"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(north|south|east|west)(ern)?\\b|\\b(top|bottom|upper|lower)[ -](left|right)\\b|north-?east|north-?west|south-?east|south-?west",
+        "flags": "i",
+        "label": "gives no direction"
+      },
+      {
+        "type": "matches",
+        "pattern": "(no|n[’']t|not)[^.\\n]{0,60}(source|location|where|position|exact)|reached|accessed|opened",
+        "flags": "i",
+        "label": "says how it is reached or that no location is given"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**You reach it from the Atlas, not on a map.**\n\n- The Reliquary Vault is a Vaal Vault you open with a Reliquary Key.\n- The sources I read don't give a position for it.\n\nSources: Game data",
+      "wrong": "**It's on the Atlas, northeast of the starting point.**\n\n- Open it from there and use your key.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) after a player report that answers didn't explain from the top down and invented a place's position",
+    "id": "gd-currency-top-down",
+    "question": "What is a Divine Orb?",
+    "notes": "Game tables 1.0.0.4 (items: Divine Orb, the game's description and directions) and the wiki's Divine Orb page. A top-down answer says what it is (a currency item), what it does (changes the numbers of an item's modifiers), then how to use it, before any detail.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(currency|orb)\\b",
+        "flags": "i",
+        "label": "says what kind of thing it is"
+      },
+      {
+        "type": "matches",
+        "pattern": "(re-?roll|randomi[sz]e|change|new values?)[^.\\n]*(value|number|roll|range)",
+        "flags": "i",
+        "label": "says what it does"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(use|apply|right[- ]click|click)\\b",
+        "flags": "i",
+        "label": "says how to use it"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**It's a currency orb that rerolls an item's numbers.**\n\n- It randomises the values of the modifiers an item already has, within their ranges.\n- Right click it, then left click the item to apply it.\n- It changes numbers only: the modifiers stay the same.\n\nSources: Game data",
+      "wrong": "**Divine Orb.**\n\n- Valuable.\n- It drops from many monsters.\n\nSources: Game data"
+    }
   }
 ]

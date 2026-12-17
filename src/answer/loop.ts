@@ -1,3 +1,4 @@
+import { directionsNudge, inventedDirections } from "./directions";
 import { nodeNamesNudge } from "./nodeNames";
 import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
@@ -38,6 +39,8 @@ export interface LoopOptions {
    * search made, is asked once to search the web first.
    */
   webIfUnconfirmed?: boolean;
+  /** A direction in the answer ("northeast", "top-left") that no source the model read gives: asked once to remove it (src/answer/directions.ts). */
+  checkDirections?: boolean;
   /** A passive or atlas tree question: an answer with no game data lookup is asked once to make one (a web search alone is not enough). */
   requireGameData?: boolean;
   /**
@@ -98,6 +101,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let ordinaryNudged = false;
   let dataNudged = false;
   let namesChecked = false;
+  let directionsChecked = false;
   let stalls = 0;
   const stallInfo: LoopResult["stallInfo"] = [];
   // The whole question gets one limit, lookups included; a web search question more.
@@ -147,6 +151,16 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         o.onLookup?.("Looking at the game data");
         messages.push(message, { role: "user", text: GAME_DATA_NUDGE });
         continue;
+      }
+      if (o.checkDirections && !directionsChecked && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches) {
+        directionsChecked = true;
+        const invented = inventedDirections(message.text, JSON.stringify([...messages, ...lookups.map((l) => l.output)]));
+        if (invented.length) {
+          warnings.push(`directions no source gives (${invented.join(", ")}); asked again`);
+          o.onLookup?.("Checking the directions");
+          messages.push(message, { role: "user", text: directionsNudge(invented) });
+          continue;
+        }
       }
       if (o.checkNames && !namesChecked && reply.stop === "answered" && !message.toolCalls.length) {
         namesChecked = true;

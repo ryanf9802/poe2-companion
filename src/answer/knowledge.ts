@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
 import { applyRemovals } from "../engine/data/removed";
+import { applyWikiItems, WIKI_ITEMS_FILE, type WikiItemsFile } from "../engine/wiki/items";
 import { extrasFromGameData } from "../engine/data/sources";
 import type { GameData } from "../engine/data/types";
 import { PATCH_NOTES_FILE, type PatchNotesFile } from "../engine/patchnotes/types";
@@ -58,6 +59,9 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
     const notes = await read<PatchNotesFile>(PATCH_NOTES_FILE).catch(() => undefined);
     const wiki = await read<WikiIndexFile>(WIKI_INDEX_FILE).catch(() => undefined);
     applyRemovals(file, notes, wiki?.schema === 1 ? wiki : undefined);
+    // Items of Path of Exile 1 that the game files still carry are dropped, and removed ones marked (src/engine/wiki/items.ts); without the file nothing is.
+    const wikiItems = await read<WikiItemsFile>(WIKI_ITEMS_FILE).catch(() => undefined);
+    file.tables.items = applyWikiItems(file.tables.items ?? [], wikiItems, wiki?.pages.map((p) => p.title)).rows;
     // Item data (weapon implicits, random modifiers) lets the lookup of an ailment say where it can still come from.
     const items = await read<GameData>("game-data.json").catch(() => undefined);
     return new GameTables(file, items?.bases && items.mods && items.implicits ? extrasFromGameData(items) : undefined);

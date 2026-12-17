@@ -182,6 +182,8 @@ export const TABLE_DEFS = {
       directions: s("How to use it"),
       dropLevel: n("Level it first drops at"),
       keywords: l("Game terms its description links to (names of keywords rows)"),
+      removed: s("Version it was removed in; empty if obtainable"),
+      removedNote: s("The line that says so"),
     },
   },
   classes: {
