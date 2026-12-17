@@ -88,7 +88,7 @@ export function buildFactsFor(i: BuildAdviceInput): string | undefined {
     const facets = facetsFor(tables, noWeapons);
     if (facets.list().length) {
       const lines = gearFacts(facets, withReports, GEAR_LINES);
-      if (lines.length) parts.push(`Modifiers the build rules out (worked out in code from the build's facts: ${facets.summary()}):\n${lines.join("\n")}`);
+      if (lines.length) parts.push(`Modifiers the build rules out or changes (worked out in code from the build's facts: ${facets.summary()}):\n${lines.join("\n")}`);
     }
   }
   return parts.length ? parts.join("\n\n") : undefined;

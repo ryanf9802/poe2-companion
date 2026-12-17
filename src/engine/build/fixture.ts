@@ -61,7 +61,7 @@ export const FIXTURE_PASSIVES: Row[] = [
 const skill = (name: string, tags: string[], weapons: string[] = [], description = "", stats = ""): Row => ({ name, kind: "skill", tags, weapons, description, stats, removed: null });
 
 export const FIXTURE_FILE: GameTablesFile = {
-  schema: 5,
+  schema: 6,
   gameVersion: "0.0.0.0",
   source: "test",
   builtAt: "2026-01-01T00:00:00.000Z",

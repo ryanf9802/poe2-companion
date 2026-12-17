@@ -26,7 +26,8 @@ export function factsLine(r: BuildPassives, max = 12): string {
   const firm = e.filter(([, x]) => !x.implied).slice(0, max).map(([id, x]) => `${labelOf(id)} (${sourceTag(x.sources[0] ?? "")})`);
   const implied = e.filter(([, x]) => x.implied).map(([id]) => labelOf(id));
   const player = [r.facets.className && `class ${r.facets.className}`, r.facets.ascendancy && `ascendancy ${r.facets.ascendancy}`].filter(Boolean).join(", ");
-  return `${player ? `${player}. ` : ""}Build facts: ${firm.join(", ") || "none known (the build line names nothing)"}${implied.length ? `. Implied (count half): ${implied.join(", ")}` : ""}.`;
+  const ir = r.facets.has("keystone:iron_reflexes") ? ` With Iron Reflexes (${sourceTag(r.facets.sources("keystone:iron_reflexes")[0] ?? "")}), all Evasion Rating from any source is converted to Armour; the keystone's text doesn't say whether increases to Evasion apply before that.` : "";
+  return `${player ? `${player}. ` : ""}Build facts: ${firm.join(", ") || "none known (the build line names nothing)"}${implied.length ? `. Implied (count half): ${implied.join(", ")}` : ""}.${ir}`;
 }
 
 function pickLine(p: Pick, clipTo: number, withCost: boolean): string {

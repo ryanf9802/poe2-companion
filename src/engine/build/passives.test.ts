@@ -85,13 +85,14 @@ describe("passives for a fire strike build", () => {
     expect(r.counts.leftOut).toBe(2);
     expect(r.leftOut.map((l) => l.facet).sort()).toEqual(["axe", "spell"]);
   });
-  it("keeps defence apart, and flags what a keystone of the build defeats instead of offering it", () => {
-    const defence = r.sections[1]!;
+  it("keeps defence apart; with Iron Reflexes an evasion node is an armour node, not a conflict", () => {
+    const wide = buildPassives(tables, SWORD, { limit: 6 });
+    const defence = wide.sections[1]!;
     expect(defence.title).toBe("Defence");
-    expect(defence.clusters.flatMap((c) => c.picks.map((p) => p.name))).toEqual(["Hard Skin"]);
-    expect(r.conflicts.map((c) => c.name)).toEqual(["Dodgy"]);
-    expect(r.conflicts[0]!.why).toContain("Iron Reflexes converts all Evasion Rating to Armour");
-    expect(names(r, 1)).not.toContain("Dodgy");
+    expect(defence.clusters.flatMap((c) => c.picks.map((p) => p.name)).sort()).toEqual(["Dodgy", "Hard Skin"]);
+    expect(r.conflicts).toEqual([]);
+    expect(defence.clusters.flatMap((c) => c.picks).find((p) => p.name === "Dodgy")!.reasons).toEqual(["armour"]);
+    expect(renderBuildPassives(r)).toContain("all Evasion Rating from any source is converted to Armour");
     // a generic passive is neither a match nor left out
     expect(names(r)).not.toContain("Life Test");
     expect(r.counts.utility).toBe(1);
@@ -195,7 +196,6 @@ describe("the text for the model", () => {
     expect(text).toContain("- Blazing Test (notable, 3 from the start alone) [Ignite, fire damage]");
     expect(text).toContain("Testmaster ascendancy, ranked on its own");
     expect(text).toContain("Left out because they can't work for this build: 2 of 9");
-    expect(text).toContain("a keystone of the build defeats them");
     expect(text).toContain("allocated passives are not known");
   });
   it("shrinks to fit a limit instead of cutting", () => {

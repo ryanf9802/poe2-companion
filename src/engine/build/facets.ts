@@ -344,6 +344,7 @@ export function deriveFacets(input: FacetInput): BuildFacets {
     for (const d of wp.damage ?? []) f.add(d, `weapon ${note} (its damage)`);
   }
   for (const k of input.keystones ?? []) f.add(keystoneFacet(k), "build line");
+  if (f.has("keystone:iron_reflexes")) f.add("armour", "Iron Reflexes (all Evasion Rating becomes Armour)");
   for (const a of input.allocated ?? []) if (a) f.add(keystoneFacet(a), "allocated passive");
   for (const t of input.ascendancyThemes ?? []) if (t.count >= 2 && !f.has(t.facet)) f.add(t.facet, `ascendancy ${input.ascendancy ?? input.className} (${t.count} of its passives are about ${labelOf(t.facet)})`, true);
   implications(f);

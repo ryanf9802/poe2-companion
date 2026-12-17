@@ -32,16 +32,14 @@ interface ConflictRule {
   why: string;
 }
 
-/** The few places a keystone of the build makes a whole kind of stat pointless. Kept explicit and short on purpose. */
+/**
+ * The few places a keystone of the build makes a whole kind of stat pointless: its own text has to say so. Kept explicit and short on purpose.
+ * Iron Reflexes is not one: "Converts all Evasion Rating to Armour" keeps the Evasion, as Armour (see `judgeStat`).
+ */
 const CONFLICTS: ConflictRule[] = [
   {
-    keystone: "keystone:iron_reflexes",
-    applies: (read) => read.domain === "defence" && read.hits.some((h) => h.facet === "evasion") && !read.hits.some((h) => h.facet === "armour"),
-    why: "Iron Reflexes converts all Evasion Rating to Armour, so a bonus to Evasion alone no longer acts as Evasion",
-  },
-  {
     keystone: "keystone:chaos_inoculation",
-    applies: (_read, s) => /_maximum_life_(?!to_convert)|_life_leech\w*_|_life_flasks?_|_flask_/.test(s),
+    applies: (_read, s) => /_maximum_life_(?!to_convert)/.test(s),
     why: "Chaos Inoculation sets maximum Life to 1, so bonuses to Life do nothing",
   },
   {
@@ -53,8 +51,12 @@ const CONFLICTS: ConflictRule[] = [
 
 /** Judge one stat id (or a clause of effect text) against the build. */
 export function judgeStat(raw: string, facets: BuildFacets): StatVerdict {
-  const read = readStat(raw);
+  let read = readStat(raw);
   const s = normalise(raw);
+  // Iron Reflexes: all Evasion Rating becomes Armour, so a stat that gives Evasion gives Armour (it feeds defence, not the chance to evade).
+  if (facets.has("keystone:iron_reflexes") && read.domain === "defence" && read.hits.some((h) => h.facet === "evasion")) {
+    read = { ...read, hits: [...read.hits.filter((h) => h.facet !== "evasion"), ...(read.hits.some((h) => h.facet === "armour") ? [] : [{ facet: "armour", gate: false }])] };
+  }
   for (const c of CONFLICTS) {
     if (facets.has(c.keystone) && c.applies(read, s)) return { score: 0, domain: read.domain, matched: [], conflict: `${c.why} (${facets.sources(c.keystone)[0] ?? "the build"})` };
   }

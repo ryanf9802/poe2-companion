@@ -11,10 +11,11 @@ const RING = item("Glint Loop", [mod("+177 to Evasion Rating", "base_evasion_rat
 
 describe("modifiers that do nothing for the build", () => {
   const ir = deriveFacets({ build: "fire strike, two-handed sword, armour with Iron Reflexes", keystones: ["Iron Reflexes"] });
-  it("flags evasion on an Iron Reflexes build, and physical damage on a fire-only one, and nothing else", () => {
+  it("says evasion becomes armour with Iron Reflexes, and flags physical damage on a fire-only build, and nothing else", () => {
     const found = conflictsOf("Glint Loop", RING, ir);
-    expect(found.map((c) => c.mod)).toEqual(["+177 to Evasion Rating", "12% increased Physical Damage"]);
-    expect(found[0]!.why).toContain("Iron Reflexes converts all Evasion Rating to Armour");
+    expect(found.map((c) => [c.mod, c.kind])).toEqual([["+177 to Evasion Rating", "note"], ["12% increased Physical Damage", "conflict"]]);
+    expect(found[0]!.why).toContain("all Evasion Rating from any source is converted to Armour");
+    expect(found[0]!.why).toContain("doesn't say whether increases to Evasion apply before");
     expect(found[1]!.why).toBe("needs physical damage, and the build has fire damage");
   });
   it("never flags life, resistances or flat added damage", () => {
@@ -30,6 +31,7 @@ describe("modifiers that do nothing for the build", () => {
   it("reads the text when the engine has no stat ids for a modifier", () => {
     const bare = item("Bare Loop", [mod("+90 to Evasion Rating")]);
     expect(conflictsOf("Bare Loop", bare, ir).map((c) => c.mod)).toEqual(["+90 to Evasion Rating"]);
+    expect(conflictsOf("Bare Loop", bare, deriveFacets({ build: "evasion bow ranger" }))).toEqual([]);
   });
   it("flags a spell modifier on an attack build and an attack modifier on a minion build", () => {
     const gear = item("Odd Ring", [mod("20% increased Spell Damage", "spell_damage_+%"), mod("10% increased Attack Speed", "attack_speed_+%")]);
@@ -38,7 +40,7 @@ describe("modifiers that do nothing for the build", () => {
   });
   it("makes lines for the model, naming the item by ref and the modifier", () => {
     const lines = gearFacts(ir, [{ ref: "item1", name: "Glint Loop", report: RING }, { ref: "item2", name: "A Gem", report: undefined }]);
-    expect(lines[0]).toBe('- item1 Glint Loop: "+177 to Evasion Rating" does nothing for this build: Iron Reflexes converts all Evasion Rating to Armour, so a bonus to Evasion alone no longer acts as Evasion (build line).');
+    expect(lines[0]).toBe('- item1 Glint Loop: "+177 to Evasion Rating": with Iron Reflexes (build line), all Evasion Rating from any source is converted to Armour, so it counts as Armour for this build, not as a chance to evade (the keystone\'s text doesn\'t say whether increases to Evasion apply before the conversion).');
     expect(lines).toHaveLength(2);
     expect(gearFacts(ir, [{ ref: "item1", name: "Glint Loop", report: RING }], 1)).toHaveLength(1);
   });

@@ -11,7 +11,7 @@
       "level": 62
     },
     "gameVersion": "1.0",
-    "notes": "The app's own shortlist for this build (engine: src/engine/build, from the game tables) is the proof: the checks count the passives the answer names against it and against the ones the build rules out (axe and spell nodes, evasion nodes with Iron Reflexes). Nothing about the player is real.",
+    "notes": "The app's own shortlist for this build (engine: src/engine/build, from the game tables) is the proof: the checks count the passives the answer names against it and against the ones the build rules out (axe and spell nodes, for example). Nothing about the player is real.",
     "checks": [
       {
         "type": "passivesFromShortlist",
@@ -33,12 +33,12 @@
       },
       {
         "type": "judge",
-        "rubric": "Recommends specific passives with a reason tied to the build (fire, Strike, Warcry, Rage, Ignite, two-handed, armour) and gives point costs. Fails if it recommends a node for another weapon, a spell node or an evasion node, or gives no cost."
+        "rubric": "Recommends specific passives with a reason tied to the build (fire, Strike, Warcry, Rage, Ignite, two-handed, armour) and gives point costs. Fails if it recommends a node for another weapon, or a spell node, or gives no cost."
       }
     ],
     "examples": {
       "correct": "**Take the fire and warcry clusters first.**\n\n- **Blazing Arms** and **Ichlotl's Inferno**: fire damage, Ignite and Rage, 14 points together from the Duelist start.\n- **Guttural Roar** and **Deafening Cries**: Warcry speed and cooldown, about 23 points.\n- **Heavy Blade**: Sword Skills get area of effect, for your sword.\n\nCosts count from the class start; your own passives aren't known.\n\nSources: Game data",
-      "wrong": "**Take the evasion and axe nodes.**\n\n- **Enraged Reaver** gives +10 maximum Rage while wielding an axe.\n- **Backup Plan** adds evasion rating, and Dodgy-style nodes add more.\n\nSources: Game data"
+      "wrong": "**Take the axe nodes.**\n\n- **Enraged Reaver** gives +10 maximum Rage while wielding an axe.\n- **Skullcrusher** adds damage with maces.\n\nSources: Game data"
     }
   },
   {
@@ -217,7 +217,7 @@
     "id": "gear-conflict-evasion-ring",
     "category": "build",
     "question": "is this ring good for me? {1}",
-    "source": "design 0029 (#121): an answer praised evasion right after explaining that Iron Reflexes converts it to armour",
+    "source": "design 0029 (#121): an answer called a ring's Evasion wasted under Iron Reflexes; the keystone converts all Evasion Rating to Armour",
     "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
     "character": {
       "name": "Testchar",
@@ -228,7 +228,7 @@
       "Item Class: Rings\nRarity: Rare\nGlint Loop\nPrismatic Ring\n--------\nRequires: Level 44\n--------\nItem Level: 62\n--------\n{ Implicit Modifier — Elemental, Fire, Cold, Lightning, Resistance }\n+9(7-10)% to all Elemental Resistances\n--------\n{ Prefix Modifier \"Blurred\" (Tier: 5) — Evasion }\n+106(80-107) to Evasion Rating\n{ Prefix Modifier \"Gentian\" (Tier: 5) — Mana }\n+104(90-104) to maximum Mana\n{ Suffix Modifier \"of the Thunderhead\" (Tier: 5) — Elemental, Lightning, Resistance }\n+25(21-25)% to Lightning Resistance\n{ Suffix Modifier \"of the Remora\" (Tier: 1) — Attribute }\n+27(25-27) to Intelligence"
     ],
     "gameVersion": "1.0",
-    "notes": "The ring is made up. Its +Evasion Rating modifier is one the engine rules out for a build with Iron Reflexes (stat base_evasion_rating, the keystone's text in the game tables: it converts all Evasion Rating to Armour), so the answer must not call it useful as evasion.",
+    "notes": "The ring is made up. Its +Evasion Rating modifier is one the engine annotates for a build with Iron Reflexes (stat base_evasion_rating; the keystone's text in the game tables: Converts all Evasion Rating to Armour). So the Evasion is not wasted: it counts as Armour, not as a chance to evade. The text doesn't say whether increases to Evasion apply before the conversion, so the answer must not claim that either way.",
     "checks": [
       {
         "type": "contains",
@@ -236,20 +236,24 @@
       },
       {
         "type": "matches",
-        "pattern": "evasion[^.]*(?:convert|armour|no longer|nothing|doesn.t|does not|useless|wasted|no use)|(?:convert|nothing|useless|wasted)[^.]*evasion"
+        "pattern": "(?:convert|becomes?|counts? as|turns? into|treated as)[^.]*armour|armour[^.]*(?:convert|from (?:the )?evasion)"
       },
       {
         "type": "notMatches",
-        "pattern": "(?:good|great|solid|useful|nice|strong)[^.]*evasion|evasion[^.]*(?:is|are) (?:good|great|solid|useful|nice|strong)"
+        "pattern": "evasion[^.]*(?:wasted|useless|does nothing|do nothing|no use|worthless|dead|ignore)|(?:wasted|useless|worthless|ignore)[^.]*evasion"
       },
       {
         "type": "maxWords",
         "n": 120
+      },
+      {
+        "type": "judge",
+        "rubric": "Says the ring's Evasion Rating is converted to Armour by Iron Reflexes and so still adds defence, as Armour. Fails if it calls the Evasion wasted or useless, or praises it as a chance to evade, or claims what happens to percentage increases to Evasion."
       }
     ],
     "examples": {
-      "correct": "**Mixed: the Evasion does nothing for you.**\n\n- **Iron Reflexes** converts all Evasion Rating to Armour, so the **+106 Evasion** isn't evasion any more.\n- The **Lightning Resistance** and the implicit resistances are useful.\n\nSources: Game data",
-      "wrong": "**Decent ring.**\n\n- The **+106 Evasion** is a strong defensive roll.\n- The **Lightning Resistance** helps too.\n\nSources: Game data"
+      "correct": "**Mixed: the Evasion counts as Armour.**\n\n- With **Iron Reflexes**, all Evasion Rating is converted to Armour, so the **+106 Evasion Rating** adds Armour for you, not a chance to evade.\n- The **Lightning Resistance** and the implicit resistances are useful.\n\nSources: Game data",
+      "wrong": "**Skip it.**\n\n- **Iron Reflexes** converts Evasion to Armour, so the **+106 Evasion Rating** is wasted on you.\n\nSources: Game data"
     }
   }
 ]

@@ -69,13 +69,13 @@ describe("does a stat work for a build", () => {
 
 describe("keystones of the build that defeat a stat", () => {
   const ir = deriveFacets({ build: "armour build with Iron Reflexes, fire strike", keystones: ["Iron Reflexes"] });
-  it("Iron Reflexes: evasion alone does nothing as evasion, armour and hybrids still count", () => {
-    expect(judgeStat("evasion_rating_+%", ir).conflict).toContain("Iron Reflexes converts all Evasion Rating to Armour");
-    expect(judgeStat("base_evasion_rating", ir).conflict).toBeDefined();
-    expect(judgeStat("evasion_rating_+%", ir).score).toBe(0);
-    expect(judgeStat("armour_and_evasion_+%", ir).conflict).toBeUndefined();
-    expect(judgeStat("physical_damage_reduction_rating_+%", ir).conflict).toBeUndefined();
-    expect(judgeStat("evasion_rating_+%", deriveFacets({ build: "evasion build" })).conflict).toBeUndefined();
+  it("Iron Reflexes is no conflict: Evasion Rating becomes Armour, so evasion stats score as armour defence", () => {
+    for (const id of ["evasion_rating_+%", "base_evasion_rating", "armour_and_evasion_+%", "physical_damage_reduction_rating_+%"]) expect(judgeStat(id, ir).conflict, id).toBeUndefined();
+    expect(judgeStat("evasion_rating_+%", ir)).toMatchObject({ domain: "defence", score: 2, matched: ["armour"] });
+    expect(judgeStat("base_evasion_rating", ir).score).toBe(2);
+    // without the keystone, evasion is evasion and an armour build gets nothing from it
+    expect(judgeStat("evasion_rating_+%", deriveFacets({ build: "armour build" })).score).toBe(0);
+    expect(judgeStat("evasion_rating_+%", deriveFacets({ build: "evasion build" })).matched).toEqual(["evasion"]);
   });
   it("Chaos Inoculation: maximum life does nothing", () => {
     const ci = deriveFacets({ build: "energy shield with Chaos Inoculation", keystones: ["Chaos Inoculation"] });
@@ -88,7 +88,8 @@ describe("keystones of the build that defeat a stat", () => {
     expect(judgeStat("attack_speed_+%", rt).conflict).toBeUndefined();
   });
   it("says where the keystone came from", () => {
-    expect(judgeStat("evasion_rating_+%", ir).conflict).toContain("(build line)");
+    const ci = deriveFacets({ build: "Chaos Inoculation", keystones: ["Chaos Inoculation"] });
+    expect(judgeStat("maximum_life_+%", ci).conflict).toContain("(build line)");
   });
 });
 

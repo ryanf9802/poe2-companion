@@ -63,7 +63,7 @@ describe("the facts for the first message", () => {
   const ring = { item: { name: "Glint Loop", rarity: "Rare", baseType: "Prismatic Ring", itemClass: "Rings" }, mods: [mod("+177 to Evasion Rating", "base_evasion_rating"), mod("+60 to maximum Life", "base_maximum_life")], prefixes: 0, suffixes: 0, upgrades: [], notes: [], gameVersion: "0" } as unknown as ItemReport;
   it("tells the model which modifiers of an attached item do nothing for the build, even for a question about the item", () => {
     const text = buildFactsFor({ tables, profile, question: "is this ring good for me?", items: [{ ref: "item1", name: "Glint Loop", report: ring }] })!;
-    expect(text).toContain('item1 Glint Loop: "+177 to Evasion Rating" does nothing for this build');
+    expect(text).toContain('item1 Glint Loop: "+177 to Evasion Rating": with Iron Reflexes (build line), all Evasion Rating from any source is converted to Armour');
     expect(text).not.toContain("Life");
     expect(text).not.toContain("Passives that fit");
   });
