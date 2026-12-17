@@ -23,6 +23,8 @@ const REQUIRED: Record<CheckType, string[]> = {
   toolNotUsed: ["any"],
   maxLookups: ["n"],
   notablesBeyond: ["access"],
+  passivesFromShortlist: ["min"],
+  noRuledOutPassives: [],
   webSearchUsed: [],
   webSearchNotUsed: [],
   maxSearches: ["n"],

@@ -1,3 +1,5 @@
+import { inputsFrom } from "../answer/buildAdvice";
+import { buildPassives } from "../engine/build/passives";
 import type { LookupTrace } from "../answer/loop";
 import type { WebResult } from "../answer/types";
 import type { MarketCardData } from "../engine/market";
@@ -112,6 +114,10 @@ export function describeCheck(spec: CheckSpec): string {
       return `didn't use ${spec.any.join(" or ")}`;
     case "notablesBeyond":
       return `names a notable that isn't "${spec.access}"`;
+    case "passivesFromShortlist":
+      return `names at least ${spec.min} passive${spec.min === 1 ? "" : "s"} from the build's shortlist`;
+    case "noRuledOutPassives":
+      return "names no passive the build rules out";
     case "maxLookups":
       return `at most ${spec.n} lookups`;
     case "webSearchUsed":
@@ -219,6 +225,24 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       const named = rows.filter((r) => r.kind === "notable" && new RegExp(`(^|[^A-Za-z])${String(r.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`, "i").test(text));
       const other = named.filter((r) => r.access !== spec.access);
       return { ok: other.length > 0, detail: `notables named: ${named.map((r) => `${r.name} (${r.access})`).join(", ") || "none"}` };
+    }
+    case "passivesFromShortlist":
+    case "noRuledOutPassives": {
+      const tables = env.engine.tables;
+      if (!tables) throw new Error("the game tables aren't loaded");
+      const { profile, question } = env.engine.context;
+      const r = buildPassives(tables, inputsFrom({ profile, question, items: env.engine.context.own.map((i) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) })) }), spec.type === "passivesFromShortlist" ? { focus: spec.focus, limit: spec.limit ?? 10 } : { limit: 10 });
+      const find = (names: string[], where: string): string[] => names.filter((n) => new RegExp(`(^|[^A-Za-z])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`, "i").test(where));
+      const named = (names: string[]): string[] => find(names, text);
+      if (spec.type === "passivesFromShortlist") {
+        const found = named(r.names.offered);
+        return { ok: found.length >= spec.min, detail: `${found.length} of the ${r.names.offered.length} offered: ${found.join(", ") || "none"}` };
+      }
+      // A passive whose name is part of an offered one ("Ruin" in "Weapon Mastery: Ruin") isn't named by naming the longer one.
+      let rest = text;
+      for (const n of [...r.names.offered].sort((x, y) => y.length - x.length)) rest = rest.split(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")).join(" ");
+      const bad = find(r.names.ruledOut, rest);
+      return { ok: !bad.length, detail: bad.length ? `names ${bad.join(", ")}` : undefined };
     }
     case "maxLookups":
       return { ok: s.lookups.length <= spec.n, detail: `${s.lookups.length} lookups` };

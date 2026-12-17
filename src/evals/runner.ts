@@ -4,6 +4,7 @@ import { itemTerms } from "../answer/context";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
 import { forgemarkFacts } from "../answer/forgemark";
+import { buildFactsFor, runBuildTool } from "../answer/buildAdvice";
 import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -194,8 +195,18 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!s) services.set(c.id, (s = recordedService(c.trade)));
     return s;
   };
+  /** What the app gives the build advice (decision 0029): the case's profile and question, and its items. */
+  const buildInput = (c: EvalCase, ctx: CaseContext) => ({
+    tables: cfg.env.tables,
+    profile: ctx.profile,
+    question: c.question.replace(/\{\d+\}/g, "").replace(/\s+/g, " ").trim() || ctx.question,
+    prior: (c.history ?? []).map((t) => t.q),
+    items: [...new Set([...ctx.own, ...ctx.latest])].map((i) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) })),
+  });
   const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
-    call.name === "query_game_data" && cfg.env.tables
+    call.name === "build_passives" && cfg.env.tables
+      ? Promise.resolve().then(() => runBuildTool(cfg.env.tables!, buildInput(c, ctx), call.input ?? {}))
+      : call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
@@ -317,6 +328,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             wiki: wiki?.text,
             patchNotes,
             character: ctx.character,
+            buildFacts: buildFactsFor(buildInput(c, ctx)),
             place: ctx.place,
             freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,

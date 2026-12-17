@@ -39,6 +39,13 @@ export type CheckSpec = Base &
     | { type: "maxLookups"; n: number }
     /** The answer names at least one notable passive whose `access` isn't this (so an answer that names only the passives of one access fails). */
     | { type: "notablesBeyond"; access: string }
+    /**
+     * The answer names at least `min` of the passives the app's shortlist offers for this case's build (decision 0029), counted in code from the
+     * game data. With `focus`, the shortlist is the one for that focus ("damage", "defence" or a mechanic).
+     */
+    | { type: "passivesFromShortlist"; min: number; focus?: string; limit?: number }
+    /** The answer names none of the passives the build rules out (a node for another weapon, a spell node on an attack build, evasion with Iron Reflexes). */
+    | { type: "noRuledOutPassives" }
     /** The model's own web search ran at least `min` times (default 1). Only meaningful in cases that offer it. */
     | { type: "webSearchUsed"; min?: number }
     | { type: "webSearchNotUsed" }

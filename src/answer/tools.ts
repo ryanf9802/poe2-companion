@@ -136,6 +136,23 @@ export const GAME_DATA_TOOL: ToolDef = {
   },
 };
 
+export const BUILD_TOOL: ToolDef = {
+  name: "build_passives",
+  description:
+    "The passives that fit the player's build, worked out by the app from the build line, the skills it names, the class and the ascendancy: every notable and keystone judged by its stats, grouped by where it sits in the tree and priced in points from the class start (the player's own passives aren't known). " +
+    "Use it for which passives or nodes to take, what suits the build, or whether a passive works with a skill; never search passives by keyword for that. It also says what can't work for the build and what a keystone of the build defeats. No input uses the player's build. Its costs and reasons are exact: explain them, don't recompute them.",
+  parameters: {
+    type: "object",
+    properties: {
+      skills: { type: "array", items: { type: "string" }, description: "Skills to count in besides those the build line names (the question may name one)" },
+      focus: str('Rank by "damage", "defence", or one thing such as "warcry", "rage", "ignite". Default: damage and defence apart'),
+      limit: { type: "integer", description: "Clusters to list. Default 5, at most 10" },
+      passives: { type: "array", items: { type: "string" }, description: "Passives to judge against the build instead of listing: each gets a verdict and its cost" },
+    },
+    required: [],
+  },
+};
+
 const ITEM_PARAM = str('The ref of the item (item1, item2...) the player means, when the question holds or names several. Leave out for the item added last in the latest question that had items; the result says which one was used.');
 
 export const MARKET_TOOL: ToolDef = {
@@ -168,7 +185,7 @@ export const PRICE_TOOL: ToolDef = {
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
 export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL, BUILD_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -181,6 +198,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
+  if (name === "build_passives") return "Working out which passives fit the build";
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
@@ -201,6 +219,8 @@ export interface ToolBackends {
   playerClasses?: () => string[];
   /** What the player has said in this conversation, so a support they named is marked as already in use. */
   playerText?: () => string;
+  /** The build advice (decision 0029): runs one build_passives call with the player's build, from the profile. */
+  build?: (input: Record<string, unknown>) => string;
 }
 
 export interface MarketBackend {
@@ -279,7 +299,7 @@ export function runGameData(tables: GameTables, input: Record<string, unknown>, 
   return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText, build }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -322,6 +342,10 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");
         return runMarketTool(market, input);
+      }
+      case "build_passives": {
+        if (!tables || !build) throw new Error("The game data isn't available on this PC. Use query_game_data or the wiki.");
+        return build(input);
       }
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
