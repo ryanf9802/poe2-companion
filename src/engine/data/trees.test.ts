@@ -177,6 +177,20 @@ describe("routes", () => {
     // Near counts points the same way: the free option is at distance 0 from the choice.
     expect(passive.nearest("Pick", 5).found.map((f) => [f.node.name, f.distance])).toEqual([["Pick Right", 1]]);
   });
+  it("routes to an ascendancy passive from its ascendancy's start with no from, and a name lookup says what it costs", () => {
+    expect(tables.query({ route: { to: "Pick" } })).toContain("Ascendancy points to spend in Smith, counting the target: 2");
+    const lookup = tables.query({ table: "passives", name: "Pick Left" });
+    expect(lookup).toContain("Pick Left (passives, option of Pick)");
+    expect(lookup).toContain("Cost: 2 ascendancy points from the Smith start");
+    expect(lookup).toContain("Pick Left (free)");
+    // A main-tree notable has a cost once the class is known.
+    expect(tables.query({ table: "passives", name: "Hammer" }, { playerClasses: ["Alpha"] })).toContain("Cost: 3 passive points from the Alpha start");
+    expect(tables.query({ table: "passives", name: "Hammer" })).not.toContain("Cost:");
+  });
+  it("shows the choice of an option whatever fields are asked for", () => {
+    const text = tables.query({ table: "passives", where: [{ field: "kind", op: "equals", value: "choice option" }], fields: ["name", "text"] });
+    expect(text).toMatch(/\(option of /);
+  });
   it("leaves Oracle-only passives out unless the player is an Oracle", () => {
     expect(passive.route("Beta", "Oracle's Gift").why).toMatch(/Oracle only/);
     expect(passive.route("Beta", "Oracle's Gift", { oracle: true }).route!.steps.length).toBe(3);

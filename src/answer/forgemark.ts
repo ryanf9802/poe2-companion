@@ -51,10 +51,10 @@ function section(label: string, mods: ModDef[]): string {
  * The facts for a Forgemark applied to a rare or magic item: the modifier level of each of its modifiers, and the pool the Forgemark could become,
  * by stat, prefixes and suffixes apart. Undefined when there is no Forgemark item or no such item in the question.
  */
-export function forgemarkFacts(o: { question: string; itemTexts: string[]; tables: GameTables | undefined; index: GameDataIndex | undefined }): string | undefined {
+export function forgemarkFacts(o: { question: string; /** Earlier questions of the thread: the Forgemark item may have been named there. */ prior?: string[]; itemTexts: string[]; tables: GameTables | undefined; index: GameDataIndex | undefined }): string | undefined {
   const { tables, index } = o;
   if (!tables || !index) return undefined;
-  const text = `${o.question}\n${o.itemTexts.join("\n")}`;
+  const text = `${o.question}\n${(o.prior ?? []).join("\n")}\n${o.itemTexts.join("\n")}`;
   const key = ` ${nameKey(text)} `;
   const mark = tables.rows("items").find((r) => /Forgemark/i.test(String(r.description)) && key.includes(` ${nameKey(String(r.name))} `));
   if (!mark) return undefined;

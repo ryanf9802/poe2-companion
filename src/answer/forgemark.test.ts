@@ -47,6 +47,11 @@ describe("what a Forgemark could become", () => {
     expect(text).toMatch(/If it replaces \+# to maximum Life.*and only then\), its own stat becomes possible too: \+\(40-59\) to maximum Life \(1 tier, modifier level 35-35\)/);
     expect(text).toMatch(/If it replaces \+#% to Fire Resistance.*\+\(26-30\)% to Fire Resistance/);
   });
+  it("fires in a follow-up that names the Forgemark item only in an earlier question", () => {
+    const q = { question: "what about the maximum life, should I replace that?" };
+    expect(ask(q)).toBeUndefined();
+    expect(ask({ ...q, prior: ["what would Incurable Hide do to my gloves?"] })).toContain("modifier level of at least 35");
+  });
   it("is silent without a Forgemark item, or without a rare or magic item", () => {
     expect(ask({ question: "what is a good helmet?" })).toBeUndefined();
     expect(ask({ itemTexts: [] })).toBeUndefined();

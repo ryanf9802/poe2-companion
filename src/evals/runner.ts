@@ -284,7 +284,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const wiki = wikiContextFor(cfg.env.search, searchText, [...(review || crowded ? [] : ctx.latest.flatMap((i) => itemTerms(i.text))), ...(review?.searchTerms ?? []), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
       const heldTexts = review || crowded ? [] : ctx.latest.map((i) => i.text).slice(0, 3);
       let gameData = gameDataContextFor(cfg.env.tables, review || crowded ? searchText : c.question, hints.prior, heldTexts);
-      const forged = forgemarkFacts({ question: searchText, itemTexts: heldTexts, tables: cfg.env.tables, index: cfg.env.index });
+      const forged = forgemarkFacts({ question: searchText, prior: hints.prior, itemTexts: heldTexts, tables: cfg.env.tables, index: cfg.env.index });
       if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? cfg.env.tables?.gameVersion ?? "" };
       const marketCards = new Map<string, MarketCardData>();
       const tools = runnerFor(c, ctx, marketCards);

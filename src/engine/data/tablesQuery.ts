@@ -118,7 +118,7 @@ export function removedLine(row: Row): string {
 
 /** Every filled field of a row, one per line. */
 export function fullEntry(table: TableName, row: Row, skip: string[] = []): string {
-  const out: string[] = [`${row.name} (${table})`];
+  const out: string[] = [`${row.name} (${table}${row.parent ? `, option of ${String(row.parent)}` : ""})`];
   if (row.removed) out.push(removedLine(row));
   for (const key of Object.keys(TABLE_DEFS[table].fields)) {
     if (key === "name" || key === "removed" || key === "removedNote" || skip.includes(key) || isEmpty(row[key])) continue;
@@ -399,7 +399,7 @@ export class GameTables {
     let used = 0;
     let shown = 0;
     for (const row of sorted.slice(0, limit)) {
-      const line = `${row.removed ? `[REMOVED in ${row.removed}, can't be obtained] ` : ""}${fields.map((f) => show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)).join(" | ")}`;
+      const line = `${row.removed ? `[REMOVED in ${row.removed}, can't be obtained] ` : ""}${fields.map((f) => `${show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)}${f === "name" && row.parent && !fields.includes("parent") ? ` (option of ${String(row.parent)})` : ""}`).join(" | ")}`;
       if (used + line.length > charCap && shown > 0) break;
       lines.push(line);
       used += line.length + 1;
@@ -504,7 +504,7 @@ export class GameTables {
       }
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
       const extra = isSkill ? `\n${this.recommendedBlock(entry.row, ctx)}\n${socketLineForSkill(this.socketOrbs ?? DEFAULT_SOCKET_ORBS)}` : "";
-      const sources = table === "keywords" ? this.sourcesBlock(entry.row) : "";
+      const sources = table === "keywords" ? this.sourcesBlock(entry.row) : this.costLine(table, entry.row, ctx);
       return `${this.header()}\n${fullEntry(table, entry.row, isSkill ? ["recommendedSupports"] : [])}${extra}${sources ? `\n${sources}` : ""}${note}${more}`;
     }
     const tiers = this.findTiers(name, table);
@@ -551,6 +551,35 @@ export class GameTables {
     return ` The current ${tree} has no node named "${name}" (this table holds every one of them). A wiki page or guide that names it describes an older version of the tree: say so, don't invent where it is or what it does. To find a current node with the effect it had, search the text with contains on text.`;
   }
 
+  /**
+   * What taking a passive costs from its own start, in a name lookup: from the ascendancy's start for an ascendancy passive, from the player's class
+   * for a notable or keystone of the main tree (when the class is known), from the subtree's start for an atlas node. Counted by the routes.
+   */
+  private costLine(table: TableName, row: Row, ctx: QueryContext): string {
+    if (table !== "passives" && table !== "atlas_passives") return "";
+    if (row.kind === "small" || row.kind === "jewel socket") return "";
+    const name = String(row.name);
+    const caveat = "a fresh route: the player's own allocated passives aren't known";
+    const steps = (r: NonNullable<ReturnType<TreeRoutes["route"]>["route"]>): string => r.steps.map((n) => `${n.name}${n.free ? " (free)" : ""}`).join(", ");
+    if (table === "atlas_passives") {
+      const routes = this.trees.atlas;
+      const from = String(row.subtree) === "main" ? "Main" : String(row.subtree);
+      const r = routes?.route(from, name).route;
+      return r ? `Cost: ${r.points} atlas point${r.points === 1 ? "" : "s"} from the ${from} start (${caveat}), via ${steps(r)}.` : "";
+    }
+    const routes = this.trees.passive;
+    if (!routes) return "";
+    const oracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
+    if (row.ascendancy) {
+      const r = routes.route(String(row.ascendancy), name, { oracle }).route;
+      return r ? `Cost: ${r.points} ascendancy point${r.points === 1 ? "" : "s"} from the ${row.ascendancy} start (${caveat}), via ${steps(r)}.${r.steps.some((n) => n.free) ? " Free passives cost no point." : ""}` : "";
+    }
+    const cls = (ctx.playerClasses ?? []).find((c) => routes.rootNamed(c));
+    if (!cls) return "";
+    const r = routes.route(cls, name, { oracle }).route;
+    return r ? `Cost: ${r.points} passive point${r.points === 1 ? "" : "s"} from the ${r.from} start (${caveat}).` : "";
+  }
+
   /** Routes and distances over the passive tree or the atlas, counted in code (src/engine/data/trees.ts). */
   private routeQuery(input: QueryInput, ctx: QueryContext): string {
     const asked = [input.route?.from, input.route?.to, input.near].filter((x): x is string => !!x);
@@ -571,7 +600,8 @@ export class GameTables {
       const to = input.route.to;
       // Each atlas subtree has its own start: a route to one of its passives begins there unless the player says otherwise.
       const target = routes.find(to)[0];
-      const from = input.route.from?.trim() || (tree === "atlas" ? target?.area || "Main" : (ctx.playerClasses ?? []).find((c) => routes.rootNamed(c)) ?? "");
+      // An ascendancy passive is reached from its ascendancy's start, whatever the class; an atlas node from its subtree's start.
+      const from = input.route.from?.trim() || (tree === "atlas" ? target?.area || "Main" : target?.area || (ctx.playerClasses ?? []).find((c) => routes.rootNamed(c)) || "");
       if (!from) throw new Error('route needs "from": a class (Witch, Duelist...), a passive the player has, or for the atlas "Main" or a subtree such as "Breach".');
       const { route, why, instances } = routes.route(from, to, { oracle });
       if (!route) return `${this.header()} - ${label} route
@@ -998,7 +1028,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "emotions":
       return `- ${name} (liquid emotion, ${row.tier} tier, drops from level ${row.dropLevel ?? "?"}${row.ancientName ? `; Time-Lost version: ${row.ancientName}` : ""}): ${clip(String(row.effect ?? ""), 200)}`;
     case "passives":
-      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "off the tree" ? ", NOT ON THE TREE: an instil-exclusive notable (ordinary tree notables can be instilled too)" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
+      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.parent ? ` of ${String(row.parent)}` : ""}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "off the tree" ? ", NOT ON THE TREE: an instil-exclusive notable (ordinary tree notables can be instilled too)" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
     case "ascendancies":
       return `- ${name} (${row.class} ascendancy; ${row.passiveCount ?? row.notableCount} passives: ${clip(list(row.passives ?? row.notables), 900)}. Look up its passives by filtering passives on ascendancy = ${name}: the list there is complete)`;
     case "atlas_passives":
