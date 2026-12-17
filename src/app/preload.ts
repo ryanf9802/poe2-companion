@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
-import type { Thread } from "./history";
+import type { HistoryTurn, Thread, ThreadItem } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
 
@@ -39,17 +39,25 @@ export interface AnswerEvent {
   components?: Record<string, ComponentData>;
 }
 
-/** A question to bring back with Up and Down: its content with the items as ids the box can ask with again. */
-export interface RecallItem {
-  q: string;
-  segs: Seg[];
-  items: ItemInfo[];
+/** A price check begun: its id and the item. Its result follows as "price" events. */
+export interface PriceCheckStarted {
+  pid: string;
+  info: ItemInfo;
 }
 
-/** What a price check shows as its question: "Price check: [item]". */
-export interface PriceCheckStarted {
-  segs: Seg[];
-  info: ItemInfo;
+/** A price check's progress and result, for its own view (never part of a thread). */
+export interface PriceEvent {
+  pid: string;
+  type: "lookup" | "final" | "error";
+  text?: string;
+  components?: Record<string, ComponentData>;
+}
+
+/** A thread started from a price check: its first turn, the items it holds, and the item for the box. */
+export interface PriceThread {
+  turn: HistoryTurn;
+  items: ThreadItem[];
+  info: ItemInfo | null;
 }
 
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
@@ -74,7 +82,8 @@ interface Common {
 }
 
 export type PanelState =
-  | (Common & { kind: "ask" })
+  /** `fresh`: the hotkey opened the panel on a new thread: whatever the page held of the last one is let go. */
+  | (Common & { kind: "ask"; fresh?: boolean })
   | (Common & { kind: "settings" })
   | (Common & { kind: "report" });
 
@@ -103,8 +112,15 @@ const api = {
   },
   /** Send the box's content: text and items by id. */
   ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
-  /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model. */
-  priceCheck: (ids: string[], qid: number): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids, qid),
+  /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model, no thread. */
+  priceCheck: (ids: string[]): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids),
+  onPrice: (cb: (event: PriceEvent) => void) => {
+    ipcRenderer.on("price", (_e, event) => cb(event));
+  },
+  /** The price view is on screen (true) or has gone: the panel stays up for the game's Market while it is. */
+  pricePin: (on: boolean) => ipcRenderer.send("pricePin", on),
+  /** "Ask about this": a new thread whose first turn is that price check. */
+  priceAskAbout: (pid: string): Promise<PriceThread | null> => ipcRenderer.invoke("price:askAbout", pid),
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */
@@ -121,7 +137,8 @@ const api = {
   clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
-  historyRecall: (): Promise<RecallItem[]> => ipcRenderer.invoke("history:recall"),
+  /** Up and Down between threads: the one on screen (null: a new one) and the saved ones' ids, most recently updated first. */
+  historyNav: (): Promise<{ current: string | null; ids: string[] }> => ipcRenderer.invoke("history:nav"),
   /** Ends the conversation. Resolves with the ids of the items copied during this opening: those still in the box stay. */
   newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
@@ -136,7 +153,7 @@ const api = {
   /** After an update's restart: the conversation and unsent text to bring back, once. */
   restoredSession: (): Promise<{ threadId?: string; text: string } | null> => ipcRenderer.invoke("session:restore"),
   /** Save a problem report. `about`: the answer the report is about, by its question and (for an error) the message shown. */
-  reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
+  reportSave: (note: string, about?: { question?: string; error?: string; priceCheck?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
   reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
   reportShow: () => ipcRenderer.send("report:show"),
   saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>

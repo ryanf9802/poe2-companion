@@ -33,7 +33,8 @@ import { aiIsOff } from "./aiGate";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
-import { addedLast, bringIn, contextTurns, itemsOf, noItems, recallEntries, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
+import { addedLast, bringIn, contextTurns, itemsOf, noItems, type HistoryTurn, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
+import { getPriceCheck, loadPriceChecks, recordPriceCheck } from "./priceStore";
 import { isItem, mapItems, modelText, normalize, plainText, type ItemInfo, type Seg } from "./question";
 import { getThread, listThreads, loadHistory, newThreadId, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
@@ -43,10 +44,10 @@ import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
-import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, withoutValueJudgements } from "../engine/market";
+import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceContext, priceHeadline, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
-import { estimateInResult } from "../engine/trade/service";
+import { estimateInResult, type PriceOutcome } from "../engine/trade/service";
 import { initTrade, priceService, tradeEstimate } from "./trade";
 import type { MarketCardData } from "../engine/market";
 import { lastRunVersion, seedData } from "./seed";
@@ -449,11 +450,26 @@ function captureItem(text: string): void {
  * Show the question box with whatever the player left in it: the conversation, the unsent question with its items, the caret and scroll (the page keeps them).
  * Without focus by default, so the game can still receive the copy keypress.
  */
-function openAsk(focus = false): void {
-  sendState({ kind: "ask" });
+function openAsk(focus = false, fresh = false): void {
+  if (fresh) startFreshThread();
+  sendState({ kind: "ask", ...(fresh ? { fresh: true } : {}) });
   syncMarketPin();
   showPanel(focus, focus);
 }
+
+/**
+ * The conversation on screen ends and the next question starts a thread of its own (saved only once something is asked). An answer still on its way is
+ * saved to its own thread and never reaches the panel again.
+ */
+function startFreshThread(): void {
+  dropAnswer();
+  currentThreadId = undefined;
+  threadItems = noItems();
+  pendingSeed = undefined;
+}
+
+/** "Ask about this" on a price check: the new thread's first turn, kept in memory and saved with the first question (an unasked one is never history). */
+let pendingSeed: { threadId: string; turn: HistoryTurn } | undefined;
 
 /** The box takes focus: from here on, typing goes into it. */
 function focusAsk(): void {
@@ -511,6 +527,9 @@ async function onHotkey(): Promise<void> {
     hidePanel();
     return;
   }
+  // Every press that opens the panel starts a new thread (Up then brings the last one back), unless an answer finished while it was closed and hasn't been seen.
+  const fresh = !panelOpen() && answerState !== "unread";
+  if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread" });
   busy = true;
   try {
     const started = Date.now();
@@ -524,7 +543,7 @@ async function onHotkey(): Promise<void> {
     }
     // With a Market card up the panel is up already: it stays as it is until the copy says whether to close it.
     const pinned = marketPin && panelOpen();
-    if (!pinned && !focused) openAsk();
+    if (!pinned && !focused) openAsk(false, fresh);
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
     if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
@@ -829,33 +848,35 @@ function answerSender(event: { sender: Electron.WebContents }, id: number, qid?:
   };
 }
 
+/** What a price check came to: the text and components to show, and what the trade lookup said (when one ran). */
+interface PriceResult {
+  text: string;
+  components: Record<string, ComponentData>;
+  outcome?: PriceOutcome;
+  name: string;
+  rarity: string;
+}
+
 /**
- * A price check (decision 0026): the item in the box as a Market card, from the engine alone. No model, no key.
- * The button, and a question that is only a price question ("price check", "what's this worth"), come here.
+ * The price check of an item as copied: the Market card from the engine alone, and (setting on, decision 0027) a price from the trade site on top.
+ * `lookup` is called when a lookup starts, so the page can say so. Undefined when the text is not an item or gem.
  */
-async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string, qid?: number): Promise<void> {
-  const id = askId;
-  const threadId = currentThreadId!;
-  const send = answerSender(event, id, qid);
-  send({ type: "start" });
-  currentSources = [];
-  const target = asked.held.length ? threadItems.items.find((i) => i.ref === asked.held.at(-1)!.ref) : threadItems.items.find((i) => i.ref === addedLast(threadItems.latest));
-  const read = target?.text ? readCached(target.text) : undefined;
+async function priceResult(itemText: string | undefined, lookup: () => void): Promise<PriceResult | undefined> {
+  const read = itemText ? readCached(itemText) : undefined;
   const report = read?.report;
-  const gem = read?.gem && target?.text ? parseGem(target.text) : undefined;
-  if (!report && !gem) {
-    send({ type: "error", text: "There is no item to price check." });
-    return;
-  }
+  const gem = read?.gem && itemText ? parseGem(itemText) : undefined;
+  if (!report && !gem) return undefined;
   const name = report ? (report.item.name ?? report.item.baseType) : gem!.name;
-  log("priceCheck", { item: name, rarity: report?.item.rarity ?? "Gem", asked: !!question });
+  const rarity = report?.item.rarity ?? "Gem";
   let r = report ? priceAnswer(report) : gemPriceAnswer(gem!, index?.data.gameVersion ?? "");
+  let outcome: PriceOutcome | undefined;
   // Experimental (decision 0027): with the setting on, a price from the trade site goes on top. Off: nothing is sent anywhere.
   const trade = priceService();
   if (trade && r.components["market:p1"]) {
-    send({ type: "lookup", text: "Checking prices" });
+    lookup();
     const priced = await withEstimate(r, trade);
     r = priced.answer;
+    outcome = priced.outcome;
     log("tradePrice", { outcome: priced.outcome?.kind, ...(priced.outcome?.kind === "estimate" ? { used: priced.outcome.estimate.used, searches: priced.outcome.searches } : {}) });
   }
   let text = r.text;
@@ -877,8 +898,31 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
     );
     text = c.text;
     components = c.components;
-    if (c.outcome) log("tradePrice", { outcome: c.outcome.kind });
+    if (c.outcome) {
+      outcome = c.outcome;
+      log("tradePrice", { outcome: c.outcome.kind });
+    }
   }
+  return { text, components, ...(outcome ? { outcome } : {}), name, rarity };
+}
+
+/**
+ * A price question typed into a thread ("what's this worth"): the same check, as a turn of that thread. No model, no key.
+ */
+async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string, qid?: number): Promise<void> {
+  const id = askId;
+  const threadId = currentThreadId!;
+  const send = answerSender(event, id, qid);
+  send({ type: "start" });
+  currentSources = [];
+  const target = asked.held.length ? threadItems.items.find((i) => i.ref === asked.held.at(-1)!.ref) : threadItems.items.find((i) => i.ref === addedLast(threadItems.latest));
+  const result = await priceResult(target?.text, () => send({ type: "lookup", text: "Checking prices" }));
+  if (!result) {
+    send({ type: "error", text: "There is no item to price check." });
+    return;
+  }
+  log("priceCheck", { item: result.name, rarity: result.rarity, asked: !!question });
+  const { text, components } = result;
   send({ type: "final", text, components });
   log("answer", { priceCheck: true, rows: (components["market:p1"] as MarketCardData | undefined)?.rows.length ?? 0 });
   recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: text, at: Date.now(), ...turnOf(asked), ...(Object.keys(components).length ? { components } : {}) });
@@ -888,18 +932,96 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
 /** What a turn saves of its items: the question with items in place, and which items they are. */
 const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : {});
 
+/** What the price view is sent while a check runs and when it ends (the answer's channel belongs to the thread). */
+interface PriceEvent {
+  pid: string;
+  type: "lookup" | "final" | "error";
+  text?: string;
+  components?: Record<string, ComponentData>;
+}
+
 /**
- * The Price check control and Ctrl+P: the item added last of those in the box (else of the conversation's latest question). Answers with what the
- * page shows as the question, then starts the card; undefined when there is nothing to check.
+ * The Price check control and Ctrl+P (decision 0026, amended): a view of its own for the item added last of those in the box (else of the conversation's
+ * latest question). Nothing is added to the thread or its history; the last few checks are kept apart (priceStore.ts) for a report and for "Ask about this".
+ * Answers with the item, then the page gets the result as "price" events. Undefined when there is nothing to check.
  */
-ipcMain.handle("priceCheck", (event, ids: unknown, qid?: number) => {
+ipcMain.handle("priceCheck", (event, ids: unknown) => {
   const c = targetOf(ids);
   if (!c) return undefined;
-  currentThreadId ??= newThreadId();
-  const asked = askedWith([{ t: "Price check: " }, { item: c.id }]);
-  // The card is made after this reply, so the page has drawn the question first.
-  setImmediate(() => void instantPriceCheck(event, asked, undefined, qid));
-  return { segs: [{ t: "Price check: " }, { item: c.id }] satisfies Seg[], info: infoOf(c) };
+  const pid = randomUUID().slice(0, 8);
+  // The result is made after this reply, so the page has drawn the view first.
+  setImmediate(() => void runPriceView(event.sender, pid, c));
+  return { pid, info: infoOf(c) };
+});
+
+async function runPriceView(sender: Electron.WebContents, pid: string, c: Captured): Promise<void> {
+  const startedAt = Date.now();
+  const send = (e: Omit<PriceEvent, "pid">): void => {
+    if (!sender.isDestroyed()) sender.send("price", { pid, ...e } satisfies PriceEvent);
+  };
+  log("priceCheck", { pid, item: c.name, rarity: c.rarity, view: true });
+  try {
+    const result = await priceResult(c.text, () => send({ type: "lookup", text: "Checking prices" }));
+    if (!result) {
+      send({ type: "error", text: "There is no item to price check." });
+      return;
+    }
+    const card = result.components["market:p1"] as MarketCardData | undefined;
+    const plain = result.text.replace(/\[\[[^\]]*\]\]/g, "").replace(/\n{3,}/g, "\n\n").trim();
+    recordPriceCheck({
+      id: pid,
+      at: Date.now(),
+      startedAt,
+      name: result.name,
+      rarity: result.rarity,
+      itemText: c.text,
+      q: `Price check: [${result.name}]`,
+      text: result.text,
+      ...(Object.keys(result.components).length ? { components: result.components } : {}),
+      context: card ? priceContext(card, result.outcome) : plain,
+      ...(result.outcome ? { outcome: result.outcome } : {}),
+    });
+    log("answer", { priceCheck: true, pid, rows: card?.rows.length ?? 0 });
+    send({ type: "final", text: result.text, components: result.components });
+  } catch (err) {
+    log("priceCheckFailed", { pid, ...errorInfo(err) });
+    recordPriceCheck({ id: pid, at: Date.now(), startedAt, name: c.name, rarity: c.rarity, itemText: c.text, q: `Price check: [${c.name}]`, text: "", context: "", error: "The price check failed." });
+    send({ type: "error", text: "The price check failed." });
+  }
+}
+
+/** The price view has a Market card on screen: like any, the panel stays up while the player uses the game's Market. Back, or any other view, lets go. */
+ipcMain.on("pricePin", (_e, on: unknown) => {
+  if (on === true) marketPin = panelOpen();
+  else syncMarketPin();
+});
+
+/**
+ * "Ask about this" on a price check: a new thread with the item and the price check as its first turn (what the player saw, and for the model the card
+ * and the app's result), so a question can follow. The turn is saved with that first question, not before. Returns the turn to draw and its items.
+ */
+ipcMain.handle("price:askAbout", (_e, pid: unknown) => {
+  const rec = getPriceCheck(typeof pid === "string" ? pid : undefined);
+  if (!rec) return null;
+  startFreshThread();
+  const threadId = newThreadId();
+  currentThreadId = threadId;
+  const c = rec.itemText ? register(rec.itemText, rec.name, rec.rarity, platform.now()) : undefined;
+  if (c) freshIds.add(c.id);
+  const brought = c ? bringIn(threadItems, [{ name: c.name, rarity: c.rarity, text: c.text, at: c.at }]) : undefined;
+  if (brought) threadItems = brought.state;
+  const ref = brought?.refs[0];
+  const turn: HistoryTurn = {
+    q: rec.q,
+    a: rec.text,
+    at: Date.now(),
+    ...(rec.components && Object.keys(rec.components).length ? { components: rec.components } : {}),
+    ...(rec.context ? { context: rec.context } : {}),
+    ...(ref && c ? { segs: [{ t: "Price check: " }, { item: ref }] satisfies Seg[], items: [{ ref, at: c.at }] } : {}),
+  };
+  pendingSeed = { threadId, turn };
+  log("priceAskAbout", { pid: rec.id, item: rec.name });
+  return { turn, items: threadItems.items, info: c ? infoOf(c) : null };
 });
 
 ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
@@ -908,6 +1030,11 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const asked = askedWith(segs);
+  // A thread started from a price check keeps that first turn in memory until a question is asked in it.
+  if (pendingSeed?.threadId === threadId) {
+    recordTurn({ id: threadId, items: threadItems.items }, pendingSeed.turn);
+    pendingSeed = undefined;
+  }
   // A question that is only a price question, about one item, never needs the model.
   const candidates = asked.held.length ? asked.held.map((h) => h.ref) : threadItems.latest.map((l) => l.ref);
   if (candidates.length === 1 && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
@@ -1045,37 +1172,16 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
 // Question history: threads are saved in history.json; the renderer lists and resumes them over IPC.
 ipcMain.handle("history:threads", () => listThreads());
 /**
- * Questions to bring back with Up and Down, newest first, each with its items: the items go into the registry (the same text is the same item), so
- * a recalled question can be asked again with them as tokens.
- */
-ipcMain.handle("history:recall", () =>
-  recallEntries(listThreads()).map((e) => {
-    const infos = new Map<string, ItemInfo>();
-    const segs = mapItems(
-      e.segs,
-      (ref) => {
-        const item = e.items.find((i) => i.ref === ref);
-        if (!item?.text) return undefined;
-        const c = register(item.text, item.name, item.rarity, e.held.find((h) => h.ref === ref)?.at ?? 0);
-        infos.set(c.id, infoOf(c));
-        return c.id;
-      },
-      (ref) => `[${e.items.find((i) => i.ref === ref)?.name ?? "item"}]`,
-    );
-    return { q: e.q, segs, items: [...infos.values()] };
-  }),
-);
-/**
- * Ctrl+N and the "New" control: the conversation ends. Returns the items copied during this opening (the page keeps those that are still in
+ * Ctrl+N, the "New" control and Down past the newest thread: the conversation ends. Returns the items copied during this opening (the page keeps those that are still in
  * its box, as the box's whole content); the thread starts with no items.
  */
 ipcMain.handle("thread:new", () => {
   log("newThread", { fresh: freshIds.size });
-  dropAnswer();
-  currentThreadId = undefined;
-  threadItems = noItems();
+  startFreshThread();
   return [...freshIds];
 });
+/** Up and Down between threads: which one is on screen and the saved ones, most recently updated first. */
+ipcMain.handle("history:nav", () => ({ current: currentThreadId ?? null, ids: listThreads().map((t) => t.id) }));
 /** A thread is picked in History: it is resumed, with its items (older ones too), and the page gets it to draw. */
 ipcMain.handle("history:resume", (_e, id: string) => {
   const thread = getThread(id);
@@ -1121,7 +1227,7 @@ app.whenReady().then(async () => {
     const copied = await seedData(paths.seedDir, paths.dataDir, app.getVersion());
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
-  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadPriceChecks(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
   // The wiki pages of gems the game can't give any more stay out of search results unless a question names them (decision 0022).
   whenTablesLoaded((t) => wikiSearchEngine()?.setRemoved(t?.removedEntries() ?? []));
   restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));

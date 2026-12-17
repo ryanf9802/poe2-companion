@@ -6,25 +6,23 @@ import { KEY_PAGES } from "../links";
 import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
 import {
   filterThreads,
-  freshRecall,
   moveHighlight,
-  recallNewer,
-  recallOlder,
   relativeTime,
+  stepThread,
   threadArea,
   threadLabel,
+  threadPosition,
   type HistoryTurn,
-  type Recall,
   type Thread,
   type ThreadItem,
 } from "../history";
-import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
-import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
+import { addItemAt as addItemAtPure, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
+import { hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, sanitizeSelection, selectAll, setSegs, staticTokenHtml, writeSel } from "./questionBox";
 import { WATCHDOG } from "../../answer/providers/watchdog";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import { updateBar, versionLine } from "./updateText";
-import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek, PriceEvent } from "../preload";
 
 declare global {
   interface Window {
@@ -45,9 +43,9 @@ let models: ModelChoice[] = [];
 let build = "";
 let aiReady = false;
 let wikiReady = false;
-let view: "ask" | "settings" | "history" | "report" | undefined;
+let view: "ask" | "settings" | "history" | "report" | "price" | undefined;
 /**
- * What the page knows of each item it has shown: in the box, in the conversation, in a recalled question. An item is its id (main's registry);
+ * What the page knows of each item it has shown: in the box, in the conversation, in a resumed thread. An item is its id (main's registry);
  * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
  */
 const infos = new Map<string, ItemInfo>();
@@ -82,9 +80,10 @@ let streamingComponents: HistoryTurn["components"];
 let returnTo: PanelState | undefined;
 // Question history (see "history" section below).
 let convo: LiveTurn[] = [];
-/** Questions to bring back with Up and Down, newest first. */
-let recent: Seg[][] = [];
-let recall: Recall<Seg[]> = freshRecall();
+/** Where this thread stands among the saved ones, for "2 of 14" and for what Up and Down do (see refreshNav). */
+let navPos = -1;
+let navTotal = 0;
+let navBusy = false;
 let histView: "list" | undefined;
 let histFrom: PanelState | undefined;
 let histThreads: Thread[] = [];
@@ -270,7 +269,7 @@ function refreshBox(): void {
   const el = liveBox();
   if (!el) return;
   const segs = readSegs(el);
-  el.classList.toggle("empty", !hasContent(el));
+  el.classList.toggle("blank", !hasContent(el));
   el.dataset.placeholder = hasItemTarget() ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
   const price = document.getElementById("qPrice");
   if (price) price.hidden = !hasItemTarget();
@@ -304,7 +303,7 @@ function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
   document.getElementById("aboutLess")?.addEventListener("click", () => ((aboutOpen = false), refreshAbout()));
 }
 
-/** Put content in the box (loading a recalled question, a new thread): no undo step, the caret at the end unless told. */
+/** Put content in the box (a new thread, a sent question): no undo step, the caret at the end unless told. */
 function setBox(segs: Seg[], sel: Sel = { start: units(segs), end: units(segs) }): void {
   boxSegs = normalize(segs);
   boxSel = sel;
@@ -377,7 +376,6 @@ function focusBox(): void {
 function wireBox(el: HTMLElement): void {
   el.addEventListener("input", () => {
     if (!programmatic) window.panel.typing();
-    recall = freshRecall();
     syncBox();
   });
   el.addEventListener("keydown", (e) => {
@@ -386,18 +384,27 @@ function wireBox(el: HTMLElement): void {
       e.preventDefault();
       return;
     }
-    if (e.key === "Enter") {
+    // Editing keys act on a selection inside the box. If it was left elsewhere (or inside a token), put it back first: otherwise Ctrl+A would
+    // select the page and Backspace would delete nothing.
+    if (sanitizeSelection(el, boxSel)) syncBox();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
       e.preventDefault();
-      sendBox();
+      selectAll(el);
+      syncBox();
       return;
     }
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    const at = caretLine(el);
-    if (!arrowTakenByRecall(e.key, at.line, at.lines, at.collapsed)) return;
-    e.preventDefault();
-    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, currentSegs()) : recallNewer(recall, recent);
-    recall = res.recall;
-    if (res.value !== undefined) setBox(res.value);
+    if (e.key === "Enter") {
+      e.preventDefault();
+      // Shift+Enter is a new line in the question; Enter sends it.
+      if (e.shiftKey) newLine(el);
+      else sendBox();
+      return;
+    }
+    // Up and Down move between threads, in place, while the box is empty; with anything in it they move the caret as in any text box.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !hasContent(el) && !answering) {
+      e.preventDefault();
+      void stepToThread(e.key);
+    }
   });
   // Pasted and dropped text is plain, on one line.
   const plain = (text: string): void => {
@@ -446,7 +453,7 @@ function renderAsk(): void {
   header.hidden = true;
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
-  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
+  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox blank" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
     <div class="about" id="about" hidden></div>
     ${settings.aiOff ? `<div class="hint" style="margin-top:6px">AI is off. <button class="linkbtn" id="aiOn">Turn AI on</button> to ask questions in your own words.</div>` : !aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
@@ -471,6 +478,12 @@ function renderAsk(): void {
   // Not typeable until the main process has handed the panel focus (a few tenths of a second after the key press).
   if (root.dataset.ready !== "1") root.dataset.ready = "0";
   else focusBox();
+}
+
+/** Shift+Enter: one line break at the caret (a typed character, so Ctrl+Z takes it back). */
+function newLine(el: HTMLElement): void {
+  if (!document.execCommand("insertLineBreak")) insertText(el, "\n");
+  revealCaret(el);
 }
 
 /** Enter in the box: a question with text is sent; only items (or nothing) shows the card of the item added last. */
@@ -556,24 +569,111 @@ function offerBuild(question: string): void {
 /** The items a question holds, as the conversation keeps them. */
 const heldOf = (ids: readonly string[]): NonNullable<LiveTurn["held"]> => Object.fromEntries(ids.map((id) => [id, { name: nameOf(id), rarity: infos.get(id)?.rarity ?? "", at: infos.get(id)?.at ?? 0 }]));
 
-/** Price check of the item added last (in the box, else in the conversation): the main process answers with a Market card, no model involved. */
+// ---------- the price check view (decision 0026, amended): its own view, never part of a thread ----------
+
+/** The price check on screen: the item, and its result as it comes. */
+let priceView: { pid: string; info: ItemInfo; status: "running" | "done" | "error"; note: string; text: string; components?: HistoryTurn["components"]; error: string } | undefined;
+
+/**
+ * Ctrl+P and the Price check control: a view of the item added last (in the box, else in the conversation). The main process checks it with no model and
+ * adds nothing to the thread or its history. Back returns to the box exactly as it was.
+ */
 async function priceCheck(): Promise<void> {
-  if (!thread || !hasItemTarget()) return;
-  const qid = ++nextQid;
-  const started = await window.panel.priceCheck(itemIds(currentSegs()), qid);
-  if (!started || !thread) return;
+  if (view !== "ask" || !hasItemTarget()) return;
+  const started = await window.panel.priceCheck(itemIds(currentSegs()));
+  if (!started || view !== "ask") return;
   infos.set(started.info.id, started.info);
-  document.getElementById("peek")?.remove();
-  const turn = noteQuestion(started.segs, heldOf(itemIds(started.segs)));
-  turn.qid = qid;
-  const block = document.createElement("div");
-  block.className = "qa";
-  block.dataset.q = String(qid);
-  block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">\u2026</div>`;
-  thread.appendChild(block);
-  beginAnswer(block, qid);
-  thread.scrollTop = thread.scrollHeight;
+  syncBox();
+  returnTo = state;
+  priceView = { pid: started.pid, info: started.info, status: "running", note: "", text: "", error: "" };
+  window.panel.pricePin(true);
+  window.panel.focus();
+  renderPriceView();
 }
+
+function renderPriceView(): void {
+  const pv = priceView;
+  if (!pv) return;
+  view = "price";
+  histView = undefined;
+  setHeader("Price check", pv.info.name, pv.info.rarity);
+  content.className = "";
+  content.innerHTML = `<div class="pricev">
+    <div class="hbar"><button class="linkbtn" id="pBack">\u2190 Back</button><span class="hint">Not part of your conversation</span></div>
+    <div class="pitem">${staticTokenHtml(pv.info)}</div>
+    <div class="answer" id="pBody"></div>
+    <div class="pacts"><button class="btn" id="pAsk" title="Start a thread about this item with this price check">Ask about this</button><button class="linkbtn quiet" id="pWrong" title="Save a report you can send">Something wrong?</button></div>
+  </div>`;
+  $("pBack").onclick = () => closePriceView();
+  $("pAsk").onclick = () => void askAboutPrice();
+  $("pWrong").onclick = () => {
+    if (!priceView) return;
+    openReportView({ priceCheck: priceView.pid, question: `Price check: [${priceView.info.name}]`, ...(priceView.status === "error" ? { error: priceView.error } : {}) }, () => renderPriceView());
+  };
+  paintPrice();
+}
+
+/** The result so far: a quiet note while it runs, then the bold price, its detail line and the Market card. */
+function paintPrice(): void {
+  const pv = priceView;
+  const body = document.getElementById("pBody");
+  if (!pv || !body || view !== "price") return;
+  body.innerHTML =
+    pv.status === "error"
+      ? `<span class="no">${esc(pv.error)}</span>`
+      : pv.status === "done"
+        ? formatAnswer(pv.text, pv.components, true)
+        : `<span class="hint">${esc(pv.note || "Checking")}\u2026</span>`;
+  ($("pAsk") as HTMLButtonElement).disabled = pv.status !== "done";
+}
+
+function closePriceView(): void {
+  priceView = undefined;
+  window.panel.pricePin(false);
+  if (returnTo) render(returnTo);
+  else window.panel.hide();
+}
+
+/** "Ask about this": a new thread with the item in the box and the price check as its first turn, the cursor ready for the question. */
+async function askAboutPrice(): Promise<void> {
+  const pv = priceView;
+  if (!pv || pv.status !== "done") return;
+  const res = await window.panel.priceAskAbout(pv.pid);
+  if (!res) return;
+  priceView = undefined;
+  window.panel.pricePin(false);
+  if (res.info) infos.set(res.info.id, res.info);
+  convo = [heldOfThread(res.turn, res.items)];
+  answering = false;
+  streamingEl = undefined;
+  askScroll = 0;
+  askAtBottom = true;
+  aboutOpen = false;
+  notice = "";
+  boxSegs = res.info ? normalize([{ item: res.info.id }, { t: " " }]) : [];
+  boxSel = { start: units(boxSegs), end: units(boxSegs) };
+  thread = undefined;
+  const next = askState();
+  if (next) render(next);
+  else renderAsk();
+  root.dataset.ready = "1";
+  focusBox();
+}
+
+window.panel.onPrice((e: PriceEvent) => {
+  const pv = priceView;
+  if (!pv || pv.pid !== e.pid) return;
+  if (e.type === "lookup") pv.note = e.text ?? "";
+  else if (e.type === "final") {
+    pv.status = "done";
+    pv.text = e.text ?? "";
+    pv.components = e.components;
+  } else {
+    pv.status = "error";
+    pv.error = e.text ?? "The price check failed.";
+  }
+  paintPrice();
+});
 
 /** An answer is on its way to this question's block. */
 function beginAnswer(block: HTMLElement, qid: number): void {
@@ -686,21 +786,33 @@ async function turnAiOn(): Promise<void> {
   }
 }
 
+/** Settings and History are not part of a price check: leaving it that way ends it (Back is the way that keeps the box as it was). */
+function leavePrice(): void {
+  if (view !== "price") return;
+  priceView = undefined;
+  window.panel.pricePin(false);
+}
+
 async function openSettingsView(): Promise<void> {
   if (view === "settings") return;
+  leavePrice();
   returnTo = view === "history" ? histFrom : state;
   window.panel.focus();
   renderSettings();
 }
 
+/** Where the report view goes back to when it was opened from a view that isn't a state (the price check). */
+let reportBack: (() => void) | undefined;
+
 /** Report a problem: from Settings, the tray (a "report" state) or the link under an answer. */
-function openReportView(about?: ReportAbout): void {
-  if (view !== "report") returnTo = view === "history" ? histFrom : view === "settings" ? returnTo : state;
+function openReportView(about?: ReportAbout, back?: () => void): void {
+  reportBack = back;
+  if (view !== "report") returnTo = view === "history" ? histFrom : view === "settings" ? returnTo : view === "price" ? returnTo : state;
   window.panel.focus();
   view = "report";
   histView = undefined;
   setHeader("Report a problem", "poe2c");
-  renderReportView(content, about, () => (returnTo ? render(returnTo) : window.panel.hide()));
+  renderReportView(content, about, () => (reportBack ? reportBack() : returnTo ? render(returnTo) : window.panel.hide()));
 }
 
 /** The provider of the model chosen in Settings. */
@@ -717,7 +829,7 @@ function renderSettings(message = ""): void {
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
-    <div class="hint">The app's only hotkey. It opens the question box; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
+    <div class="hint">The app's only hotkey. It opens the question box on a new thread (press it, then Up, to be back in your last one); over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
     <h2>Your build</h2>
@@ -825,7 +937,7 @@ function renderSettings(message = ""): void {
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
 }
 
-// ---------- history: arrow-key recall, thread display, history view ----------
+// ---------- history: thread display, stepping between threads, history view ----------
 
 /** A question with its items in place, as small tokens; an older question, saved with one item and no place for it, is plain text. */
 function questionHtml(t: LiveTurn): string {
@@ -872,14 +984,10 @@ function paintStreaming(): void {
           : "\u2026";
 }
 
-/** Wire up the conversation under the box: recall's questions, the earlier turns, and the "New" control. */
+/** Wire up the conversation under the box: the earlier turns, where this thread stands among the saved ones, and the "New" control. */
 function initThreadUI(): void {
   if (!thread) return;
-  recall = freshRecall();
-  void window.panel.historyRecall().then((list) => {
-    for (const e of list) for (const i of e.items) infos.set(i.id, i);
-    recent = list.map((e) => e.segs);
-  });
+  void refreshNav();
 
   const bar = document.getElementById("threadbar");
   if (bar) bar.className = "threadbar";
@@ -900,12 +1008,59 @@ function initThreadUI(): void {
   refreshThreadBar();
 }
 
+/** Where the thread on screen stands among the saved ones (the main process knows which it is), for the line under the box. */
+async function refreshNav(): Promise<void> {
+  const n = await window.panel.historyNav();
+  navTotal = n.ids.length;
+  navPos = threadPosition(n.ids, n.current ?? undefined);
+  refreshThreadBar();
+}
+
+/**
+ * Up and Down in an empty box: the previous thread from history (most recent first) or the next newer one, and past the newest the fresh, empty thread. In
+ * place: the box stays where it is, and typing goes on in the thread shown (the main process holds it as the current one).
+ */
+async function stepToThread(key: "ArrowUp" | "ArrowDown"): Promise<void> {
+  if (navBusy || view !== "ask") return;
+  navBusy = true;
+  try {
+    const n = await window.panel.historyNav();
+    const step = stepThread(n.ids, n.current ?? undefined, key);
+    if (!step) return;
+    if (step.to === "fresh") {
+      await window.panel.newThread();
+      convo = [];
+    } else {
+      const resumed = await window.panel.historyResume(step.to);
+      if (!resumed) return;
+      convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+    }
+    answering = false;
+    streamingEl = undefined;
+    askScroll = 0;
+    askAtBottom = true;
+    aboutOpen = false;
+    notice = "";
+    boxSegs = [];
+    boxSel = { start: 0, end: 0 };
+    thread = undefined;
+    renderAsk();
+    focusBox();
+    window.panel.log("threadStep", { key, to: step.to === "fresh" ? "fresh" : "saved" });
+  } finally {
+    navBusy = false;
+  }
+}
+
 function refreshThreadBar(): void {
   const bar = document.getElementById("threadbar");
   if (!bar) return;
+  // Which thread this is ("Thread 2 of 14", once it is saved); with nothing asked yet, a quiet pointer to the earlier ones (Up).
   bar.innerHTML = convo.length
-    ? `<span>Thread · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
-    : "";
+    ? `<span>${navPos >= 0 ? `Thread ${navPos + 1} of ${navTotal}` : "Thread"} · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
+    : navTotal
+      ? `<span id="navHint" title="Up and Down in an empty box move between your threads">\u2191 earlier threads</span>`
+      : "";
   refreshBox();
   document.getElementById("newThread")?.addEventListener("click", () => void newThread());
 }
@@ -921,7 +1076,6 @@ async function newThread(): Promise<void> {
   streamingEl = undefined;
   askScroll = 0;
   askAtBottom = true;
-  recall = freshRecall();
   const fresh = await window.panel.newThread();
   const kept = keptOnNewThread(before, new Set(fresh));
   notice = "";
@@ -947,8 +1101,7 @@ function noteQuestion(segs: Seg[], held: NonNullable<LiveTurn["held"]>): LiveTur
   aboutOpen = false;
   const turn: LiveTurn = { q, a: "", at: Date.now(), ...(hasItems ? { segs, held } : {}) };
   convo.push(turn);
-  recent = [segs, ...recent.filter((r) => plainText(r, nameOf) !== q)];
-  recall = freshRecall();
+  navPos = -1;
   refreshThreadBar();
   return turn;
 }
@@ -962,6 +1115,7 @@ function finishTurn(): void {
 }
 
 async function openHistoryView(): Promise<void> {
+  leavePrice();
   if (!histView) histFrom = view === "settings" ? returnTo : state;
   window.panel.focus();
   histThreads = await window.panel.historyThreads();
@@ -1048,7 +1202,6 @@ async function resumeThread(id: string): Promise<void> {
   answering = false;
   streamingEl = undefined;
   askAtBottom = true;
-  recall = freshRecall();
   histFrom = undefined;
   histView = undefined;
   notice = "";
@@ -1127,8 +1280,33 @@ function setNotice(text: string): void {
   if (text) document.querySelector(".quick")?.insertAdjacentHTML("afterend", `<div class="note" id="notice">${esc(text)}</div>`);
 }
 
+/** The hotkey opened the panel on a new thread: whatever the page held of the last one (its turns, an unsent question, a view) is let go. The saved threads are one Up away. */
+function letGoOfThread(): void {
+  if (view === "ask") syncBox();
+  convo = [];
+  answering = false;
+  streamingEl = undefined;
+  priceView = undefined;
+  reportBack = undefined;
+  askScroll = 0;
+  askAtBottom = true;
+  aboutOpen = false;
+  notice = "";
+  navPos = -1;
+  boxSegs = [];
+  boxSel = { start: 0, end: 0 };
+  histView = undefined;
+  histFrom = undefined;
+  // Not "ask" any more, so the next state draws the box from scratch.
+  if (view === "ask") {
+    view = undefined;
+    thread = undefined;
+  }
+}
+
 window.panel.onState((s) => {
-  // The panel opening on the box brings back what the player left (the conversation, its item, unsent text); only Ctrl+N or a restart empties it.
+  // The panel opening on the box by the icon brings back what the player left; by the hotkey it starts a new thread (the saved ones are an Up away).
+  if (s.kind === "ask" && s.fresh) letGoOfThread();
   if (s.kind === "ask") {
     notice = "";
     document.getElementById("notice")?.remove();
@@ -1258,6 +1436,19 @@ window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection
 
 document.addEventListener("keydown", (e) => {
   const recordingKey = !!document.querySelector(".key.recording");
+  // With the focus nowhere (not in the box or any field), Ctrl+A, Backspace and Delete are for the question: the box takes focus and they act on it.
+  const box = liveBox();
+  const idle = !!box && (document.activeElement === document.body || !document.activeElement) && !recordingKey;
+  if (idle && ((e.ctrlKey && e.key.toLowerCase() === "a") || e.key === "Backspace" || e.key === "Delete")) {
+    e.preventDefault();
+    focusBox();
+    if (e.key === "Backspace" || e.key === "Delete") sanitizeSelection(box, boxSel);
+    if (e.key === "Backspace") document.execCommand("delete");
+    else if (e.key === "Delete") document.execCommand("forwardDelete");
+    else selectAll(box);
+    syncBox();
+    return;
+  }
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
     const k = e.key.toLowerCase();

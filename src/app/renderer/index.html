@@ -69,12 +69,14 @@
       .field { display: flex; align-items: flex-start; gap: 6px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
       .field:focus-within { border-color: var(--gold); }
       [data-ready="0"] .field { opacity: 0.75; }
-      /* The question box: plain text with item tokens. It grows with its text, up to about five lines, then scrolls. */
+      /* The question box: plain text with item tokens, and line breaks (Shift+Enter). It grows with its text, up to about five lines, then scrolls; the scrollbar's
+         width is always reserved, so a scrollbar coming and going never rewraps the text. */
       .qbox {
-        flex: 1; min-width: 0; min-height: 22px; max-height: 7.8em; overflow-y: auto; padding: 6px 4px 6px 0; outline: none;
+        position: relative; flex: 1; min-width: 0; min-height: 1.55em; max-height: 7.8em; overflow-y: auto; scrollbar-gutter: stable; padding: 6px 4px 6px 0; outline: none;
         white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--text); user-select: text; cursor: text; caret-color: var(--gold);
       }
-      .qbox.empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+      /* The placeholder is drawn over the empty box, not in its line: as inline text it came before the caret, which then showed after it. (The box is "blank", not "empty": the list rule `.empty` gave an empty box other padding, so it jumped when typing began.) */
+      .qbox.blank::before { content: attr(data-placeholder); position: absolute; left: 0; right: 4px; top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); pointer-events: none; }
       /* A token is one character to the caret: it can't be edited into, only selected, moved over and deleted. */
       .tok {
         display: inline-block; vertical-align: bottom; max-width: min(15em, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -186,7 +188,7 @@
       .sources { margin-top: 5px; color: var(--muted); font-size: 11px; }
       .sources .linkbtn { font-size: 11px; text-decoration: underline; }
       .sources div { opacity: 0.8; }
-      .qa .q { color: var(--gold); font-weight: 600; overflow-wrap: anywhere; }
+      .qa .q { color: var(--gold); font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
       .answer { overflow-wrap: anywhere; }
       .qa .qitem { color: var(--muted); font-size: 11px; margin-top: 1px; }
       .rep { margin-top: 3px; text-align: right; }
@@ -219,6 +221,11 @@
       #thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 14px 10px; }
       #thread.fits { overflow-y: hidden; }
       #thread.scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px); mask-image: linear-gradient(to bottom, transparent 0, #000 12px); }
+      .pricev .pitem { margin: 4px 0 8px; }
+      .pricev .pacts { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+      #navHint { opacity: 0.8; }
+      .pricev .quiet { font-size: 10.5px; opacity: 0.55; }
+      .pricev .quiet:hover, .pricev .quiet:focus-visible { opacity: 1; }
       .threadbar { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
       .hist input[type=text] { margin-bottom: 4px; }
       .gemcard .sub b { color: var(--text); font-weight: 600; }

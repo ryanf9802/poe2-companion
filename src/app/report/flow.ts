@@ -63,9 +63,11 @@ async function save(platform: Platform, note: unknown, about: ReportAbout | unde
 
 /** The panel's report view talks to these. Paths never come from the page: Copy again and Show in folder act on the file saved last. */
 export function registerReport(platform: Platform, threadId: () => string | undefined): void {
-  ipcMain.handle("report:save", (_e, input: { note?: unknown; about?: { question?: unknown; error?: unknown } } | undefined) => {
+  ipcMain.handle("report:save", (_e, input: { note?: unknown; about?: { question?: unknown; error?: unknown; priceCheck?: unknown } } | undefined) => {
     const a = input?.about;
-    const about: ReportAbout | undefined = a ? { threadId: threadId(), question: clean(a.question, QUESTION_MAX), error: clean(a.error, 500) } : undefined;
+    // A price check is not in a thread: the report names it by its own id.
+    const priceCheck = clean(a?.priceCheck, 60);
+    const about: ReportAbout | undefined = a ? (priceCheck ? { priceCheck, question: clean(a.question, QUESTION_MAX), error: clean(a.error, 500) } : { threadId: threadId(), question: clean(a.question, QUESTION_MAX), error: clean(a.error, 500) }) : undefined;
     return save(platform, input?.note, about);
   });
   ipcMain.handle("report:copy", async () => (last ? platform.copyFileToClipboard(last.file) : false));

@@ -185,6 +185,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "reply": // the next answer the scripted model gives
         replies.push(c.arg ?? "");
         return true;
+      case "replyClear": // drop scripted answers no question has used
+        replies.length = 0;
+        return true;
       case "prompt":
         return lastPrompt;
       case "replyDelay": // the scripted model takes this many ms to start answering
@@ -196,6 +199,19 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return js(`(() => { const parts = ${jsLiteral(c.arg)}.split("+"); const key = parts.pop();
           const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
           (document.activeElement ?? document).dispatchEvent(ev); return ev.defaultPrevented; })()`);
+      case "realKey": {
+        // A real key event through Chromium's own input path, into the panel's page only (never the operating system's keyboard): "ctrl+a", "shift+Enter", "Backspace", "ArrowUp", or a character.
+        const parts = (c.arg ?? "").split("+");
+        const key = parts.pop() || "+";
+        const modifiers = parts.map((m) => (m === "ctrl" ? "control" : m)) as ("shift" | "control" | "alt")[];
+        // Electron's names for the arrow keys.
+        const keyCode = key.length === 1 ? key.toUpperCase() : ({ ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" } as Record<string, string>)[key] ?? key;
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+        if (key.length === 1 && !modifiers.includes("control") && !modifiers.includes("alt")) win.webContents.sendInputEvent({ type: "char", keyCode: key, modifiers });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+        await new Promise((r) => setTimeout(r, 60));
+        return true;
+      }
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
       case "scroll": // scroll the conversation to its top or bottom

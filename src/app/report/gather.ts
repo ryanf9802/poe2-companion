@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { COST_FILE } from "../../answer/costLog";
 import { listThreads } from "../historyStore";
+import { listPriceChecks } from "../priceStore";
 import { hasCredentials, keyBlobs, knownSecrets } from "../keys";
 import { logDir } from "../log";
 import { findLogPath, getBuild } from "../profile";
@@ -75,6 +76,7 @@ export async function makeReport(ctx: GatherContext): Promise<{ zip: Buffer; nam
     keys: { anthropic: hasCredentials("anthropic"), openai: hasCredentials("openai") },
     logs,
     threads: listThreads(),
+    priceChecks: listPriceChecks(),
     costs: await readText(path.join(userData, COST_FILE)),
     extra,
   };

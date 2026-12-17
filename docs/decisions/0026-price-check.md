@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-15
-- **Issue:** #71, amended by #86 (the item is chosen among several)
+- **Issue:** #71, amended by #86 (the item is chosen among several) and #124 (the price check is a view of its own, not a turn of a thread)
 - **Builds on:** [0016](0016-ask-first-panel.md), [0019](0019-answer-pipeline-and-evals.md), [0025](0025-market-filters.md)
 - **Extended by:** [0027](0027-price-estimate.md): with the experimental trade lookups turned on, the answer leads with an estimated price. With them off (the default) everything below is unchanged.
 
@@ -29,6 +29,16 @@ The game's own price check (Shift+Alt+click on an item) fills the Market with ev
 - **A question that is only a price question skips the model.** With exactly one item in play (the question's own, or the conversation's latest when it has none), `isPriceQuestion` (pure, strict, next to the engine) accepts only "price check", "pc", "price this", "what's this worth", "how much is this (worth)", "is this worth anything", "what can I sell this for", ignoring case, `?!.` and "please". It takes the Price check button's path (`priceAnswer`): instant, free, no key. Anything more ("is this worth equipping", "how much dps is this", "what's this worth for my build", "price check and is it better than mine") goes to the model. The eval runner routes these the same way, so the cases test what the player gets, and reports them with no model call and cost 0.
 - **No value judgements, in code.** Live runs showed models calling items "low-value" or "not worth much" with no data. After a `price_check` result (not a currency rate), `withoutValueJudgements` (next to `withoutFilterAdvice`) removes sentences that call an item worthless, low or high value, vendor trash, cheap or expensive, "not worth much", or say something raises or cuts its price or resale value. If that removes the verdict, or everything, the engine's headline takes its place; an answer is never empty. Answers without a `price_check` result and exchange rates are not touched. The engine's own wording follows the same rule: the normal and magic item messages say what can't be searched, not what the item is worth.
 - **Evals** (`evals/cases/pricecheck.json`): rare helmet, "what's this worth", a weapon, a unique, a magic item, currency; checked on the card and for any price stated.
+
+### Amended: a view of its own (#124)
+
+A price check used to be a turn of the conversation, so it sat in the middle of threads and history. It is now its own view, in the same window (a second window would need to be placed, shown and focused; the single window never moves or takes focus):
+
+- **Ctrl+P and the Price check control** open a view with its own header ("Price check", the item), the item, the card and the estimate (if the experimental lookups are on), a Back link, and two actions. Back returns to the box exactly as it was (the conversation, the box with its items and caret). Esc closes the panel, as in every view; Settings or History end the check. The panel stays up while the card is on screen, like any Market card.
+- **Nothing about it is added to the thread or to history.** The last 20 price checks are kept apart (`pricechecks.json`, `src/app/priceChecks.ts`, `priceStore.ts`): the item as copied, what the player saw, the card, what the trade lookup said, and what the model would be told. A price question typed into a thread ("what's this worth") is still a turn of that thread, as it is a question.
+- **Ask about this** starts a new thread with the item in the box and the price check as its first turn (drawn as it was; the model is told the card's filters and the app's own result, `priceContext`, kept in the turn's `context` field apart from what the player saw). That first turn is saved with the first question asked, not before.
+- **Something wrong?** saves a report about this price check: the summary names the item, what was shown, the card's rows and the trade outcome; `pricechecks.json` and `pricecheck-log.txt` (the log lines from while it ran) are added.
+- **Opening the panel by the hotkey** starts a new thread ([0016](0016-ask-first-panel.md), amended): the price view is reached from it (hotkey over the item, Ctrl+P), and Back returns to that thread's box. Saved history that holds price checks as turns opens as before.
 
 ## Not verified in the live game
 

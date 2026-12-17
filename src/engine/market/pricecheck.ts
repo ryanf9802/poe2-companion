@@ -385,8 +385,19 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
 
 /** The card as plain text for the model, with the rule that it never gives a price. */
 export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome): string {
+  return [`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`, ...priceLines(c, outcome)].join("\n");
+}
+
+/**
+ * A price check kept as the first turn of a thread ("Ask about this"): what the model is told the answer was. The player saw the card and the app's
+ * result; follow-ups may use them, and the only price they may state is the app's.
+ */
+export function priceContext(c: MarketCardData, outcome?: PriceOutcome): string {
+  return [`The player price checked ${c.name} (game ${c.gameVersion}); the app showed them its card and this result. The card is not repeated here: say what it means when asked, don't recite it.`, ...priceLines(c, outcome)].join("\n");
+}
+
+function priceLines(c: MarketCardData, outcome?: PriceOutcome): string[] {
   const out: string[] = [];
-  out.push(`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`);
   if (outcome?.kind === "estimate" || outcome?.kind === "asking") out.push(...estimateFacts(outcome));
   else {
     out.push("The app knows no price: never state, estimate or compare one, and never say what is for sale.");
@@ -403,7 +414,7 @@ export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome
   for (const t of c.twoNumber ?? []) out.push(`Rolls with two numbers, so no minimum: ${t}. Valuable if high; the card names it.`);
   for (const l of c.leftOut ?? []) out.push(`Filler or low tier, left out: ${l}`);
   for (const n of c.notes) out.push(`Note: ${n}`);
-  return out.join("\n");
+  return out;
 }
 
 /** The sentence a price check of something that has no card gives, for the model. */
