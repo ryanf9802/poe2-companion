@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-15
-- **Issue:** #65, amended by #88 (hidden passives, passive text from Path of Building, liquid emotions, screen locations and pushback) and #98 (support sockets, follow-up searches, recommended supports, lookups without a table)
+- **Issue:** #65, amended by #88 (hidden passives, passive text from Path of Building, liquid emotions, screen locations and pushback) and #98 (support sockets, follow-up searches, recommended supports, lookups without a table) and #121 (passive rows keep their stat ids and tree nodes for build advice, [0029](0029-build-synergy.md); each class start of the tree lists the classes that share it; schema 5)
 - **Builds on:** [0003](0003-versioned-game-data.md), [0012](0012-wiki-search.md), [0015](0015-wiki-lookups.md), [0019](0019-answer-pipeline-and-evals.md), [0021](0021-web-search-for-meta.md)
 
 ## Context

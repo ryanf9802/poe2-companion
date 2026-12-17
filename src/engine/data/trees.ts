@@ -205,6 +205,58 @@ export class TreeRoutes {
     return order.slice(1).map((h) => ({ node: this.nodes.get(h)!, cost: cost.get(h)! }));
   }
 
+  /**
+   * What each passive costs to take when some are already taken (a class start, and the player's own passives when they are known): the cheapest
+   * way to each, counting a free passive as nothing. `limit` stops the search past that many points. Used to group and cost build advice (#hook for allocated passives).
+   */
+  private multiSource(taken: Iterable<number>, o: RouteOptions, limit: number, goal?: number): { prev: Map<number, number>; cost: Map<number, number>; hit?: number } {
+    const prev = new Map<number, number>();
+    const cost = new Map<number, number>();
+    let level: number[] = [];
+    for (const h of taken) {
+      if (!this.nodes.has(h) || cost.has(h)) continue;
+      prev.set(h, -1);
+      cost.set(h, 0);
+      level.push(h);
+    }
+    const done = new Set<number>();
+    let points = 0;
+    while (level.length && points <= limit) {
+      const next: number[] = [];
+      for (let i = 0; i < level.length; i++) {
+        const h = level[i]!;
+        if (done.has(h) || cost.get(h) !== points) continue;
+        done.add(h);
+        if (h === goal) return { prev, cost, hit: h };
+        for (const link of this.nodes.get(h)!.links) {
+          const n = this.nodes.get(link);
+          if (!n || done.has(link) || !this.open(n, "", o, -1)) continue;
+          const c = points + (n.free ? 0 : 1);
+          if (cost.has(link) && cost.get(link)! <= c) continue;
+          cost.set(link, c);
+          prev.set(link, h);
+          (c === points ? level : next).push(link);
+        }
+      }
+      level = next;
+      points++;
+    }
+    return { prev, cost };
+  }
+
+  /** What every passive of the main tree within `limit` points costs from the passives already taken. */
+  costsFrom(taken: Iterable<number>, o: RouteOptions = {}, limit = 99): Map<number, number> {
+    return this.multiSource(taken, o, limit).cost;
+  }
+
+  /** The passives to take, in order, to reach one passive of the main tree from those already taken, and what that costs. Undefined when there is no way. */
+  pathFrom(taken: Iterable<number>, to: number, o: RouteOptions = {}): { steps: TreeNode[]; points: number } | undefined {
+    const { prev, hit } = this.multiSource(taken, o, 99, to);
+    if (hit === undefined) return undefined;
+    const steps = this.trace(prev, hit).slice(1);
+    return { steps, points: steps.filter((n) => !n.free).length };
+  }
+
   /** The notables and keystones nearest to a passive, with their distance in passives to allocate from it. Nearest first. */
   nearest(name: string, limit: number, o: RouteOptions = {}): { from?: TreeNode; found: Array<{ node: TreeNode; distance: number }>; why?: string; instances: number } {
     const starts = this.find(name);

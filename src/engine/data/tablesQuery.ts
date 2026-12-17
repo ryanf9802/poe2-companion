@@ -268,6 +268,11 @@ export class GameTables {
     return this.tables[table] ?? [];
   }
 
+  /** The passive tree or the atlas tree as a graph, when the file has it (for the build advice, src/engine/build). */
+  treeRoutes(tree: "passive" | "atlas" = "passive"): TreeRoutes | undefined {
+    return this.trees[tree];
+  }
+
   /** The rows that can't be obtained any more, for the wiki search to hide the pages of (decision 0022). */
   removedEntries(): Array<{ table: TableName; name: string; version: string; note: string }> {
     return TABLE_NAMES.flatMap((t) => this.tables[t].filter((r) => r.removed).map((r) => ({ table: t, name: String(r.name), version: String(r.removed), note: String(r.removedNote ?? "") })));

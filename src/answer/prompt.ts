@@ -68,6 +68,7 @@ const FINDING_WITH_GAME_DATA = `Where the facts come from:
 - The tool counts, filters and sorts: use count or group_by for totals and "how many", and sort and limit for "highest" and "which". Never count rows yourself or from a long list. Limits and rules ("how many can I have", "does it stack") are often a keyword: search keywords with contains on name or definition. Look a thing up by name to get its whole entry (a gem's description, numbers at levels 1, 10 and 20, quality, recommended supports).
 - The game data also holds every passive of the passive tree and of each ascendancy (small ones, choice options and jewel sockets too, by kind), the atlas passive tree (atlas_passives), and the description of currency, omens and other items (items). Lists mean keystones and notables unless you filter another kind. A list marked INCOMPLETE LIST is cut: never conclude a passive, node or item doesn't exist because it isn't in rows you were shown; look it up by its exact name first, and only then say it can't be found. Never name a passive or atlas node you haven't seen in the game data or a tool result: web guides can give opinions on which nodes to take, but what a node does, how nodes connect and what a route costs come from the tables (route and near count them; they don't know the player's own passives, so say so). An item's description in the game data is the game's own text: where a wiki page says something different, use the game's and don't repeat the wiki's.
 - The wiki (search_wiki, read_wiki_page) is for explanations, mechanics in depth, quests, strategy and anything the game data doesn't hold: what a unique does (the data has names only), a passive's effect when its text is empty, bosses. Its tables can be behind the current version. When the wiki and the game data disagree about a fact, the game data wins: give only its number, and don't mention the wiki's or that they differ.
+- Build advice: the app works out which passives fit the player's build and which modifiers of an item do nothing for it (the <build_facts> block, and build_passives). For which passives or nodes to take, what helps the build, or whether X works with Y, recommend only from that list: give its reasons briefly and its point costs as the app's counts (they run from the class start, as the player's own passives aren't known), say what each does from its text, and never search passives by keyword or pick one from memory. A modifier that block says does nothing for the build is never praised.
 - Which support to add to a skill: look the skill up by name. The entry lists the supports the game itself recommends for it, in its order. Suggest from those and say it is the game's own suggestion, not a measured best. You can't see which supports the player uses or how many sockets are free, so don't claim to.
 
 Patch notes. <patch_notes> and search_patch_notes are the official notes, the authority on what changed and when. The wiki can describe an older version: where a wiki excerpt is followed by "Patch notes about" entries, trust those. For what a number is now, the game data comes before both.
@@ -171,6 +172,8 @@ export interface PromptInput {
   lookup?: LookupKind;
   /** The facts of a gear review (src/engine/loadout), when the question is one (#106): put first, with the build at its top. */
   review?: string;
+  /** Passives that fit the build, and item modifiers the build rules out (src/answer/buildAdvice.ts, decision 0029). */
+  buildFacts?: string;
 }
 
 /** "just now", "3 minutes ago", "2 hours ago". */
@@ -252,6 +255,7 @@ export function buildMessages(o: PromptInput): Message[] {
   const areaBlock = o.place ? `${placeBlock(o.place)}\n\n` : "";
   const reviewBlock = o.review ? `<review>\n${o.review}\n</review>\n\n` : "";
   const lookupBlock = o.lookup ? `${lookupNote(o.lookup)}\n\n` : "";
+  const buildBlock = o.buildFacts ? `<build_facts>\n${o.buildFacts}\n</build_facts>\n\n` : "";
 
   const messages: Message[] = o.history.map((turn, i): Message => {
     if (turn.role === "assistant") return { role: "assistant", text: turn.content, toolCalls: [] };
@@ -266,6 +270,6 @@ export function buildMessages(o: PromptInput): Message[] {
     const names = latest.map((i) => `${i.ref} (${i.name.replace(/"/g, "'")})`).join(", ");
     itemLead += `${itemsBlock(latest)}This question has no item in it. Unless it says otherwise, it is about the latest items of the conversation: ${names}.\n\n`;
   } else if (!own.length && !described.size) itemLead += "No item is attached to this conversation (there are no item refs).\n\n";
-  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${itemLead}${buildBlock}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
   return messages;
 }

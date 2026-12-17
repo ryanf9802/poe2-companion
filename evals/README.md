@@ -18,6 +18,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | `pricecheck` | "Price check", "what's this worth" for the hovered item (decision [0026](../docs/decisions/0026-price-check.md)): a card from the engine, never a price. Ids start `price-`. |
 | `multi-item` | Several items in one message (decision [0016](../docs/decisions/0016-ask-first-panel.md), #86): two drops compared by their position in the sentence, "which of these is best" with four items (compact facts), a follow-up about "the second one", and a Market search for one of two named items. Ids start `items-`. |
 | `place` | Where the player is (decision [0023](../docs/decisions/0023-player-location.md)). A case gives `area`: the id and level from the log, the name, minutes since entering and the areas before. Ids start `place-`. |
+| `passives` | Which passives fit a build, and modifiers the build rules out (decision [0029](../docs/decisions/0029-build-synergy.md)): a fire Strike build, a minion build, a spell build, an ascendancy question, a synergy question and a ring with Iron Reflexes. Made-up builds and items. Checked in code against the app's own shortlist for the build (`passivesFromShortlist`, `noRuledOutPassives`); needs the real tables (`npm run data`). Ids start `passives-` and `gear-conflict-`. |
 
 The harder cases:
 

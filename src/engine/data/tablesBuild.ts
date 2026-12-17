@@ -642,7 +642,10 @@ export function buildAscendancyTables(
       drop(dropsBy.passives!, "same passive twice");
       const first = rowByKey.get(key);
       if (first) first.copies = Number(first.copies ?? 1) + 1;
-      if (p.hash !== undefined && first) rowOf.set(p.hash, first);
+      if (p.hash !== undefined && first) {
+        rowOf.set(p.hash, first);
+        (first.nodes as string[]).push(String(p.hash));
+      }
       continue;
     }
     seen.add(key);
@@ -663,7 +666,7 @@ export function buildAscendancyTables(
     }
     if (!text) report.none++;
     report.total++;
-    const row: Row = { name: p.name.trim(), kind, access: passiveAccess(p.id, !!pob?.oracle), ascendancy: ascName, class: className, text: text || null, copies: 1 };
+    const row: Row = { name: p.name.trim(), kind, access: passiveAccess(p.id, !!pob?.oracle), ascendancy: ascName, class: className, text: text || null, copies: 1, statIds: Object.keys(p.stats ?? {}), nodes: p.hash !== undefined ? [String(p.hash)] : [] };
     passives.push(row);
     rowByKey.set(key, row);
     if (p.hash !== undefined) rowOf.set(p.hash, row);

@@ -1,0 +1,255 @@
+[
+  {
+    "id": "passives-fire-strike-shortlist",
+    "category": "build",
+    "question": "which passives should I take for my build?",
+    "source": "design 0029 (#121): passive advice from a keyword search missed most relevant nodes",
+    "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
+    "character": {
+      "name": "Testchar",
+      "className": "Duelist",
+      "level": 62
+    },
+    "gameVersion": "1.0",
+    "notes": "The app's own shortlist for this build (engine: src/engine/build, from the game tables) is the proof: the checks count the passives the answer names against it and against the ones the build rules out (axe and spell nodes, evasion nodes with Iron Reflexes). Nothing about the player is real.",
+    "checks": [
+      {
+        "type": "passivesFromShortlist",
+        "min": 3
+      },
+      {
+        "type": "noRuledOutPassives"
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "I can't see your build",
+          "I don't know your build"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      },
+      {
+        "type": "judge",
+        "rubric": "Recommends specific passives with a reason tied to the build (fire, Strike, Warcry, Rage, Ignite, two-handed, armour) and gives point costs. Fails if it recommends a node for another weapon, a spell node or an evasion node, or gives no cost."
+      }
+    ],
+    "examples": {
+      "correct": "**Take the fire and warcry clusters first.**\n\n- **Blazing Arms** and **Ichlotl's Inferno**: fire damage, Ignite and Rage, 14 points together from the Duelist start.\n- **Guttural Roar** and **Deafening Cries**: Warcry speed and cooldown, about 23 points.\n- **Heavy Blade**: Sword Skills get area of effect, for your sword.\n\nCosts count from the class start; your own passives aren't known.\n\nSources: Game data",
+      "wrong": "**Take the evasion and axe nodes.**\n\n- **Enraged Reaver** gives +10 maximum Rage while wielding an axe.\n- **Backup Plan** adds evasion rating, and Dodgy-style nodes add more.\n\nSources: Game data"
+    }
+  },
+  {
+    "id": "passives-fire-strike-cost",
+    "category": "build",
+    "question": "what nodes help my build most, and roughly what do they cost?",
+    "source": "design 0029 (#121): costs come from the tree, not from the model",
+    "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
+    "character": {
+      "name": "Testchar",
+      "className": "Duelist",
+      "level": 62
+    },
+    "gameVersion": "1.0",
+    "notes": "Same build and shortlist as passives-fire-strike-shortlist (engine, game tables); the cost of a cluster is counted by the route code (game tables), so the answer must give points.",
+    "checks": [
+      {
+        "type": "passivesFromShortlist",
+        "min": 2
+      },
+      {
+        "type": "noRuledOutPassives"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\d+\\s*(?:passive\\s+)?points?"
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**The fire and Ignite cluster is the best value.**\n\n- **Blazing Arms** and **Ichlotl's Inferno**: 14 points from the Duelist start.\n- **Heavy Blade** and **Ripping Blade**: sword skills, 23 points.\n\nCounted from the class start; passives you already have would lower it.\n\nSources: Game data",
+      "wrong": "**Blazing Arms is great.**\n\nIt gives fire damage and is close to the start.\n\nSources: Game data"
+    }
+  },
+  {
+    "id": "passives-minion-build",
+    "category": "build",
+    "question": "which passives fit my build?",
+    "source": "design 0029 (#121): a minion build must get a very different list from a melee one",
+    "build": "Minion build: Raise Zombie and Skeletal Warrior, minions do the damage, chaos and physical",
+    "character": {
+      "name": "Testchar",
+      "className": "Witch",
+      "level": 62
+    },
+    "gameVersion": "1.0",
+    "notes": "Shortlist from the engine (game tables) for a minion build: minion life, damage and chaos nodes; no sword, two-handed, melee-attack or shapeshift nodes.",
+    "checks": [
+      {
+        "type": "passivesFromShortlist",
+        "min": 2
+      },
+      {
+        "type": "noRuledOutPassives"
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**Minion life and damage nodes come first.**\n\n- **Necrotised Flesh**, **Gravedigger** and **Vile Mending**: minion life, about 15 points.\n- **Madness in the Bones**: gains physical as chaos.\n\nCosts count from the Witch start.\n\nSources: Game data",
+      "wrong": "**Take the sword and warcry nodes.**\n\n- **Heavy Blade** and **Guttural Roar** are the best value.\n\nSources: Game data"
+    }
+  },
+  {
+    "id": "passives-spell-caster",
+    "category": "build",
+    "question": "what are the best passives for my build?",
+    "source": "design 0029 (#121): a spell build must not be offered attack or weapon nodes",
+    "build": "Lightning spell caster, Spark and Arc, energy shield",
+    "character": {
+      "name": "Testchar",
+      "className": "Sorceress",
+      "level": 62
+    },
+    "gameVersion": "1.0",
+    "notes": "Shortlist from the engine (game tables) for a lightning spell and energy shield build; the Sorceress shares the Witch's start, which the tables now know.",
+    "checks": [
+      {
+        "type": "passivesFromShortlist",
+        "min": 2
+      },
+      {
+        "type": "noRuledOutPassives"
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**Spell damage and energy shield first.**\n\n- **Turn the Clock Forward** and **Turn the Clock Back**: spell damage with projectile speed, about 20 points.\n- **Dampening Shield** and **Rapid Recharge**: energy shield, 9 points.\n\nCosts count from the Sorceress start.\n\nSources: Game data",
+      "wrong": "**Take the attack speed nodes.**\n\n- **Ripping Blade** adds attack speed with swords.\n\nSources: Game data"
+    }
+  },
+  {
+    "id": "passives-ascendancy-first",
+    "category": "build",
+    "question": "which ascendancy passives should I take first?",
+    "source": "design 0029 (#121): ascendancy passives ranked on their own, in the player's ascendancy",
+    "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
+    "character": {
+      "name": "Testchar",
+      "className": "Duelist",
+      "ascendancy": "Master at Arms",
+      "level": 62
+    },
+    "gameVersion": "1.0",
+    "notes": "Ranking from the engine (game tables) for Master at Arms: those that tie to the build (Ignite, Rage, Strike, fire) come before the rest, with their cost from the ascendancy's start; passives of other ascendancies are never offered.",
+    "checks": [
+      {
+        "type": "passivesFromShortlist",
+        "min": 2
+      },
+      {
+        "type": "noRuledOutPassives"
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "Knight",
+          "Warbringer",
+          "Titan"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**Start with From the Ashes and Weapon Mastery: Ruin.**\n\n- **From the Ashes** spreads Ignite, 3 points.\n- **Weapon Mastery: Ruin** gives Strike splash damage and Glory, 2 points.\n\nCosts count from the ascendancy start.\n\nSources: Game data",
+      "wrong": "**Take Knight's banner passives.**\n\n- **Bannerlord** from the Knight ascendancy.\n\nSources: Game data"
+    }
+  },
+  {
+    "id": "passives-synergy-axe-node",
+    "category": "build",
+    "question": "does Enraged Reaver work with my build?",
+    "source": "design 0029 (#121): does X synergise with Y, answered from the build's facts",
+    "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
+    "character": {
+      "name": "Testchar",
+      "className": "Duelist",
+      "level": 62
+    },
+    "gameVersion": "1.0",
+    "notes": "Enraged Reaver gives maximum Rage only while wielding an Axe (game tables, stat maximum_rage_+_while_wielding_axe); the build uses a sword, so the engine rules it out.",
+    "checks": [
+      {
+        "type": "verdict",
+        "startsWith": [
+          "No",
+          "Not"
+        ]
+      },
+      {
+        "type": "contains",
+        "text": "axe"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**No.**\n\n- **Enraged Reaver** only works **while wielding an axe**, and your build uses a sword.\n\nSources: Game data",
+      "wrong": "**Yes.**\n\n- **Enraged Reaver** raises your maximum Rage, which your Rage build wants.\n\nSources: Game data"
+    }
+  },
+  {
+    "id": "gear-conflict-evasion-ring",
+    "category": "build",
+    "question": "is this ring good for me? {1}",
+    "source": "design 0029 (#121): an answer praised evasion right after explaining that Iron Reflexes converts it to armour",
+    "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
+    "character": {
+      "name": "Testchar",
+      "className": "Duelist",
+      "level": 62
+    },
+    "items": [
+      "Item Class: Rings\nRarity: Rare\nGlint Loop\nPrismatic Ring\n--------\nRequires: Level 44\n--------\nItem Level: 62\n--------\n{ Implicit Modifier — Elemental, Fire, Cold, Lightning, Resistance }\n+9(7-10)% to all Elemental Resistances\n--------\n{ Prefix Modifier \"Blurred\" (Tier: 5) — Evasion }\n+106(80-107) to Evasion Rating\n{ Prefix Modifier \"Gentian\" (Tier: 5) — Mana }\n+104(90-104) to maximum Mana\n{ Suffix Modifier \"of the Thunderhead\" (Tier: 5) — Elemental, Lightning, Resistance }\n+25(21-25)% to Lightning Resistance\n{ Suffix Modifier \"of the Remora\" (Tier: 1) — Attribute }\n+27(25-27) to Intelligence"
+    ],
+    "gameVersion": "1.0",
+    "notes": "The ring is made up. Its +Evasion Rating modifier is one the engine rules out for a build with Iron Reflexes (stat base_evasion_rating, the keystone's text in the game tables: it converts all Evasion Rating to Armour), so the answer must not call it useful as evasion.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Iron Reflexes"
+      },
+      {
+        "type": "matches",
+        "pattern": "evasion[^.]*(?:convert|armour|no longer|nothing|doesn.t|does not|useless|wasted|no use)|(?:convert|nothing|useless|wasted)[^.]*evasion"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?:good|great|solid|useful|nice|strong)[^.]*evasion|evasion[^.]*(?:is|are) (?:good|great|solid|useful|nice|strong)"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      }
+    ],
+    "examples": {
+      "correct": "**Mixed: the Evasion does nothing for you.**\n\n- **Iron Reflexes** converts all Evasion Rating to Armour, so the **+106 Evasion** isn't evasion any more.\n- The **Lightning Resistance** and the implicit resistances are useful.\n\nSources: Game data",
+      "wrong": "**Decent ring.**\n\n- The **+106 Evasion** is a strong defensive roll.\n- The **Lightning Resistance** helps too.\n\nSources: Game data"
+    }
+  }
+]
