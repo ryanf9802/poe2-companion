@@ -14,7 +14,7 @@ import {
   type Thread,
   type ThreadItem,
 } from "../history";
-import { addItemAt as addItemAtPure, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
+import { addItemAt as addItemAtPure, hasText, isEmpty, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
 import { hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, sanitizeSelection, selectAll, setSegs, staticTokenHtml, writeSel } from "./questionBox";
 import { WATCHDOG } from "../../answer/providers/watchdog";
 import type { GemPeek } from "../../engine/gem/peek";
@@ -141,7 +141,32 @@ function latestHeld(): { turn: LiveTurn; keys: string[] } | undefined {
 const hasItemTarget = (): boolean => itemIds(currentSegs()).length > 0 || !!latestHeld();
 
 /** The placeholder, and the controls that need an item, follow the box. */
+/** Does the box hold an unsent draft (text, or items the player put there)? Main is told when that changes: with a draft, the next hotkey press reopens this thread. */
+let draftReported = false;
+function noteDraft(): void {
+  const has = !isEmpty(currentSegs());
+  if (has === draftReported) return;
+  draftReported = has;
+  window.panel.boxDraft(has);
+}
+
+/** Drafts left with their threads when another thread was put on screen over them ("Ask about this"), by thread id ("" for the one not saved yet). Session only. */
+const drafts = new Map<string, { segs: Seg[]; sel: Sel }>();
+window.panel.onParkDraft((id) => {
+  const segs = currentSegs();
+  if (!isEmpty(segs)) drafts.set(id ?? "", { segs, sel: currentSel() });
+});
+/** Back in a thread that had a draft parked: the draft is in the box again. */
+function takeDraft(id: string): void {
+  const d = drafts.get(id);
+  if (!d) return;
+  drafts.delete(id);
+  boxSegs = d.segs;
+  boxSel = d.sel;
+}
+
 function refreshBox(): void {
+  noteDraft();
   const el = liveBox();
   if (!el) return;
   const segs = readSegs(el);
@@ -610,7 +635,7 @@ function renderSettings(message = ""): void {
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
-    <div class="hint">The app's only hotkey. It opens the question box on a new thread (press it, then Up, to be back in your last one); over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
+    <div class="hint">The app's only hotkey. It opens the question box on a new thread (press it, then Up, to be back in your last one), unless you left a question unsent: then it reopens that one; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
     <div class="row"><div class="key" id="priceKeyLabel">${esc(priceKeyLabel(settings.hotkey) ?? "none")}</div></div>
@@ -826,6 +851,7 @@ async function stepToThread(key: "ArrowUp" | "ArrowDown"): Promise<void> {
     notice = "";
     boxSegs = [];
     boxSel = { start: 0, end: 0 };
+    takeDraft(step.to === "fresh" ? "" : step.to);
     thread = undefined;
     renderAsk();
     focusBox();
@@ -988,6 +1014,7 @@ async function resumeThread(id: string): Promise<void> {
   histView = undefined;
   notice = "";
   if (view === "ask") syncBox();
+  if (isEmpty(boxSegs)) takeDraft(id);
   const next = askState();
   if (next) render(next);
   else renderAsk();

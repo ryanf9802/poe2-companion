@@ -102,6 +102,12 @@ const api = {
   onSeedThread: (cb: (thread: PriceThread) => void) => {
     ipcRenderer.on("seedThread", (_e, thread) => cb(thread));
   },
+  /** The box holds an unsent draft, or no longer does: with one, the hotkey reopens this thread instead of starting a new one. */
+  boxDraft: (has: boolean) => ipcRenderer.send("boxDraft", has),
+  /** "Ask about this" puts another thread on screen: the draft of the one leaving stays with it (this is its id, or null when it isn't saved yet). */
+  onParkDraft: (cb: (threadId: string | null) => void) => {
+    ipcRenderer.on("parkDraft", (_e, id) => cb(id));
+  },
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */

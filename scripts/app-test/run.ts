@@ -900,7 +900,7 @@ async function leftOffChecks(): Promise<void> {
   await send("hover", { x: 300, y: 800 });
   await press();
   l = await look();
-  check("a new press starts with an empty box: the item from before isn't carried over", l.tokens.length === 0, l.text.slice(0, 200));
+  check("an item left in the box is a draft, so the next press reopens it with the item still there", l.tokens.length === 1, l.text.slice(0, 200));
   await newThread();
   check("but an older item doesn't survive Ctrl+N", !/Morbid Saw/.test((await look()).text), (await look()).text.slice(0, 200));
   await askScripted("two", "**Two.**");
@@ -1466,6 +1466,7 @@ async function panelFlowChecks(): Promise<void> {
   await press();
   l = await look();
   check("pressing with the panel open (cursor outside it) adds the item to the same thread", l.open && l.tokens.length === 1 && /flow question one/.test(l.text), l);
+  await box("clear"); // an item left in the box is a draft, which the next press would reopen
   await waitRead();
   await closeAndWait();
   const savedBefore = threadsOnDisk().length;
@@ -1864,10 +1865,137 @@ async function priceWindowPlacementChecks(scale: number): Promise<void> {
   await priceClick("#close");
 }
 
+/** An unsent draft survives the panel closing, however it closed (decision 0016, amended): the next press reopens that thread with the draft as it was. */
+async function draftChecks(): Promise<void> {
+  console.log("\nAn unsent draft stays when the panel is dismissed");
+  const realKey = (k: string) => send("realKey", { arg: k });
+  const box = <T = unknown>(arg: string) => send<T>("box", { arg });
+  const thread = async (): Promise<string> => send<string>("evalJs", { arg: `document.getElementById("thread")?.innerText ?? ""` });
+  const savedCount = () => (JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: unknown[] }).threads.length;
+  const clearBox = async () => {
+    await box("clear");
+    await sleep(100);
+  };
+  let l: Look;
+  await send("ai", { arg: "on" });
+  await send("replyClear");
+  await send("clickGame");
+  await sleep(300);
+  // A thread to come back to, then the box emptied and the panel closed.
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await clearBox();
+  await askScripted("draft thread question", "**Draft thread answer.**", 500);
+  await sleep(5300);
+  const saved = savedCount();
+
+  const ways: Array<[string, () => Promise<void>]> = [
+    ["Esc", async () => void (await send("escape"))],
+    ["the hotkey over the panel", async () => pressClose()],
+    ["a click back into the game", async () => void (await send("clickGame"))],
+    ["a click on the icon", async () => clickIcon(false)],
+  ];
+  for (const [name, dismiss] of ways) {
+    await clearBox();
+    await box("type:abcdef");
+    await box("select:2");
+    await dismiss();
+    await sleep(350);
+    check(`dismissed by ${name}: the panel is closed`, settled(await look(), false), await look());
+    await send("hover", { x: 300, y: 800 });
+    await press();
+    l = await look();
+    check(`reopened after ${name}: the same thread with the draft, caret and all`, l.open && l.inputFocused && l.boxText === "abcdef" && /draft thread question/.test(await thread()) && (await box<{ start: number }>("sel")).start === 2, [l.boxText, (await thread()).slice(0, 80), await box("sel")]);
+  }
+  check("none of that saved anything: a thread of only a draft isn't history", savedCount() === saved, [saved, savedCount()]);
+  await shot("draft-back");
+
+  // Up and Down are the caret's while there is a draft.
+  await realKey("ArrowUp");
+  await sleep(300);
+  check("with a draft, Up moves the caret and the thread stays", /draft thread question/.test(await thread()) && (await look()).boxText === "abcdef", (await thread()).slice(0, 80));
+
+  // An item pressed over on reopening goes into the draft at the caret.
+  await box("select:2");
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  const segs = await box<Array<{ t?: string; item?: string }>>("segs");
+  check("a press over an item on reopening adds it to the draft at the caret, in the same thread", segs.filter((s) => s.item).length === 1 && /^ab/.test(segs[0]?.t ?? "") && /cdef$/.test(segs.at(-1)?.t ?? "") && /draft thread question/.test(await thread()), segs);
+
+  // An item the hotkey added stays deletable when the draft comes back.
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  check("the draft with the hotkey's item in it came back", l.tokens.length === 1, l);
+  await realKey("ctrl+a");
+  await realKey("Backspace");
+  check("and Ctrl+A then Backspace clears it, token included", (await look()).tokens.length === 0 && (await box<unknown[]>("segs")).length === 0, await box("segs"));
+
+  // Ctrl+N starts a new thread and the draft doesn't come along.
+  await box("type:to be dropped");
+  await newThread();
+  check("Ctrl+N starts a new thread and drops the draft", !/draft thread question/.test(await thread()) && (await look()).boxText === "", (await look()).text.slice(0, 200));
+
+  // An empty box: a new thread per press, and Up goes back.
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  l = await look();
+  check("with the box empty a press is a new thread", l.boxText === "" && !/draft thread question/.test(await thread()), l.text.slice(0, 200));
+  await realKey("ArrowUp");
+  await sleep(400);
+  check("and Up, after the draft was cleared, goes back to the last thread", /draft thread question/.test(await thread()), (await thread()).slice(0, 100));
+
+  // An unseen answer and a draft: the thread, with its answer, and the draft.
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("replyDelay", { arg: "800" });
+  await send("reply", { arg: "**Unseen answer.**" });
+  await send("ask", { arg: "draft unseen question" });
+  await box("type:half a thought");
+  await send("clickGame");
+  await sleep(1800);
+  await send("replyDelay", { arg: "0" });
+  await press();
+  l = await look();
+  check("an answer that finished unseen and a draft: the thread with its answer, and the draft", /draft unseen question/.test(await thread()) && /Unseen answer\./.test(await thread()) && l.boxText === "half a thought", [l.boxText, (await thread()).slice(0, 100)]);
+  await sleep(5300);
+
+  // "Ask about this" from the price window keeps the draft with its thread.
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  check("the draft is there", (await look()).boxText === "half a thought");
+  await send("clickGame");
+  await sleep(300);
+  await priceOf(RARE_HELM, 500, 400);
+  await priceClick("#pAsk");
+  await sleep(700);
+  l = await look();
+  check("Ask about this starts its own thread: the price check and the item, not the draft", l.open && l.tokens.length === 1 && /Price check:/.test(await thread()) && !/half a thought/.test(l.boxText ?? ""), [l.boxText, (await thread()).slice(0, 100)]);
+  await realKey("ctrl+a");
+  await realKey("Backspace");
+  await realKey("ArrowUp");
+  await sleep(500);
+  check("and the draft is back with its own thread when the player returns to it", /draft unseen question/.test(await thread()) && (await look()).boxText === "half a thought", [(await look()).boxText, (await thread()).slice(0, 100)]);
+  await clearBox();
+  await send("clickGame");
+  await sleep(300);
+}
+
 async function main(): Promise<void> {
   if (process.env.APP_TEST_ONLY === "flow") {
     await start();
     await panelFlowChecks();
+    await draftChecks();
     await priceWindowChecks();
     await priceWindowPlacementChecks(1.25);
     const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
@@ -1951,7 +2079,7 @@ async function main(): Promise<void> {
   await send("hover", { x: 300, y: 800 });
   await press();
   l = await look();
-  check("over nothing the hotkey opens a new thread: an empty box, focused", l.open && l.active === "panel" && l.inputFocused && !/Morbid/.test(l.text) && l.boxText === "", l);
+  check("over nothing the hotkey reopens the unsent draft (the item is still a token), focused", l.open && l.active === "panel" && l.inputFocused && l.tokens.length === 1 && /Morbid/.test(l.text), l);
   await newThread();
   l = await look();
   check("over nothing it is just the box, focused", l.open && l.active === "panel" && l.inputFocused && !/Morbid/.test(l.text), l);
@@ -2475,6 +2603,7 @@ async function main(): Promise<void> {
   await aiOffChecks();
   await stillWorkingChecks();
   await panelFlowChecks();
+  await draftChecks();
   await priceWindowChecks();
   await priceWindowPlacementChecks(1.25);
   await priceWindowPlacementChecks(1.5);

@@ -474,6 +474,12 @@ function startFreshThread(): void {
 }
 
 /** "Ask about this" on a price check: the new thread's first turn, kept in memory and saved with the first question (an unasked one is never history). */
+/** The question box holds an unsent draft (the page says when it changes). Session only: it isn't kept across a restart. */
+let boxHasDraft = false;
+ipcMain.on("boxDraft", (_e, has: unknown) => {
+  boxHasDraft = has === true;
+});
+
 let pendingSeed: { threadId: string; turn: HistoryTurn } | undefined;
 
 /** The box takes focus: from here on, typing goes into it. */
@@ -533,8 +539,10 @@ async function onHotkey(): Promise<void> {
     return;
   }
   // Every press that opens the panel starts a new thread (Up then brings the last one back), unless an answer finished while it was closed and hasn't been seen.
-  const fresh = !panelOpen() && answerState !== "unread";
-  if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread" });
+  // Two exceptions: an answer that finished while the panel was closed and hasn't been seen, and an unsent draft (text or items): then the panel
+  // reopens on the same thread with the draft as it was. With both, the thread with its unseen answer and its draft.
+  const fresh = !panelOpen() && answerState !== "unread" && !boxHasDraft;
+  if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread", draft: boxHasDraft });
   busy = true;
   try {
     const started = Date.now();
@@ -1053,6 +1061,8 @@ ipcMain.on("pw:askAbout", (e, pid: unknown) => {
   if (e.sender !== priceWin?.contents()) return;
   const rec = getPriceCheck(typeof pid === "string" ? pid : undefined);
   if (!rec || !win) return;
+  // A draft in the box stays with the thread it was typed in: the panel parks it under that thread's id.
+  win.webContents.send("parkDraft", currentThreadId ?? null);
   startFreshThread();
   const threadId = newThreadId();
   currentThreadId = threadId;
