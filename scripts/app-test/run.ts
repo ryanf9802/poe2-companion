@@ -1902,6 +1902,13 @@ async function main(): Promise<void> {
     check("no errors in the app log", errors.length === 0, errors);
     return;
   }
+  if (process.env.APP_TEST_ONLY === "documents") {
+    await start();
+    await documentChecks();
+    const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
+    check("no errors in the app log", errors.length === 0, errors);
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "sweep") {
     const scale = Number(process.env.APP_TEST_SCALE ?? 1.25);
     extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
@@ -2505,6 +2512,7 @@ async function main(): Promise<void> {
   await panelFlowChecks();
   await draftChecks();
   await priceRequestChecks();
+  await documentChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();
@@ -2538,6 +2546,135 @@ async function main(): Promise<void> {
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
   check("no errors in the app log", errors.length === 0, errors);
+}
+
+/** Documents (decision 0029): a list built from the game data, ticked and copied, kept with the thread, with a sheet of formulas. */
+async function documentChecks(): Promise<void> {
+  console.log("\nDocuments");
+  const saved = () => (JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: { id: string; docs?: { id: string; title: string; rows: { id: string; cells: unknown[] }[] }[]; turns: { q: string; a: string; components?: Record<string, unknown> }[] }[] }).threads;
+  const js = <T = unknown>(code: string) => send<T>("evalJs", { arg: code });
+  const count = (sel: string) => send<number>("count", { arg: sel });
+  const ticked = () => js<number>(`document.querySelectorAll('.doc input[type=checkbox]:checked').length`);
+  const rows = () => count(".doc tbody tr");
+  let l: Look;
+
+  await send("replyClear");
+  await send("ai", { arg: "on" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread();
+
+  // The model's call carries no text rows: the app lists every base, and adds the marker when the model leaves it out.
+  l = await askScripted(
+    "what are all the individual different normal body armour bases? I need a nice looking piece of knight armour",
+    `@doc {"action":"create","title":"Normal body armour","fill":{"source":"bases","item_class":"Body Armour","first":["Strength","Strength/Dexterity"]}}\n**Every normal body armour base, Strength first.**\n\nTick the ones you have looked at.`,
+    900,
+  );
+  const total = await rows();
+  check("the document is drawn under the answer with every base the data holds, not a cut list", total > 140 && /Every normal body armour base/.test(l.text) && !l.text.includes("[["), { total, text: l.text.slice(0, 200) });
+  check("the first rows are the Strength bases, by level, then Strength/Dexterity", await js<boolean>(`(() => { const r = [...document.querySelectorAll('.doc tbody tr')].map((x) => x.children[1].textContent); const t = [...document.querySelectorAll('.doc tbody tr')].map((x) => x.children[3].textContent); return r[0] === 'Rusted Cuirass' && t[0] === 'Strength' && t.indexOf('Strength/Dexterity') > t.lastIndexOf('Strength') && t.lastIndexOf('Strength/Dexterity') < t.indexOf('Dexterity'); })()`));
+  check("it has a checkbox and a Copy button on every row", (await count(".doc tbody input[type=checkbox]")) === total && (await count(".doc tbody .mcopy")) === total);
+  const sticky = await js<{ pos: string; clientHeight: number; scrollHeight: number; head: number }>(`(() => { const sc = document.querySelector('.doc-scroll'); const th = sc.querySelector('th'); sc.scrollTop = 1500; return { pos: getComputedStyle(th).position, clientHeight: sc.clientHeight, scrollHeight: sc.scrollHeight, head: Math.round(th.getBoundingClientRect().top - sc.getBoundingClientRect().top) }; })()`);
+  check("a long list scrolls inside itself, with its header kept in view", sticky.pos === "sticky" && sticky.clientHeight <= 300 && sticky.scrollHeight > sticky.clientHeight * 5 && Math.abs(sticky.head) <= 1, sticky);
+  await js(`document.querySelector('.doc-scroll').scrollTop = 0`);
+  check("the Copy buttons are always in reach, even where the table is wider than the panel", await js<boolean>(`(() => { const sc = document.querySelector('.doc-scroll'); const b = document.querySelector('.doc tbody .mcopy').getBoundingClientRect(); return b.right <= sc.getBoundingClientRect().right + 1 && b.width > 30 && b.height < 30; })()`));
+  l = await look();
+  check("the panel stays inside its screen", l.bounds.height <= l.workArea.height, l.bounds);
+  await shot("document-knight-list");
+
+  // Copy writes only when clicked.
+  check("nothing was copied by showing it", (await send<string | undefined>("copiedText")) === undefined);
+  await click(".doc tbody tr:nth-child(2) .mcopy");
+  check("Copy puts that row's base name on the clipboard", (await send<string>("copiedText")) === "Fur Plate", await send("copiedText"));
+
+  // Ticking is saved at once, with no model.
+  const promptBefore = await send<string>("prompt");
+  await click(".doc tbody tr:nth-child(1) input[type=checkbox]");
+  await click(".doc tbody tr:nth-child(4) input[type=checkbox]");
+  await sleep(300);
+  check("two ticked rows show as ticked, with the count", (await ticked()) === 2 && /2 of \d+ done/.test((await look()).text), (await look()).text.slice(0, 300));
+  const onDisk = saved().find((t) => t.docs?.some((d) => d.title === "Normal body armour"));
+  check("and are saved in the thread's file straight away, the model not asked", !!onDisk && onDisk.docs![0]!.rows.filter((r) => r.cells[0] === true).length === 2 && (await send<string>("prompt")) === promptBefore, onDisk?.docs?.[0]?.rows.slice(0, 3));
+  // The filter hides rows without touching the document.
+  await js(`(() => { const f = document.querySelector('.doc-filter'); f.value = 'full plate'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const shown = await js<number>(`[...document.querySelectorAll('.doc tbody tr')].filter((r) => !r.hidden).length`);
+  check("the filter box narrows a long list", shown >= 1 && shown < 5, shown);
+  await js(`(() => { const f = document.querySelector('.doc-filter'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await click(".doc tbody tr:nth-child(2) input[type=checkbox]");
+  await sleep(200);
+  await shot("document-ticked-rows");
+
+  // A follow-up: the model reads what the player ticked; an update changes the same document.
+  await askScripted("which have I looked at?", "**Three.**\n\nThe ones you ticked.", 500);
+  const state = await send<string>("prompt");
+  check("the follow-up carries the document's state with the ticked rows by name", /^<documents>\nd1 "Normal body armour" \(list, \d+ rows, 3 ticked in "Done"/.test(state) && /r1 \[x\] Rusted Cuirass/.test(state) && /r2 \[x\] Fur Plate/.test(state) && /r4 \[x\] Raider Plate/.test(state) && !/r3 \[ \]/.test(state), state.slice(0, 600));
+  check("a long list doesn't send its unticked rows", state.length < 3000, state.length);
+  await askScripted("remove the ones I ticked", `@doc {"action":"update","doc":"d1","remove_checked":true}\n**Removed the three you ticked.**\n\n[[doc:d1]]`, 700);
+  check("an update changes the same document: three rows fewer, and one document on screen, under the newest answer", (await count(".doc")) === 1 && (await rows()) === total - 3 && (await count(".doc-stub")) === 1, { docs: await count(".doc"), rows: await rows() });
+  check("it is the thread's live document, not a copy: its ticks are gone with the rows", (await ticked()) === 0);
+
+  // A thread with no document, and History.
+  await newThread();
+  await askScripted("an ordinary question", "**Ordinary.**", 400);
+  await send("escape");
+  await sleep(300);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  await click("#qHist");
+  l = await look();
+  const marked = await count(".hrow .hdoc");
+  check("History marks the thread that has a document, with an icon and the title", marked === 1 && (await count(".hrow")) >= 2 && (await js<string>(`document.querySelector('.hrow .hdoc').textContent`)).includes("Normal body armour") && (await count(".hrow .hdoc svg")) === 1, { marked, text: l.text.slice(0, 300) });
+  await shot("document-history-indicator");
+  await click("#histDocs");
+  check("and can show only the threads that have documents", (await count(".hrow")) === 1 && (await count(".hrow .hdoc")) === 1);
+  await click(".hrow");
+  await sleep(500);
+  l = await look();
+  check("picking it brings the document back, with the rows left", (await count(".doc")) === 1 && (await rows()) === total - 3 && /Normal body armour/.test(l.text), l.text.slice(0, 300));
+
+  // Surviving a restart, with AI off: viewing and ticking need no model.
+  await click(".doc tbody tr:nth-child(1) input[type=checkbox]");
+  await sleep(300);
+  await stop();
+  await start();
+  await send("ai", { arg: "off" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await click("#qHist");
+  await click("#histDocs");
+  await click(".hrow");
+  await sleep(500);
+  check("after the app restarts, the thread's document and its tick are there", (await count(".doc")) === 1 && (await rows()) === total - 3 && (await ticked()) === 1, { rows: await rows(), ticked: await ticked() });
+  await click(".doc tbody tr:nth-child(5) input[type=checkbox]");
+  await sleep(300);
+  check("with AI off a document can still be ticked, and it is saved", (await ticked()) === 2 && saved().find((t) => t.docs?.length)!.docs![0]!.rows.filter((r) => r.cells[0] === true).length === 2);
+
+  // Up and Down between threads bring the document back too.
+  await send("ai", { arg: "on" });
+  await newThread();
+  await send("realKey", { arg: "ArrowUp" });
+  await sleep(500);
+  await send("realKey", { arg: "ArrowUp" });
+  await sleep(500);
+  check("stepping back with Up shows the thread's document", (await count(".doc")) === 1 && (await ticked()) === 2, await look());
+
+  // A sheet: formulas are the app's, an error stays in its cell.
+  await newThread();
+  l = await askScripted(
+    "put it in a sheet with a total",
+    `@doc {"action":"create","title":"Shopping","kind":"sheet","columns":["Item",{"name":"Qty","type":"number"},{"name":"Price","type":"number"},{"name":"Cost","formula":"=Qty*Price","footer":"=SUM(Cost)"},{"name":"Oops","formula":"=Qty/0"}],"rows":[{"Item":"Exalted Orb","Qty":4,"Price":3},{"Item":"Chaos Orb","Qty":2,"Price":12},{"Item":"Transmutation Shard","Qty":10,"Price":1}]}\n**A sheet with the total.**\n\n[[doc:d1]]`,
+    800,
+  );
+  check("a sheet shows row numbers and column letters, the computed cells and the footer's total", /\b12\b/.test(l.text) && /\b24\b/.test(l.text) && /\b46\b/.test(l.text) && (await count(".doc .rn")) >= 4 && (await js<boolean>(`!!document.querySelector('.doc th small')`)), l.text.slice(0, 400));
+  check("a formula that can't work shows its error in the cell and nothing else breaks", (await js<string>(`document.querySelector('.doc td.err')?.textContent ?? ''`)) === "#DIV/0!" && (await count(".doc td.err")) === 3, await count(".doc td.err"));
+  check("a sheet has no checkbox column and no Copy buttons", (await count(".doc input[type=checkbox]")) === 0 && (await count(".doc .mcopy")) === 0);
+  await shot("document-sheet-formulas");
+  await send("replyClear");
 }
 
 let crash: unknown;

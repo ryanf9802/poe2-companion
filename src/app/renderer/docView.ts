@@ -1,0 +1,75 @@
+import { checkColumns, copyText } from "../../engine/docs/docs";
+import { columnLetters, computeDoc, errorOf, formatValue, type Computed } from "../../engine/docs/formula";
+import type { Doc } from "../../engine/docs/types";
+
+// A document as the panel draws it (decision 0029): one table for both kinds, scrolling inside itself with its header kept in view.
+// Pure strings, so the shape is tested without a window; the renderer wires the clicks.
+
+export const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** A list longer than this gets a filter box. */
+export const FILTER_FROM = 12;
+
+const tick = (doc: Doc, computed: Computed): { done: number; of: number; name: string } | undefined => {
+  const c = checkColumns(doc)[0];
+  if (c === undefined) return undefined;
+  return { done: computed.values.filter((row) => row[c] === true).length, of: doc.rows.length, name: doc.columns[c]!.name };
+};
+
+/** "3 of 152 done", for the head and for tests. */
+export function docSummary(doc: Doc, computed: Computed = computeDoc(doc)): string {
+  const t = tick(doc, computed);
+  const rows = `${doc.rows.length} row${doc.rows.length === 1 ? "" : "s"}`;
+  return t ? `${t.done} of ${t.of} ${t.name.toLowerCase()}` : rows;
+}
+
+export function docHtml(doc: Doc): string {
+  const computed = computeDoc(doc);
+  const sheet = doc.kind === "sheet";
+  const checks = new Set(checkColumns(doc));
+  const hasCopy = !!doc.copyColumn;
+  // Long text (notes) wraps; short text stays on one line.
+  const wraps = new Set(doc.columns.flatMap((c, i) => (c.type === "text" && computed.values.some((row) => String(row[i] ?? "").length > 28) ? [i] : [])));
+  const head = `<tr>${sheet ? `<th class="rn"></th>` : ""}${doc.columns
+    .map((c, i) => `<th class="${checks.has(i) ? "ck" : c.type === "number" ? "nm" : ""}" title="${esc(c.formula ? `${c.name}: ${c.formula}` : c.name)}">${sheet ? `<small>${columnLetters(i)}</small> ` : ""}${esc(c.name)}</th>`)
+    .join("")}${hasCopy ? `<th class="cp"></th>` : ""}</tr>`;
+  const body = doc.rows
+    .map((row, r) => {
+      const cells = doc.columns.map((c, i) => {
+        const v = computed.values[r]![i];
+        if (checks.has(i)) return `<td class="ck"><input type="checkbox" data-doc="${esc(doc.id)}" data-row="${esc(row.id)}" data-col="${esc(c.name)}"${v === true ? " checked" : ""} aria-label="${esc(c.name)}" /></td>`;
+        const e = errorOf(v);
+        const shown = formatValue(v);
+        return e ? `<td class="${c.type === "number" ? "nm " : ""}err" title="${esc(e.why)}">${esc(e.code)}</td>` : `<td class="${c.type === "number" ? "nm" : wraps.has(i) ? "tx" : ""}">${esc(shown)}</td>`;
+      });
+      const text = copyText(doc, row);
+      const find = doc.columns.flatMap((_, i) => (checks.has(i) ? [] : [formatValue(computed.values[r]![i])])).join(" ").toLowerCase();
+      return `<tr data-find="${esc(find)}"${checks.size && [...checks].some((i) => computed.values[r]![i] === true) ? ` class="done"` : ""}>${sheet ? `<td class="rn">${r + 1}</td>` : ""}${cells.join("")}${hasCopy ? `<td class="cp">${text ? `<button class="mcopy" data-copy="${esc(text)}" title="Copy ${esc(text)}">Copy</button>` : ""}</td>` : ""}</tr>`;
+    })
+    .join("");
+  const foot = doc.columns.some((c) => c.footer)
+    ? `<tfoot><tr>${sheet ? `<td class="rn"></td>` : ""}${doc.columns
+        .map((c, i) => {
+          const v = computed.footer[i];
+          const e = errorOf(v);
+          return c.footer ? (e ? `<td class="err" title="${esc(e.why)}">${esc(e.code)}</td>` : `<td class="${c.type === "number" ? "nm" : ""}">${esc(formatValue(v))}</td>`) : "<td></td>";
+        })
+        .join("")}${hasCopy ? "<td></td>" : ""}</tr></tfoot>`
+    : "";
+  const filter = doc.rows.length >= FILTER_FROM ? `<input type="text" class="doc-filter" data-doc="${esc(doc.id)}" placeholder="Filter" autocomplete="off" />` : "";
+  return `<div class="doc" data-doc="${esc(doc.id)}"><div class="doc-head"><b class="doc-title">${esc(doc.title)}</b><span class="doc-meta">${esc(docSummary(doc, computed))}</span>${filter}<button class="linkbtn doc-all" data-doc="${esc(doc.id)}" title="Copy the whole document as text">Copy all</button></div><div class="doc-scroll"><table class="doc-table"><thead>${head}</thead><tbody>${body}</tbody>${foot}</table></div>${doc.source ? `<div class="doc-src">${esc(doc.source)}</div>` : ""}</div>`;
+}
+
+/** The whole document as tab-separated text (what Copy all puts on the clipboard): checkboxes as x or nothing, formulas as their values. */
+export function docText(doc: Doc): string {
+  const computed = computeDoc(doc);
+  const checks = new Set(checkColumns(doc));
+  const line = (cells: string[]): string => cells.join("\t");
+  const lines = [line(doc.columns.map((c) => c.name))];
+  doc.rows.forEach((_, r) => lines.push(line(doc.columns.map((_c, i) => (checks.has(i) ? (computed.values[r]![i] === true ? "x" : "") : formatValue(computed.values[r]![i]))))));
+  if (doc.columns.some((c) => c.footer)) lines.push(line(doc.columns.map((c, i) => (c.footer ? formatValue(computed.footer[i]) : ""))));
+  return lines.join("\n");
+}
+
+/** What stands where a document is no longer drawn in full (a later answer shows it). */
+export const docStubHtml = (doc: Doc): string => `<div class="doc-stub">${esc(doc.title)}: the document is shown under the latest answer that changed it.</div>`;

@@ -8,7 +8,9 @@ import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { characterText, itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem } from "../answer/prompt";
 import { nameRefs, refStreamer } from "../answer/refNames";
-import { finishAnswer } from "../answer/pipeline";
+import { finishAnswer, withDocuments, withMarkers } from "../answer/pipeline";
+import { runDocTool, type DocBackend } from "../answer/docsTool";
+import { applyPlayerEdit, stateForModel, type Doc, type PlayerEdit } from "../engine/docs";
 import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
@@ -35,13 +37,13 @@ import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refr
 import { AutoHide, distanceTo } from "./autoHide";
 import { addedLast, bringIn, contextTurns, itemsOf, noItems, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
 import { isItem, mapItems, modelText, normalize, plainText, type ItemInfo, type Seg } from "./question";
-import { getThread, listThreads, loadHistory, newThreadId, recordTurn } from "./historyStore";
+import { getDocs, getThread, listThreads, loadHistory, newThreadId, putDocs, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { registerTestCommand, scriptedAnswer, startTestControl, takeDocCall, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -836,7 +838,7 @@ ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
 /** `qid` is the page's number for the question: every event of its answer carries it, so a late event of an earlier answer is never taken for this one's. */
 function answerSender(event: { sender: Electron.WebContents }, id: number, qid?: number) {
-  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
+  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData>; docs?: Doc[] }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
     if (payload.type === "start") {
@@ -1009,6 +1011,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return;
     }
     const items = refItems();
+    // The conversation's documents (decision 0029): the model reads and changes them through one tool, and the answer places them.
+    const touched = new Set<string>();
+    const docBackend: DocBackend = { docs: () => getDocs(threadId), save: (d) => putDocs(threadId, d), index, tables: gameTables(), touched };
+    const documents = { state: stateForModel(getDocs(threadId)), ids: () => getDocs(threadId).map((d) => d.id), touched: () => [...touched] };
     // Refs are never shown: streamed text names the items too, holding back a ref that isn't whole yet.
     const streamer = refStreamer(threadItems.items.map((i) => ({ ref: i.ref, name: i.name })));
     const refs = threadItems.items.length === 1 ? threadItems.items[0]!.ref : undefined;
@@ -1043,12 +1049,22 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       refLookup: makeRefLookup(items),
       index,
       item: pick,
+      documents,
+      docBackend,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
     let finished;
     if (platform.simulated && testAiOn()) {
-      const raw = await scriptedAnswer(buildMessages(options), options.onText);
+      const raw = await scriptedAnswer(withDocuments(buildMessages(options), documents.state), options.onText);
+      const docCall = takeDocCall();
+      if (docCall) {
+        try {
+          log("documentTool", { chars: runDocTool(docBackend, docCall).length });
+        } catch (err) {
+          log("documentToolFailed", { error: err instanceof Error ? err.message : String(err) });
+        }
+      }
       const cards = new Map<string, MarketCardData>();
       const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
@@ -1061,7 +1077,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;
       }
-      finished = finishAnswer(raw, options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
+      finished = finishAnswer(withMarkers(raw, documents.touched().map((id) => `doc:${id}`)), options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards, new Set(documents.ids()));
       finished.text = nameRefs(finished.text, options.refNames);
       const rest = streamer.flush();
       if (rest) send({ type: "delta", text: rest });
@@ -1070,13 +1086,13 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
-    send({ type: "final", text: answer, components });
+    send({ type: "final", text: answer, components, docs: getDocs(threadId) });
     currentSources = sources;
     // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     // Saved to its own thread even if the player has since started another: only the panel forgets it.
-    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    recordTurn({ id: threadId, items: threadItems.items, docs: getDocs(threadId) }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
@@ -1097,6 +1113,20 @@ ipcMain.handle("thread:new", () => {
   log("newThread", { fresh: freshIds.size });
   startFreshThread();
   return [...freshIds];
+});
+/** The player ticked a checkbox in a document of the conversation on screen: saved at once, with no model. Answers with the conversation's documents as they now are. */
+ipcMain.handle("doc:edit", (_e, id: unknown, edit: unknown) => {
+  const threadId = currentThreadId;
+  if (!threadId || typeof id !== "string" || !edit || typeof edit !== "object") return getDocs(threadId);
+  const e = edit as Partial<PlayerEdit>;
+  if (typeof e.row !== "string" || typeof e.column !== "string") return getDocs(threadId);
+  const before = getDocs(threadId);
+  const after = applyPlayerEdit(before, id, { row: e.row, column: e.column, value: e.value === true }, Date.now());
+  if (after.some((d, i) => d !== before[i])) {
+    putDocs(threadId, after);
+    log("docEdit", { doc: id });
+  }
+  return after;
 });
 /** Up and Down between threads: which one is on screen and the saved ones, most recently updated first. */
 ipcMain.handle("history:nav", () => ({ current: currentThreadId ?? null, ids: listThreads().map((t) => t.id) }));

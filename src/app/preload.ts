@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
+import type { Doc } from "../engine/docs/types";
 import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
@@ -37,6 +38,8 @@ export interface AnswerEvent {
   attribution?: string;
   /** With "final": data for the components the answer placed, by marker key. */
   components?: Record<string, ComponentData>;
+  /** With "final": the conversation's documents as they now are (decision 0029). */
+  docs?: Doc[];
 }
 
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
@@ -101,6 +104,8 @@ const api = {
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),
   copy: (text: string) => ipcRenderer.send("copy", text),
+  /** The player ticked a checkbox of a document: saved at once, no model. Resolves with the conversation's documents as they now are. */
+  docEdit: (id: string, edit: { row: string; column: string; value: boolean }): Promise<Doc[]> => ipcRenderer.invoke("doc:edit", id, edit),
   openLink: (url: string) => ipcRenderer.send("openLink", url),
   openSettings: () => ipcRenderer.send("openSettings"),
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),

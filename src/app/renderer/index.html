@@ -133,6 +133,38 @@
       .mkt-row .min { text-align: right; font-weight: 600; white-space: nowrap; max-width: 13.5em; }
       /* The note names the item it compares with, and that name can be long: it wraps inside its own column. */
       .mkt-row .min small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+      .doc { margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,0.025); overflow: hidden; }
+      .doc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 5px 9px; border-bottom: 1px solid var(--line); }
+      .doc-title { font-size: 13px; }
+      .doc-meta { color: var(--muted); font-size: 11.5px; }
+      .doc-head .doc-filter { margin-left: auto; flex: 0 1 9em; width: auto; min-width: 0; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: inherit; font-size: 11.5px; padding: 1px 6px; user-select: text; }
+      .doc-filter:focus { outline: none; border-color: var(--gold); }
+      .doc-all { margin-left: auto; }
+      .doc-filter + .doc-all { margin-left: 0; }
+      .doc-scroll { max-height: 300px; overflow: auto; scrollbar-gutter: stable; }
+      .doc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+      .doc-table td, .doc-table th { white-space: nowrap; }
+      .doc-table td.tx { white-space: normal; overflow-wrap: anywhere; }
+      .doc-table th { position: sticky; top: 0; z-index: 1; background: #1c1814; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; padding: 3px 7px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      .doc-table th small { color: var(--gold); font-weight: 400; }
+      .doc-table td { padding: 2px 6px; border-bottom: 1px solid rgba(160,130,90,0.1); }
+      .doc-table td.nm, .doc-table th.nm { text-align: right; }
+      .doc-table td.ck, .doc-table th.ck, .doc-table td.rn, .doc-table th.rn { width: 1%; text-align: center; padding: 2px 5px; }
+      .doc-table td.rn { color: var(--muted); font-size: 11px; }
+      .doc-table td.cp, .doc-table th.cp { width: 1%; text-align: right; position: sticky; right: 0; background: #211c17; border-left: 1px solid rgba(160,130,90,0.15); }
+      .doc-table th.cp { z-index: 2; background: #1c1814; }
+      .doc-table td.err { color: var(--bad); font-weight: 600; cursor: help; }
+      .doc-table tr.done td:not(.ck):not(.cp) { color: var(--muted); opacity: 0.7; }
+      .doc-table tfoot td { position: sticky; bottom: 0; background: #1c1814; font-weight: 600; border-top: 1px solid var(--line); border-bottom: none; }
+      .doc-table input[type="checkbox"] { accent-color: var(--gold); margin: 0; vertical-align: middle; cursor: pointer; }
+      .doc-stub, .doc-src { color: var(--muted); font-size: 11px; padding: 3px 9px; }
+      .doc-stub { margin: 6px 0; border: 1px dashed var(--line); border-radius: 6px; }
+      .hdoc { display: flex; align-items: center; gap: 5px; margin-top: 2px; color: var(--gold); font-size: 11.5px; min-width: 0; }
+      .hdoc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .docicon { flex: none; }
+      #histDocs { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+      #histDocs.on { color: var(--gold); }
+      .doc-table .mcopy { white-space: nowrap; }
       .mcopy { background: rgba(255,255,255,0.07); border: 1px solid var(--line); color: var(--text); border-radius: 4px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
       .mcopy:hover, .mcopy:focus-visible { color: var(--gold); border-color: var(--gold); outline: none; }
       .mcopy.done { color: var(--good); border-color: var(--good); }

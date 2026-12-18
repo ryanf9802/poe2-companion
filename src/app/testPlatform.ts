@@ -62,15 +62,26 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   const fail = /^@fail (\d+)/.exec(next);
   if (fail) throw Object.assign(new Error(`${fail[1]} the provider refused the request`), { status: Number(fail[1]), name: "APIError", type: "invalid_request_error" });
   // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
-  const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
+  // `@doc {...}` is the call the model would make to the document tool.
+  const doc = /^@doc (\{.*\})\r?\n/.exec(next);
+  docCall = doc ? (JSON.parse(doc[1]!) as Record<string, unknown>) : undefined;
+  const call = doc ? null : /^@(market|price) (\{.*\})\r?\n/.exec(next);
   marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
-  const text = call ? next.slice(call[0].length) : next;
+  const text = doc ? next.slice(doc[0].length) : call ? next.slice(call[0].length) : next;
   if (replyDelay) await new Promise((r) => setTimeout(r, replyDelay));
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
     await new Promise((r) => setTimeout(r, 6));
   }
   return text;
+}
+
+let docCall: Record<string, unknown> | undefined;
+/** The document call the last scripted reply asked for, once. */
+export function takeDocCall(): Record<string, unknown> | undefined {
+  const call = docCall;
+  docCall = undefined;
+  return call;
 }
 
 let marketCall: Record<string, unknown> | undefined;

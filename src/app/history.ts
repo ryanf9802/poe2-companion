@@ -2,6 +2,8 @@
 // runs in main, in the renderer bundle and in tests.
 
 import type { ComponentData } from "../engine/components";
+import { normalizeDocs } from "../engine/docs/docs";
+import type { Doc } from "../engine/docs/types";
 import type { PromptItem, Turn } from "../answer/prompt";
 import { modelText, type Seg } from "./question";
 
@@ -53,6 +55,8 @@ export interface Thread {
   id: string;
   items: ThreadItem[];
   turns: HistoryTurn[];
+  /** The conversation's documents (decision 0029): live, saved with the thread. Absent in older files and when there are none. */
+  docs?: Doc[];
   created: number;
   updated: number;
 }
@@ -64,6 +68,8 @@ export const CONTEXT_TURNS = 10;
 
 export interface ThreadMeta {
   id: string;
+  /** The documents as they stand after this turn. Left out: the thread keeps the ones it has. */
+  docs?: Doc[];
   /** Every item the thread holds so far, with the one this turn brought in. */
   items?: ThreadItem[];
 }
@@ -78,7 +84,9 @@ export function addTurn(
   const existing = threads.find((t) => t.id === meta.id);
   const base: Thread = existing ?? { id: meta.id, items: [], turns: [], created: turn.at, updated: turn.at };
   const turns = [...base.turns, turn].slice(-(limits.maxTurns ?? MAX_TURNS_PER_THREAD));
-  const next: Thread = { ...base, items: meta.items ?? base.items, turns, updated: turn.at };
+  const { docs: held, ...rest } = base;
+  const docs = meta.docs ?? held;
+  const next: Thread = { ...rest, items: meta.items ?? base.items, turns, ...(docs?.length ? { docs } : {}), updated: turn.at };
   return capThreads([next, ...threads.filter((t) => t.id !== meta.id)], limits.maxThreads);
 }
 
@@ -178,12 +186,13 @@ export function contextTurns(thread: Thread | undefined, resolve: (item: ThreadI
 /** Where the player was at the thread's latest question, for the history list when there is no item. */
 export const threadArea = (t: Thread): string | undefined => t.turns.at(-1)?.area;
 
-/** Threads whose items, questions or answers contain every word of the query (case-insensitive). */
-export function filterThreads(threads: readonly Thread[], query: string): Thread[] {
+/** Threads whose items, documents, questions or answers contain every word of the query (case-insensitive); with `withDocs`, only threads that have documents. */
+export function filterThreads(threads: readonly Thread[], query: string, withDocs = false): Thread[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [...threads];
-  return threads.filter((t) => {
-    const hay = [...t.items.map((i) => i.name), ...t.turns.flatMap((turn) => [turn.q, turn.a])].join("\n").toLowerCase();
+  const pool = withDocs ? threads.filter((t) => t.docs?.length) : [...threads];
+  if (!words.length) return pool;
+  return pool.filter((t) => {
+    const hay = [...t.items.map((i) => i.name), ...(t.docs ?? []).map((d) => d.title), ...t.turns.flatMap((turn) => [turn.q, turn.a])].join("\n").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }
@@ -263,7 +272,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
     for (const t of raw.turns) {
       if (!isObject(t) || typeof t.q !== "string") continue;
       const components = isObject(t.components)
-        ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare" || v.type === "market")))
+        ? Object.fromEntries(Object.entries(t.components).filter(([, v]) => isObject(v) && (v.type === "item" || v.type === "compare" || v.type === "market" || v.type === "doc")))
         : undefined;
       const sources = Array.isArray(t.sources)
         ? t.sources.filter((x): x is { title: string; url: string } => isObject(x) && typeof x.title === "string" && typeof x.url === "string" && (x.url.startsWith("https://") || (x.url === "" && /^Game data\b/.test(x.title))))
@@ -292,7 +301,8 @@ export function normalizeThreads(saved: unknown): Thread[] {
       });
     }
     const updated = typeof raw.updated === "number" ? raw.updated : (turns.at(-1)?.at ?? 0);
-    out.push({ id: raw.id, items, turns, created: typeof raw.created === "number" ? raw.created : updated, updated });
+    const docs = normalizeDocs(raw.docs);
+    out.push({ id: raw.id, items, turns, ...(docs.length ? { docs } : {}), created: typeof raw.created === "number" ? raw.created : updated, updated });
   }
   return out;
 }

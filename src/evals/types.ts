@@ -47,7 +47,13 @@ export type CheckSpec = Base &
     | { type: "minWebSources"; n: number }
     /** No cited web page is older than the current major patch (by the age the search reports). Pages with no age pass, and are noted. */
     | { type: "noStaleSources" }
-    | { type: "component"; name: "item" | "compare" | "market" }
+    | { type: "component"; name: "item" | "compare" | "market" | "doc" }
+    /**
+     * The document the answer placed (decision 0029), as the thread holds it after the answer: its kind, its row count, rows whose main text
+     * matches each pattern in `has` (and none matching `notHas`), how many rows are ticked, whether it has formulas that all compute, a number
+     * somewhere in it, and Copy buttons.
+     */
+    | { type: "document"; kind?: "list" | "sheet"; minRows?: number; maxRows?: number; has?: string[]; notHas?: string[]; ticked?: number; formula?: boolean; noErrors?: boolean; number?: number; copy?: boolean }
     /**
      * The Market card the answer placed (decision 0025): for this slot, with a row matching each pattern in `stats`
      * (case-insensitive, against the row's text), none matching `notStats`, and the max price the player gave.
@@ -65,6 +71,18 @@ export type CheckSpec = Base &
 
 export type CheckType = CheckSpec["type"];
 
+/** A document a case starts with: the input of the tool's create action, and the rows (by main text) the player has ticked. */
+export interface DocSeed {
+  title: string;
+  kind?: "list" | "sheet";
+  fill?: Record<string, unknown>;
+  columns?: unknown[];
+  rows?: Array<Record<string, unknown>>;
+  check?: string | false;
+  copy_column?: string;
+  ticked?: string[];
+}
+
 export interface EvalCase {
   id: string;
   category: Category;
@@ -80,6 +98,8 @@ export interface EvalCase {
   items?: string[];
   /** The player's one-line build. */
   build?: string;
+  /** Documents the conversation already holds (decision 0029), for a follow-up: built by the document tool's own code, then `ticked` rows ticked. */
+  documents?: DocSeed[];
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */

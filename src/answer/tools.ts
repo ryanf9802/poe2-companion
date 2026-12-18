@@ -11,6 +11,7 @@ import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
+import { DOC_TOOL, runDocTool, type DocBackend } from "./docsTool";
 import type { ToolCall, ToolDef } from "./types";
 
 const str = (description: string) => ({ type: "string" as const, description });
@@ -167,8 +168,8 @@ export const PRICE_TOOL: ToolDef = {
 };
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
-export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+export function toolsFor(withGameData: boolean, withMarket = false, withDocs = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withDocs ? [DOC_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -180,6 +181,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "currency_rate") return "Checking the currency exchange";
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
+  if (name === "document") return input.action === "read" ? "Reading the document" : "Updating the document";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
@@ -197,6 +199,8 @@ export interface ToolBackends {
   tables?: GameTables;
   /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
   market?: MarketBackend;
+  /** The conversation's documents (decision 0029). */
+  docs?: DocBackend;
   /** The class and ascendancy names the game log gave (for which passives are options). */
   playerClasses?: () => string[];
   /** What the player has said in this conversation, so a support they named is marked as already in use. */
@@ -279,7 +283,7 @@ export function runGameData(tables: GameTables, input: Record<string, unknown>, 
   return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, docs, playerClasses, playerText }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -322,6 +326,10 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");
         return runMarketTool(market, input);
+      }
+      case "document": {
+        if (!docs) throw new Error("Documents aren't available.");
+        return runDocTool(docs, input);
       }
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
