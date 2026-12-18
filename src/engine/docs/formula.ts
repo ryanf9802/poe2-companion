@@ -1,7 +1,7 @@
 import type { CellValue, Doc } from "./types";
 import { MAX_FORMULA } from "./types";
 
-// The formulas of a document's cells (decision 0029). Computed here, in code, never by the model, and never with eval: a tokenizer, a parser
+// The formulas of a document's cells (decision 0030). Computed here, in code, never by the model, and never with eval: a tokenizer, a parser
 // into a small tree and an evaluator over it. A bad formula is an error shown in its cell, never a crash.
 
 /** What a cell evaluates to. An error is a value, so it can sit in a cell and in a range. */

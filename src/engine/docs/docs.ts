@@ -1,7 +1,7 @@
 import { computeDoc, formatValue, formulaProblem, type Computed } from "./formula";
 import { MAX_COLUMNS, MAX_DOCS, MAX_ROWS, MAX_TEXT, type CellValue, type ColumnType, type Doc, type DocColumn, type DocKind, type DocRow } from "./types";
 
-// What can be done to a thread's documents (decision 0029): the model's operations (create, update, read) and the player's (ticking). Pure and
+// What can be done to a thread's documents (decision 0030): the model's operations (create, update, read) and the player's (ticking). Pure and
 // total: a refusal is an `error` with a reason the model can act on, never an exception.
 
 export type Fail = { error: string };

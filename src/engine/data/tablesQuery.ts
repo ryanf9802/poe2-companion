@@ -324,7 +324,7 @@ export class GameTables {
 
   /**
    * The rows a where-list matches (checked and scoped as a query's are), sorted by a field ("-field" for descending), with the field names as the
-   * table spells them. For building a document from the same data a query reads (decision 0029). Throws a message the model can read.
+   * table spells them. For building a document from the same data a query reads (decision 0030). Throws a message the model can read.
    */
   select(table: string, where: Condition[] = [], sort?: string): { rows: Row[]; fields: string[] } {
     const t = this.checkTable(table);

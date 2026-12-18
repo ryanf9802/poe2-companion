@@ -3,7 +3,7 @@ import type { GameTables } from "../engine/data/tablesQuery";
 import { createDoc, deleteDoc, describeDoc, columnSpecs, failed, fill, updateDoc, type ColumnSpec, type Doc } from "../engine/docs";
 import type { ToolDef } from "./types";
 
-// The document tool (decision 0029): lists and tables the model builds for the player, kept with the conversation. Pure logic is in src/engine/docs.
+// The document tool (decision 0030): lists and tables the model builds for the player, kept with the conversation. Pure logic is in src/engine/docs.
 
 const str = (description: string) => ({ type: "string" as const, description });
 

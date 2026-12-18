@@ -199,7 +199,7 @@ export interface ToolBackends {
   tables?: GameTables;
   /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
   market?: MarketBackend;
-  /** The conversation's documents (decision 0029). */
+  /** The conversation's documents (decision 0030). */
   docs?: DocBackend;
   /** The class and ascendancy names the game log gave (for which passives are options). */
   playerClasses?: () => string[];

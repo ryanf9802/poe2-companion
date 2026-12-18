@@ -1,4 +1,4 @@
-// Documents (decision 0029): a list or a table the model builds for the player inside one conversation. Plain JSON, saved with the thread.
+// Documents (decision 0030): a list or a table the model builds for the player inside one conversation. Plain JSON, saved with the thread.
 
 export type CellValue = string | number | boolean | null;
 

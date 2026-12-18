@@ -38,7 +38,7 @@ export interface AnswerEvent {
   attribution?: string;
   /** With "final": data for the components the answer placed, by marker key. */
   components?: Record<string, ComponentData>;
-  /** With "final": the conversation's documents as they now are (decision 0029). */
+  /** With "final": the conversation's documents as they now are (decision 0030). */
   docs?: Doc[];
 }
 

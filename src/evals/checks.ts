@@ -24,7 +24,7 @@ export interface Subject {
   searches?: number;
   /** Web sources the model named that matched no search result, so the app dropped them. */
   droppedSources?: string[];
-  /** The conversation's documents after the answer (decision 0029). */
+  /** The conversation's documents after the answer (decision 0030). */
   docs?: Doc[];
 }
 

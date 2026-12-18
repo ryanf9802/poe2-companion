@@ -55,7 +55,7 @@ export interface Thread {
   id: string;
   items: ThreadItem[];
   turns: HistoryTurn[];
-  /** The conversation's documents (decision 0029): live, saved with the thread. Absent in older files and when there are none. */
+  /** The conversation's documents (decision 0030): live, saved with the thread. Absent in older files and when there are none. */
   docs?: Doc[];
   created: number;
   updated: number;

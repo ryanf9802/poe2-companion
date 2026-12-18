@@ -56,7 +56,7 @@ export interface CompareData {
   rows: CompareRow[];
 }
 
-/** A document placed in an answer (decision 0029): only its id. The document itself is the conversation's live one, drawn from the thread. */
+/** A document placed in an answer (decision 0030): only its id. The document itself is the conversation's live one, drawn from the thread. */
 export interface DocRef {
   type: "doc";
   id: string;

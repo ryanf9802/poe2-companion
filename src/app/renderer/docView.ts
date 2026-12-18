@@ -2,7 +2,7 @@ import { checkColumns, copyText } from "../../engine/docs/docs";
 import { columnLetters, computeDoc, errorOf, formatValue, type Computed } from "../../engine/docs/formula";
 import type { Doc } from "../../engine/docs/types";
 
-// A document as the panel draws it (decision 0029): one table for both kinds, scrolling inside itself with its header kept in view.
+// A document as the panel draws it (decision 0030): one table for both kinds, scrolling inside itself with its header kept in view.
 // Pure strings, so the shape is tested without a window; the renderer wires the clicks.
 
 export const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

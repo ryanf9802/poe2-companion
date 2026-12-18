@@ -49,7 +49,7 @@ export type CheckSpec = Base &
     | { type: "noStaleSources" }
     | { type: "component"; name: "item" | "compare" | "market" | "doc" }
     /**
-     * The document the answer placed (decision 0029), as the thread holds it after the answer: its kind, its row count, rows whose main text
+     * The document the answer placed (decision 0030), as the thread holds it after the answer: its kind, its row count, rows whose main text
      * matches each pattern in `has` (and none matching `notHas`), how many rows are ticked, whether it has formulas that all compute, a number
      * somewhere in it, and Copy buttons.
      */
@@ -98,7 +98,7 @@ export interface EvalCase {
   items?: string[];
   /** The player's one-line build. */
   build?: string;
-  /** Documents the conversation already holds (decision 0029), for a follow-up: built by the document tool's own code, then `ticked` rows ticked. */
+  /** Documents the conversation already holds (decision 0030), for a follow-up: built by the document tool's own code, then `ticked` rows ticked. */
   documents?: DocSeed[];
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };

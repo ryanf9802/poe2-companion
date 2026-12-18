@@ -2548,7 +2548,7 @@ async function main(): Promise<void> {
   check("no errors in the app log", errors.length === 0, errors);
 }
 
-/** Documents (decision 0029): a list built from the game data, ticked and copied, kept with the thread, with a sheet of formulas. */
+/** Documents (decision 0030): a list built from the game data, ticked and copied, kept with the thread, with a sheet of formulas. */
 async function documentChecks(): Promise<void> {
   console.log("\nDocuments");
   const saved = () => (JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: { id: string; docs?: { id: string; title: string; rows: { id: string; cells: unknown[] }[] }[]; turns: { q: string; a: string; components?: Record<string, unknown> }[] }[] }).threads;

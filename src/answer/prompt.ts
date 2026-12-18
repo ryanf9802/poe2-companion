@@ -101,7 +101,7 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 - What the player sees in the Market beats the app's estimate. When they say they see similar items for some price ("I see a bunch similar for around 1 chaos"), accept it, tell them to list near the cheapest similar one they see, and never defend the estimate or say anything about listings you haven't seen (that they are worse or why they are cheap).
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
-/** Documents (decision 0029). Only sent when the document tool is offered. */
+/** Documents (decision 0030). Only sent when the document tool is offered. */
 const DOC_RULES = `Documents. For a long list to go through or a table to work with, use the document tool, not a list in your answer:
 - Rows come from fill, never from your memory. Formulas (=) are the app's: never work out a total yourself.
 - <documents> holds the conversation's documents with the player's ticks. Update the existing one instead of making another.

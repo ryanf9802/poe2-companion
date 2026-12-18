@@ -41,7 +41,7 @@ const updateEl = $<HTMLElement>("update");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-/** The documents of the conversation on screen (decision 0029): the live state; answers only place them. */
+/** The documents of the conversation on screen (decision 0030): the live state; answers only place them. */
 let docs: Doc[] = [];
 let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];

@@ -6,7 +6,7 @@ import { dataClassOf, marketClasses } from "../market/market";
 import { MAX_ROWS, type CellValue } from "./types";
 import type { ColumnSpec, Fail } from "./docs";
 
-// Rows built in code from the game data (decision 0029): the model says which, the app lists them all. The model never types a list of
+// Rows built in code from the game data (decision 0030): the model says which, the app lists them all. The model never types a list of
 // names it was given by a tool, so a list of 150 bases is 150 real bases, in the order asked for.
 
 export interface Filled {

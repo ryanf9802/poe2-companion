@@ -38,7 +38,7 @@ export function aiConfigured(): boolean {
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
 export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames" | "documents"> {
-  /** The conversation's documents, for the document tool (decision 0029). */
+  /** The conversation's documents, for the document tool (decision 0030). */
   docBackend?: DocBackend;
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;

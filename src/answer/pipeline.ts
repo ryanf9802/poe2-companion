@@ -170,7 +170,7 @@ export interface AnswerOptions extends PromptInput {
   reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
-  /** The conversation's documents (decision 0029): their state as the model reads it, the ids that exist, and the ids this answer created or changed. */
+  /** The conversation's documents (decision 0030): their state as the model reads it, the ids that exist, and the ids this answer created or changed. */
   documents?: { state: string; ids: () => string[]; touched: () => string[] };
 }
 

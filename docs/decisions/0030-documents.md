@@ -1,4 +1,4 @@
-# 0029: Documents: lists and tables the companion builds and keeps in a conversation
+# 0030: Documents: lists and tables the companion builds and keeps in a conversation
 
 - **Status:** accepted
 - **Date:** 2026-12-17

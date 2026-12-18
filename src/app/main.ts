@@ -1011,7 +1011,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return;
     }
     const items = refItems();
-    // The conversation's documents (decision 0029): the model reads and changes them through one tool, and the answer places them.
+    // The conversation's documents (decision 0030): the model reads and changes them through one tool, and the answer places them.
     const touched = new Set<string>();
     const docBackend: DocBackend = { docs: () => getDocs(threadId), save: (d) => putDocs(threadId, d), index, tables: gameTables(), touched };
     const documents = { state: stateForModel(getDocs(threadId)), ids: () => getDocs(threadId).map((d) => d.id), touched: () => [...touched] };
