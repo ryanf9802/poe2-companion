@@ -28,6 +28,10 @@ export interface MarketRow {
    */
   negative?: boolean;
   copiedText?: string;
+  /** A desecrated or fractured modifier: the trade site lists those under their own stat ids, so the row is matched there. */
+  kind?: "desecrated" | "fractured";
+  /** A total over several modifiers (the site's pseudo stat), not one modifier: its `current` is the item's own total. */
+  pseudo?: boolean;
 }
 
 export interface MarketPseudo {
@@ -75,6 +79,8 @@ export interface MarketCardData {
   metrics?: { dps?: number; pdps?: number; edps?: number; ar?: number; ev?: number; es?: number };
   /** The card sits behind a "Show filters" control because the answer above it is a price. */
   collapsed?: boolean;
+  /** A check by name with no item in hand: the answer is the spread of what listings ask (cheapest, quartiles, the top of a sample across the cheapest hundred), not one estimate. */
+  spread?: boolean;
   /** A price check of anything that isn't searched by a category and the card's own rows alone (decision 0027): how the trade site is asked. */
   trade?: TradeSpec;
 }

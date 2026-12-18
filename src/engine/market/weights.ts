@@ -12,6 +12,9 @@ export const MAX_FILTERS = 5;
 const WEIGHTS: Array<[RegExp, number]> = [
   [/Accuracy Rating|Light Radius|Attribute Requirements|to (Strength|Dexterity|Intelligence)$|Stun Threshold|Life Regeneration|Mana Regeneration|per enemy killed|Gain # (Life|Mana) per|Leech|Flask/i, 0],
   [/to Level of all|to Level of/i, 5],
+  // Flat damage added to attacks is what jewellery and gloves are priced on, ahead of mana and its regeneration.
+  [/^Adds # to # .*damage to Attacks/i, 4],
+  [/maximum Mana/i, 1],
   [/increased Physical Damage|Attack Speed|Cast Speed|Critical Hit Chance|Critical Damage Bonus|Elemental Damage with Attacks/i, 5],
   [/Movement Speed|Spirit|maximum Life|Skill Speed/i, 4],
   [/Resistance/i, 3],

@@ -17,6 +17,32 @@ import { capScenario, layoutScenario, sweepScenario, type LayoutContext, type La
 
 const root = path.resolve(import.meta.dirname, "../..");
 /** A constructed magic flask (scripts/examples), the item of the maintainer's first report. */
+/** A made-up ring with the mods of a real report (its resistances are in the implicit, an explicit line and a desecrated one). */
+const RING_FIXTURE = `Item Class: Rings
+Rarity: Rare
+Test Band
+Prismatic Ring
+--------
+Requirements:
+Level: 70
+--------
+Item Level: 76
+--------
+{ Implicit Modifier — Elemental, Resistance }
++9(7-10)% to all Elemental Resistances (implicit)
+--------
+{ Prefix Modifier "Flaring" (Tier: 3) — Damage, Elemental, Cold, Attack }
+Adds 15(13-17) to 24(22-27) Cold damage to Attacks
+{ Prefix Modifier "Mindful" (Tier: 6) — Mana }
++86(80-89) to maximum Mana
+{ Prefix Modifier "Frosted" (Tier: 6) — Damage, Elemental, Cold }
+9(8-10)% increased Cold Damage
+{ Suffix Modifier "of Recovery" (Tier: 6) — Mana }
+10(9-11)% increased Mana Regeneration Rate
+{ Suffix Modifier "of Resistance" (Tier: 2) — Elemental, Resistance }
++14(13-15)% to all Elemental Resistances
+{ Desecrated Suffix Modifier "of the Tempest" (Tier: 4) — Elemental, Lightning, Resistance }
++28(26-30)% to Lightning Resistance`;
 const MAGIC_FLASK = readFileSync(path.join(root, "scripts/examples/magic-flask.txt"), "utf8");
 const out = path.join(root, "app-test-out");
 const userData = path.join(out, "userdata");
@@ -539,7 +565,49 @@ async function tradeChecks(): Promise<void> {
   check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("glut", "price-estimate-glut");
-  check("a pile of old listings at the floor says it may not sell", /Worth 1 Exalted at most, and it may not sell\./.test(l.text) && /1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day\./.test(l.text) && !/List it for/.test(l.text), l.text.slice(0, 300));
+  check("a pile of old listings at the floor says it may not sell, and which filters found them", /Similar ones are listed from 1 Exalted, and it may not sell\./.test(l.text) && /1162 similar helmets with 60\+ maximum life and 21%\+ fire resistance are listed, the cheapest at 1 Exalted, many for over a day\./.test(l.text) && /Rolls and modifiers these filters don't cover can be worth more/.test(l.text) && !/List it for|Worth 1 Exalted/.test(l.text), l.text.slice(0, 400));
+  // A ring priced on its resistance total and its flat damage, not on separate resistance lines.
+  await send("hover", { x: 300, y: 300, arg: RING_FIXTURE });
+  await press();
+  await newThread();
+  await send("ask", { arg: "pc" });
+  await sleep(700);
+  l = await look();
+  check("a ring with resistances in several places is searched on their total, and a glut says which filters", /similar rings with \d+%\+ total elemental resistance and \d+\+ added cold damage to attacks are listed/.test(l.text) && !/maximum mana/.test(l.text.split("Show filters")[0]!), l.text.slice(0, 500));
+  await click(".mkt-fold summary");
+  l = await look();
+  check("its card names the total (97%) and the flat cold damage, not the single resistance lines", /total Elemental Resistance/.test(l.text) && /\u2265 87/.test(l.text) && /total of every line/.test(l.text) && !/\+#% to all Elemental Resistances/.test(l.text) && !/Lightning Resistance/.test(l.text), l.text.slice(0, 700));
+  await shot("price-ring-total");
+  // A price request that names something, with no item.
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread();
+  await send("tradeScenario", { arg: "normal" });
+  await send("ask", { arg: "price check on irradiated tablets?" });
+  await sleep(900);
+  l = await look();
+  check("price check on irradiated tablets, with no item, is answered from the name: the spread of asking prices", /price check on irradiated tablets/.test(l.text) && /Asking prices run from 2 to 8 Exalted/.test(l.text) && /asking prices, not what it sells for/.test(l.text) && !/I can't price/.test(l.text), l.text.slice(0, 500));
+  await click(".mkt-fold summary");
+  check("and the card is the search by its type", /Irradiated Precursor Tablet/.test((await look()).text), (await look()).text.slice(0, 500));
+  await send("ask", { arg: "how much is Bramblejack worth" });
+  await sleep(900);
+  l = await look();
+  check("a unique by name gets the same: a spread, with the count listed", /Bramblejack/.test(l.text) && /Asking prices run from 2 to 8 Exalted/.test(l.text) && /of 30 listed|all \d+ listed/.test(l.text), l.text.slice(-400));
+  await send("ai", { arg: "on" });
+  await send("reply", { arg: "**Not a thing I know.**" });
+  await send("ask", { arg: "price check on blorpgrab" });
+  await sleep(600);
+  check("a name the game data doesn't know goes to the model, which says so", /Not a thing I know/.test((await look()).text), (await look()).text.slice(-200));
+  await send("reply", { arg: '@price {"name":"irradiated tablets"}\n**Asking prices only.**\n\n[[market:p1]]' });
+  await send("ask", { arg: "what do you think irradiated tablets go for lately" });
+  await sleep(1000);
+  const last = await send<string>("evalJs", { arg: `(() => { document.querySelectorAll(".mkt-fold").forEach((d) => (d.open = true)); return document.querySelector("#thread .qa:last-child .a").innerText; })()` });
+  check("the model's price_check takes a name too: its answer has the card of that tablet, tucked behind the prices it was given", /Asking prices only/.test(last) && /Irradiated Precursor Tablet/.test(last) && /Show filters/.test(last), last.slice(0, 300));
+  await send("ai", { arg: "off" });
+  await send("clickGame");
+  await sleep(300);
 
   l = await scenario("chance", "price-estimate-chance");
   check("listings in a currency with no rate say what they ask, not that there is no price", /All similar ones ask 3 Orbs of Chance\./.test(l.text) && /All 9 listings checked, out of 30 on the site\. Orbs of Chance have no Exalted rate right now\./.test(l.text) && !/No price/.test(l.text), l.text.slice(0, 400));
@@ -2079,6 +2147,11 @@ async function frameChecks(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "trade") {
+    await start();
+    await tradeChecks();
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "frames") {
     await start();
     await frameChecks();

@@ -8,6 +8,7 @@ import type { ParsedGem } from "../gem/types";
 import { gemCard, normalCard, notTradable, stackableCard, textCard } from "./otheritems";
 import type { MarketCardData, MarketRow } from "./types";
 import { MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
+import { categoryFor } from "../trade/query";
 
 export { MAX_FILTERS, START_FILTERS };
 
@@ -29,6 +30,36 @@ function lowTier(tier: number, count: number): boolean {
 }
 
 const SINGLE_ELEMENT = /\bto (fire|cold|lightning) resistance$/i;
+
+/** The share of the item's own total elemental resistance the search asks for, and the looser one. */
+export const RESIST_SHARE = [0.9, 0.8];
+/** Below this total (about one good line) the resistances stay single lines; from it they are priced as one total, the way players price a ring or a body armour. */
+const RESIST_TOTAL_MIN = 80;
+/** Flat damage added to attacks, on the slots that are priced on it. */
+const ATTACK_FLAT = /^Adds # to # (?:\w+ )?damage to Attacks$/i;
+const FLAT_SLOTS = /^(Ring|Amulet|Gloves)/i;
+
+/** What one resistance line adds to the total elemental resistance: "all Elemental" three times, "Fire and Cold" twice, a single one once. */
+function elementalShare(text: string): number {
+  if (/\bto all Elemental Resistances?$/i.test(text)) return 3;
+  const m = /\bto ((?:fire|cold|lightning)(?: and (?:fire|cold|lightning))?) resistances?$/i.exec(text);
+  return m ? m[1]!.split(" and ").length : 0;
+}
+
+/**
+ * The item's total elemental resistance, as the trade site's pseudo total counts it: every implicit, explicit, fractured, desecrated or crafted line
+ * (a rune doesn't count). Chaos resistance is not elemental and stays a line of its own.
+ */
+export function totalElementalResistance(mods: readonly ParsedMod[]): number {
+  let total = 0;
+  for (const m of mods) {
+    if (m.unrevealed || !["implicit", "explicit", "fractured", "desecrated", "crafted"].includes(m.kind)) continue;
+    const share = elementalShare(m.text);
+    const value = m.values[0];
+    if (share && value !== undefined) total += share * value;
+  }
+  return total;
+}
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 interface Line {
@@ -45,6 +76,10 @@ interface Line {
   twoNumbers: boolean;
   /** The roll as written, for a line with two numbers. */
   shown: string;
+  /** A line with two numbers: its first number and the range that one rolled in (what a search on it asks for). */
+  first?: { value: number; range: [number, number] };
+  /** A desecrated or fractured modifier. */
+  kind?: "desecrated" | "fractured";
 }
 
 const words = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -80,6 +115,8 @@ function linesOf(r: ModReport): Line[] {
       tierCount,
       twoNumbers: slots.length > 1,
       shown: words(line),
+      ...(slots.length === 2 && defSlots.length === 2 ? { first: { value: slots[0]![0], range: defSlots[0]! } } : {}),
+      ...(m.kind === "desecrated" || m.kind === "fractured" ? { kind: m.kind } : {}),
     };
   });
 }
@@ -243,10 +280,44 @@ export function priceCheck(report: ItemReport): PriceCheck {
   const twoNumber: string[] = [];
   const leftOutAll: string[] = [];
   const leftOut = { push: (t: string): void => void (leftOutAll.includes(t) || leftOutAll.push(t)) };
-  const candidates: Array<Line & { mod: ModReport; score: number }> = [];
+  const candidates: Array<Line & { mod: ModReport; score: number; pseudo?: boolean }> = [];
   const lowTiers: Array<Line & { mod: ModReport; score: number; entry: string }> = [];
+  const category = categoryFor(report.base.itemClass) ?? "";
+  const gear = /^(accessory|armour)\./.test(category);
+  // Resistances on jewellery and armour are priced as one total across implicit, explicit and desecrated lines (how players price them), not line by line.
+  const resistTotal = gear ? totalElementalResistance(item.mods) : 0;
+  const pricedAsTotal = resistTotal >= RESIST_TOTAL_MIN;
+  const flatSlot = /^accessory\.(ring|amulet)$|^armour\.gloves$/.test(category) || FLAT_SLOTS.test(report.base.itemClass);
+  if (pricedAsTotal) {
+    const own = Math.floor(resistTotal * RESIST_SHARE[0]!);
+    candidates.push({
+      text: "total Elemental Resistance",
+      key: "pseudo",
+      value: resistTotal,
+      range: [own, resistTotal],
+      lowerTierMin: Math.floor(resistTotal * RESIST_SHARE[1]!),
+      tier: 0,
+      tierCount: 0,
+      twoNumbers: false,
+      shown: `${resistTotal}% total Elemental Resistance`,
+      mod: lines.find((l) => elementalShare(l.text) > 0)?.mod ?? lines[0]!.mod,
+      score: 4.5 * Math.min(1, resistTotal / 100),
+      pseudo: true,
+    });
+    notes.push(`Resistances are searched as one total (${resistTotal}% elemental across the implicit and every modifier), not line by line.`);
+  }
   for (const l of lines) {
+    if (pricedAsTotal && (elementalShare(l.text) > 0 || elementalShare(l.shown) > 0)) continue;
     if (l.twoNumbers) {
+      // Flat damage added to attacks is searched on its first number on the slots that are priced on it.
+      if (flatSlot && ATTACK_FLAT.test(l.text) && l.tierCount && l.first) {
+        const weight = weightOf(l.text);
+        const score = weight * ((l.tierCount - l.tier + 1) / l.tierCount);
+        if (!lowTier(l.tier, l.tierCount)) {
+          candidates.push({ ...l, value: l.first.value, range: l.first.range, score });
+          continue;
+        }
+      }
       twoNumber.push(`${l.shown}${l.tierCount ? ` (T${l.tier} of ${l.tierCount})` : ""}`);
       continue;
     }
@@ -287,6 +358,8 @@ export function priceCheck(report: ItemReport): PriceCheck {
   const final = [...candidates.filter((c) => !SINGLE_ELEMENT.test(c.text) || c === resists[0]), ...resists.slice(1)];
 
   const rows: MarketRow[] = final.slice(0, MAX_FILTERS).map((c, i) => ({
+    ...(c.kind ? { kind: c.kind } : {}),
+    ...(c.pseudo ? { pseudo: true } : {}),
     text: c.text,
     min: Math.min(c.range![0], c.value!),
     need: i < START_FILTERS ? "must" : "nice",
@@ -302,7 +375,7 @@ export function priceCheck(report: ItemReport): PriceCheck {
 
   // After a fall-back the total counts every resistance on the item, so it can stand in when no single modifier is found on the site.
   const pseudoParts = (fellBack ? [...candidates, ...lowTiers.filter((c) => !candidates.includes(c))] : candidates).filter((c) => SINGLE_ELEMENT.test(c.text));
-  const pseudo = pseudoParts.length >= 2 ? { text: "total Elemental Resistance", min: round(pseudoParts.reduce((s, c) => s + Math.min(c.range![0], c.value!), 0)) } : undefined;
+  const pseudo = !pricedAsTotal && pseudoParts.length >= 2 ? { text: "total Elemental Resistance", min: round(pseudoParts.reduce((s, c) => s + Math.min(c.range![0], c.value!), 0)) } : undefined;
 
   if (fellBack) notes.push("No modifier is in the top half of its tiers, so the search starts from its best ones: expect broad results.");
   else if (!rows.length) notes.push("No modifier in the top half of its tiers, so there is little to search on beyond the base type.");
@@ -500,6 +573,9 @@ export function gemPriceCheck(gem: ParsedGem, gameVersion: string): PriceCheck {
 }
 
 export const gemPriceAnswer = (gem: ParsedGem, gameVersion: string): InstantPrice => answerOf(gemPriceCheck(gem, gameVersion));
+
+/** The answer of a check by name (no item): the headline and the card, or the currency to look up, or the plain sentence. */
+export const namedAnswer = (r: PriceCheck): InstantPrice => answerOf(r);
 
 function answerOf(r: PriceCheck): InstantPrice {
   if ("card" in r) return { text: `**${priceHeadline(r.card)}**\n\n[[market:p1]]`, components: { "market:p1": r.card } };

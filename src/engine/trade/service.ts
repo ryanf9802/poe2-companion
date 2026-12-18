@@ -1,6 +1,7 @@
 import type { MarketCardData } from "../market/types";
-import { MAX_SEARCHES, TradeError, type Listing, type TradeApi } from "./client";
-import { estimatePrice, MIN_LISTINGS, SCATTERED, showEstimate, type Estimate, type Units } from "./estimate";
+import { MAX_LISTINGS, MAX_SEARCHES, TradeError, type Listing, type TradeApi } from "./client";
+import { estimatePrice, MIN_LISTINGS, SCATTERED, showEstimate, showSpread, spreadOf, type Estimate, type SearchedFor, type Units } from "./estimate";
+import type { MarketRow } from "../market/types";
 import { planSearches, StatIndex } from "./query";
 
 // Decision 0027. One price check: up to 3 searches and 1 fetch, converted to Exalted and estimated.
@@ -76,7 +77,7 @@ export type PriceOutcome =
   | { kind: "off" }
   | { kind: "none"; reason: string; retryAfter?: number; /** The site answered and there is nothing to compare: kept like an estimate. */ settled?: boolean }
   /** Too few listings could be converted to Exalted, but several ask in one currency: what they ask, in that currency. Never a converted or estimated number. */
-  | { kind: "asking"; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
+  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
   | { kind: "estimate"; estimate: Estimate; units: Units; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
 
 /** The same item and the same filters: a key for the cache. */
@@ -85,6 +86,24 @@ export function cacheKey(card: MarketCardData, league: string): string {
 }
 
 export class PriceService {
+  private async units(): Promise<Units> {
+    return {
+      regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
+      divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
+      alchInExalted: await this.d.exaltedPer("Orb of Alchemy").catch(() => undefined),
+      augInExalted: await this.d.exaltedPer("Orb of Augmentation").catch(() => undefined),
+      transmuteInExalted: await this.d.exaltedPer("Orb of Transmutation").catch(() => undefined),
+    };
+  }
+
+  /** A check by name: the spread of what the sampled listings ask, converted to Exalted. Never one price and never a claim of what it sells for. */
+  private async spread(prices: Array<number | undefined>, best: { total: number; result: string[]; loosened: boolean }, searches: number, league: string): Promise<PriceOutcome> {
+    const s = spreadOf(prices.filter((p): p is number => p !== undefined));
+    if (!s) return { kind: "none", reason: prices.length ? "none of the listings could be converted to Exalted" : "no similar listings with a price", settled: true };
+    const shown = showSpread(s, best.total, await this.units(), best.result.length);
+    return { kind: "asking", spread: true, league, searches, loosened: best.loosened, ...shown };
+  }
+
   private readonly cache = new Map<string, { at: number; outcome: PriceOutcome }>();
   private readonly now: () => number;
 
@@ -130,7 +149,8 @@ export class PriceService {
       baseNote = r.total > 0;
     }
     if (!best || best.total === 0 || !best.result.length) return { kind: "none", reason: "no similar listings found", settled: true };
-    const listings = await check.fetch(league, best.id, best.result);
+    // A check by name shows the spread of the listings, so the ten fetched are spread across the result list (cheapest first) and not the ten cheapest.
+    const listings = await check.fetch(league, best.id, card.spread ? sampleIds(best.result, MAX_LISTINGS) : best.result);
     const rates = new Map<string, number | undefined>();
     for (const l of listings) {
       const name = l.price && CURRENCY_NAMES[l.price.currency];
@@ -150,6 +170,7 @@ export class PriceService {
       const t = l.indexed ? Date.parse(l.indexed) : NaN;
       return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
     });
+    if (card.spread) return this.spread(prices, best, searches, league);
     const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
     // Prices that couldn't be converted are not "no price", and a minority that could is not the market: the listings come cheapest first,
     // so the ones with no rate may be the cheap ones. Then say what they ask, or why they can't be read. Listings with no price don't count.
@@ -160,16 +181,36 @@ export class PriceService {
       return sameCurrency(rest, asked, converted, held, { league, searches, loosened: best.loosened, total: best.total });
     }
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
-    const units: Units = {
-      regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
-      divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
-      alchInExalted: await this.d.exaltedPer("Orb of Alchemy").catch(() => undefined),
-      augInExalted: await this.d.exaltedPer("Orb of Augmentation").catch(() => undefined),
-      transmuteInExalted: await this.d.exaltedPer("Orb of Transmutation").catch(() => undefined),
-    };
-    const shown = showEstimate(r.estimate, units);
+    const units = await this.units();
+    const shown = showEstimate(r.estimate, units, searchedFor(card));
     return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, ...(baseNote ? { detail: `${shown.detail} ${CRAFTING_BASE}` } : {}) };
   }
+}
+
+/** The listing ids to fetch: `n` of them spread evenly across the list (cheapest first), the first and the last included. */
+export function sampleIds(ids: readonly string[], n: number): string[] {
+  if (ids.length <= n) return [...ids];
+  return Array.from({ length: n }, (_, i) => ids[Math.round((i * (ids.length - 1)) / (n - 1))]!);
+}
+
+const trimNum = (n: number): string => String(Math.round(n * 100) / 100);
+
+/** One filter in words: "87%+ total elemental resistance", "14+ added cold damage to attacks", "80+ maximum mana". */
+export function describeFilter(r: MarketRow): { text: string; numbers: string[] } {
+  const pct = r.pseudo || /%/.test(r.text);
+  const added = /^adds # to # (?:(\w+) )?damage to attacks$/i.exec(r.text.trim());
+  const what = added ? `added ${added[1] ? `${added[1].toLowerCase()} ` : ""}damage to attacks` : r.text.toLowerCase().replace(/^\+?#%?\s*(?:to |increased )?/, "").replace(/#%?\s*/g, "").replace(/\s+/g, " ").trim();
+  const min = trimNum(Math.abs(r.min));
+  return { text: `${r.negative ? "at most " : ""}${min}${pct ? "%" : ""}${r.negative ? "" : "+"} ${what}`, numbers: [min] };
+}
+
+/** What the first search asked for, so a glut can say it: only the starting (must) filters of a card with modifier rows. */
+function searchedFor(card: MarketCardData): SearchedFor | undefined {
+  const rows = card.rows.filter((r) => r.need === "must");
+  if (!rows.length || card.searchName || card.trade) return undefined;
+  const parts = rows.map(describeFilter);
+  const filters = parts.length > 1 ? `${parts.slice(0, -1).map((p) => p.text).join(", ")} and ${parts.at(-1)!.text}` : parts[0]!.text;
+  return { noun: `${card.slot.toLowerCase()}s`, filters, numbers: parts.flatMap((p) => p.numbers) };
 }
 
 /** Several fetched listings ask in one currency that has no rate: say what they ask, in it. Or, with no name or no agreement, why there is no price. */
@@ -229,6 +270,13 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
       `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];
   }
+  if (outcome.kind === "asking" && outcome.spread) {
+    return [
+      `Asking prices of listings on the trade site (${outcome.league}), a sample spread across the cheapest ones, in Exalted: ${outcome.headline}`,
+      outcome.detail,
+      "These are the only prices you may state, and only as asking prices of listings, never as what it sells for or is worth. Say where they come from (a sample across the cheapest listings, not all of them) when asked.",
+    ];
+  }
   if (outcome.kind === "asking") {
     return [
       `Asking price from the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}): ${outcome.headline}`,
@@ -243,9 +291,9 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
 /** From a price_check tool result: the estimate's headline and the numbers a sentence may use, or undefined when the result has no estimate. */
 export function estimateInResult(output: string): { headline: string; numbers: string[] } | undefined {
   const lines = output.split("\n");
-  const i = lines.findIndex((l) => l.startsWith("Estimate from ") || l.startsWith("Asking price from "));
+  const i = lines.findIndex((l) => l.startsWith("Estimate from ") || l.startsWith("Asking price"));
   if (i < 0) return undefined;
-  const headline = /: ((?:List it for|Worth|Only \d+ like it|(?:All|Most|Some) similar ones ask) .*)$/.exec(lines[i]!)?.[1] ?? "";
+  const headline = /: ((?:List it for|Worth|Similar ones are listed from|Asking prices (?:run from|are all)|The one listing asks|Only \d+ like it|(?:All|Most|Some) similar ones ask) .*)$/.exec(lines[i]!)?.[1] ?? "";
   const text = `${headline} ${lines[i + 1] ?? ""}`.replace(/\b\d+ (?:similar )?listings?\b/g, "");
   return { headline, numbers: [...text.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]) };
 }

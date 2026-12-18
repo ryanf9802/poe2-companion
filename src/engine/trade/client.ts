@@ -141,7 +141,7 @@ export class TradeClient implements TradeApi {
         if (!wanted.length) return [];
         void league;
         const url = `${TRADE_BASE}/fetch/${wanted.map(encodeURIComponent).join(",")}?query=${encodeURIComponent(queryId)}&realm=${REALM}`;
-        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; explicitMods?: string[]; stackSize?: number } } | null> };
+        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; implicitMods?: string[]; explicitMods?: string[]; desecratedMods?: string[]; fracturedMods?: string[]; stackSize?: number } } | null> };
         const listings = (body.result ?? [])
           .filter((r): r is NonNullable<typeof r> => !!r)
           .map((r) => {
@@ -152,7 +152,9 @@ export class TradeClient implements TradeApi {
               const v = r.item?.extended?.[k];
               if (typeof v === "number") numbers[k] = v;
             }
-            const mods = (r.item?.explicitMods ?? []).filter((m): m is string => typeof m === "string");
+            // Every kind of modifier the listing shows, each tagged with its kind (the site keeps them apart: implicitMods, explicitMods, desecratedMods, fracturedMods).
+            const kinds: Array<[string, string[] | undefined]> = [["implicit", r.item?.implicitMods], ["explicit", r.item?.explicitMods], ["desecrated", r.item?.desecratedMods], ["fractured", r.item?.fracturedMods]];
+            const mods = kinds.flatMap(([kind, list]) => (list ?? []).filter((m): m is string => typeof m === "string").map((m) => `(${kind}) ${m}`));
             const stackSize = typeof r.item?.stackSize === "number" && r.item.stackSize > 0 ? r.item.stackSize : undefined;
             return { id: String(r.id ?? ""), ...(price ? { price } : {}), ...(stackSize ? { stackSize } : {}), ...(r.listing?.indexed ? { indexed: r.listing.indexed } : {}), ...(Object.keys(numbers).length || mods.length ? { details: { numbers, mods } } : {}) };
           });

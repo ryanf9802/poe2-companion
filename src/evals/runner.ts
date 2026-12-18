@@ -14,7 +14,7 @@ import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } 
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
 import type { PriceService } from "../engine/trade/service";
-import { isPriceQuestion, priceAnswer, type MarketCardData } from "../engine/market";
+import { isPriceQuestion, nameContext, priceAnswer, type MarketCardData } from "../engine/market";
 import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
 import { webSearchRequest } from "../answer/webSearchConfig";
@@ -200,7 +200,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
         : call.name === "price_check"
-          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount), call.input?.item)
+          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card), names: () => nameContext(cfg.env.index, cfg.env.tables) }, (name, amount) => rateText(name, amount), call.input?.item, call.input?.name)
           : wikiTools(call);
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";

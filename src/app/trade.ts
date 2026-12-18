@@ -72,6 +72,9 @@ class FakeTrade implements TradeApi {
       { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
       { id: "explicit.stat_recovery", text: "#% increased Recovery rate", type: "explicit" },
       { id: "explicit.stat_per_use", text: "#% increased Charges per use", type: "explicit" },
+      { id: "pseudo.pseudo_total_elemental_resistance", text: "+#% total Elemental Resistance", type: "pseudo" },
+      { id: "explicit.stat_cold_attacks", text: "Adds # to # Cold damage to Attacks", type: "explicit" },
+      { id: "explicit.stat_mana", text: "+# to maximum Mana", type: "explicit" },
     ];
   }
   begin() {

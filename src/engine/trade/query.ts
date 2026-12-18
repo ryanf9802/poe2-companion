@@ -83,12 +83,19 @@ const WEAPON_LOCAL = /physical damage|attack speed|critical|accuracy|adds # to #
 const ARMOUR_LOCAL = /armour|evasion|energy shield|block/i;
 
 export class StatIndex {
+  /** By the stat's kind ("explicit", "desecrated", "fractured") and its text. */
   private readonly byText = new Map<string, StatEntry[]>();
+  private readonly extra = new Map<string, StatEntry[]>();
   private readonly pseudo: Array<{ text: string; id: string }> = [];
 
   constructor(entries: StatEntry[]) {
     for (const e of entries) {
       if (e.type === "pseudo") this.pseudo.push({ text: norm(e.text), id: e.id });
+      if (e.type === "desecrated" || e.type === "fractured") {
+        const key = `${e.type}:${norm(e.text)}`;
+        this.extra.set(key, [...(this.extra.get(key) ?? []), e]);
+        continue;
+      }
       if (e.type !== "explicit") continue;
       const k = norm(e.text);
       const list = this.byText.get(k);
@@ -104,7 +111,9 @@ export class StatIndex {
   }
 
   /** The stat id for a modifier text with #, or undefined. When the site has a local and a global form, the item's category decides. */
-  idFor(text: string, category: string): string | undefined {
+  idFor(text: string, category: string, kind?: "desecrated" | "fractured"): string | undefined {
+    // A desecrated or fractured modifier has a stat of its own on the site (desecrated.stat_..., fractured.stat_...): the explicit one would never match it.
+    if (kind) return this.extra.get(`${kind}:${norm(text)}`)?.[0]?.id;
     // Flask and charm stats that exist for both are told apart in the site's list by a suffix: "#% increased Duration (Charm)".
     const suffix = category === "flask.charm" ? " (charm)" : category.startsWith("flask.") ? " (flask)" : "";
     const found = this.byText.get(norm(text)) ?? (suffix ? this.byText.get(norm(text) + suffix) : undefined);
@@ -155,7 +164,12 @@ interface Must {
 
 /** A row matched on the site's list: in its wording if it has it, else in the copied (reduced) wording with the bounds flipped back. */
 function match(row: MarketRow, stats: StatIndex, category: string): Must | undefined {
-  let id = stats.idFor(row.text, category);
+  // A total over several modifiers is the site's pseudo stat.
+  if (row.pseudo) {
+    const total = stats.pseudoFor(row.text);
+    return total ? { row, id: total, min: row.min, negative: false, ...(row.lowerMin !== undefined && row.lowerMin < row.min ? { lower: row.lowerMin } : {}) } : undefined;
+  }
+  let id = stats.idFor(row.text, category, row.kind);
   let sign = 1;
   if (!id && row.negative && row.copiedText) {
     id = stats.idFor(row.copiedText, category);

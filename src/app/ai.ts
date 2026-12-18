@@ -9,7 +9,7 @@ import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../a
 import { playerModel, resolveModel } from "../answer/models";
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
-import type { MarketCardData } from "../engine/market";
+import { nameContext, type MarketCardData } from "../engine/market";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
 import { providerFor } from "./aiGate";
@@ -81,7 +81,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate } }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables) } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       gameDataVersion: tables?.gameVersion,

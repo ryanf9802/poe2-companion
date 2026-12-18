@@ -148,7 +148,13 @@ function compareHtml(d: CompareData): string {
 }
 
 /** What the row says about the baseline item, and where the minimum came from. */
+/** The row's note, with the kind of modifier it is when that is worth saying (a desecrated or fractured one, or a total over several). */
 function marketNote(r: MarketRow, baseline = "yours"): string {
+  const kind = r.pseudo ? "total of every line" : r.kind ?? "";
+  return [marketNoteOf(r, baseline), kind].filter(Boolean).join(" \u00b7 ");
+}
+
+function marketNoteOf(r: MarketRow, baseline: string): string {
   const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
   if (r.basis === "item") {
     // A price check: the item's own roll, and the range or tier it came from.

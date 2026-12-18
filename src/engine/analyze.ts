@@ -205,9 +205,15 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
 }
 
 export function matchMod(mod: ParsedMod, eligible: ModDef[], itemLevel: number): ModMatch | undefined {
+  // A desecrated line is first looked for among the desecrated modifiers; many are an ordinary tier ("of the Tempest", tier 4, +28% to Lightning Resistance) the
+  // game's desecrating only chose, so then the ordinary ones are tried.
+  if (mod.kind === "desecrated") return matchIn(mod, eligible, "desecrated", itemLevel) ?? matchIn(mod, eligible, null, itemLevel);
+  return matchIn(mod, eligible, null, itemLevel);
+}
+
+function matchIn(mod: ParsedMod, eligible: ModDef[], domain: "desecrated" | null, itemLevel: number): ModMatch | undefined {
   const lines = [mod.text, ...(mod.extraLines ?? [])].map(templateOf);
   const affixOk = (d: ModDef): boolean => !mod.affix || d.generation === mod.affix;
-  const domain = mod.kind === "desecrated" ? "desecrated" : null;
 
   const usable = (d: ModDef): boolean => affixOk(d) && (!domain || d.domain === domain);
   const named = (list: ModDef[]): ModDef[] => {

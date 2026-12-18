@@ -43,12 +43,12 @@ import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
-import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, priceTargets, withoutValueJudgements } from "../engine/market";
+import { gemPriceAnswer, isPriceQuestion, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult, type PriceOutcome } from "../engine/trade/service";
 import { initTrade, priceService, tradeEstimate } from "./trade";
-import type { MarketCardData } from "../engine/market";
+import type { InstantPrice, MarketCardData } from "../engine/market";
 import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
@@ -923,7 +923,12 @@ async function priceResult(itemText: string | undefined, lookup: () => void): Pr
   if (!report && !gem) return undefined;
   const name = report ? (report.item.name ?? report.item.baseType) : gem!.name;
   const rarity = report?.item.rarity ?? "Gem";
-  let r = report ? priceAnswer(report) : gemPriceAnswer(gem!, index?.data.gameVersion ?? "");
+  return priced(report ? priceAnswer(report) : gemPriceAnswer(gem!, index?.data.gameVersion ?? ""), name, rarity, lookup);
+}
+
+/** An instant answer with the trade lookup on top when that setting is on, and the exchange's rate for a currency: the text, cards and what the lookup said. */
+async function priced(first: InstantPrice, name: string, rarity: string, lookup: () => void): Promise<PriceResult> {
+  let r = first;
   let outcome: PriceOutcome | undefined;
   // Experimental (decision 0027): with the setting on, a price from the trade site goes on top. Off: nothing is sent anywhere.
   const trade = priceService();
@@ -997,6 +1002,27 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
   send({ type: "done" });
 }
 
+/**
+ * A price request that names something ("price check irradiated tablets", "how much is Headhunter"), asked with no item: the same instant turn, from the name
+ * (a unique, a kind of tablet or waystone, a base type, a currency). Only a name the game data resolves comes here; anything else goes to the model, whose
+ * price_check tool takes a name too. The trade lookup (setting on) gives the spread of what listings ask; off, the card says what is searched and no price.
+ */
+async function instantNamedCheck(event: { sender: Electron.WebContents }, asked: Asked, named: ReturnType<typeof nameCheck>, qid?: number): Promise<void> {
+  const id = askId;
+  const threadId = currentThreadId!;
+  const send = answerSender(event, id, qid);
+  send({ type: "start" });
+  currentSources = [];
+  const card = "card" in named ? named.card : "fallback" in named ? named.fallback : undefined;
+  const result = await priced(namedAnswer(named), card?.name ?? "", "", () => send({ type: "lookup", text: "Checking prices" }));
+  log("priceCheck", { named: card?.name ?? null, asked: true });
+  const { text, components } = result;
+  send({ type: "final", text, components });
+  log("answer", { priceCheck: true, named: true, cards: Object.keys(components).length });
+  recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: text, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
+  send({ type: "done" });
+}
+
 /** What a turn saves of its items: the question with items in place, and which items they are. */
 const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : {});
 
@@ -1006,6 +1032,12 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const asked = askedWith(segs);
+  // A price request that names something and holds no item: from the name, when the game data knows it.
+  if (!asked.held.length && index) {
+    const name = priceRequestName(asked.typed);
+    const named = name ? nameCheck(name, nameContext(index, gameTables())) : undefined;
+    if (named && !("message" in named)) return instantNamedCheck(event, asked, named, qid);
+  }
   // A question that is only a price request, about an item (its own, or the thread's latest), never needs the model.
   if ((asked.held.length || threadItems.latest.length) && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
   const question = asked.modelQuestion;
@@ -1108,7 +1140,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, level, cards, item: pick, estimate: tradeEstimate }, undefined, input.item) : runMarketTool({ index, level, cards, item: pick }, input);
+        const facts = __price ? await runPriceCheck({ index, level, cards, item: pick, estimate: tradeEstimate, names: () => nameContext(index!, gameTables()) }, undefined, input.item, (input as { name?: unknown }).name) : runMarketTool({ index, level, cards, item: pick }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;

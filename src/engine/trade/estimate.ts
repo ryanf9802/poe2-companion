@@ -215,17 +215,28 @@ function unitFor(exalted: number, u: Units): { unit: Unit; below: boolean } {
 
 const inUnit = (exalted: number, unit: Unit): number => (unit.per === 1 ? (exalted < 1 ? Math.round(exalted * 100) / 100 : roundPrice(exalted)) : roundPrice(exalted / unit.per));
 
-/** A glut at the floor: "Worth 1 Exalted at most, and it may not sell." and how many are listed. */
-function showGlut(g: Glut, u: Units): Shown {
+/** What a search was on, for a glut to say: the kind of item and the filters it asked for ("rings", "87%+ total elemental resistance and 14+ added cold damage to attacks"). */
+export interface SearchedFor {
+  noun: string;
+  filters: string;
+  /** Numbers in the filters, which a sentence about the result may repeat. */
+  numbers: string[];
+}
+
+/**
+ * A glut at the floor and how many are listed. With the filters the search used, it says so instead of claiming a worth: the filters can't see every roll that
+ * makes an item valuable, so the floor of what they find is a listing price and not a value.
+ */
+function showGlut(g: Glut, u: Units, searched?: SearchedFor): Shown {
   const { unit, below } = unitFor(g.top, u);
   const numbers: string[] = [];
   const n = inUnit(g.top, unit);
   let headline: string;
   if (below) {
-    headline = `Worth less than 1 ${unit.one}, and it may not sell.`;
+    headline = searched ? `Similar ones are listed from under 1 ${unit.one}, and it may not sell.` : `Worth less than 1 ${unit.one}, and it may not sell.`;
     numbers.push("1");
   } else {
-    headline = `Worth ${trim(n)} ${name(unit, n)} at most, and it may not sell.`;
+    headline = searched ? `Similar ones are listed from ${trim(n)} ${name(unit, n)}, and it may not sell.` : `Worth ${trim(n)} ${name(unit, n)} at most, and it may not sell.`;
     numbers.push(trim(n));
   }
   // The cheapest in the unit it reads best in, like any price: "1 Regal Orb", never "0.48 Exalted".
@@ -241,11 +252,62 @@ function showGlut(g: Glut, u: Units): Shown {
   }
   const count = g.total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : String(g.total);
   numbers.push(String(g.total >= SITE_CAP ? SITE_CAP : g.total), "10000");
-  return { headline, detail: `${count} similar ones are listed, the cheapest at ${cheapest}${g.old ? ", many for over a day" : ""}.`, numbers };
+  const old = g.old ? ", many for over a day" : "";
+  if (searched) {
+    numbers.push(...searched.numbers);
+    return { headline, detail: `${count} similar ${searched.noun} with ${searched.filters} are listed, the cheapest at ${cheapest}${old}. Rolls and modifiers these filters don't cover can be worth more.`, numbers };
+  }
+  return { headline, detail: `${count} similar ones are listed, the cheapest at ${cheapest}${old}.`, numbers };
 }
 
-export function showEstimate(e: Estimate, u: Units): Shown {
-  if (e.glut) return showGlut(e.glut, u);
+/** What the listings of a named item ask, bottom to top. */
+export interface Spread {
+  low: number;
+  lowerQuartile: number;
+  median: number;
+  high: number;
+  /** How many listings the numbers are from. */
+  sampled: number;
+}
+
+const quantile = (sorted: number[], q: number): number => {
+  const at = (sorted.length - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.ceil(at);
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (at - lo);
+};
+
+/** The spread of a sample of asking prices (in Exalted), or undefined for none. */
+export function spreadOf(prices: readonly number[]): Spread | undefined {
+  const sorted = prices.filter((p) => p > 0).sort((a, b) => a - b);
+  if (!sorted.length) return undefined;
+  return { low: sorted[0]!, lowerQuartile: quantile(sorted, 0.25), median: quantile(sorted, 0.5), high: sorted.at(-1)!, sampled: sorted.length };
+}
+
+/**
+ * The spread as the player reads it, in one unit (the one the middle reads best in): the bottom, the lower quartile, the median and the top of the sample, and
+ * how many are listed. Always "asking prices": nothing here says what an item sells for.
+ */
+export function showSpread(s: Spread, total: number, u: Units, listedAcross: number): Shown {
+  const { unit, below } = unitFor(s.median, u);
+  const numbers: string[] = [];
+  const show = (x: number): string => {
+    const n = below ? Math.round((x / unit.per) * 100) / 100 : inUnit(x, unit);
+    numbers.push(trim(n));
+    return trim(n);
+  };
+  const [low, q1, mid, high] = [show(s.low), show(s.lowerQuartile), show(s.median), show(s.high)];
+  const noun = unit.many;
+  const count = total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : String(total);
+  numbers.push(String(s.sampled), String(total), String(listedAcross));
+  const headline = s.sampled === 1 ? `The one listing asks ${low} ${noun}.` : low === high ? `Asking prices are all ${low} ${noun}.` : `Asking prices run from ${low} to ${high} ${noun}, about ${mid} in the middle.`;
+  const across = total <= s.sampled ? `all ${s.sampled} listed` : s.sampled >= listedAcross ? `the cheapest ${s.sampled} of ${count} listed` : `${s.sampled} sampled across the cheapest ${listedAcross} of ${count} listed`;
+  const detail = s.sampled === 1 ? `Only one is listed. It is an asking price, not what it sells for.` : `${across}: lowest ${low}, lower quartile ${q1}, median ${mid}, top of the sample ${high} ${noun}. These are asking prices, not what it sells for.`;
+  return { headline, detail, numbers };
+}
+
+export function showEstimate(e: Estimate, u: Units, searched?: SearchedFor): Shown {
+  if (e.glut) return showGlut(e.glut, u, searched);
   const { unit, below } = unitFor(e.price, u);
   const numbers: string[] = [];
   let headline: string;

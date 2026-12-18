@@ -210,11 +210,12 @@ describe("PriceService for items searched by type or name", () => {
     const hours = [57, 29, 1, 37, 41, 27, 54, 38, 10, 81];
     const listings = ex(Array(10).fill(1)).map((l, i) => ({ ...l, indexed: new Date(now - hours[i]! * 3_600_000).toISOString() }));
     const o = await service(new FakeApi([1162], listings), { now: () => now }).check(HELM_CARD());
-    expect(o.kind === "estimate" && o.headline).toBe("Worth 1 Exalted at most, and it may not sell.");
-    expect(o.kind === "estimate" && o.detail).toBe("1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day.");
+    // The filters the search used are named, and no worth is claimed beyond the listings.
+    expect(o.kind === "estimate" && o.headline).toBe("Similar ones are listed from 1 Exalted, and it may not sell.");
+    expect(o.kind === "estimate" && o.detail).toBe("1162 similar helmets with 70+ maximum life and 35%+ fire resistance are listed, the cheapest at 1 Exalted, many for over a day. Rolls and modifiers these filters don't cover can be worth more.");
     const facts = estimateFacts(o).join("\n");
-    expect(estimateInResult(facts)).toMatchObject({ headline: "Worth 1 Exalted at most, and it may not sell." });
-    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162"]));
+    expect(estimateInResult(facts)).toMatchObject({ headline: "Similar ones are listed from 1 Exalted, and it may not sell." });
+    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162", "70", "35"]));
     // Under 1,000 listings and no age: priced as before.
     const plain = await service(new FakeApi([500], ex(Array(10).fill(1))), { now: () => now }).check(HELM_CARD());
     expect(plain.kind === "estimate" && plain.headline).toBe("List it for about 1 Exalted.");

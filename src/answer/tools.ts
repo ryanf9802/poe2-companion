@@ -4,7 +4,7 @@ import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuer
 import { describeRate, type ExchangeRates } from "../engine/exchange";
 import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
-import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
+import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type MarketCardData, type NameContext, type NamedCheck, type PriceCheck } from "../engine/market";
 import type { ParsedGem } from "../engine/gem/types";
 import type { PickedItem } from "./context";
 import { NOT_LISTED } from "../engine/trade/answer";
@@ -158,12 +158,18 @@ export const MARKET_TOOL: ToolDef = {
   },
 };
 
+const NAME_PARAM = {
+  type: "string",
+  description:
+    "What to price check when the player names something instead of holding an item: a unique's name (\"Headhunter\"), a kind of tablet (\"irradiated tablets\"), \"tier 15 waystones\", a base type, or a currency or omen. Give just the name. Then there is no item to compare, and the result is the spread of what listings ask, from the cheapest up (asking prices, with how many are listed), not one price.",
+};
+
 export const PRICE_TOOL: ToolDef = {
   name: "price_check",
   description:
     "Price check of an item the player added: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes the item's ref when there are several, else no input. " +
     "It knows a price only when the result says \"Estimate\", and then that is the only price you may state. Otherwise it knows no price or what is for sale: say which stats make the item valuable and which are filler, never a price.",
-  parameters: { type: "object", properties: { item: ITEM_PARAM } },
+  parameters: { type: "object", properties: { item: ITEM_PARAM, name: NAME_PARAM } },
 };
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
@@ -215,6 +221,8 @@ export interface MarketBackend {
   hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
   /** The items of the conversation: the one with this ref, or with none given the item added last in the latest question that had items. */
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
+  /** What the game data knows by name (uniques, base types, currencies), for a price check of a named thing with no item in hand. */
+  names?: () => NameContext | undefined;
   /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
   estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
 }
@@ -232,10 +240,21 @@ function itemFor(backend: MarketBackend, ref: unknown): { report?: ItemReport; g
 }
 
 /** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
-export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>, itemRef?: unknown): Promise<string> {
+export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>, itemRef?: unknown, nameInput?: unknown): Promise<string> {
+  // A name wins: "price check irradiated tablets" is about them, whatever else the player has attached.
+  const named = typeof nameInput === "string" && nameInput.trim() ? nameInput.trim() : undefined;
+  if (named) {
+    const ctx = backend.names?.();
+    if (!ctx) throw new Error("The game's item lists aren't loaded on this PC, so a name can't be looked up.");
+    return finishPriceCheck(backend, currency, nameCheck(named, ctx), "");
+  }
   const { report, gem, note } = itemFor(backend, itemRef);
-  if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check.");
-  const r = report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion);
+  if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check. If they named something to price check (\"irradiated tablets\", a unique's name), call price_check again with `name`.");
+  return finishPriceCheck(backend, currency, report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion), note);
+}
+
+/** The card (or rate, or message) of a price check, as the model's facts, after the trade lookup when that setting is on. */
+async function finishPriceCheck(backend: MarketBackend, currency: ((name: string, amount: number) => Promise<string>) | undefined, r: PriceCheck | NamedCheck, note: string): Promise<string> {
   if ("message" in r) return note + priceMessageFacts(r.message);
   let card: MarketCardData;
   let unlisted = "";
@@ -317,6 +336,7 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
             return describeRate(await rates.rate(name, other), amount);
           },
           input.item,
+          input.name,
         );
       }
       case "market_filters": {
