@@ -53,8 +53,8 @@ import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
-import { checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
-import { noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
+import { capPanelHeight, checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
+import { noteAnswer, panelArea, panelGrowsUp, panelLeft, panelRoom, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -187,6 +187,17 @@ async function checkGameVersion(): Promise<void> {
   }
 }
 
+/** App test only: every setBounds of the panel with its time, so a test can show the sequence a change makes (how many, which edge moves). */
+const boundsLog: Array<{ t: number; x: number; y: number; width: number; height: number }> = [];
+function recordBounds(w: BrowserWindow): void {
+  const real = w.setBounds.bind(w);
+  w.setBounds = ((b: Electron.Rectangle, animate?: boolean) => {
+    boundsLog.push({ t: Math.round(performance.now() * 10) / 10, x: b.x, y: b.y, width: b.width, height: b.height });
+    return real(b, animate);
+  }) as typeof w.setBounds;
+  registerTestCommand("boundsLog", (c) => (c.arg === "clear" ? ((boundsLog.length = 0), true) : [...boundsLog]));
+}
+
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
     ...panelSize(),
@@ -205,6 +216,7 @@ function createWindow(): BrowserWindow {
     },
   });
   w.setAlwaysOnTop(true, "screen-saver");
+  if (platform.simulated) recordBounds(w);
   void w.loadFile(path.join(appDir, "out", "index.html"));
   // If the window's real size ever differs from the intended one, say so once and set it again once (never in a loop).
   w.on("resize", () => {
@@ -243,6 +255,7 @@ function panelOpen(): boolean {
 
 /** Put the panel beside the companion icon, and tell the page which point and edge it opens from. */
 function placePanel(): void {
+  capPanelHeight(panelRoom(), panelArea().height);
   const { width, height } = panelSize();
   const spot = panelSpot(width, height);
   placePanelWindow(win!, spot.x, spot.y);
@@ -634,13 +647,24 @@ function createTray(): void {
 ipcMain.on("hide", () => hidePanel());
 /** App test only: the height cap main applies, whatever the display says (the page must scroll when main caps lower than it expected). */
 let testAreaHeight: number | undefined;
+/**
+ * The page's height request. The window changes by one setBounds with its position and size together, and the edge nearest the icon stays exactly where
+ * it was: the cap is the room on the side the panel grows toward, so the position never has to give way. Requests that arrive together are one change.
+ */
+let wantedHeight: number | undefined;
 ipcMain.on("resize", (_e, height: number) => {
   if (!win) return;
-  const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const h = requestPanelHeight(height, testAreaHeight ?? area.height);
-  if (h === undefined) return;
-  placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
+  if (wantedHeight === undefined) setImmediate(applyHeight);
+  wantedHeight = height;
 });
+function applyHeight(): void {
+  const wanted = wantedHeight;
+  wantedHeight = undefined;
+  if (!win || wanted === undefined) return;
+  const h = requestPanelHeight(wanted, testAreaHeight ?? panelArea().height, panelRoom());
+  if (h === undefined) return;
+  placePanelWindow(win, panelLeft(), panelTop(h));
+}
 if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
 ipcMain.on("typing", () => {
   typedSincePress = true;

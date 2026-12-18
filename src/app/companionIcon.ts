@@ -3,7 +3,7 @@ import path from "node:path";
 import { clampToArea, displayFor, iconState, isSavedPosition, resolvePosition, STATE_LABELS, toSaved, DragTracker, VisibilityGate, type DisplayInfo, type IconInputs, type IconState } from "./companionIconLogic";
 import { growsUp, panelPlacement, panelTopFor } from "./panelPlacement";
 import type { Platform } from "./platform";
-import { panelSize, placePanelWindow } from "./panelSize";
+import { panelSize, placePanelWindow, snapNear } from "./panelSize";
 import { paths } from "./paths";
 import { getSettings, saveSettings } from "./settings";
 import { registerTestCommand, setSimulatedCursor } from "./testPlatform";
@@ -78,6 +78,18 @@ export function panelSpot(width: number, height: number): { x: number; y: number
 export function panelTop(height: number): number {
   return panelTopFor(height, bounds, workAreaOfIcon());
 }
+
+/**
+ * The most height the panel can have and still hold the edge nearest the icon still: the room between the icon and the screen edge it grows toward
+ * (less the margin panelTopFor keeps below it), whatever the work area's share says.
+ */
+export function panelRoom(): number {
+  const area = workAreaOfIcon();
+  return growsUp(bounds, area) ? snapNear(bounds.y + bounds.height) - area.y : area.y + area.height - 8 - snapNear(bounds.y);
+}
+
+/** The work area the panel is placed in, for the height cap's share. */
+export const panelArea = (): Rectangle => workAreaOfIcon();
 
 /** The panel's left edge beside the icon, at its intended width. Pure: it doesn't count as opening the panel. */
 export function panelLeft(): number {

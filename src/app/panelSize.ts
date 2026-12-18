@@ -13,6 +13,15 @@ export const PANEL_START_HEIGHT = 140;
 export const PANEL_MIN_HEIGHT = 80;
 /** The most of the work area's height the panel may take. */
 export const PANEL_MAX_HEIGHT_SHARE = 0.8;
+/**
+ * Heights and the edge the panel holds still are multiples of this many DIPs. At 125%, 150%, 175% and 200% that is a whole number of physical
+ * pixels (5, 6, 7, 8), so the window's physical size and position never round differently from one height to the next: a rounding of one pixel
+ * would move the edge that must hold still.
+ */
+export const PANEL_STEP = 4;
+export const snapDown = (v: number): number => Math.floor(v / PANEL_STEP) * PANEL_STEP;
+export const snapUp = (v: number): number => Math.ceil(v / PANEL_STEP) * PANEL_STEP;
+export const snapNear = (v: number): number => Math.round(v / PANEL_STEP) * PANEL_STEP;
 
 let height = PANEL_START_HEIGHT;
 
@@ -24,12 +33,23 @@ export function panelSize(): { width: number; height: number } {
  * The page reports the height it needs. Returns the new intended height, or undefined when it is the one already held
  * (so the same report twice does nothing, and a window that rounded its size can't set off another round).
  */
-export function requestPanelHeight(wanted: number, areaHeight: number): number | undefined {
-  const h = Math.max(PANEL_MIN_HEIGHT, Math.min(Math.round(wanted), Math.round(areaHeight * PANEL_MAX_HEIGHT_SHARE)));
+export function requestPanelHeight(wanted: number, areaHeight: number, roomOnGrowthSide = Infinity): number | undefined {
+  // The cap is the share of the work area and also the room between the icon and the screen edge the panel grows toward: past that the panel would have to
+  // move to fit, and the edge beside the icon must never move. Beyond the cap only the conversation scrolls.
+  const max = snapDown(Math.min(areaHeight * PANEL_MAX_HEIGHT_SHARE, roomOnGrowthSide));
+  const h = Math.max(PANEL_MIN_HEIGHT, Math.min(snapUp(wanted), max));
   // Any change counts, a pixel too: the page asks for the whole pixels it needs, and a growth of one dropped here left a line cut off.
   if (height === h) return undefined;
   height = h;
   return h;
+}
+
+/** The window is taller than the room allows (the icon moved, or the screen changed): the intended height is lowered to it. Returns it when it changed. */
+export function capPanelHeight(roomOnGrowthSide: number, areaHeight: number): number | undefined {
+  const max = Math.max(PANEL_MIN_HEIGHT, snapDown(Math.min(areaHeight * PANEL_MAX_HEIGHT_SHARE, roomOnGrowthSide)));
+  if (height <= max) return undefined;
+  height = max;
+  return max;
 }
 
 export interface BoundsWindow {

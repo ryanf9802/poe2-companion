@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { panelPlacement, type Rect } from "./panelPlacement";
-import { checkPanelDrift, PANEL_START_HEIGHT, PANEL_WIDTH, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
+import { capPanelHeight, checkPanelDrift, snapNear, PANEL_START_HEIGHT, PANEL_WIDTH, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
 
 /** A window on a fractional scale: whatever it is read for comes back a pixel larger. */
 class RoundingWindow {
@@ -39,17 +39,31 @@ describe("the panel's size", () => {
   });
 
   it("clamps the height, and ignores a report that repeats it, so it can't loop with the page", () => {
-    expect(requestPanelHeight(5000, area.height)).toBe(Math.round(area.height * 0.8));
+    expect(requestPanelHeight(5000, area.height)).toBe(920); // 80% of 1152, to a whole step
     expect(requestPanelHeight(5000, area.height)).toBeUndefined();
     expect(requestPanelHeight(area.height * 0.8 + 1, area.height)).toBeUndefined();
     expect(requestPanelHeight(10, area.height)).toBe(80);
   });
 
-  it("takes a growth of a single pixel (a dropped one left a line of the answer cut off)", () => {
+  it("is also capped by the room on the side the panel grows toward, so its position never has to give way", () => {
+    expect(requestPanelHeight(900, area.height, 500)).toBe(500);
+    expect(requestPanelHeight(900, area.height, 503)).toBeUndefined(); // the same cap to a whole step
+    expect(capPanelHeight(400, area.height)).toBe(400); // the icon moved: the window is lowered to the room
+    expect(capPanelHeight(400, area.height)).toBeUndefined();
+  });
+
+  it("takes a growth of a single pixel (a dropped one left a line of the answer cut off), to a whole step", () => {
     expect(requestPanelHeight(300, area.height)).toBe(300);
-    expect(requestPanelHeight(301, area.height)).toBe(301);
-    expect(requestPanelHeight(301, area.height)).toBeUndefined();
+    expect(requestPanelHeight(301, area.height)).toBe(304);
+    expect(requestPanelHeight(302, area.height)).toBeUndefined();
     expect(requestPanelHeight(300, area.height)).toBe(300);
+  });
+
+  it("keeps every height and the held edge whole physical pixels at the usual display scales", () => {
+    for (const scale of [1.25, 1.5, 1.75, 2]) {
+      for (const h of [140, 304, 520, 884]) expect(Number.isInteger(h * scale)).toBe(true);
+    }
+    expect(snapNear(1103)).toBe(1104);
   });
 
   it("corrects a window that drifted once per intended size, never in a loop", () => {

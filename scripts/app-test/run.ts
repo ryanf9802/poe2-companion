@@ -1892,7 +1892,108 @@ async function draftChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** What a change of the panel's height does to its window: the bounds it set, in order, and whether the edge nearest the icon held still. */
+interface BoundsStep {
+  t: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+function sequenceReport(log: BoundsStep[], growsUp: boolean, anchor: number): { calls: number; heights: number[]; moved: number; minGapMs: number; repeated: number } {
+  const edge = (b: BoundsStep) => (growsUp ? b.y + b.height : b.y);
+  const gaps = log.slice(1).map((b, i) => b.t - log[i]!.t);
+  return {
+    calls: log.length,
+    heights: log.map((b) => b.height),
+    moved: log.filter((b) => edge(b) !== anchor).length,
+    minGapMs: gaps.length ? Math.round(Math.min(...gaps) * 10) / 10 : 0,
+    repeated: log.filter((b, i) => i > 0 && b.height === log[i - 1]!.height && b.y === log[i - 1]!.y && b.x === log[i - 1]!.x).length,
+  };
+}
+
+/**
+ * The panel's height changes (a line added with Shift+Enter, a question sent, an answer streaming) with the icon at several heights of the screen:
+ * the edge nearest the icon must not move at all (exact pixels), each change is one setBounds with position and size together, and there is at
+ * most one change per frame.
+ */
+async function steadyChecks(scale: number): Promise<void> {
+  console.log(`\nThe panel holds still while its height changes (${Math.round(scale * 100)}%)`);
+  const realKey = (k: string) => send("realKey", { arg: k });
+  const boundsNow = async () => send<BoundsStep[]>("boundsLog");
+  await stop();
+  extraArgs = [`--force-device-scale-factor=${scale}`];
+  await start();
+  await send("ai", { arg: "on" });
+  for (const [name, frac] of [["upper half", 0.3], ["middle, above", 0.46], ["middle, below", 0.56], ["lower half", 0.8]] as const) {
+    await send("clickGame");
+    await sleep(300);
+    const icon = await send<{ bounds: Electron.Rectangle; workArea: Electron.Rectangle }>("iconLook");
+    const c = { x: icon.bounds.x + icon.bounds.width / 2, y: icon.bounds.y + icon.bounds.height / 2 };
+    const targetY = icon.workArea.y + Math.round(icon.workArea.height * frac);
+    await send("iconDown", c);
+    await sleep(150);
+    for (let i = 1; i <= 6; i++) {
+      await send("iconMove", { x: c.x, y: c.y + ((targetY - c.y) * i) / 6 });
+      await sleep(60);
+    }
+    await send("iconUp", { x: c.x, y: targetY });
+    await sleep(300);
+    const at = await send<{ bounds: Electron.Rectangle; workArea: Electron.Rectangle; growsUp: boolean }>("iconLook");
+    await send("hover", { x: 300, y: 800 });
+    await press();
+    await box0();
+    await sleep(400);
+    // The edge the app holds: the icon's own edge on a whole step (the window's bounds read back can differ by a physical pixel, so they are not the reference).
+    const step = (v: number) => Math.round(v / 4) * 4;
+    const anchor = at.growsUp ? step(at.bounds.y + at.bounds.height) : step(at.bounds.y);
+    const phases: Array<[string, () => Promise<void>]> = [
+      ["Shift+Enter lines", async () => {
+        for (let i = 0; i < 6; i++) {
+          await realKey("a");
+          await realKey("shift+Enter");
+          await sleep(120);
+        }
+      }],
+      ["sending and a streamed answer", async () => {
+        await box0();
+        await send("reply", { arg: `**Streamed.**\n\n${lines(70)}` });
+        await send("ask", { arg: "steady question" });
+        await sleep(2500);
+      }],
+      ["a second question and answer", async () => {
+        await send("reply", { arg: `**Again.**\n\n${lines(20)}` });
+        await send("ask", { arg: "second steady question" });
+        await sleep(1500);
+      }],
+    ];
+    for (const [phase, run] of phases) {
+      await send("boundsLog", { arg: "clear" });
+      await run();
+      const log = await boundsNow();
+      const r = sequenceReport(log, at.growsUp, anchor);
+      const file = path.join(out, `bounds-${Math.round(scale * 100)}-${name.replace(/\W+/g, "-")}-${phase.replace(/\W+/g, "-")}.json`);
+      writeFileSync(file, JSON.stringify({ icon: at.bounds, growsUp: at.growsUp, anchor, log }, null, 1));
+      console.log(`  ${name} (${at.growsUp ? "grows up" : "grows down"}), ${phase}: ${JSON.stringify({ ...r, heights: r.heights.slice(0, 12) })}`);
+      check(`${name}, ${phase}: the edge nearest the icon never moves`, r.moved === 0, { anchor, ...r, first: log.slice(0, 4) });
+      check(`${name}, ${phase}: no change repeats and none comes within a frame of the one before`, r.repeated === 0 && (r.calls < 2 || r.minGapMs >= 14), r);
+    }
+    await send("escape");
+    await sleep(300);
+  }
+  async function box0(): Promise<void> {
+    await send("box", { arg: "clear" });
+    await sleep(80);
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "steady") {
+    await start();
+    await steadyChecks(1.25);
+    await steadyChecks(1.5);
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "flow") {
     await start();
     await panelFlowChecks();
@@ -2295,7 +2396,8 @@ async function main(): Promise<void> {
   await shot("answer-medium");
   l = await askScripted("tell me everything about glory", `**Long.**\n\n${lines(140)}`, 1200);
   const limit = Math.round(l.workArea.height * 0.8);
-  check("a very long answer stops at the limit", Math.abs(l.bounds.height - limit) <= 2, { h: l.bounds.height, limit });
+  // The limit is the share of the work area or the room between the icon and the screen edge the panel grows toward, whichever is less: past it the panel would have to move.
+  check("a very long answer stops at the limit, inside the work area", l.bounds.height <= limit + 2 && l.bounds.height >= limit * 0.5 && l.bounds.y >= l.workArea.y && l.bounds.y + l.bounds.height <= l.workArea.y + l.workArea.height, { h: l.bounds.height, limit, y: l.bounds.y });
   check("the box and quick row stay visible, the conversation scrolls", l.inputTop !== null && l.inputTop >= 0 && l.inputBottom! < l.bounds.height && l.thread!.scrollHeight > l.thread!.clientHeight + 50, l);
   check("it follows the text while the player is at the bottom", l.thread!.scrollTop + l.thread!.clientHeight >= l.thread!.scrollHeight - 30, l.thread);
   await send("scroll", { arg: "top" });
@@ -2514,6 +2616,8 @@ async function main(): Promise<void> {
 
   await iconChecks({ send, sleep, check, look, press, click, out, restart: async (args: string[] = []) => { await stop(); extraArgs = args; await start(); } });
   // After the icon's checks: these drag the icon to the top and the bottom of the screen, which is where it then stays.
+  await steadyChecks(1.25);
+  await steadyChecks(1.5);
   await layoutChecks(LAYOUT_SCENARIOS);
   await sweepChecks();
 
