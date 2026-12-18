@@ -1,9 +1,8 @@
 import type { ComponentData, CompareData, ItemCardData } from "../../engine/components";
 import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
-import { applyPlayerEdit } from "../../engine/docs/docs";
 import type { Doc } from "../../engine/docs/types";
-import { docHtml, docStubHtml, docText } from "./docView";
+import { chipHtml } from "./docView";
 import { renderMarkdown } from "./markdown";
 import { KEY_PAGES } from "../links";
 import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
@@ -201,110 +200,42 @@ function marketHtml(d: MarketCardData): string {
   return d.collapsed ? `<details class="mkt-fold"><summary>Show filters</summary>${card}</details>` : card;
 }
 
-/** A document is drawn in full under the latest answer that placed it; under earlier ones it is a line saying so. */
-function docBlockHtml(id: string, turn: LiveTurn | undefined): string {
+/** Where an answer placed a document the thread shows a chip: its title and progress, and Open. The table is in the document panel beside the panel. */
+function docChip(id: string): string {
   const doc = docs.find((d) => d.id === id);
-  if (!doc) return "";
-  const at = turn ? convo.indexOf(turn) : -1;
-  const later = at >= 0 && convo.slice(at + 1).some((t) => Object.values(t.components ?? {}).some((c) => c.type === "doc" && c.id === id));
-  return later ? docStubHtml(doc) : docHtml(doc);
+  return doc ? chipHtml(doc) : "";
 }
 
-function componentHtml(d: ComponentData, turn?: LiveTurn): string {
-  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : d.type === "market" ? marketHtml(d) : d.type === "doc" ? docBlockHtml(d.id, turn) : "";
+function componentHtml(d: ComponentData): string {
+  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : d.type === "market" ? marketHtml(d) : d.type === "doc" ? docChip(d.id) : "";
 }
 
-/** Draw a document again after a change (a tick), keeping its scroll and its filter. */
-function redrawDoc(id: string): void {
-  const doc = docs.find((d) => d.id === id);
-  if (!doc) return;
-  document.querySelectorAll<HTMLElement>(`.doc[data-doc="${id}"]`).forEach((el) => {
-    const scroll = el.querySelector<HTMLElement>(".doc-scroll")?.scrollTop ?? 0;
-    const find = el.querySelector<HTMLInputElement>(".doc-filter")?.value ?? "";
+/** The documents changed (a tick in the panel beside, the model): every chip says where its document stands. */
+function redrawChips(): void {
+  document.querySelectorAll<HTMLElement>(".docchip").forEach((el) => {
+    const doc = docs.find((d) => d.id === el.dataset.doc);
+    if (!doc) return;
     const fresh = document.createElement("div");
-    fresh.innerHTML = docHtml(doc);
-    const next = fresh.firstElementChild as HTMLElement;
-    el.replaceWith(next);
-    const box = next.querySelector<HTMLInputElement>(".doc-filter");
-    if (box && find) {
-      box.value = find;
-      filterDoc(next, find);
-    }
-    const sc = next.querySelector<HTMLElement>(".doc-scroll");
-    if (sc) sc.scrollTop = scroll;
+    fresh.innerHTML = chipHtml(doc);
+    el.replaceWith(fresh.firstElementChild!);
   });
 }
-
-function filterDoc(el: HTMLElement, query: string): void {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  // A group's header line stays only while some row under it does.
-  let heading: HTMLElement | undefined;
-  let any = false;
-  const close = (): void => {
-    if (heading) heading.hidden = !any;
-  };
-  el.querySelectorAll<HTMLElement>("tbody tr").forEach((row) => {
-    if (row.classList.contains("grp")) {
-      close();
-      heading = row;
-      any = false;
-      return;
-    }
-    const hay = row.dataset.find ?? "";
-    row.hidden = !words.every((w) => hay.includes(w));
-    if (!row.hidden) any = true;
-  });
-  close();
-}
-
-/** A table wider than the panel hides its right-most columns (never the checkbox, the first text column or Copy) instead of scrolling sideways. */
-function fitDocColumns(el: HTMLElement): void {
-  const sc = el.querySelector<HTMLElement>(".doc-scroll");
-  if (el.dataset.fitted || !sc || !sc.clientWidth) return;
-  el.dataset.fitted = "1";
-  const heads = [...el.querySelectorAll<HTMLElement>("thead th[data-c]")];
-  const main = heads.find((h) => !h.classList.contains("ck"));
-  let hidden = 0;
-  for (let k = heads.length - 1; k >= 0 && sc.scrollWidth > sc.clientWidth + 1; k--) {
-    const th = heads[k]!;
-    if (th.classList.contains("ck") || th === main) continue;
-    el.querySelectorAll(`[data-c="${th.dataset.c}"]`).forEach((x) => x.classList.add("hc"));
-    hidden++;
-  }
-  if (hidden) {
-    const meta = el.querySelector<HTMLElement>(".doc-meta");
-    if (meta) meta.title = `${hidden} column${hidden === 1 ? "" : "s"} hidden to fit: Copy all has every column`;
-  }
-}
-
-/** A checkbox in a document: saved at once by main, with no model. The panel shows it straight away and takes main's state after. */
-async function tickRow(id: string, row: string, column: string, value: boolean): Promise<void> {
-  docs = applyPlayerEdit(docs, id, { row, column, value }, Date.now());
-  redrawDoc(id);
-  try {
-    docs = await window.panel.docEdit(id, { row, column, value });
-    redrawDoc(id);
-  } catch (err) {
-    window.panel.log("docEditFailed", { error: String(err) });
-  }
-}
-
-document.addEventListener("change", (e) => {
-  const box = (e.target as HTMLElement | null)?.closest<HTMLInputElement>('input[type="checkbox"][data-doc]');
-  if (box?.dataset.doc && box.dataset.row && box.dataset.col) void tickRow(box.dataset.doc, box.dataset.row, box.dataset.col, box.checked);
-});
-document.addEventListener("input", (e) => {
-  const box = (e.target as HTMLElement | null)?.closest<HTMLInputElement>(".doc-filter");
-  const el = box?.closest<HTMLElement>(".doc");
-  if (box && el) filterDoc(el, box.value);
+window.panel.onDocs((next) => {
+  docs = next;
+  redrawChips();
+  refreshThreadBar();
 });
 document.addEventListener("click", (e) => {
-  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".doc-all");
-  const doc = docs.find((d) => d.id === btn?.dataset.doc);
-  if (!btn || !doc) return;
-  window.panel.copy(docText(doc));
-  btn.textContent = "Copied";
-  setTimeout(() => (btn.textContent = "Copy all"), 1500);
+  const id = (e.target instanceof Element ? e.target : null)?.closest<HTMLElement>(".docchip")?.dataset.doc;
+  if (id) window.panel.docOpen(id);
+});
+document.addEventListener("keydown", (e) => {
+  const chip = (e.target instanceof Element ? e.target : null)?.closest<HTMLElement>(".docchip");
+  if (chip?.dataset.doc && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    e.stopPropagation();
+    window.panel.docOpen(chip.dataset.doc);
+  }
 });
 
 document.addEventListener("click", (e) => {
@@ -328,14 +259,14 @@ document.addEventListener("click", (e) => {
 });
 
 /** Prose and components in order. While streaming, a component line is a quiet placeholder, never the raw marker. */
-function formatAnswer(text: string, components: HistoryTurn["components"], final: boolean, turn?: LiveTurn): string {
+function formatAnswer(text: string, components: HistoryTurn["components"], final: boolean, _turn?: LiveTurn): string {
   return splitSegments(text, !final)
     .map((seg) => {
       if (seg.kind === "text") return renderMarkdown(seg.text);
       if (seg.kind === "pending") return `<div class="ph"></div>`;
       if (!final) return `<div class="ph"></div>`;
       const data = components?.[seg.key];
-      return data ? componentHtml(data, turn) : "";
+      return data ? componentHtml(data) : "";
     })
     .join("");
 }
@@ -1058,12 +989,13 @@ function refreshThreadBar(): void {
   if (!bar) return;
   // Which thread this is ("Thread 2 of 14", once it is saved); with nothing asked yet, a quiet pointer to the earlier ones (Up).
   bar.innerHTML = convo.length
-    ? `<span>${navPos >= 0 ? `Thread ${navPos + 1} of ${navTotal}` : "Thread"} · ${convo.length} question${convo.length === 1 ? "" : "s"}${docs.length ? ` · ${docs.length} document${docs.length === 1 ? "" : "s"}` : ""}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
+    ? `<span>${navPos >= 0 ? `Thread ${navPos + 1} of ${navTotal}` : "Thread"} · ${convo.length} question${convo.length === 1 ? "" : "s"}</span>${docs.length ? `<button class="linkbtn" id="threadDocs" title="Open the documents beside the panel">${DOC_ICON} ${docs.length} document${docs.length === 1 ? "" : "s"}</button>` : ""}<button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
     : navTotal
       ? `<span id="navHint" title="Up and Down in an empty box move between your threads">\u2191 earlier threads</span>`
       : "";
   refreshBox();
   document.getElementById("newThread")?.addEventListener("click", () => void newThread());
+  document.getElementById("threadDocs")?.addEventListener("click", () => window.panel.docOpen());
 }
 
 /**
@@ -1501,7 +1433,6 @@ let lastFit = 0;
  * does): whenever the content is taller than its box it scrolls (updateScrollHint), whoever capped the window.
  */
 function measure(): void {
-  document.querySelectorAll<HTMLElement>(".doc").forEach(fitDocColumns);
   const bar = content.querySelector<HTMLElement>(".askbar");
   const natural = bar ? Math.ceil(bar.getBoundingClientRect().height) + (thread?.scrollHeight ?? 0) : content.scrollHeight;
   const chrome = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + (updateEl.hidden ? 0 : updateEl.offsetHeight);

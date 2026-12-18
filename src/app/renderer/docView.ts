@@ -94,3 +94,58 @@ export function docText(doc: Doc): string {
 
 /** What stands where a document is no longer drawn in full (a later answer shows it). */
 export const docStubHtml = (doc: Doc): string => `<div class="doc-stub">${esc(doc.title)}: the document is shown under the latest answer that changed it.</div>`;
+
+const ICON = `<svg class="docicon" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><rect x="1" y="1.5" width="10" height="9" rx="1.5" fill="none" stroke="currentColor"/><path d="M1 4.5h10M4.5 4.5v6" stroke="currentColor" fill="none"/></svg>`;
+export const DOC_ICON = ICON;
+
+/** "3 of 152 done", or "3 rows" for a sheet. */
+export function chipSummary(doc: Doc): string {
+  return docSummary(doc);
+}
+
+/** What the thread shows where an answer placed a document: its title and progress, and Open (the table is in the document panel beside). */
+export function chipHtml(doc: Doc, here = false): string {
+  return `<div class="docchip${here ? " here" : ""}" data-doc="${esc(doc.id)}" role="button" tabindex="0" title="Open ${esc(doc.title)}">${ICON}<b>${esc(doc.title)}</b><span class="doc-meta">${esc(chipSummary(doc))}</span><button class="docopen" data-doc="${esc(doc.id)}">Open</button></div>`;
+}
+
+/** Narrow the rows to those holding every word of the query. A group's header line stays only while some row under it does. */
+export function filterDoc(el: HTMLElement, query: string): void {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  let heading: HTMLElement | undefined;
+  let any = false;
+  const close = (): void => {
+    if (heading) heading.hidden = !any;
+  };
+  el.querySelectorAll<HTMLElement>("tbody tr").forEach((row) => {
+    if (row.classList.contains("grp")) {
+      close();
+      heading = row;
+      any = false;
+      return;
+    }
+    const hay = row.dataset.find ?? "";
+    row.hidden = !words.every((w) => hay.includes(w));
+    if (!row.hidden) any = true;
+  });
+  close();
+}
+
+/** A table wider than its window hides its right-most columns (never the checkbox, the first text column or Copy) instead of scrolling sideways. */
+export function fitDocColumns(el: HTMLElement): void {
+  const sc = el.querySelector<HTMLElement>(".doc-scroll");
+  if (el.dataset.fitted || !sc || !sc.clientWidth) return;
+  el.dataset.fitted = "1";
+  const heads = [...el.querySelectorAll<HTMLElement>("thead th[data-c]")];
+  const main = heads.find((h) => !h.classList.contains("ck"));
+  let hidden = 0;
+  for (let k = heads.length - 1; k >= 0 && sc.scrollWidth > sc.clientWidth + 1; k--) {
+    const th = heads[k]!;
+    if (th.classList.contains("ck") || th === main) continue;
+    el.querySelectorAll(`[data-c="${th.dataset.c}"]`).forEach((x) => x.classList.add("hc"));
+    hidden++;
+  }
+  if (hidden) {
+    const meta = el.querySelector<HTMLElement>(".doc-meta");
+    if (meta) meta.title = `${hidden} column${hidden === 1 ? "" : "s"} hidden to fit: Copy all has every column`;
+  }
+}

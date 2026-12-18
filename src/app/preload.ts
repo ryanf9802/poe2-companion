@@ -104,6 +104,10 @@ const api = {
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),
   copy: (text: string) => ipcRenderer.send("copy", text),
+  /** Open a document in the panel beside this one (none given: the one shown last, else the first). */
+  docOpen: (id?: string) => ipcRenderer.send("doc:open", id),
+  /** The conversation's documents changed (a tick in the panel beside): chips and the thread bar follow. */
+  onDocs: (cb: (docs: Doc[]) => void) => void ipcRenderer.on("docs", (_e, docs: Doc[]) => cb(docs)),
   /** The player ticked a checkbox of a document: saved at once, no model. Resolves with the conversation's documents as they now are. */
   docEdit: (id: string, edit: { row: string; column: string; value: boolean }): Promise<Doc[]> => ipcRenderer.invoke("doc:edit", id, edit),
   openLink: (url: string) => ipcRenderer.send("openLink", url),

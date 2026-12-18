@@ -39,6 +39,10 @@ await Promise.all([
   build({ ...common, entryPoints: ["src/app/iconPreload.ts"], outfile: "out/iconPreload.cjs", platform: "node", format: "cjs", external: ["electron"] }),
   build({ ...common, entryPoints: ["src/app/renderer/icon.ts"], outfile: "out/icon.js", platform: "browser", format: "iife" }),
   copyFile("src/app/renderer/icon.html", "out/icon.html"),
+  // The document panel beside the main panel (decision 0030).
+  build({ ...common, entryPoints: ["src/app/sidePreload.ts"], outfile: "out/sidePreload.cjs", platform: "node", format: "cjs", external: ["electron"] }),
+  build({ ...common, entryPoints: ["src/app/renderer/docpanel.ts"], outfile: "out/docpanel.js", platform: "browser", format: "iife" }),
+  copyFile("src/app/renderer/docpanel.html", "out/docpanel.html"),
 ]);
 
 console.log("Built app into out/");

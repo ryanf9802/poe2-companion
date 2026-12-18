@@ -36,10 +36,25 @@ export interface BoundsWindow {
   setBounds(r: Rect): void;
 }
 
+let at = { x: 0, y: 0 };
+const placedListeners: Array<() => void> = [];
+
+/** Told after every placement of the panel (it opened, grew, followed the icon, was corrected): the document panel docks to it. */
+export function onPanelPlaced(cb: () => void): void {
+  placedListeners.push(cb);
+}
+
+/** Where the panel is meant to be, with its intended size: never read from the window. */
+export function panelRect(): Rect {
+  return { ...at, ...panelSize() };
+}
+
 /** Put the panel at a position with its intended size. Nothing is read from the window. */
 export function placePanelWindow(win: BoundsWindow, x: number, y: number): void {
   const { width, height: h } = panelSize();
   win.setBounds({ x, y, width, height: h });
+  at = { x, y };
+  for (const cb of placedListeners) cb();
 }
 
 let checked = "";

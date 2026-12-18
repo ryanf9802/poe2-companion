@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPlayerEdit, createDoc, failed, updateDoc, type Doc } from "../../engine/docs";
-import { docHtml, docStubHtml, docSummary, docText, FILTER_FROM } from "./docView";
+import { chipHtml, docHtml, docStubHtml, docSummary, docText, FILTER_FROM } from "./docView";
 
 const ok = <T>(r: T | { error: string }): T => {
   if (failed(r)) throw new Error(r.error);
@@ -65,6 +65,19 @@ describe("a document as the panel draws it", () => {
     expect(html).toContain('title="Armour"');
     expect(html).toContain('data-find="a strength"');
     expect(docText(d).split("\n")[0]).toBe("Seen\tName\tLevel\tArmour\tType");
+  });
+
+  it("shows a chip in the thread: title, progress and Open, and nothing of the table", () => {
+    const d = applyPlayerEdit([list(5)], "d1", { row: "r1", column: "Seen", value: true }, 2)[0]!;
+    const html = chipHtml(d);
+    expect(html).toContain('class="docchip"');
+    expect(html).toContain('data-doc="d1"');
+    expect(html).toContain("Armour &lt;1&gt;");
+    expect(html).toContain("1 of 5 seen");
+    expect(html).toContain(">Open</button>");
+    expect(html).not.toContain("<table");
+    const sheet = ok(createDoc([], { title: "S", kind: "sheet", columns: [{ name: "A" }], rows: [{ A: "x" }, { A: "y" }, { A: "z" }] }, 1)).doc;
+    expect(chipHtml(sheet)).toContain("3 rows");
   });
 
   it("stands a line where an older answer held the document", () => {

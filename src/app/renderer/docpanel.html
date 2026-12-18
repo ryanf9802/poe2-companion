@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>poe2c documents</title>
+    <style>
+      :root {
+        --bg: rgba(14, 12, 10, 0.95);
+        --line: rgba(160, 130, 90, 0.25);
+        --text: #e8e0d2;
+        --muted: #9c917f;
+        --gold: #d9b26a;
+        --good: #6fcf7f;
+        --bad: #d46a5a;
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html, body { margin: 0; height: 100%; background: transparent; }
+      body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; display: flex; flex-direction: column; justify-content: flex-start; }
+      /* The window is sized by the app; the card fills it from the top, and fades in from the main panel's side. */
+      #root {
+        flex: 0 1 auto; min-height: 0; max-height: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+        display: flex; flex-direction: column; overflow: hidden;
+        opacity: 0; transform: translateX(var(--from, -14px)); pointer-events: none; transition: opacity 100ms ease-out, transform 100ms ease-out;
+      }
+      #root.open { opacity: 1; transform: none; pointer-events: auto; transition-duration: 140ms; }
+      @media (prefers-reduced-motion: reduce) { #root, #root.open { transform: none; transition: opacity 40ms linear; } }
+      #bar { display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 8px; border-bottom: 1px solid var(--line); }
+      #tabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow: hidden; }
+      .tab { background: none; border: 1px solid transparent; color: var(--muted); font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 4px; cursor: pointer; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tab:hover { color: var(--gold); }
+      .tab.on { color: var(--text); border-color: var(--line); background: rgba(255,255,255,0.06); }
+      .icon { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0 6px; line-height: 1; margin-left: auto; }
+      .icon:hover { color: var(--gold); }
+      #body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+      #body .doc { margin: 0; border: 0; border-radius: 0; background: none; display: flex; flex-direction: column; min-height: 0; }
+      #body .doc-scroll { max-height: none; flex: 1 1 auto; min-height: 0; }
+      .doc { margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,0.025); overflow: hidden; }
+      .doc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 5px 9px; border-bottom: 1px solid var(--line); }
+      .doc-title { font-size: 13px; }
+      .doc-meta { color: var(--muted); font-size: 11.5px; }
+      .doc-head .doc-filter { margin-left: auto; flex: 0 1 9em; width: auto; min-width: 0; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: inherit; font-size: 11.5px; padding: 1px 6px; user-select: text; }
+      .doc-filter:focus { outline: none; border-color: var(--gold); }
+      .doc-all { margin-left: auto; }
+      .doc-filter + .doc-all { margin-left: 0; }
+      .doc-scroll { max-height: 300px; overflow: auto; scrollbar-gutter: stable; }
+      .doc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+      .doc-table td, .doc-table th { white-space: nowrap; }
+      .doc-table td.tx { white-space: normal; overflow-wrap: anywhere; }
+      .doc-table th { position: sticky; top: 0; z-index: 1; background: #1c1814; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      .doc-table th small { color: var(--gold); font-weight: 400; }
+      .doc-table .hc { display: none; }
+      .doc-table tr.grp td { position: sticky; left: 0; padding: 3px 6px; background: rgba(217,178,106,0.1); color: var(--gold); font-weight: 600; font-size: 11px; border-bottom: 1px solid var(--line); }
+      .doc-table tr.grp td small { color: var(--muted); font-weight: 400; }
+      .doc-table td { padding: 2px 4px; border-bottom: 1px solid rgba(160,130,90,0.1); }
+      .doc-table td.nm, .doc-table th.nm { text-align: right; }
+      .doc-table td.ck, .doc-table th.ck, .doc-table td.rn, .doc-table th.rn { width: 1%; text-align: center; padding: 2px 5px; }
+      .doc-table td.rn { color: var(--muted); font-size: 11px; }
+      .doc-table td.cp, .doc-table th.cp { width: 1%; text-align: right; position: sticky; right: 0; background: #211c17; }
+      .doc-table th.cp { z-index: 2; background: #1c1814; }
+      .doc-table td.err { color: var(--bad); font-weight: 600; cursor: help; }
+      .doc-table tr.done td:not(.ck):not(.cp) { color: var(--muted); opacity: 0.7; }
+      .doc-table tfoot td { position: sticky; bottom: 0; background: #1c1814; font-weight: 600; border-top: 1px solid var(--line); border-bottom: none; }
+      .doc-table input[type="checkbox"] { accent-color: var(--gold); margin: 0; vertical-align: middle; cursor: pointer; }
+      .doc-stub, .doc-src { color: var(--muted); font-size: 11px; padding: 3px 9px; }
+      .doc-stub { margin: 6px 0; border: 1px dashed var(--line); border-radius: 6px; }
+      .doc-table .mcopy { white-space: nowrap; }
+      .mcopy { background: rgba(255,255,255,0.07); border: 1px solid var(--line); color: var(--text); border-radius: 4px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
+      .mcopy:hover, .mcopy:focus-visible { color: var(--gold); border-color: var(--gold); outline: none; }
+      .mcopy.done { color: var(--good); border-color: var(--good); }
+      .linkbtn { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }
+      .linkbtn:hover { color: var(--gold); }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="bar"><div id="tabs"></div><button class="icon" id="close" title="Close" aria-label="Close">×</button></div>
+      <div id="body"></div>
+    </div>
+    <script src="docpanel.js"></script>
+  </body>
+</html>
