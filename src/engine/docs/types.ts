@@ -35,6 +35,8 @@ export interface Doc {
   copyColumn?: string;
   /** The next row number ("r" + this). */
   nextRow: number;
+  /** A column the rows are grouped by: drawn as a header line where its value changes, not as a column. */
+  groupColumn?: string;
   /** What the rows came from, when the app filled them from the game data ("Game data 1.0.0.4"). */
   source?: string;
   /** Epoch ms of the last change. */

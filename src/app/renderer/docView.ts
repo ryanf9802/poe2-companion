@@ -23,36 +23,57 @@ export function docSummary(doc: Doc, computed: Computed = computeDoc(doc)): stri
   return t ? `${t.done} of ${t.of} ${t.name.toLowerCase()}` : rows;
 }
 
+/** Short headers for the common numeric columns, so a list fits the panel; the full name is the tooltip. */
+const SHORT: Record<string, string> = { level: "Lv", armour: "Arm", evasion: "Eva", "energy shield": "ES", "attacks/s": "APS", "crit %": "Crit", "block %": "Blk" };
+export const headerText = (name: string): string => SHORT[name.toLowerCase()] ?? name;
+
 export function docHtml(doc: Doc): string {
   const computed = computeDoc(doc);
   const sheet = doc.kind === "sheet";
   const checks = new Set(checkColumns(doc));
   const hasCopy = !!doc.copyColumn;
+  const g = doc.groupColumn ? doc.columns.findIndex((c) => c.name === doc.groupColumn) : -1;
+  // The group column is not drawn as a column: its value heads each run of rows.
+  const shown = doc.columns.flatMap((_, i) => (i === g ? [] : [i]));
+  const span = shown.length + (sheet ? 1 : 0) + (hasCopy ? 1 : 0);
   // Long text (notes) wraps; short text stays on one line.
   const wraps = new Set(doc.columns.flatMap((c, i) => (c.type === "text" && computed.values.some((row) => String(row[i] ?? "").length > 28) ? [i] : [])));
-  const head = `<tr>${sheet ? `<th class="rn"></th>` : ""}${doc.columns
-    .map((c, i) => `<th class="${checks.has(i) ? "ck" : c.type === "number" ? "nm" : ""}" title="${esc(c.formula ? `${c.name}: ${c.formula}` : c.name)}">${sheet ? `<small>${columnLetters(i)}</small> ` : ""}${esc(c.name)}</th>`)
+  const head = `<tr>${sheet ? `<th class="rn"></th>` : ""}${shown
+    .map((i) => {
+      const c = doc.columns[i]!;
+      return `<th data-c="${i}" class="${checks.has(i) ? "ck" : c.type === "number" ? "nm" : ""}" title="${esc(c.formula ? `${c.name}: ${c.formula}` : c.name)}">${sheet ? `<small>${columnLetters(i)}</small> ` : ""}${esc(sheet ? c.name : headerText(c.name))}</th>`;
+    })
     .join("")}${hasCopy ? `<th class="cp"></th>` : ""}</tr>`;
+  const groupOf = (r: number): string => (g < 0 ? "" : formatValue(computed.values[r]![g]));
+  const runLength = (r: number): number => {
+    let n = 0;
+    while (r + n < doc.rows.length && groupOf(r + n) === groupOf(r)) n++;
+    return n;
+  };
   const body = doc.rows
     .map((row, r) => {
-      const cells = doc.columns.map((c, i) => {
+      const cells = shown.map((i) => {
+        const c = doc.columns[i]!;
         const v = computed.values[r]![i];
-        if (checks.has(i)) return `<td class="ck"><input type="checkbox" data-doc="${esc(doc.id)}" data-row="${esc(row.id)}" data-col="${esc(c.name)}"${v === true ? " checked" : ""} aria-label="${esc(c.name)}" /></td>`;
+        if (checks.has(i)) return `<td data-c="${i}" class="ck"><input type="checkbox" data-doc="${esc(doc.id)}" data-row="${esc(row.id)}" data-col="${esc(c.name)}"${v === true ? " checked" : ""} aria-label="${esc(c.name)}" /></td>`;
         const e = errorOf(v);
-        const shown = formatValue(v);
-        return e ? `<td class="${c.type === "number" ? "nm " : ""}err" title="${esc(e.why)}">${esc(e.code)}</td>` : `<td class="${c.type === "number" ? "nm" : wraps.has(i) ? "tx" : ""}">${esc(shown)}</td>`;
+        return e
+          ? `<td data-c="${i}" class="${c.type === "number" ? "nm " : ""}err" title="${esc(e.why)}">${esc(e.code)}</td>`
+          : `<td data-c="${i}" class="${c.type === "number" ? "nm" : wraps.has(i) ? "tx" : ""}">${esc(formatValue(v))}</td>`;
       });
       const text = copyText(doc, row);
-      const find = doc.columns.flatMap((_, i) => (checks.has(i) ? [] : [formatValue(computed.values[r]![i])])).join(" ").toLowerCase();
-      return `<tr data-find="${esc(find)}"${checks.size && [...checks].some((i) => computed.values[r]![i] === true) ? ` class="done"` : ""}>${sheet ? `<td class="rn">${r + 1}</td>` : ""}${cells.join("")}${hasCopy ? `<td class="cp">${text ? `<button class="mcopy" data-copy="${esc(text)}" title="Copy ${esc(text)}">Copy</button>` : ""}</td>` : ""}</tr>`;
+      const find = doc.columns.flatMap((_, i) => (checks.has(i) || !formatValue(computed.values[r]![i]) ? [] : [formatValue(computed.values[r]![i])])).join(" ").toLowerCase();
+      const heading = g >= 0 && (r === 0 || groupOf(r - 1) !== groupOf(r)) ? `<tr class="grp"><td colspan="${span}">${esc(groupOf(r) || "Other")} <small>${runLength(r)}</small></td></tr>` : "";
+      return `${heading}<tr data-find="${esc(find)}"${checks.size && [...checks].some((i) => computed.values[r]![i] === true) ? ` class="done"` : ""}>${sheet ? `<td class="rn">${r + 1}</td>` : ""}${cells.join("")}${hasCopy ? `<td class="cp">${text ? `<button class="mcopy" data-copy="${esc(text)}" title="Copy ${esc(text)}">Copy</button>` : ""}</td>` : ""}</tr>`;
     })
     .join("");
   const foot = doc.columns.some((c) => c.footer)
-    ? `<tfoot><tr>${sheet ? `<td class="rn"></td>` : ""}${doc.columns
-        .map((c, i) => {
+    ? `<tfoot><tr>${sheet ? `<td class="rn"></td>` : ""}${shown
+        .map((i) => {
+          const c = doc.columns[i]!;
           const v = computed.footer[i];
           const e = errorOf(v);
-          return c.footer ? (e ? `<td class="err" title="${esc(e.why)}">${esc(e.code)}</td>` : `<td class="${c.type === "number" ? "nm" : ""}">${esc(formatValue(v))}</td>`) : "<td></td>";
+          return c.footer ? (e ? `<td data-c="${i}" class="err" title="${esc(e.why)}">${esc(e.code)}</td>` : `<td data-c="${i}" class="${c.type === "number" ? "nm" : ""}">${esc(formatValue(v))}</td>`) : `<td data-c="${i}"></td>`;
         })
         .join("")}${hasCopy ? "<td></td>" : ""}</tr></tfoot>`
     : "";

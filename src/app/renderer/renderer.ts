@@ -237,10 +237,44 @@ function redrawDoc(id: string): void {
 
 function filterDoc(el: HTMLElement, query: string): void {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // A group's header line stays only while some row under it does.
+  let heading: HTMLElement | undefined;
+  let any = false;
+  const close = (): void => {
+    if (heading) heading.hidden = !any;
+  };
   el.querySelectorAll<HTMLElement>("tbody tr").forEach((row) => {
+    if (row.classList.contains("grp")) {
+      close();
+      heading = row;
+      any = false;
+      return;
+    }
     const hay = row.dataset.find ?? "";
     row.hidden = !words.every((w) => hay.includes(w));
+    if (!row.hidden) any = true;
   });
+  close();
+}
+
+/** A table wider than the panel hides its right-most columns (never the checkbox, the first text column or Copy) instead of scrolling sideways. */
+function fitDocColumns(el: HTMLElement): void {
+  const sc = el.querySelector<HTMLElement>(".doc-scroll");
+  if (el.dataset.fitted || !sc || !sc.clientWidth) return;
+  el.dataset.fitted = "1";
+  const heads = [...el.querySelectorAll<HTMLElement>("thead th[data-c]")];
+  const main = heads.find((h) => !h.classList.contains("ck"));
+  let hidden = 0;
+  for (let k = heads.length - 1; k >= 0 && sc.scrollWidth > sc.clientWidth + 1; k--) {
+    const th = heads[k]!;
+    if (th.classList.contains("ck") || th === main) continue;
+    el.querySelectorAll(`[data-c="${th.dataset.c}"]`).forEach((x) => x.classList.add("hc"));
+    hidden++;
+  }
+  if (hidden) {
+    const meta = el.querySelector<HTMLElement>(".doc-meta");
+    if (meta) meta.title = `${hidden} column${hidden === 1 ? "" : "s"} hidden to fit: Copy all has every column`;
+  }
 }
 
 /** A checkbox in a document: saved at once by main, with no model. The panel shows it straight away and takes main's state after. */
@@ -1366,7 +1400,10 @@ window.panel.onAnswer((e) => {
   } else if (e.type === "final") {
     streamingText = e.text ?? "";
     streamingComponents = e.components;
-    if (e.docs) docs = e.docs;
+    if (e.docs) {
+      docs = e.docs;
+      refreshThreadBar();
+    }
     streamingNote = "";
     streamingFinal = true;
     paintStreaming();
@@ -1464,6 +1501,7 @@ let lastFit = 0;
  * does): whenever the content is taller than its box it scrolls (updateScrollHint), whoever capped the window.
  */
 function measure(): void {
+  document.querySelectorAll<HTMLElement>(".doc").forEach(fitDocColumns);
   const bar = content.querySelector<HTMLElement>(".askbar");
   const natural = bar ? Math.ceil(bar.getBoundingClientRect().height) + (thread?.scrollHeight ?? 0) : content.scrollHeight;
   const chrome = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + (updateEl.hidden ? 0 : updateEl.offsetHeight);

@@ -14,6 +14,8 @@ export interface Filled {
   rows: Array<Record<string, CellValue>>;
   /** The column a row's Copy button copies. */
   copyColumn: string;
+  /** The column the rows are grouped by, when they are (the bases, by attribute). */
+  groupColumn?: string;
   /** "Game data 1.0.0.4". */
   source: string;
   /** Said to the model: what the rows are and how they are ordered. */
@@ -140,6 +142,7 @@ export function fillBases(index: GameDataIndex, input: FillInput): Filled | Fail
     columns: cols.map((c) => ({ name: c.label, type: c.type })),
     rows: bases.map((b) => Object.fromEntries(cols.map((c) => [c.label, c.of(b, index)]))),
     copyColumn: "Name",
+    ...(groups.length > 1 && cols.some((c) => c.key === "type") ? { groupColumn: "Type" } : {}),
     source: `Game data ${index.data.gameVersion}`,
     note: `${bases.length} ${cls} bases (runeforged left out; every one can drop as Normal), in this order: ${groups.join(", ")}; inside a group by level.`,
   };

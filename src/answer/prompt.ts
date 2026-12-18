@@ -103,7 +103,7 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 
 /** Documents (decision 0030). Only sent when the document tool is offered. */
 const DOC_RULES = `Documents. For a long list to go through or a table to work with, use the document tool, not a list in your answer:
-- Rows come from fill, never from your memory. Formulas (=) are the app's: never work out a total yourself.
+- Rows come from fill (base items only from the game data, never the wiki), never from your memory. Say the count the tool gave ("152 bases, Strength first"), not the rows. For "all of them", make the document, don't offer one. A follow-up like "also do helmets" is a second document of the same shape. Formulas (=) are the app's: never work out a total yourself.
 - <documents> holds the conversation's documents with the player's ticks. Update the existing one instead of making another.
 - Answer with one bold line, [[doc:ID]] on its own line, then one short line on what it holds or what changed.`;
 

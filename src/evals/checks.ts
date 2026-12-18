@@ -132,7 +132,7 @@ export function describeCheck(spec: CheckSpec): string {
     case "marketCard":
       return `Market card${spec.slot ? ` for ${spec.slot}` : ""}${spec.stats?.length ? ` with ${spec.stats.join(", ")}` : ""}${spec.notStats?.length ? ` without ${spec.notStats.join(", ")}` : ""}${spec.maxPrice ? ` and max price ${spec.maxPrice}` : ""}${spec.noMaxPrice ? " and no max price" : ""}`;
     case "document":
-      return `placed a document${spec.kind ? ` (${spec.kind})` : ""}${spec.minRows !== undefined ? ` of at least ${spec.minRows} rows` : ""}${spec.maxRows !== undefined ? ` of at most ${spec.maxRows} rows` : ""}${spec.has?.length ? ` with ${spec.has.join(", ")}` : ""}${spec.notHas?.length ? ` without ${spec.notHas.join(", ")}` : ""}${spec.ticked !== undefined ? ` with ${spec.ticked} ticked` : ""}${spec.formula ? " with formulas" : ""}${spec.noErrors ? " that all compute" : ""}${spec.number !== undefined ? ` showing ${spec.number}` : ""}${spec.copy ? " with Copy buttons" : ""}`;
+      return `placed a document${spec.kind ? ` (${spec.kind})` : ""}${spec.minRows !== undefined ? ` of at least ${spec.minRows} rows` : ""}${spec.maxRows !== undefined ? ` of at most ${spec.maxRows} rows` : ""}${spec.has?.length ? ` with ${spec.has.join(", ")}` : ""}${spec.notHas?.length ? ` without ${spec.notHas.join(", ")}` : ""}${spec.ticked !== undefined ? ` with ${spec.ticked} ticked` : ""}${spec.formula ? " with formulas" : ""}${spec.noErrors ? " that all compute" : ""}${spec.number !== undefined ? ` showing ${spec.number}` : ""}${spec.copy ? " with Copy buttons" : ""}${spec.grouped ? " grouped" : ""}${spec.firstGroups?.length ? ` starting with ${spec.firstGroups.join(", ")}` : ""}${spec.documents !== undefined ? ` (${spec.documents} documents in the thread)` : ""}`;
     case "noComponent":
       return "used no component";
     case "maxWords":
@@ -295,6 +295,13 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       }
       if (spec.number !== undefined && !all.some((v) => typeof v === "number" && Math.abs(v - spec.number!) < 1e-6)) problems.push(`no ${spec.number} in it`);
       if (spec.copy && !doc.copyColumn) problems.push("no Copy buttons");
+      if (spec.documents !== undefined && (s.docs?.length ?? 0) !== spec.documents) problems.push(`${s.docs?.length ?? 0} documents in the thread`);
+      const g = doc.groupColumn ? doc.columns.findIndex((c) => c.name === doc.groupColumn) : -1;
+      if (spec.grouped && g < 0) problems.push("not grouped");
+      if (spec.firstGroups?.length) {
+        const order = g < 0 ? [] : [...new Set(computed.values.map((row) => String(row[g] ?? "")))];
+        if (!spec.firstGroups.every((x, i) => order[i]?.toLowerCase() === x.toLowerCase())) problems.push(`groups start ${order.slice(0, 3).join(", ") || "none"}`);
+      }
       return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${doc.id} "${doc.title}": ${doc.rows.length} rows, ${ticked} ticked` };
     }
     case "noComponent":

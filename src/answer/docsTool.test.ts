@@ -70,6 +70,7 @@ describe("rows from the game data", () => {
     expect(r.note).toMatch(/Strength 3, Strength\/Dexterity 2/);
     expect(r.source).toBe("Game data 9.9.9.9");
     expect(r.copyColumn).toBe("Name");
+    expect(r.groupColumn).toBe("Type");
   });
 
   it("keeps the asked attributes and levels, and understands how a player says them", () => {

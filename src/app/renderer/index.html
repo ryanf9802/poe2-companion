@@ -145,13 +145,16 @@
       .doc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; }
       .doc-table td, .doc-table th { white-space: nowrap; }
       .doc-table td.tx { white-space: normal; overflow-wrap: anywhere; }
-      .doc-table th { position: sticky; top: 0; z-index: 1; background: #1c1814; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; padding: 3px 7px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      .doc-table th { position: sticky; top: 0; z-index: 1; background: #1c1814; color: var(--muted); font-weight: 600; font-size: 11px; text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
       .doc-table th small { color: var(--gold); font-weight: 400; }
-      .doc-table td { padding: 2px 6px; border-bottom: 1px solid rgba(160,130,90,0.1); }
+      .doc-table .hc { display: none; }
+      .doc-table tr.grp td { position: sticky; left: 0; padding: 3px 6px; background: rgba(217,178,106,0.1); color: var(--gold); font-weight: 600; font-size: 11px; border-bottom: 1px solid var(--line); }
+      .doc-table tr.grp td small { color: var(--muted); font-weight: 400; }
+      .doc-table td { padding: 2px 4px; border-bottom: 1px solid rgba(160,130,90,0.1); }
       .doc-table td.nm, .doc-table th.nm { text-align: right; }
       .doc-table td.ck, .doc-table th.ck, .doc-table td.rn, .doc-table th.rn { width: 1%; text-align: center; padding: 2px 5px; }
       .doc-table td.rn { color: var(--muted); font-size: 11px; }
-      .doc-table td.cp, .doc-table th.cp { width: 1%; text-align: right; position: sticky; right: 0; background: #211c17; border-left: 1px solid rgba(160,130,90,0.15); }
+      .doc-table td.cp, .doc-table th.cp { width: 1%; text-align: right; position: sticky; right: 0; background: #211c17; }
       .doc-table th.cp { z-index: 2; background: #1c1814; }
       .doc-table td.err { color: var(--bad); font-weight: 600; cursor: help; }
       .doc-table tr.done td:not(.ck):not(.cp) { color: var(--muted); opacity: 0.7; }

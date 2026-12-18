@@ -6,6 +6,7 @@ import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace, type LoopResult } from "./loop";
 import { unknownNodeNames } from "./nodeNames";
 import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { asksForAll } from "./listAll";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Message, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -198,12 +199,17 @@ export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   const started = Date.now();
   // A screen-location question or a pushback gets a note, and a lookup is required before the answer (decision 0022).
-  const lookup = o.lookup ?? lookupKindOf(o.question, o.history);
+  const docTool = !!o.tools?.some((t) => t.name === "document");
+  // "All of them" with the document tool offered: the answer is a document (src/answer/listAll.ts).
+  const wantsAll = docTool && asksForAll(o.question);
+  const lookup = o.lookup ?? lookupKindOf(o.question, o.history) ?? (wantsAll ? "list" : undefined);
   try {
     const loop = await runLoop({
       provider: o.provider,
       system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review, !!o.tools?.some((t) => t.name === "document")),
       messages: withDocuments(buildMessages({ ...o, lookup }), o.documents?.state),
+      requireDocument: wantsAll,
+      documentTool: docTool,
       requireLookup: lookup === "screen" || lookup === "pushback" || lookup === "place",
       checkDirections: true,
       requireGameData: lookup === "tree" && !!o.tools?.some((t) => t.name === "query_game_data"),

@@ -13,7 +13,7 @@ export const DOC_TOOL: ToolDef = {
     "A list or table kept for the player in this conversation: shown in the panel with checkboxes, a Copy button per row and formulas, saved with the thread. Use it for a long list to go through or a table to work with, instead of writing rows in your answer. Update the existing document, never make a second.\n" +
     "create: title, kind (list: a checkbox and Copy per row; sheet: row numbers and column letters), columns (names or {name, type text|number|check, formula, footer}), rows (objects keyed by column name) or fill. Never type rows a tool can give: fill builds them from the game data, source \"bases\" (item_class, attributes, first, min_level, max_level, columns) or \"table\" (table, where, fields, sort, limit, as in query_game_data).\n" +
     "Formulas start with = and the app computes them: + - * / ( ), column names (=Qty*Price in a row, SUM(Cost) over a column, [Two Words]), cells (B3, A1:B5), SUM AVG MIN MAX COUNT COUNTIF(range, criterion) ROUND IF. A column formula fills every row; a footer formula goes under the rows.\n" +
-    "update: doc and title, add_rows, remove_rows (ids like r3, or main text), remove_checked (the rows the player ticked), set [{row, column, value}], add_columns (an existing name is redefined), remove_columns, sort, copy_column, fill (adds missing rows). read: doc, only checked or unchecked, offset, limit. delete: doc.",
+    "update: doc and title, add_rows, remove_rows (ids like r3, or main text), remove_checked (the rows the player ticked), set [{row, column, value}], add_columns (an existing name is redefined), remove_columns, sort, copy_column, group_column, fill (adds missing rows). read: doc, only checked or unchecked, offset, limit. delete: doc.",
   parameters: {
     type: "object",
     properties: {
@@ -26,6 +26,7 @@ export const DOC_TOOL: ToolDef = {
       rows: { type: "array", items: { type: "object" } },
       fill: { type: "object", properties: { source: { type: "string", enum: ["bases", "table"] } } },
       copy_column: str("The column a row's Copy button copies (default: the first text column of a list)"),
+      group_column: str("A column to group rows by, drawn as header lines (fill sets it for bases)"),
       add_rows: { type: "array", items: { type: "object" } },
       remove_rows: { type: "array", items: {} },
       remove_checked: { type: "boolean" },
@@ -91,7 +92,7 @@ export function runDocTool(b: DocBackend, input: Record<string, unknown>): strin
     const check = typeof input.check === "string" && input.check.trim() ? input.check.trim() : input.check === false ? undefined : kind === "list" ? "Done" : undefined;
     const firstText = columns.find((c) => (c.type ?? "text") === "text")?.name;
     const copy = typeof input.copy_column === "string" && input.copy_column.trim() ? input.copy_column.trim() : kind === "list" ? (filled?.copyColumn ?? firstText) : undefined;
-    const made = createDoc(docs, { title: String(input.title ?? ""), kind, columns, check, copyColumn: copy, rows: input.rows, built: filled?.rows, source: filled?.source }, now);
+    const made = createDoc(docs, { title: String(input.title ?? ""), kind, columns, check, copyColumn: copy, groupColumn: typeof input.group_column === "string" && input.group_column.trim() ? input.group_column.trim() : filled?.groupColumn, rows: input.rows, built: filled?.rows, source: filled?.source }, now);
     if (failed(made)) return fail(made.error);
     b.save(made.docs);
     b.touched.add(made.doc.id);
@@ -102,7 +103,7 @@ export function runDocTool(b: DocBackend, input: Record<string, unknown>): strin
     const target = need();
     const filled = input.fill !== undefined ? fill({ index: b.index, tables: b.tables }, input.fill) : undefined;
     if (filled && failed(filled)) return fail(filled.error);
-    const made = updateDoc(docs, target, { title: input.title as string | undefined, add_columns: input.add_columns, remove_columns: input.remove_columns, add_rows: input.add_rows, built: filled?.rows, remove_rows: input.remove_rows, remove_checked: input.remove_checked === true, set: input.set, sort: input.sort, copy_column: input.copy_column }, now);
+    const made = updateDoc(docs, target, { title: input.title as string | undefined, add_columns: input.add_columns, remove_columns: input.remove_columns, add_rows: input.add_rows, built: filled?.rows, remove_rows: input.remove_rows, remove_checked: input.remove_checked === true, set: input.set, sort: input.sort, copy_column: input.copy_column, group_column: input.group_column }, now);
     if (failed(made)) return fail(made.error);
     b.save(made.docs);
     b.touched.add(made.doc.id);

@@ -46,7 +46,7 @@ describe("the document cases", async () => {
   const mine = cases.filter((c) => c.id.startsWith("docs-"));
 
   it("load, with the neutral wording and a source", () => {
-    expect(mine.map((c) => c.id)).toEqual(["docs-body-armour-all-bases", "docs-follow-up-unticked", "docs-follow-up-remove-ticked", "docs-sheet-formula-total"]);
+    expect(mine.map((c) => c.id)).toEqual(["docs-body-armour-all-bases", "docs-follow-up-unticked", "docs-follow-up-remove-ticked", "docs-sheet-formula-total", "docs-follow-up-same-shape-helmets"]);
     for (const c of mine) expect(c.source).toMatch(/#130/);
   });
 

@@ -53,7 +53,7 @@ export type CheckSpec = Base &
      * matches each pattern in `has` (and none matching `notHas`), how many rows are ticked, whether it has formulas that all compute, a number
      * somewhere in it, and Copy buttons.
      */
-    | { type: "document"; kind?: "list" | "sheet"; minRows?: number; maxRows?: number; has?: string[]; notHas?: string[]; ticked?: number; formula?: boolean; noErrors?: boolean; number?: number; copy?: boolean }
+    | { type: "document"; kind?: "list" | "sheet"; minRows?: number; maxRows?: number; has?: string[]; notHas?: string[]; ticked?: number; formula?: boolean; noErrors?: boolean; number?: number; copy?: boolean; grouped?: boolean; firstGroups?: string[]; documents?: number }
     /**
      * The Market card the answer placed (decision 0025): for this slot, with a row matching each pattern in `stats`
      * (case-insensitive, against the row's text), none matching `notStats`, and the max price the player gave.

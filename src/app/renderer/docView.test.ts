@@ -41,9 +41,9 @@ describe("a document as the panel draws it", () => {
     const html = docHtml(d);
     expect(html).toContain("<small>A</small> Qty");
     expect(html).toContain('<td class="rn">2</td>');
-    expect(html).toContain('<td class="nm">6</td>');
+    expect(html).toContain('class="nm">6</td>');
     expect(html).toContain('<tfoot>');
-    expect(html).toContain('<td class="nm">14</td>');
+    expect(html).toContain('class="nm">14</td>');
     expect(html).toContain('class="nm err" title="divided by zero">#DIV/0!');
     expect(html).not.toContain("mcopy");
     expect(html).not.toContain('type="checkbox"');
@@ -52,6 +52,19 @@ describe("a document as the panel draws it", () => {
   it("copies the whole thing as text, ticks as x and formulas as values", () => {
     const d = ok(updateDoc(applyPlayerEdit([list(2)], "d1", { row: "r1", column: "Seen", value: true }, 2), "d1", { add_columns: [{ name: "Dbl", formula: "=Level*2", footer: "=SUM(Dbl)" }] }, 3)).doc;
     expect(docText(d)).toBe('Seen\tName\tLevel\tDbl\nx\tBase "1"\t0\t0\n\tBase "2"\t1\t2\n\t\t\t2');
+  });
+
+  it("draws grouped rows under header lines with the count, without the group as a column, and short numeric headers", () => {
+    const d = ok(createDoc([], { title: "G", kind: "list", columns: [{ name: "Name" }, { name: "Level", type: "number" }, { name: "Armour", type: "number" }, { name: "Type" }], check: "Seen", copyColumn: "Name", groupColumn: "Type", rows: [{ Name: "A", Type: "Strength" }, { Name: "B", Type: "Strength" }, { Name: "C", Type: "Dexterity" }] }, 1)).doc;
+    const html = docHtml(d);
+    expect(html.match(/class="grp"/g)).toHaveLength(2);
+    expect(html).toContain('<td colspan="5">Strength <small>2</small></td>');
+    expect(html).not.toContain(">Type</th>");
+    expect(html).toContain(">Lv</th>");
+    expect(html).toContain(">Arm</th>");
+    expect(html).toContain('title="Armour"');
+    expect(html).toContain('data-find="a strength"');
+    expect(docText(d).split("\n")[0]).toBe("Seen\tName\tLevel\tArmour\tType");
   });
 
   it("stands a line where an older answer held the document", () => {

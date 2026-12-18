@@ -112,6 +112,8 @@ export interface CreateSpec {
   /** A checkbox column first: its name. Default for a list ("Seen"); a sheet has none unless asked. */
   check?: string;
   copyColumn?: string;
+  /** The column the rows are grouped by (consecutive equal values get one header line). */
+  groupColumn?: string;
   source?: string;
 }
 
@@ -132,6 +134,11 @@ export function createDoc(docs: readonly Doc[], spec: CreateSpec, now: number): 
   if (spec.copyColumn) {
     if (findColumn(doc, spec.copyColumn) < 0) return { error: `copy_column "${spec.copyColumn}" is not one of the columns.` };
     doc = { ...doc, copyColumn: doc.columns[findColumn(doc, spec.copyColumn)]!.name };
+  }
+  if (spec.groupColumn) {
+    const g = findColumn(doc, spec.groupColumn);
+    if (g < 0) return { error: `group_column "${spec.groupColumn}" is not one of the columns.` };
+    doc = { ...doc, groupColumn: doc.columns[g]!.name };
   }
   if (spec.built?.length) {
     const built = rowsFromObjects(doc, spec.built);
@@ -189,6 +196,8 @@ export interface UpdatePatch {
   set?: unknown;
   sort?: unknown;
   copy_column?: unknown;
+  /** A column name to group the rows by, or "" for none. */
+  group_column?: unknown;
 }
 
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
@@ -244,9 +253,10 @@ export function updateDoc(docs: readonly Doc[], id: string, patch: UpdatePatch, 
       if (i < 0) return { error: `No column "${String(name)}" to remove. Columns: ${doc.columns.map((c) => c.name).join(", ")}.` };
       if (doc.columns.length === 1) return { error: "A document needs at least one column." };
       const gone = doc.columns[i]!.name;
-      const { copyColumn, ...rest } = doc;
+      const { copyColumn, groupColumn, ...rest } = doc;
       doc = {
         ...rest,
+        ...(groupColumn && groupColumn.toLowerCase() !== gone.toLowerCase() ? { groupColumn } : {}),
         columns: doc.columns.filter((_, k) => k !== i),
         rows: doc.rows.map((r) => ({ ...r, cells: r.cells.filter((_, k) => k !== i) })),
         ...(copyColumn && copyColumn.toLowerCase() !== gone.toLowerCase() ? { copyColumn } : {}),
@@ -266,6 +276,20 @@ export function updateDoc(docs: readonly Doc[], id: string, patch: UpdatePatch, 
       if (i < 0) return { error: `copy_column "${String(patch.copy_column)}" is not one of the columns.` };
       doc = { ...doc, copyColumn: doc.columns[i]!.name };
       did.push(`Copy now copies ${doc.columns[i]!.name}`);
+    }
+  }
+
+  if (patch.group_column !== undefined) {
+    const { groupColumn: _g, ...rest } = doc;
+    void _g;
+    if (patch.group_column === "" || patch.group_column === null) {
+      doc = rest;
+      did.push("removed the grouping");
+    } else {
+      const i = findColumn(doc, patch.group_column);
+      if (i < 0) return { error: `group_column "${String(patch.group_column)}" is not one of the columns.` };
+      doc = { ...rest, groupColumn: doc.columns[i]!.name };
+      did.push(`grouped by ${doc.columns[i]!.name}`);
     }
   }
 
@@ -412,7 +436,7 @@ export function describeDoc(doc: Doc, o: ReadOptions = {}): string {
   const first = checks[0];
   const ticked = first === undefined ? 0 : doc.rows.filter((r) => r.cells[first] === true).length;
   const head = [
-    `${doc.id} "${doc.title}" (${doc.kind}, ${doc.rows.length} row${doc.rows.length === 1 ? "" : "s"}${first === undefined ? "" : `, ${ticked} ticked in "${doc.columns[first]!.name}"`}${doc.copyColumn ? `, Copy copies "${doc.copyColumn}"` : ""}${doc.source ? `, from ${doc.source}` : ""})`,
+    `${doc.id} "${doc.title}" (${doc.kind}, ${doc.rows.length} row${doc.rows.length === 1 ? "" : "s"}${first === undefined ? "" : `, ${ticked} ticked in "${doc.columns[first]!.name}"`}${doc.copyColumn ? `, Copy copies "${doc.copyColumn}"` : ""}${doc.groupColumn ? `, grouped by "${doc.groupColumn}"` : ""}${doc.source ? `, from ${doc.source}` : ""})`,
     `Columns: ${doc.columns.map((c, i) => `${c.name}${c.type === "text" ? "" : ` [${c.type}]`}${c.formula ? ` (each row: ${c.formula})` : ""}${c.footer ? ` (footer: ${c.footer} = ${formatValue(computed.footer[i])})` : ""}`).join(" | ")}`,
   ];
   let rows = doc.rows.map((r, i) => ({ r, i }));
@@ -488,6 +512,7 @@ export function normalizeDocs(saved: unknown): Doc[] {
       rows.push({ id, cells: columns.map((c, i) => storedCell(c, (r.cells as unknown[])[i])) });
     }
     const highest = Math.max(0, ...rows.map((r) => Number(r.id.slice(1))));
+    const group = typeof raw.groupColumn === "string" ? columns.find((c) => c.name.toLowerCase() === (raw.groupColumn as string).toLowerCase())?.name : undefined;
     const copy = typeof raw.copyColumn === "string" ? columns.find((c) => c.name.toLowerCase() === (raw.copyColumn as string).toLowerCase())?.name : undefined;
     out.push({
       id: raw.id,
@@ -497,6 +522,7 @@ export function normalizeDocs(saved: unknown): Doc[] {
       rows,
       nextRow: Math.max(highest + 1, typeof raw.nextRow === "number" && Number.isFinite(raw.nextRow) ? Math.trunc(raw.nextRow) : 1),
       ...(copy ? { copyColumn: copy } : {}),
+      ...(group ? { groupColumn: group } : {}),
       ...(typeof raw.source === "string" && raw.source ? { source: raw.source.slice(0, 80) } : {}),
       updated: typeof raw.updated === "number" ? raw.updated : 0,
     });

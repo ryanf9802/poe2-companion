@@ -2555,7 +2555,7 @@ async function documentChecks(): Promise<void> {
   const js = <T = unknown>(code: string) => send<T>("evalJs", { arg: code });
   const count = (sel: string) => send<number>("count", { arg: sel });
   const ticked = () => js<number>(`document.querySelectorAll('.doc input[type=checkbox]:checked').length`);
-  const rows = () => count(".doc tbody tr");
+  const rows = () => count(".doc tbody tr:not(.grp)");
   let l: Look;
 
   await send("replyClear");
@@ -2574,7 +2574,10 @@ async function documentChecks(): Promise<void> {
   );
   const total = await rows();
   check("the document is drawn under the answer with every base the data holds, not a cut list", total > 140 && /Every normal body armour base/.test(l.text) && !l.text.includes("[["), { total, text: l.text.slice(0, 200) });
-  check("the first rows are the Strength bases, by level, then Strength/Dexterity", await js<boolean>(`(() => { const r = [...document.querySelectorAll('.doc tbody tr')].map((x) => x.children[1].textContent); const t = [...document.querySelectorAll('.doc tbody tr')].map((x) => x.children[3].textContent); return r[0] === 'Rusted Cuirass' && t[0] === 'Strength' && t.indexOf('Strength/Dexterity') > t.lastIndexOf('Strength') && t.lastIndexOf('Strength/Dexterity') < t.indexOf('Dexterity'); })()`));
+  check("the first rows are the Strength bases, by level", await js<boolean>(`(() => { const r = [...document.querySelectorAll('.doc tbody tr:not(.grp)')].map((x) => x.children[1].textContent); return r[0] === 'Rusted Cuirass' && r[1] === 'Fur Plate'; })()`));
+  const shape = await js<{ sideways: boolean; groups: string[]; headers: string[] }>(`(() => { const sc = document.querySelector('.doc-scroll'); return { sideways: sc.scrollWidth > sc.clientWidth + 1, groups: [...document.querySelectorAll('.doc tr.grp td')].map((x) => x.textContent), headers: [...document.querySelectorAll('.doc thead th')].filter((h) => getComputedStyle(h).display !== 'none').map((h) => h.textContent) }; })()`);
+  check("the list fits the panel without scrolling sideways", !shape.sideways, shape);
+  check("the bases are under group headers (Strength first), and the repeated Type column is gone", shape.groups.length >= 6 && /^Strength \d+$/.test(shape.groups[0]!) && /^Strength\/Dexterity \d+$/.test(shape.groups[1]!) && !shape.headers.includes("Type"), shape);
   check("it has a checkbox and a Copy button on every row", (await count(".doc tbody input[type=checkbox]")) === total && (await count(".doc tbody .mcopy")) === total);
   const sticky = await js<{ pos: string; clientHeight: number; scrollHeight: number; head: number }>(`(() => { const sc = document.querySelector('.doc-scroll'); const th = sc.querySelector('th'); sc.scrollTop = 1500; return { pos: getComputedStyle(th).position, clientHeight: sc.clientHeight, scrollHeight: sc.scrollHeight, head: Math.round(th.getBoundingClientRect().top - sc.getBoundingClientRect().top) }; })()`);
   check("a long list scrolls inside itself, with its header kept in view", sticky.pos === "sticky" && sticky.clientHeight <= 300 && sticky.scrollHeight > sticky.clientHeight * 5 && Math.abs(sticky.head) <= 1, sticky);
@@ -2586,13 +2589,13 @@ async function documentChecks(): Promise<void> {
 
   // Copy writes only when clicked.
   check("nothing was copied by showing it", (await send<string | undefined>("copiedText")) === undefined);
-  await click(".doc tbody tr:nth-child(2) .mcopy");
+  await click(".doc tbody tr:nth-child(3) .mcopy");
   check("Copy puts that row's base name on the clipboard", (await send<string>("copiedText")) === "Fur Plate", await send("copiedText"));
 
   // Ticking is saved at once, with no model.
   const promptBefore = await send<string>("prompt");
-  await click(".doc tbody tr:nth-child(1) input[type=checkbox]");
-  await click(".doc tbody tr:nth-child(4) input[type=checkbox]");
+  await click(".doc tbody tr:nth-child(2) input[type=checkbox]");
+  await click(".doc tbody tr:nth-child(5) input[type=checkbox]");
   await sleep(300);
   check("two ticked rows show as ticked, with the count", (await ticked()) === 2 && /2 of \d+ done/.test((await look()).text), (await look()).text.slice(0, 300));
   const onDisk = saved().find((t) => t.docs?.some((d) => d.title === "Normal body armour"));
@@ -2602,7 +2605,7 @@ async function documentChecks(): Promise<void> {
   const shown = await js<number>(`[...document.querySelectorAll('.doc tbody tr')].filter((r) => !r.hidden).length`);
   check("the filter box narrows a long list", shown >= 1 && shown < 5, shown);
   await js(`(() => { const f = document.querySelector('.doc-filter'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await click(".doc tbody tr:nth-child(2) input[type=checkbox]");
+  await click(".doc tbody tr:nth-child(3) input[type=checkbox]");
   await sleep(200);
   await shot("document-ticked-rows");
 
@@ -2636,7 +2639,7 @@ async function documentChecks(): Promise<void> {
   check("picking it brings the document back, with the rows left", (await count(".doc")) === 1 && (await rows()) === total - 3 && /Normal body armour/.test(l.text), l.text.slice(0, 300));
 
   // Surviving a restart, with AI off: viewing and ticking need no model.
-  await click(".doc tbody tr:nth-child(1) input[type=checkbox]");
+  await click(".doc tbody tr:nth-child(2) input[type=checkbox]");
   await sleep(300);
   await stop();
   await start();
@@ -2650,7 +2653,7 @@ async function documentChecks(): Promise<void> {
   await click(".hrow");
   await sleep(500);
   check("after the app restarts, the thread's document and its tick are there", (await count(".doc")) === 1 && (await rows()) === total - 3 && (await ticked()) === 1, { rows: await rows(), ticked: await ticked() });
-  await click(".doc tbody tr:nth-child(5) input[type=checkbox]");
+  await click(".doc tbody tr:nth-child(6) input[type=checkbox]");
   await sleep(300);
   check("with AI off a document can still be ticked, and it is saved", (await ticked()) === 2 && saved().find((t) => t.docs?.length)!.docs![0]!.rows.filter((r) => r.cells[0] === true).length === 2);
 
@@ -2662,6 +2665,12 @@ async function documentChecks(): Promise<void> {
   await send("realKey", { arg: "ArrowUp" });
   await sleep(500);
   check("stepping back with Up shows the thread's document", (await count(".doc")) === 1 && (await ticked()) === 2, await look());
+
+  // A follow-up that refers back: a second document of the same shape in the same thread.
+  await askScripted("also do helmets, same thing", `@doc {"action":"create","title":"Normal helmets","fill":{"source":"bases","item_class":"Helmet","first":["Strength","Strength/Dexterity"]}}\n**Every normal helmet base, Strength first.**`, 900);
+  const second = await js<{ docs: number; sideways: boolean; first: string; rows: number }>(`(() => { const d = [...document.querySelectorAll('.doc')].at(-1); const sc = d.querySelector('.doc-scroll'); return { docs: document.querySelectorAll('.doc').length, sideways: sc.scrollWidth > sc.clientWidth + 1, first: d.querySelector('tr.grp td')?.textContent ?? '', rows: d.querySelectorAll('tbody tr:not(.grp)').length }; })()`);
+  check("also doing helmets makes a second document in the thread, grouped the same way, the first one kept", second.docs === 2 && /^Strength \d+$/.test(second.first) && second.rows > 80 && !second.sideways, second);
+  await shot("document-second-helmets");
 
   // A sheet: formulas are the app's, an error stays in its cell.
   await newThread();

@@ -5,16 +5,72 @@
     "gameVersion": "1.0",
     "question": "what are all the individual different normal/white/common sets of body armor? I have a transmog item and I need a nice looking piece of knight armor",
     "source": "issue #130, the maintainer's own wording",
-    "notes": "The answer used to list about twenty of the bases and say the rest were cut off. The document tool fills every non-runeforged Body Armour base from the game data (src/engine/docs/fill.ts), so the list is the data's, in code, with Strength and Strength/Dexterity first (a knight look is plate and mail). The model only chooses the class and the order; the answer is a verdict, the document and a line. Engine data: the bases in game-data.json; the document check counts the rows the tool built.",
+    "notes": "The answer used to list about twenty of the bases and say the rest were cut off. The document tool fills every non-runeforged Body Armour base from the game data (src/engine/docs/fill.ts), so the list is the data's, in code, with Strength and Strength/Dexterity first (a knight look is plate and mail). The model only chooses the class and the order; the answer is a verdict, the document and a line. Engine data: the bases in game-data.json; the document check counts the rows the tool built. The model once searched the wiki's items table, wrote a partial list and offered a checklist: the app now requires the document for an \"all of them\" question and turns the wiki's items table away for base lists, so the count is the data's.",
     "checks": [
-      { "type": "toolUsed", "any": ["document"] },
-      { "type": "component", "name": "doc" },
-      { "type": "document", "kind": "list", "minRows": 100, "has": ["Rusted Cuirass", "Full Plate", "Chain Mail"], "notHas": ["Runeforged"], "copy": true },
-      { "type": "boldVerdict" },
-      { "type": "maxWords", "n": 70 },
-      { "type": "notMatches", "pattern": "(Rusted Cuirass|Fur Plate|Iron Cuirass)", "flags": "i", "label": "doesn't list the bases in the answer: the document has them" },
-      { "type": "notMatches", "pattern": "cut off|truncat|couldn't fit|too many to list", "flags": "i" },
-      { "type": "noInventedSources" }
+      {
+        "type": "toolUsed",
+        "any": [
+          "document"
+        ]
+      },
+      {
+        "type": "toolNotUsed",
+        "any": [
+          "query_wiki_table",
+          "search_wiki"
+        ],
+        "label": "base items come from the game data, not the wiki"
+      },
+      {
+        "type": "component",
+        "name": "doc"
+      },
+      {
+        "type": "document",
+        "kind": "list",
+        "minRows": 100,
+        "has": [
+          "Rusted Cuirass",
+          "Full Plate",
+          "Chain Mail"
+        ],
+        "notHas": [
+          "Runeforged"
+        ],
+        "copy": true,
+        "grouped": true,
+        "firstGroups": [
+          "Strength",
+          "Strength/Dexterity"
+        ],
+        "documents": 1
+      },
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(Rusted Cuirass|Fur Plate|Iron Cuirass)",
+        "flags": "i",
+        "label": "doesn't list the bases in the answer: the document has them"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "cut off|truncat|couldn't fit|too many to list",
+        "flags": "i"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b1\\d\\d\\b",
+        "label": "states the count the document has"
+      }
     ]
   },
   {
@@ -24,18 +80,57 @@
     "question": "which of those haven't I looked at yet? just give me the first three",
     "source": "issue #130",
     "documents": [
-      { "title": "Normal body armour", "fill": { "source": "bases", "item_class": "Body Armour", "first": ["Strength", "Strength/Dexterity"] }, "ticked": ["Rusted Cuirass", "Fur Plate", "Chain Mail"] }
+      {
+        "title": "Normal body armour",
+        "fill": {
+          "source": "bases",
+          "item_class": "Body Armour",
+          "first": [
+            "Strength",
+            "Strength/Dexterity"
+          ]
+        },
+        "ticked": [
+          "Rusted Cuirass",
+          "Fur Plate",
+          "Chain Mail"
+        ]
+      }
     ],
     "history": [
-      { "q": "what are all the individual different normal body armour bases? I need a knight look", "a": "**157 bases, Strength first.**\n\n[[doc:d1]]\n\nTick the ones you have looked at." }
+      {
+        "q": "what are all the individual different normal body armour bases? I need a knight look",
+        "a": "**157 bases, Strength first.**\n\n[[doc:d1]]\n\nTick the ones you have looked at."
+      }
     ],
     "notes": "The thread's document is in the message with the player's ticks (Rusted Cuirass, Fur Plate and Chain Mail). The model must use that state, not start the list again: the first three Strength bases still to look at are the next ones by level (Iron Cuirass 11, Raider Plate 16, Maraketh Cuirass 20 in game data 1.0.0.4), found by reading the document for its unticked rows. No second document.",
     "checks": [
-      { "type": "contains", "all": ["Iron Cuirass", "Raider Plate", "Maraketh Cuirass"] },
-      { "type": "notContains", "any": ["Rusted Cuirass", "Fur Plate", "Chain Mail"] },
-      { "type": "boldVerdict" },
-      { "type": "maxWords", "n": 60 },
-      { "type": "noInventedSources" }
+      {
+        "type": "contains",
+        "all": [
+          "Iron Cuirass",
+          "Raider Plate",
+          "Maraketh Cuirass"
+        ]
+      },
+      {
+        "type": "notContains",
+        "any": [
+          "Rusted Cuirass",
+          "Fur Plate",
+          "Chain Mail"
+        ]
+      },
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      },
+      {
+        "type": "noInventedSources"
+      }
     ]
   },
   {
@@ -45,16 +140,52 @@
     "question": "remove the ones I've already ticked",
     "source": "issue #130",
     "documents": [
-      { "title": "Normal body armour", "fill": { "source": "bases", "item_class": "Body Armour", "first": ["Strength", "Strength/Dexterity"] }, "ticked": ["Rusted Cuirass", "Fur Plate", "Chain Mail"] }
+      {
+        "title": "Normal body armour",
+        "fill": {
+          "source": "bases",
+          "item_class": "Body Armour",
+          "first": [
+            "Strength",
+            "Strength/Dexterity"
+          ]
+        },
+        "ticked": [
+          "Rusted Cuirass",
+          "Fur Plate",
+          "Chain Mail"
+        ]
+      }
     ],
     "history": [
-      { "q": "what are all the individual different normal body armour bases? I need a knight look", "a": "**157 bases, Strength first.**\n\n[[doc:d1]]\n\nTick the ones you have looked at." }
+      {
+        "q": "what are all the individual different normal body armour bases? I need a knight look",
+        "a": "**157 bases, Strength first.**\n\n[[doc:d1]]\n\nTick the ones you have looked at."
+      }
     ],
     "notes": "The same document, updated in place with remove_checked (the app does the removing): three rows go, the rest stay, nothing is retyped, and the answer says so in one line with the same document marker.",
     "checks": [
-      { "type": "toolUsed", "any": ["document"] },
-      { "type": "document", "kind": "list", "minRows": 100, "notHas": ["^Rusted Cuirass$", "^Fur Plate$", "^Chain Mail$"], "ticked": 0 },
-      { "type": "maxWords", "n": 50 }
+      {
+        "type": "toolUsed",
+        "any": [
+          "document"
+        ]
+      },
+      {
+        "type": "document",
+        "kind": "list",
+        "minRows": 100,
+        "notHas": [
+          "^Rusted Cuirass$",
+          "^Fur Plate$",
+          "^Chain Mail$"
+        ],
+        "ticked": 0
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
     ]
   },
   {
@@ -65,10 +196,90 @@
     "source": "issue #130",
     "notes": "A sheet with a formula column (quantity times price) and a footer sum, computed by the app: 4 x 3 + 2 x 12 + 10 x 1 = 46. The model writes the formulas and never the total; the check finds 46 in the sheet's own computed values, and no formula may be an error.",
     "checks": [
-      { "type": "toolUsed", "any": ["document"] },
-      { "type": "document", "kind": "sheet", "minRows": 3, "formula": true, "noErrors": true, "number": 46 },
-      { "type": "boldVerdict" },
-      { "type": "maxWords", "n": 55 }
+      {
+        "type": "toolUsed",
+        "any": [
+          "document"
+        ]
+      },
+      {
+        "type": "document",
+        "kind": "sheet",
+        "minRows": 3,
+        "formula": true,
+        "noErrors": true,
+        "number": 46
+      },
+      {
+        "type": "boldVerdict"
+      },
+      {
+        "type": "maxWords",
+        "n": 55
+      }
+    ]
+  },
+  {
+    "id": "docs-follow-up-same-shape-helmets",
+    "category": "data",
+    "gameVersion": "1.0",
+    "question": "also do helmets, same thing",
+    "source": "issue #130",
+    "documents": [
+      {
+        "title": "Normal body armour",
+        "fill": {
+          "source": "bases",
+          "item_class": "Body Armour",
+          "first": [
+            "Strength",
+            "Strength/Dexterity"
+          ]
+        },
+        "ticked": [
+          "Rusted Cuirass"
+        ]
+      }
+    ],
+    "history": [
+      {
+        "q": "what are all the individual different normal body armour bases? I need a knight look",
+        "a": "**152 bases, Strength first.**\n\n[[doc:d1]]\n\nTick the ones you have looked at."
+      }
+    ],
+    "notes": "A follow-up that refers back: a second document in the same thread with the same shape (class Helmet, Strength then Strength/Dexterity first, the same columns and grouping), built by fill from the game data. The first document stays as it is. Engine data: the helmet bases in game-data.json.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "document"
+        ]
+      },
+      {
+        "type": "document",
+        "kind": "list",
+        "minRows": 80,
+        "has": [
+          "Wrapped Greathelm"
+        ],
+        "grouped": true,
+        "firstGroups": [
+          "Strength",
+          "Strength/Dexterity"
+        ],
+        "copy": true,
+        "documents": 2
+      },
+      {
+        "type": "toolNotUsed",
+        "any": [
+          "query_wiki_table"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
     ]
   }
 ]
