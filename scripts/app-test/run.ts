@@ -590,7 +590,7 @@ async function tradeChecks(): Promise<void> {
   l = await look();
   check("price check on irradiated tablets, with no item, is answered from the name: the spread of asking prices", /price check on irradiated tablets/.test(l.text) && /Asking prices run from 2 to 8 Exalted/.test(l.text) && /asking prices, not what it sells for/.test(l.text) && !/I can't price/.test(l.text), l.text.slice(0, 500));
   await click(".mkt-fold summary");
-  check("and the card is the search by its type", /Irradiated Precursor Tablet/.test((await look()).text), (await look()).text.slice(0, 500));
+  check("and the card is the search by its type", /Irradiated Tablet/.test((await look()).text), (await look()).text.slice(0, 500));
   await send("ask", { arg: "how much is Bramblejack worth" });
   await sleep(900);
   l = await look();
@@ -604,7 +604,7 @@ async function tradeChecks(): Promise<void> {
   await send("ask", { arg: "what do you think irradiated tablets go for lately" });
   await sleep(1000);
   const last = await send<string>("evalJs", { arg: `(() => { document.querySelectorAll(".mkt-fold").forEach((d) => (d.open = true)); return document.querySelector("#thread .qa:last-child .a").innerText; })()` });
-  check("the model's price_check takes a name too: its answer has the card of that tablet, tucked behind the prices it was given", /Asking prices only/.test(last) && /Irradiated Precursor Tablet/.test(last) && /Show filters/.test(last), last.slice(0, 300));
+  check("the model's price_check takes a name too: its answer has the card of that tablet, tucked behind the prices it was given", /Asking prices only/.test(last) && /Irradiated Tablet/.test(last) && /Show filters/.test(last), last.slice(0, 300));
   await send("ai", { arg: "off" });
   await send("clickGame");
   await sleep(300);

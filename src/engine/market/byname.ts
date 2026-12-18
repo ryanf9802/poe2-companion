@@ -21,7 +21,7 @@ export interface NameContext {
   gameVersion: string;
 }
 
-/** Lowercase, no articles, no punctuation, and a plural made singular, so "irradiated tablets" and "Irradiated Precursor Tablet" compare. */
+/** Lowercase, no articles, no punctuation, and a plural made singular, so "irradiated tablets" and "Irradiated Tablet" compare. */
 const norm = (s: string): string =>
   s
     .toLowerCase()
@@ -32,7 +32,8 @@ const norm = (s: string): string =>
     .trim()
     .replace(/s$/, "");
 
-const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+/** The trade site's tablet kinds (its items list, group "map"): a type is "<Kind> Tablet". A word that isn't one of these is not made into a type. */
+export const TABLET_KINDS = ["Abyss", "Breach", "Delirium", "Expedition", "Irradiated", "Overseer", "Ritual", "Temple"] as const;
 
 const baseCard = (name: string, over: Partial<MarketCardData>): MarketCardData => ({
   type: "market",
@@ -69,10 +70,17 @@ export function nameCheck(query: string, ctx: NameContext): NamedCheck {
     };
   }
 
+  // A unique tablet is "<Name> <Kind> Tablet" ("Clear Skies Delirium Tablet"): by name, like any unique.
+  const uniqueTablet = /^(.+) ([a-z]+) tablet$/.exec(q);
+  if (uniqueTablet && TABLET_KINDS.some((k) => k.toLowerCase() === uniqueTablet[2]) && !TABLET_KINDS.some((k) => k.toLowerCase() === uniqueTablet[1])) {
+    const name = query.trim().replace(/^(?:an?|the|some|any)\s+/i, "").replace(/\btablets$/i, "Tablet");
+    return { card: baseCard(name, { slot: "Unique", category: "Tablet", searchName: name, gameVersion: gv, notes: ["Searched by name: a unique tablet, whatever its modifiers rolled."] }) };
+  }
   const tablet = /^(?:([a-z]+) )?(?:precursor )?tablet$/.exec(q);
   if (tablet) {
-    if (!tablet[1] || tablet[1] === "precursor") return { message: "Which tablet? They are priced by kind: Breach, Delirium, Expedition, Ritual, Irradiated and so on (\"irradiated tablets\")." };
-    const type = `${cap(tablet[1])} Precursor Tablet`;
+    const kind = TABLET_KINDS.find((k) => k.toLowerCase() === tablet[1]);
+    if (!kind) return { message: `Which tablet? They are priced by kind: ${TABLET_KINDS.join(", ")} ("irradiated tablets").` };
+    const type = `${kind} Tablet`;
     return { card: baseCard(type, { slot: "Tablet", category: "Tablet", base: { label: type, from: "its name" }, gameVersion: gv, trade: { type, category: "map.tablet" }, notes: ["Searched by its type, any rarity and any modifiers."] }) };
   }
 

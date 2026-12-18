@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { base } from "./fixtures";
-import { nameCheck, priceRequestName, type NameContext } from "./byname";
+import { nameCheck, priceRequestName, TABLET_KINDS, type NameContext } from "./byname";
 
 const ctx: NameContext = {
   uniques: [{ name: "Test Crown of Embers", class: "Helmet" }, { name: "Bramblejack", class: "Boots" }],
@@ -17,12 +17,21 @@ describe("a price check by name", () => {
     }
   });
 
-  it("turns \"irradiated tablets\" into Irradiated Precursor Tablet, searched by its type among tablets", () => {
-    for (const q of ["irradiated tablets", "Irradiated Precursor Tablet", "an irradiated tablet"]) {
+  it("turns \"irradiated tablets\" into Irradiated Tablet, searched by its type among tablets, for the site's eight kinds only", () => {
+    for (const q of ["irradiated tablets", "Irradiated Tablet", "an irradiated tablet", "Irradiated Precursor Tablet"]) {
       const r = nameCheck(q, ctx);
-      expect("card" in r && r.card).toMatchObject({ trade: { type: "Irradiated Precursor Tablet", category: "map.tablet" }, spread: true });
+      expect("card" in r && r.card).toMatchObject({ trade: { type: "Irradiated Tablet", category: "map.tablet" }, spread: true });
     }
+    for (const kind of TABLET_KINDS) expect(nameCheck(`${kind.toLowerCase()} tablets`, ctx)).toMatchObject({ card: { trade: { type: `${kind} Tablet` } } });
+    expect(TABLET_KINDS).toEqual(["Abyss", "Breach", "Delirium", "Expedition", "Irradiated", "Overseer", "Ritual", "Temple"]);
+    // A word that is not a kind is never made into a type.
+    expect(nameCheck("frobnicated tablets", ctx)).toMatchObject({ message: expect.stringContaining("Which tablet") });
     expect(nameCheck("tablets", ctx)).toMatchObject({ message: expect.stringContaining("Which tablet") });
+  });
+
+  it("searches a unique tablet by its name", () => {
+    expect(nameCheck("Clear Skies Delirium Tablet", ctx)).toMatchObject({ card: { searchName: "Clear Skies Delirium Tablet", slot: "Unique" } });
+    expect(nameCheck("mastered domain irradiated tablets", ctx)).toMatchObject({ card: { searchName: "mastered domain irradiated Tablet" } });
   });
 
   it("searches waystones by tier", () => {

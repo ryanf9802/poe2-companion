@@ -194,7 +194,7 @@ describe("the price_check tool", () => {
     expect(unique).toContain('A unique: search by its name "Test Crown of Embers"');
     expect(b.cards.get("p1")).toMatchObject({ searchName: "Test Crown of Embers", spread: true });
     const tablet = await runPriceCheck(b, undefined, undefined, "irradiated tablets");
-    expect(tablet).toContain('Search by the base type or name "Irradiated Precursor Tablet"');
+    expect(tablet).toContain('Search by the base type or name "Irradiated Tablet"');
     // With the trade setting on, its result is the spread, as asking prices.
     const spread = { kind: "asking" as const, spread: true as const, league: "L", searches: 2, loosened: false, headline: "Asking prices run from 3 to 40 Exalted, about 12 in the middle.", detail: "10 sampled across the cheapest 100 of 214 listed: lowest 3, lower quartile 6, median 12, top of the sample 40 Exalted. These are asking prices, not what it sells for.", numbers: ["3", "6", "12", "40", "214", "10", "100"] };
     const priced = await runPriceCheck({ ...b, estimate: async () => spread }, undefined, undefined, "Test Crown of Embers");
