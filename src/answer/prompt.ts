@@ -101,6 +101,12 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 - What the player sees in the Market beats the app's estimate. When they say they see similar items for some price ("I see a bunch similar for around 1 chaos"), accept it, tell them to list near the cheapest similar one they see, and never defend the estimate or say anything about listings you haven't seen (that they are worse or why they are cheap).
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
+/** Documents (decision 0030). Only sent when the document tool is offered. */
+const DOC_RULES = `Documents. For a long list to go through or a table to work with, use the document tool, not a list in your answer:
+- Rows come from fill (base items only from the game data, never the wiki), never from your memory. Say the count the tool gave ("152 bases, Strength first"), not the rows. For "all of them", make the document, don't offer one. A follow-up like "also do helmets" is a second document of the same shape. Formulas (=) are the app's: never work out a total yourself.
+- <documents> holds the conversation's documents with the player's ticks. Update the existing one instead of making another.
+- Answer with one bold line, [[doc:ID]] on its own line, then one short line on what it holds or what changed.`;
+
 /** Gear reviews (#106). Only sent when the question carries a <review> block. */
 const REVIEW_RULES = `Gear reviews. This message has a <review> block: the player sent several pieces, or asked for a review. It overrides the short-answer limits above: about 180 words is right here.
 - Start with a bold verdict naming the one biggest problem, with its number ("**Resistances are the biggest problem: about 50 short on fire and cold.**").
@@ -114,8 +120,8 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 - When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false, review = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+export function systemPromptFor(gameData: boolean, market = false, review = false, docs = false): string {
+  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${docs ? `${DOC_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);

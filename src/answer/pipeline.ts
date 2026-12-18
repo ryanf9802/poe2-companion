@@ -6,9 +6,10 @@ import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace, type LoopResult } from "./loop";
 import { unknownNodeNames } from "./nodeNames";
 import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { asksForAll } from "./listAll";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
-import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
+import type { Effort, Message, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
 import { nameRefs, type NamedRef } from "./refNames";
 
@@ -73,6 +74,17 @@ export function withReviewMarker(text: string): string {
   return [...lines.slice(0, at), ...marker, ...lines.slice(at)].join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
+/** The text with a marker line for each id the model left out, before the sources line: a document it changed must show in the answer. */
+export function withMarkers(text: string, markers: readonly string[]): string {
+  const missing = markers.filter((m) => !new RegExp(`^\\s*\\[\\[\\s*${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(":", "\\s*:\\s*")}\\s*\\]\\]\\s*$`, "m").test(text));
+  if (!missing.length) return text;
+  const lines = text.replace(/\s+$/, "").split("\n");
+  const at = lines.findLastIndex((l) => /^\s*Sources?:/i.test(l));
+  const add = ["", ...missing.map((m) => `[[${m}]]`), ""];
+  if (at < 0) return [...lines, ...add.slice(0, -1)].join("\n");
+  return [...lines.slice(0, at), ...add, ...lines.slice(at)].join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 /** The model names the pages it used on a last line, which becomes links; component markers are resolved from engine data. Anything unresolvable is dropped. */
 export function finishAnswer(
   raw: string,
@@ -82,6 +94,7 @@ export function finishAnswer(
   onSourceDropped?: (title: string) => void,
   gameDataVersion?: string,
   marketCards?: ReadonlyMap<string, MarketCardData>,
+  docIds?: ReadonlySet<string>,
 ): FinishedAnswer {
   const split = splitSources(raw);
   // "Data: areas" is how wiki tables are named; a table the game data has replaced can only mean the game data.
@@ -98,8 +111,8 @@ export function finishAnswer(
   const noRefs: RefLookup = () => undefined;
   for (const m of findMarkers(text)) {
     // Item and compare components need refs; a market card needs only the tool's own cards.
-    if (!refLookup && m.name !== "market") continue;
-    const data = resolveMarker(m.name, m.args, refLookup ?? noRefs, (why) => onDropped?.(m.key, why), marketCards);
+    if (!refLookup && m.name !== "market" && m.name !== "doc") continue;
+    const data = resolveMarker(m.name, m.args, refLookup ?? noRefs, (why) => onDropped?.(m.key, why), marketCards, docIds);
     if (data) components[m.key] = data;
   }
   if (Object.values(components).some((c) => c.type === "market")) return { text: withoutFilterAdvice(text), sources, components };
@@ -158,6 +171,8 @@ export interface AnswerOptions extends PromptInput {
   reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
+  /** The conversation's documents (decision 0030): their state as the model reads it, the ids that exist, and the ids this answer created or changed. */
+  documents?: { state: string; ids: () => string[]; touched: () => string[] };
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -184,12 +199,17 @@ export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   const started = Date.now();
   // A screen-location question or a pushback gets a note, and a lookup is required before the answer (decision 0022).
-  const lookup = o.lookup ?? lookupKindOf(o.question, o.history);
+  const docTool = !!o.tools?.some((t) => t.name === "document");
+  // "All of them" with the document tool offered: the answer is a document (src/answer/listAll.ts).
+  const wantsAll = docTool && asksForAll(o.question);
+  const lookup = o.lookup ?? lookupKindOf(o.question, o.history) ?? (wantsAll ? "list" : undefined);
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review),
-      messages: buildMessages({ ...o, lookup }),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review, !!o.tools?.some((t) => t.name === "document")),
+      messages: withDocuments(buildMessages({ ...o, lookup }), o.documents?.state),
+      requireDocument: wantsAll,
+      documentTool: docTool,
       requireLookup: lookup === "screen" || lookup === "pushback" || lookup === "place",
       checkDirections: true,
       requireGameData: lookup === "tree" && !!o.tools?.some((t) => t.name === "query_game_data"),
@@ -208,7 +228,8 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     });
     // A review's card was made in code: it is in the answer whether or not the model placed its marker.
     const cards = o.reviewCard ? new Map([...(o.marketCards ?? []), ["review", o.reviewCard]]) : o.marketCards;
-    const finished = finishAnswer(o.reviewCard ? withReviewMarker(withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead)) : withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead), o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
+    const reviewed = o.reviewCard ? withReviewMarker(withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead)) : withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead);
+    const finished = finishAnswer(o.documents ? withMarkers(reviewed, o.documents.touched().map((id) => `doc:${id}`)) : reviewed, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards, o.documents && new Set(o.documents.ids()));
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
@@ -222,6 +243,13 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);
     throw err;
   }
+}
+
+/** The conversation's documents go first in the question's message, as the model's view of them now. */
+export function withDocuments(messages: Message[], state: string | undefined): Message[] {
+  const last = messages[messages.length - 1];
+  if (!state || last?.role !== "user") return messages;
+  return [...messages.slice(0, -1), { ...last, text: `<documents>\n${state}\n</documents>\n\n${last.text}` }];
 }
 
 export class AnswerError extends Error {

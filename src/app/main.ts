@@ -8,7 +8,9 @@ import { analyzeItem, type ItemReport } from "../engine/analyze";
 import { characterText, itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem } from "../answer/prompt";
 import { nameRefs, refStreamer } from "../answer/refNames";
-import { finishAnswer } from "../answer/pipeline";
+import { finishAnswer, withDocuments, withMarkers } from "../answer/pipeline";
+import { runDocTool, type DocBackend } from "../answer/docsTool";
+import { applyPlayerEdit, stateForModel, type Doc, type PlayerEdit } from "../engine/docs";
 import { placeHint, placeLine } from "../engine/place";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
@@ -32,16 +34,17 @@ import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
 import { aiIsOff } from "./aiGate";
 import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
-import { AutoHide, distanceTo } from "./autoHide";
+import { AutoHide, distanceToAny } from "./autoHide";
+import { DocPanel, testArea } from "./docPanel";
 import { addedLast, bringIn, contextTurns, itemsOf, noItems, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
 import { isItem, mapItems, modelText, normalize, plainText, type ItemInfo, type Seg } from "./question";
-import { getThread, listThreads, loadHistory, newThreadId, recordTurn } from "./historyStore";
+import { getDocs, getThread, listThreads, loadHistory, newThreadId, putDocs, recordTurn } from "./historyStore";
 import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { registerSideWindow, registerTestCommand, scriptedAnswer, startTestControl, takeDocCall, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -54,7 +57,7 @@ import { getSettings, loadSettings, saveSettings, type Settings } from "./settin
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
 import { checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
-import { noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
+import { iconBounds, noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -70,6 +73,8 @@ const platform = testMode() ? testPlatform : realPlatform;
 
 
 let win: BrowserWindow | undefined;
+/** The document panel beside the main panel (decision 0030). */
+let docPanel: DocPanel | undefined;
 let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
 /**
@@ -223,7 +228,10 @@ function createWindow(): BrowserWindow {
   w.on("blur", () => {
     const ours = handingBack;
     handingBack = false;
-    if (!ours && !marketPin) hidePanel(false);
+    if (ours || marketPin) return;
+    // With the document panel up, focus moving to it is not the player leaving: look again a moment later, when it has focus.
+    if (docPanel?.isOpen()) leftBothWindows();
+    else hidePanel(false);
   });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
@@ -235,6 +243,18 @@ function createWindow(): BrowserWindow {
   });
   return w;
 }
+
+/** Neither the panel nor the document panel has focus a moment after one lost it: the player went back to the game. */
+function leftBothWindows(): void {
+  setTimeout(() => {
+    if (!panelVisible || handingBack || marketPin || !win) return;
+    if (platform.panelFocused(win) || docPanel?.focused()) return;
+    hidePanel(false);
+  }, 80);
+}
+
+/** The panel and the document panel beside it, as one area. */
+const panelAreas = (): Array<{ x: number; y: number; width: number; height: number }> => [win!.getBounds(), ...(docPanel?.bounds() ? [docPanel.bounds()!] : [])];
 
 /** Is the panel open (opaque and clickable)? The window itself is always shown. */
 function panelOpen(): boolean {
@@ -280,6 +300,8 @@ function showPanel(focus: boolean, clickable = true): void {
   win.setOpacity(1);
   if (!win.isVisible()) platform.present(win);
   if (!wasOpen) win.webContents.send("reveal", panelOrigin, panelAnchor);
+  // The document panel comes back only if it was open when the panel closed, on the same conversation.
+  if (!wasOpen) docPanel?.restore();
   if (focus) {
     stopCursorWatch();
     platform.rememberGameWindow();
@@ -303,7 +325,8 @@ function hidePanel(returnFocus = true): void {
   noticeSeen();
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
-  const hadFocus = platform.panelFocused(win);
+  const hadFocus = platform.panelFocused(win) || !!docPanel?.focused();
+  docPanel?.conceal();
   win.setIgnoreMouseEvents(true);
   win.webContents.send("conceal");
   closeTimer = setTimeout(() => {
@@ -316,9 +339,9 @@ function hidePanel(returnFocus = true): void {
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || marketPin) return;
+    if (!win || !panelVisible || platform.panelFocused(win) || docPanel?.focused() || !autoHide || marketPin) return;
     const cursor = platform.cursor();
-    const panel = win.getBounds();
+    const panel = panelAreas();
     if (autoHide.moved(cursor, panel)) {
       log("autoHide", { cursor, panel });
       hidePanel();
@@ -464,6 +487,7 @@ function startFreshThread(): void {
   dropAnswer();
   currentThreadId = undefined;
   threadItems = noItems();
+  docPanel?.followThread();
 }
 
 /** The question box holds an unsent draft (the page says when it changes). Session only: it isn't kept across a restart. */
@@ -502,7 +526,7 @@ function onLateItem(text: string, press: number): void {
 }
 
 /** Is the cursor over the panel? Then the hotkey closes it at once, as it always did. */
-const cursorOverPanel = (): boolean => !!win && distanceTo(win.getBounds(), platform.cursor()) === 0;
+const cursorOverPanel = (): boolean => !!win && distanceToAny(panelAreas(), platform.cursor()) === 0;
 
 /**
  * The app's one hotkey (decision 0016, amended by #86):
@@ -641,6 +665,19 @@ ipcMain.on("resize", (_e, height: number) => {
   if (h === undefined) return;
   placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
 });
+if (platform.simulated) {
+  // App test: the document panel's work area (to try it near a screen edge), and a panel left open without focus with the cursor watch running, as after a hotkey press.
+  registerTestCommand("sideArea", (c) => {
+    testArea.rect = c.arg ? (JSON.parse(c.arg) as typeof testArea.rect) : undefined;
+    docPanel?.sync();
+    return true;
+  });
+  registerTestCommand("watchPanel", () => {
+    autoHide = new AutoHide(platform.cursor());
+    startCursorWatch();
+    return true;
+  });
+}
 if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
 ipcMain.on("typing", () => {
   typedSincePress = true;
@@ -836,7 +873,7 @@ ipcMain.on("pauseHotkey", (_e, paused: boolean) => pauseHotkey(paused));
 /** Sends the events of one answer to the panel, and keeps the unread-answer and Market-pin state in step. Ignores a question that was left behind. */
 /** `qid` is the page's number for the question: every event of its answer carries it, so a late event of an earlier answer is never taken for this one's. */
 function answerSender(event: { sender: Electron.WebContents }, id: number, qid?: number) {
-  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData> }) => {
+  return (payload: { type: string; text?: string; item?: string; sources?: unknown; attribution?: string; components?: Record<string, ComponentData>; docs?: Doc[] }) => {
     if (id !== askId) return;
     noteAnswer(payload.type);
     if (payload.type === "start") {
@@ -1009,6 +1046,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return;
     }
     const items = refItems();
+    // The conversation's documents (decision 0030): the model reads and changes them through one tool, and the answer places them.
+    const touched = new Set<string>();
+    const docBackend: DocBackend = { docs: () => getDocs(threadId), save: (d) => putDocs(threadId, d), index, tables: gameTables(), touched };
+    const documents = { state: stateForModel(getDocs(threadId)), ids: () => getDocs(threadId).map((d) => d.id), touched: () => [...touched] };
     // Refs are never shown: streamed text names the items too, holding back a ref that isn't whole yet.
     const streamer = refStreamer(threadItems.items.map((i) => ({ ref: i.ref, name: i.name })));
     const refs = threadItems.items.length === 1 ? threadItems.items[0]!.ref : undefined;
@@ -1043,12 +1084,22 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       refLookup: makeRefLookup(items),
       index,
       item: pick,
+      documents,
+      docBackend,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
     let finished;
     if (platform.simulated && testAiOn()) {
-      const raw = await scriptedAnswer(buildMessages(options), options.onText);
+      const raw = await scriptedAnswer(withDocuments(buildMessages(options), documents.state), options.onText);
+      const docCall = takeDocCall();
+      if (docCall) {
+        try {
+          log("documentTool", { chars: runDocTool(docBackend, docCall).length });
+        } catch (err) {
+          log("documentToolFailed", { error: err instanceof Error ? err.message : String(err) });
+        }
+      }
       const cards = new Map<string, MarketCardData>();
       const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
@@ -1061,7 +1112,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;
       }
-      finished = finishAnswer(raw, options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards);
+      finished = finishAnswer(withMarkers(raw, documents.touched().map((id) => `doc:${id}`)), options.refLookup, (marker, why) => log("componentDropped", { marker, why }), [], undefined, undefined, cards, new Set(documents.ids()));
       finished.text = nameRefs(finished.text, options.refNames);
       const rest = streamer.flush();
       if (rest) send({ type: "delta", text: rest });
@@ -1070,13 +1121,16 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
-    send({ type: "final", text: answer, components });
+    send({ type: "final", text: answer, components, docs: getDocs(threadId) });
+    // An answer that made or changed a document shows it beside the panel (the one it touched last), if the conversation is still the one on screen.
+    const touchedIds = documents.touched();
+    if (touchedIds.length && id === askId && threadId === currentThreadId) docPanel?.show(touchedIds.at(-1));
     currentSources = sources;
     // The wiki's licence line appears only when a wiki page is among the sources (not for the exchange docs or a web page).
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     // Saved to its own thread even if the player has since started another: only the panel forgets it.
-    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    recordTurn({ id: threadId, items: threadItems.items, docs: getDocs(threadId) }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
     send({ type: "done" });
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
@@ -1098,6 +1152,28 @@ ipcMain.handle("thread:new", () => {
   startFreshThread();
   return [...freshIds];
 });
+/** The player ticked a checkbox in a document of the conversation on screen: saved at once, with no model. Answers with the conversation's documents as they now are. */
+ipcMain.handle("doc:edit", (_e, id: unknown, edit: unknown) => {
+  const threadId = currentThreadId;
+  if (!threadId || typeof id !== "string" || !edit || typeof edit !== "object") return getDocs(threadId);
+  const e = edit as Partial<PlayerEdit>;
+  if (typeof e.row !== "string" || typeof e.column !== "string") return getDocs(threadId);
+  const before = getDocs(threadId);
+  const after = applyPlayerEdit(before, id, { row: e.row, column: e.column, value: e.value === true }, Date.now());
+  if (after.some((d, i) => d !== before[i])) {
+    putDocs(threadId, after);
+    log("docEdit", { doc: id });
+    // The chips in the thread and the panel beside show the same documents.
+    win?.webContents.send("docs", after);
+    docPanel?.refresh();
+  }
+  return after;
+});
+/** A chip, or the thread bar's "N documents": the document panel opens beside the panel, on that document, without taking focus. */
+ipcMain.on("doc:open", (e, id: unknown) => {
+  if (e.sender !== win?.webContents) return;
+  docPanel?.show(typeof id === "string" ? id : undefined);
+});
 /** Up and Down between threads: which one is on screen and the saved ones, most recently updated first. */
 ipcMain.handle("history:nav", () => ({ current: currentThreadId ?? null, ids: listThreads().map((t) => t.id) }));
 /** A thread is picked in History: it is resumed, with its items (older ones too), and the page gets it to draw. */
@@ -1108,6 +1184,7 @@ ipcMain.handle("history:resume", (_e, id: string) => {
   currentThreadId = thread.id;
   threadItems = itemsOf(thread);
   syncMarketPin();
+  docPanel?.followThread();
   return thread;
 });
 
@@ -1154,6 +1231,21 @@ app.whenReady().then(async () => {
   void refreshFromLog();
   await refreshGameVersion();
   win = createWindow();
+  docPanel = new DocPanel({
+    platform,
+    appDir,
+    panelVisible: () => panelVisible,
+    docs: () => getDocs(currentThreadId),
+    threadId: () => currentThreadId,
+    icon: iconBounds,
+    handBack: () => {
+      if (!win) return;
+      platform.focusPanel(win);
+      win.webContents.send("focusInput");
+    },
+    blurred: leftBothWindows,
+  });
+  if (platform.simulated) registerSideWindow(docPanel.window());
   watchPanel(win);
   registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
@@ -1189,7 +1281,7 @@ app.whenReady().then(async () => {
     console.error("Failed to load game data:", err);
     log("gameDataFailed", err instanceof Error ? err : { error: String(err) });
   }
-  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), winOpacity: win!.getOpacity(), copied: copiedInTest }));
+  if (platform.simulated) startTestControl(win, () => ({ clickable: panelVisible && panelClickable, open: panelOpen(), winOpacity: win!.getOpacity(), copied: copiedInTest, side: docPanel?.look() }));
   else {
     onSecondStart(() => {
       log("secondStart");

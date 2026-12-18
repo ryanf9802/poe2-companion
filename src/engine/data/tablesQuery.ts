@@ -322,6 +322,31 @@ export class GameTables {
     return table === "passives" ? this.mainPassives(rows, conditions).length : rows.length;
   }
 
+  /**
+   * The rows a where-list matches (checked and scoped as a query's are), sorted by a field ("-field" for descending), with the field names as the
+   * table spells them. For building a document from the same data a query reads (decision 0030). Throws a message the model can read.
+   */
+  select(table: string, where: Condition[] = [], sort?: string): { rows: Row[]; fields: string[] } {
+    const t = this.checkTable(table);
+    const conditions = where.map((c) => this.checkCondition(t, c));
+    const { rows } = this.removedScope(this.tables[t].filter((row) => conditions.every((c) => this.matches(t, row, c))), conditions);
+    let out = t === "passives" ? this.mainPassives(rows, conditions) : rows;
+    if (sort) {
+      const desc = sort.startsWith("-") || /\sdesc$/i.test(sort);
+      const field = this.checkField(t, sort.replace(/^-/, "").replace(/\s+(asc|desc)$/i, "").trim());
+      out = [...out].sort((a, b) => {
+        const x = a[field];
+        const y = b[field];
+        if (isEmpty(x) && isEmpty(y)) return 0;
+        if (isEmpty(x)) return 1;
+        if (isEmpty(y)) return -1;
+        const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+        return desc ? -c : c;
+      });
+    }
+    return { rows: out, fields: Object.keys(TABLE_DEFS[t].fields) };
+  }
+
   /** One field of the entry with this name. */
   fieldOf(table: TableName, name: string, field: string): Cell | undefined {
     const entry = this.find(name, table)[0];

@@ -56,7 +56,13 @@ export interface CompareData {
   rows: CompareRow[];
 }
 
-export type ComponentData = ItemCardData | CompareData | MarketCardData;
+/** A document placed in an answer (decision 0030): only its id. The document itself is the conversation's live one, drawn from the thread. */
+export interface DocRef {
+  type: "doc";
+  id: string;
+}
+
+export type ComponentData = ItemCardData | CompareData | MarketCardData | DocRef;
 
 const TOP_MODS = 4;
 export const MAX_COMPARE_ROWS = 8;
@@ -280,8 +286,12 @@ export type RefLookup = (ref: string) => { report: ItemReport; label: string } |
  * Data for one marker, or undefined when it can't be drawn (unknown name, unknown ref, wrong argument count).
  * `onDrop` hears why, for the log.
  */
-export function resolveMarker(name: string, args: string[], lookup: RefLookup, onDrop?: (why: string) => void, market?: ReadonlyMap<string, MarketCardData>): ComponentData | undefined {
+export function resolveMarker(name: string, args: string[], lookup: RefLookup, onDrop?: (why: string) => void, market?: ReadonlyMap<string, MarketCardData>, docIds?: ReadonlySet<string>): ComponentData | undefined {
   const drop = (why: string): undefined => (onDrop?.(why), undefined);
+  if (name === "doc") {
+    const id = args.length === 1 ? args[0]! : "";
+    return docIds?.has(id) ? { type: "doc", id } : drop(`no document ${args.join(",") || "(none)"}`);
+  }
   if (name === "market") {
     const card = args.length === 1 ? market?.get(args[0]!) : undefined;
     return card ?? drop(`no market card ${args.join(",") || "(none)"}`);

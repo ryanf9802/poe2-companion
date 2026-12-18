@@ -11,6 +11,9 @@ import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
+import { runDocTool, type DocBackend } from "../answer/docsTool";
+import { stateForModel } from "../engine/docs";
+import { seededDocs } from "./docs";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
 import type { PriceService } from "../engine/trade/service";
@@ -194,8 +197,10 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!s) services.set(c.id, (s = recordedService(c.trade)));
     return s;
   };
-  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
-    call.name === "query_game_data" && cfg.env.tables
+  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>, docs?: DocBackend): ToolRunner => (call) =>
+    call.name === "document" && docs
+      ? Promise.resolve().then(() => runDocTool(docs, call.input ?? {}))
+      : call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
@@ -287,7 +292,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const forged = forgemarkFacts({ question: searchText, prior: hints.prior, itemTexts: heldTexts, tables: cfg.env.tables, index: cfg.env.index });
       if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? cfg.env.tables?.gameVersion ?? "" };
       const marketCards = new Map<string, MarketCardData>();
-      const tools = runnerFor(c, ctx, marketCards);
+      const docBackend = seededDocs(c, cfg.env.index, cfg.env.tables);
+      const tools = runnerFor(c, ctx, marketCards, docBackend);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
@@ -299,8 +305,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: toolsFor(!!cfg.env.tables, true),
+            tools: toolsFor(!!cfg.env.tables, true, true),
             marketCards,
+            documents: { state: stateForModel(docBackend.docs()), ids: () => docBackend.docs().map((d) => d.id), touched: () => [...docBackend.touched] },
             gameDataVersion: cfg.env.tables?.gameVersion,
             ...(cfg.env.tables ? { knownName: (n: string) => cfg.env.tables!.hasName(n) } : {}),
             gameData: gameData && { text: gameData.text, version: gameData.version },
@@ -349,6 +356,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,
+        docs: docBackend.docs(),
       };
       const judge = cfg.judge;
       const checks = await runChecks(c, subject, {

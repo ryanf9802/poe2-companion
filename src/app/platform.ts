@@ -21,6 +21,9 @@ export interface Platform {
   focusGame(): void;
   focusPanel(win: BrowserWindow): void;
   panelFocused(win: BrowserWindow | undefined): boolean;
+  /** The document panel takes keyboard focus (a click into its filter), and whether it has it. */
+  focusSide(win: BrowserWindow): void;
+  sideFocused(win: BrowserWindow | undefined): boolean;
   /** Put the window on screen without taking focus. */
   present(win: BrowserWindow): void;
   /** Copy the item under the cursor. `onLate` gets it when the game answers after we stopped waiting. */
@@ -48,6 +51,8 @@ export const realPlatform: Platform = {
   focusGame,
   focusPanel: (win) => win.focus(),
   panelFocused: (win) => !!win?.isFocused(),
+  focusSide: (win) => win.focus(),
+  sideFocused: (win) => !!win?.isFocused(),
   present: (win) => win.showInactive(),
   copyItem: copyHoveredItem,
   startInput: (shouldFire, onHotkey, onEscape) => {

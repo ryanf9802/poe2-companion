@@ -1,6 +1,8 @@
 import type { ComponentData, CompareData, ItemCardData } from "../../engine/components";
 import type { MarketCardData, MarketRow } from "../../engine/market/types";
 import { splitSegments } from "../../engine/markers";
+import type { Doc } from "../../engine/docs/types";
+import { chipHtml } from "./docView";
 import { renderMarkdown } from "./markdown";
 import { KEY_PAGES } from "../links";
 import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
@@ -38,6 +40,8 @@ const updateEl = $<HTMLElement>("update");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
+/** The documents of the conversation on screen (decision 0030): the live state; answers only place them. */
+let docs: Doc[] = [];
 let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];
 let build = "";
@@ -88,6 +92,9 @@ let histView: "list" | undefined;
 let histFrom: PanelState | undefined;
 let histThreads: Thread[] = [];
 let histQuery = "";
+/** History shows only the threads that have documents. */
+let histDocsOnly = false;
+const DOC_ICON = `<svg class="docicon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1" y="1.5" width="10" height="9" rx="1.5" fill="none" stroke="currentColor"/><path d="M1 4.5h10M4.5 4.5v6" stroke="currentColor" fill="none"/></svg>`;
 /** The highlighted row of the history list: Enter picks it. */
 let histAt = 0;
 
@@ -193,9 +200,43 @@ function marketHtml(d: MarketCardData): string {
   return d.collapsed ? `<details class="mkt-fold"><summary>Show filters</summary>${card}</details>` : card;
 }
 
-function componentHtml(d: ComponentData): string {
-  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : d.type === "market" ? marketHtml(d) : "";
+/** Where an answer placed a document the thread shows a chip: its title and progress, and Open. The table is in the document panel beside the panel. */
+function docChip(id: string): string {
+  const doc = docs.find((d) => d.id === id);
+  return doc ? chipHtml(doc) : "";
 }
+
+function componentHtml(d: ComponentData): string {
+  return d.type === "item" ? cardHtml(d) : d.type === "compare" ? compareHtml(d) : d.type === "market" ? marketHtml(d) : d.type === "doc" ? docChip(d.id) : "";
+}
+
+/** The documents changed (a tick in the panel beside, the model): every chip says where its document stands. */
+function redrawChips(): void {
+  document.querySelectorAll<HTMLElement>(".docchip").forEach((el) => {
+    const doc = docs.find((d) => d.id === el.dataset.doc);
+    if (!doc) return;
+    const fresh = document.createElement("div");
+    fresh.innerHTML = chipHtml(doc);
+    el.replaceWith(fresh.firstElementChild!);
+  });
+}
+window.panel.onDocs((next) => {
+  docs = next;
+  redrawChips();
+  refreshThreadBar();
+});
+document.addEventListener("click", (e) => {
+  const id = (e.target instanceof Element ? e.target : null)?.closest<HTMLElement>(".docchip")?.dataset.doc;
+  if (id) window.panel.docOpen(id);
+});
+document.addEventListener("keydown", (e) => {
+  const chip = (e.target instanceof Element ? e.target : null)?.closest<HTMLElement>(".docchip");
+  if (chip?.dataset.doc && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    e.stopPropagation();
+    window.panel.docOpen(chip.dataset.doc);
+  }
+});
 
 document.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".mcopy");
@@ -218,7 +259,7 @@ document.addEventListener("click", (e) => {
 });
 
 /** Prose and components in order. While streaming, a component line is a quiet placeholder, never the raw marker. */
-function formatAnswer(text: string, components: HistoryTurn["components"], final: boolean): string {
+function formatAnswer(text: string, components: HistoryTurn["components"], final: boolean, _turn?: LiveTurn): string {
   return splitSegments(text, !final)
     .map((seg) => {
       if (seg.kind === "text") return renderMarkdown(seg.text);
@@ -514,7 +555,7 @@ async function showPeek(ids: string[]): Promise<void> {
     thread.scrollTop = 0;
     return;
   }
-  box.innerHTML = `${res.blocks.map(componentHtml).join("")}<div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
+  box.innerHTML = `${res.blocks.map((b) => componentHtml(b)).join("")}<div class="hint vers">Game data ${esc(res.gameVersion)}</div>`;
   thread.appendChild(box);
   thread.scrollTop = 0;
 }
@@ -856,7 +897,7 @@ const heldLabelHtml = (t: LiveTurn): string => {
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
-  return `<div class="qa${collapsed ? " collapsed" : ""}"${t.qid ? ` data-q="${t.qid}"` : ""}><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true) : "…"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
+  return `<div class="qa${collapsed ? " collapsed" : ""}"${t.qid ? ` data-q="${t.qid}"` : ""}><div class="q">${questionHtml(t)}</div>${heldLabelHtml(t)}<div class="a">${t.a ? formatAnswer(t.a, t.components, true, t) : "…"}</div>${sources}${t.a ? reportLinkHtml(t.q) : ""}</div>`;
 }
 
 /** What the answer on its way looks like so far, drawn into its question's block when the box is on screen. */
@@ -919,10 +960,12 @@ async function stepToThread(key: "ArrowUp" | "ArrowDown"): Promise<void> {
     if (step.to === "fresh") {
       await window.panel.newThread();
       convo = [];
+      docs = [];
     } else {
       const resumed = await window.panel.historyResume(step.to);
       if (!resumed) return;
       convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+      docs = resumed.docs ?? [];
     }
     answering = false;
     streamingEl = undefined;
@@ -946,12 +989,13 @@ function refreshThreadBar(): void {
   if (!bar) return;
   // Which thread this is ("Thread 2 of 14", once it is saved); with nothing asked yet, a quiet pointer to the earlier ones (Up).
   bar.innerHTML = convo.length
-    ? `<span>${navPos >= 0 ? `Thread ${navPos + 1} of ${navTotal}` : "Thread"} · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
+    ? `<span>${navPos >= 0 ? `Thread ${navPos + 1} of ${navTotal}` : "Thread"} · ${convo.length} question${convo.length === 1 ? "" : "s"}</span>${docs.length ? `<button class="linkbtn" id="threadDocs" title="Open the documents beside the panel">${DOC_ICON} ${docs.length} document${docs.length === 1 ? "" : "s"}</button>` : ""}<button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
     : navTotal
       ? `<span id="navHint" title="Up and Down in an empty box move between your threads">\u2191 earlier threads</span>`
       : "";
   refreshBox();
   document.getElementById("newThread")?.addEventListener("click", () => void newThread());
+  document.getElementById("threadDocs")?.addEventListener("click", () => window.panel.docOpen());
 }
 
 /**
@@ -961,6 +1005,7 @@ function refreshThreadBar(): void {
 async function newThread(): Promise<void> {
   const before = currentSegs();
   convo = [];
+  docs = [];
   answering = false;
   streamingEl = undefined;
   askScroll = 0;
@@ -1008,6 +1053,7 @@ async function openHistoryView(): Promise<void> {
   window.panel.focus();
   histThreads = await window.panel.historyThreads();
   histQuery = "";
+  histDocsOnly = false;
   histAt = 0;
   renderHistoryList();
 }
@@ -1034,9 +1080,15 @@ function renderHistoryList(): void {
   view = "history";
   setHeader("History", `${histThreads.length} saved thread${histThreads.length === 1 ? "" : "s"}`);
   content.className = "";
-  content.innerHTML = `<div class="hist"><div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button><span class="hint">Enter or a click picks up the conversation</span></div>
+  const anyDocs = histThreads.some((t) => t.docs?.length);
+  content.innerHTML = `<div class="hist"><div class="hbar"><button class="linkbtn" id="hback">\u2190 Back</button><span class="hint">Enter or a click picks up the conversation</span>${anyDocs ? `<button class="linkbtn${histDocsOnly ? " on" : ""}" id="histDocs" title="Show only threads that have documents">${DOC_ICON} With documents</button>` : ""}</div>
     <input type="text" id="histFilter" placeholder="Filter questions and answers" autocomplete="off" value="${esc(histQuery)}" /><div id="histRows"></div></div>`;
   $("hback").onclick = () => closeHistory();
+  document.getElementById("histDocs")?.addEventListener("click", () => {
+    histDocsOnly = !histDocsOnly;
+    histAt = 0;
+    renderHistoryList();
+  });
   const filter = $<HTMLInputElement>("histFilter");
   filter.oninput = () => {
     histQuery = filter.value;
@@ -1044,7 +1096,7 @@ function renderHistoryList(): void {
     renderHistoryRows();
   };
   filter.onkeydown = (e) => {
-    const list = filterThreads(histThreads, histQuery);
+    const list = filterThreads(histThreads, histQuery, histDocsOnly);
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
       e.preventDefault();
       histAt = moveHighlight(histAt, e.key, list.length);
@@ -1061,14 +1113,14 @@ function renderHistoryList(): void {
 
 function renderHistoryRows(): void {
   const rows = $("histRows");
-  const list = filterThreads(histThreads, histQuery);
+  const list = filterThreads(histThreads, histQuery, histDocsOnly);
   const now = Date.now();
   histAt = list.length ? Math.min(histAt, list.length - 1) : 0;
   rows.innerHTML = list.length
     ? list
         .map((t, i) => {
           const meta = [threadLabel(t) ?? threadArea(t), `${t.turns.length} question${t.turns.length === 1 ? "" : "s"}`, relativeTime(t.updated, now)].filter(Boolean).join(" \u00b7 ");
-          return `<div class="hrow${i === histAt ? " on" : ""}" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div></div>`;
+          return `<div class="hrow${i === histAt ? " on" : ""}" data-id="${esc(t.id)}"><div class="hq">${esc(t.turns[0]?.q ?? "")}</div><div class="hmeta">${esc(meta)}</div>${t.docs?.length ? `<div class="hdoc" title="${esc(t.docs.map((d) => d.title).join(", "))}">${DOC_ICON}<span>${t.docs.length === 1 ? esc(t.docs[0]!.title) : `${t.docs.length} documents`}</span></div>` : ""}</div>`;
         })
         .join("")
     : `<div class="empty">${histQuery ? "No matches." : "No questions asked yet."}</div>`;
@@ -1087,6 +1139,7 @@ async function resumeThread(id: string): Promise<void> {
   const resumed = await window.panel.historyResume(id);
   if (!resumed) return;
   convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+  docs = resumed.docs ?? [];
   answering = false;
   streamingEl = undefined;
   askAtBottom = true;
@@ -1172,6 +1225,7 @@ function setNotice(text: string): void {
 function letGoOfThread(): void {
   if (view === "ask") syncBox();
   convo = [];
+  docs = [];
   answering = false;
   streamingEl = undefined;
   askScroll = 0;
@@ -1251,8 +1305,9 @@ function lateAnswer(e: AnswerEvent): void {
   if (e.type === "final") {
     turn.a = e.text ?? "";
     if (e.components && Object.keys(e.components).length) turn.components = e.components;
+    if (e.docs) docs = e.docs;
     const el = thread?.querySelector(`.qa[data-q="${e.qid}"] .a`);
-    if (el) el.innerHTML = turn.a ? formatAnswer(turn.a, turn.components, true) : "…";
+    if (el) el.innerHTML = turn.a ? formatAnswer(turn.a, turn.components, true, turn) : "…";
   } else if (e.type === "sources" && e.sources?.length) {
     turn.sources = e.sources;
     turn.attribution = e.attribution;
@@ -1277,6 +1332,10 @@ window.panel.onAnswer((e) => {
   } else if (e.type === "final") {
     streamingText = e.text ?? "";
     streamingComponents = e.components;
+    if (e.docs) {
+      docs = e.docs;
+      refreshThreadBar();
+    }
     streamingNote = "";
     streamingFinal = true;
     paintStreaming();
@@ -1295,7 +1354,16 @@ window.panel.onAnswer((e) => {
   } else if (e.type === "done") {
     answering = false;
     finishTurn();
-    if (shown && streamingText) streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true);
+    if (shown && streamingText) {
+      streamingEl!.innerHTML = formatAnswer(streamingText, streamingComponents, true, last);
+      // A document this answer placed is now drawn here and only here: earlier answers that held it show a line instead.
+      if (last && Object.values(last.components ?? {}).some((c) => c.type === "doc")) {
+        thread?.querySelectorAll<HTMLElement>(".qa .a").forEach((a, i) => {
+          const t = convo[i];
+          if (t && t !== last && Object.values(t.components ?? {}).some((c) => c.type === "doc")) a.innerHTML = formatAnswer(t.a, t.components, true, t);
+        });
+      }
+    }
     else if (shown) streamingEl!.textContent = "(no answer)";
     if (shown) streamingEl!.parentElement?.insertAdjacentHTML("beforeend", reportLinkHtml(last?.q ?? ""));
     if (shown) offerBuild(last?.q ?? "");

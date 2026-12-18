@@ -1902,6 +1902,15 @@ async function main(): Promise<void> {
     check("no errors in the app log", errors.length === 0, errors);
     return;
   }
+  if (process.env.APP_TEST_ONLY === "documents") {
+    await start();
+    await documentChecks();
+    await documentScaleChecks(1.25);
+    await documentScaleChecks(1.5);
+    const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
+    check("no errors in the app log", errors.length === 0, errors);
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "sweep") {
     const scale = Number(process.env.APP_TEST_SCALE ?? 1.25);
     extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
@@ -2505,6 +2514,9 @@ async function main(): Promise<void> {
   await panelFlowChecks();
   await draftChecks();
   await priceRequestChecks();
+  await documentChecks();
+  await documentScaleChecks(1.25);
+  await documentScaleChecks(1.5);
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();
@@ -2538,6 +2550,261 @@ async function main(): Promise<void> {
   console.log("\nErrors");
   const errors = output.split("\n").filter((x) => /uncaughtException|unhandledRejection|ui:error|ui:rejection|hotkeyFailed|rendererGone/.test(x));
   check("no errors in the app log", errors.length === 0, errors);
+}
+
+interface SideLook { open: boolean; doc: string; side: "left" | "right"; intended: Rect4; opacity: number; size: [number, number]; at: [number, number] }
+interface Rect4 { x: number; y: number; width: number; height: number }
+
+/** Documents (decision 0030): a chip in the thread, the table in a panel of its own beside the main panel. */
+async function documentChecks(): Promise<void> {
+  console.log("\nDocuments");
+  const saved = () => (JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: { id: string; docs?: { id: string; title: string; rows: { id: string; cells: unknown[] }[] }[]; turns: { q: string; a: string; components?: Record<string, unknown> }[] }[] }).threads;
+  const js = <T = unknown>(code: string) => send<T>("evalJs", { arg: code });
+  const sjs = <T = unknown>(code: string) => send<T>("sideEval", { arg: code });
+  const count = (sel: string) => send<number>("count", { arg: sel });
+  const scount = (sel: string) => sjs<number>(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+  const sclick = (sel: string) => send<boolean>("sideClick", { arg: sel }).then(async (r) => (await sleep(250), r));
+  const sideLook = async () => (await send<{ side: SideLook }>("look")).side;
+  const ticked = () => sjs<number>(`document.querySelectorAll('.doc input[type=checkbox]:checked').length`);
+  const rows = () => scount(".doc tbody tr:not(.grp)");
+  const chip = () => js<string>(`document.querySelector('.docchip')?.textContent ?? ''`);
+  const panelOf = async () => (await look()).bounds;
+  /** The side window is docked beside the panel: touching its edge (the gap), the same top, and on the side it says. */
+  const docked = (s: SideLook, p: Rect4): boolean => (s.side === "right" ? Math.abs(s.at[0] - (p.x + p.width)) <= 14 : Math.abs(s.at[0] + s.size[0] - p.x) <= 14 || s.at[0] + s.size[0] <= p.x) && Math.abs(s.at[1] - p.y) <= 2;
+  const KNIGHT = `@doc {"action":"create","title":"Normal body armour","fill":{"source":"bases","item_class":"Body Armour","first":["Strength","Strength/Dexterity"]}}\n**Every normal body armour base, Strength first.**\n\nTick the ones you have looked at.`;
+  let l: Look;
+
+  await send("replyClear");
+  await send("ai", { arg: "on" });
+  await send("sideArea", {});
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread();
+
+  // --- the thread shows a chip, the table is beside the panel ---
+  l = await askScripted("what are all the individual different normal body armour bases? I need a nice looking piece of knight armour", KNIGHT, 1100);
+  let side = await sideLook();
+  check("the thread shows a chip, not the table: title, progress and Open", (await count(".docchip")) === 1 && (await count(".doc-table")) === 0 && /Normal body armour0 of 152 doneOpen/.test(await chip()) && !l.text.includes("[["), { chip: await chip(), text: l.text.slice(0, 200) });
+  check("the document opened beside the panel by itself, when the answer made it", side.open && side.opacity === 1 && side.doc === "d1", side);
+  check("docked on a side of the panel, with its top edge, at its intended size", docked(side, l.bounds) && side.size[0] === side.intended.width && Math.abs(side.size[1] - side.intended.height) <= 2, { side, panel: l.bounds });
+  check("the player's focus stayed where it was: the main panel", l.active === "panel", l.active);
+  const total = await rows();
+  check("it holds every base the data has, not a cut list", total > 140, total);
+  const shape = await sjs<{ sideways: boolean; groups: string[]; headers: string[]; first: string[] }>(`(() => { const sc = document.querySelector('.doc-scroll'); return { sideways: sc.scrollWidth > sc.clientWidth + 1, groups: [...document.querySelectorAll('.doc tr.grp td')].map((x) => x.textContent), headers: [...document.querySelectorAll('.doc thead th')].filter((h) => getComputedStyle(h).display !== 'none').map((h) => h.textContent), first: [...document.querySelectorAll('.doc tbody tr:not(.grp)')].slice(0, 2).map((x) => x.children[1].textContent) }; })()`);
+  check("the list fits the panel without scrolling sideways, with every column but the group's", !shape.sideways && ["Done", "Name", "Lv", "Arm", "Eva", "ES"].every((h) => shape.headers.includes(h)), shape);
+  check("rows are under group headers, Strength first, by level", shape.groups.length >= 6 && /^Strength \d+$/.test(shape.groups[0]!) && /^Strength\/Dexterity \d+$/.test(shape.groups[1]!) && shape.first.join() === "Rusted Cuirass,Fur Plate", shape);
+  check("it has a checkbox and a Copy button on every row", (await scount(".doc tbody input[type=checkbox]")) === total && (await scount(".doc tbody .mcopy")) === total);
+  const sticky = await sjs<{ pos: string; clientHeight: number; scrollHeight: number; head: number; copyIn: boolean }>(`(() => { const sc = document.querySelector('.doc-scroll'); const th = sc.querySelector('th'); const b = document.querySelector('.doc tbody .mcopy').getBoundingClientRect(); sc.scrollTop = 1500; return { pos: getComputedStyle(th).position, clientHeight: sc.clientHeight, scrollHeight: sc.scrollHeight, head: Math.round(th.getBoundingClientRect().top - sc.getBoundingClientRect().top), copyIn: b.right <= sc.getBoundingClientRect().right + 1 }; })()`);
+  check("a long list scrolls inside the panel with its header kept in view, and Copy in reach", sticky.pos === "sticky" && sticky.scrollHeight > sticky.clientHeight * 2 && Math.abs(sticky.head) <= 1 && sticky.copyIn, sticky);
+  await sjs(`document.querySelector('.doc-scroll').scrollTop = 0`);
+  check("its height is the panel's cap or less", side.size[1] <= l.workArea.height * 0.8 + 2, { side, workArea: l.workArea });
+  await sleep(300);
+  await send("sideScreenshot", { arg: path.join(out, `${String(++shots).padStart(2, "0")}-document-side-panel.png`) });
+  await shot("document-chip-in-thread");
+
+  // --- Copy and ticks work in the side panel ---
+  check("nothing was copied by showing it", (await send<string | undefined>("copiedText")) === undefined);
+  await sclick(".doc tbody tr:nth-child(3) .mcopy");
+  check("Copy puts that row's base name on the clipboard", (await send<string>("copiedText")) === "Fur Plate", await send("copiedText"));
+  const promptBefore = await send<string>("prompt");
+  await sclick(".doc tbody tr:nth-child(2) input[type=checkbox]");
+  await sclick(".doc tbody tr:nth-child(5) input[type=checkbox]");
+  await sleep(300);
+  check("two ticks show in the panel and in the thread's chip, which says 2 of the rows done", (await ticked()) === 2 && /2 of \d+ done/.test(await chip()), { t: await ticked(), chip: await chip() });
+  const onDisk = saved().find((t) => t.docs?.some((d) => d.title === "Normal body armour"));
+  check("they are saved in the thread's file at once, the model not asked", !!onDisk && onDisk.docs![0]!.rows.filter((r) => r.cells[0] === true).length === 2 && (await send<string>("prompt")) === promptBefore);
+  l = await look();
+  check("clicking into the side panel gave it the focus, and the panel stayed open", l.active === "side" && settled(l, true), l);
+
+  // --- the filter: focus goes to the side panel and comes back ---
+  await send("sideEval", { arg: `document.querySelector('.doc-filter').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))` });
+  await sleep(200);
+  check("a click into the filter gives the side panel keyboard focus", (await look()).active === "side");
+  await sjs(`(() => { const f = document.querySelector('.doc-filter'); f.value = 'full plate'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const shown = await sjs<{ rows: number; heads: number }>(`({ rows: [...document.querySelectorAll('.doc tbody tr:not(.grp)')].filter((r) => !r.hidden).length, heads: [...document.querySelectorAll('.doc tr.grp')].filter((r) => !r.hidden).length })`);
+  check("typing narrows the list, and hides group headers with nothing under them", shown.rows >= 1 && shown.rows < 5 && shown.heads >= 1 && shown.heads <= shown.rows, shown);
+  await sjs(`document.querySelector('.doc-filter').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(250);
+  l = await look();
+  check("Esc in the filter clears it and hands focus back to the main panel's question box", l.active === "panel" && l.inputFocused && (await sjs<number>(`[...document.querySelectorAll('.doc tbody tr:not(.grp)')].filter((r) => r.hidden).length`)) === 0 && settled(l, true), l);
+
+  // --- the cursor moving between the two windows ---
+  await send("hover", { x: 1200, y: 900 });
+  await send("watchPanel");
+  await send("unfocus");
+  side = await sideLook();
+  const p = await panelOf();
+  await send("hover", { x: p.x + 200, y: p.y + 100 });
+  await sleep(350);
+  await send("hover", { x: side.intended.x + side.intended.width - 20, y: side.intended.y + 100 });
+  await sleep(500);
+  l = await look();
+  check("with the panel unfocused, the cursor going from it to the far end of the side panel doesn't close anything: one area", settled(l, true) && (await sideLook()).open, { cursor: "side", l });
+  await send("hover", { x: side.intended.x + (side.side === "right" ? 1700 : -1700), y: 900 });
+  await sleep(600);
+  check("and the cursor going far from both closes both", settled(await look(), false) && !(await sideLook()).open, await look());
+  await sleep(250);
+  check("the side panel is invisible and click-through once closed", (await sideLook()).opacity === 0);
+
+  // --- it comes back only if it was open when the panel hid ---
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await clickIcon(false);
+  await sleep(400);
+  l = await look();
+  check("opened again on the same thread, the side panel is back, as it was open when the panel hid", l.open && /Normal body armour/.test(l.text) && (await sideLook()).open && (await sideLook()).doc === "d1", { open: l.open, side: await sideLook() });
+  await sjs(`document.getElementById('close').click()`);
+  await sleep(300);
+  check("× closes it, and the panel stays", !(await sideLook()).open && (await look()).open);
+  await send("clickGame");
+  await sleep(300);
+  await clickIcon(false);
+  await sleep(400);
+  check("closed by ×, it stays closed when the panel opens again", (await look()).open && !(await sideLook()).open, await sideLook());
+  await click(".docchip");
+  await sleep(300);
+  l = await look();
+  check("a click on the chip opens it, with the panel keeping focus", (await sideLook()).open && l.active === "panel", { s: await sideLook(), a: l.active });
+  await send("escape");
+  await sleep(400);
+  check("Esc closes the panel and the side panel with it", settled(await look(), false) && !(await sideLook()).open);
+
+  // --- a follow-up updates the same document and shows it ---
+  await clickIcon(false);
+  await sleep(400);
+  await askScripted("remove the ones I ticked", `@doc {"action":"update","doc":"d1","remove_checked":true}\n**Removed the two you ticked.**\n\n[[doc:d1]]`, 800);
+  check("an update changes the same document and opens it: two rows fewer", (await sideLook()).open && (await rows()) === total - 2 && (await count(".docchip")) === 2 && /Normal body armour/.test(await chip()), { rows: await rows(), chips: await count(".docchip") });
+  const state = await send<string>("prompt");
+  check("the follow-up carried the ticked state to the model", /^<documents>\nd1 "Normal body armour" \(list, \d+ rows, 2 ticked/.test(state) && /r1 \[x\] Rusted Cuirass/.test(state) && /r4 \[x\] Raider Plate/.test(state), state.slice(0, 400));
+
+  // --- two documents: tabs ---
+  await askScripted("also do helmets, same thing", `@doc {"action":"create","title":"Normal helmets","fill":{"source":"bases","item_class":"Helmet","first":["Strength","Strength/Dexterity"]}}\n**Every normal helmet base, Strength first.**`, 1000);
+  const two = await sjs<{ tabs: string[]; on: string; first: string; sideways: boolean; title: string }>(`({ tabs: [...document.querySelectorAll('.tab')].map((t) => t.textContent), on: document.querySelector('.tab.on')?.textContent ?? '', first: document.querySelector('tr.grp td')?.textContent ?? '', sideways: document.querySelector('.doc-scroll').scrollWidth > document.querySelector('.doc-scroll').clientWidth + 1, title: document.querySelector('.doc-title').textContent })`);
+  check("a second document gets tabs, shows the new one, grouped the same way, and the first is kept", two.tabs.join() === "Normal body armour,Normal helmets" && two.on === "Normal helmets" && /^Strength \d+$/.test(two.first) && !two.sideways && (await count(".docchip")) === 3, two);
+  await shot("document-two-documents");
+  await send("sideScreenshot", { arg: path.join(out, `${String(++shots).padStart(2, "0")}-document-side-tabs.png`) });
+  await click(".qa:nth-child(2) .docchip");
+  await sleep(300);
+  check("the chip you click selects its document", (await sjs<string>(`document.querySelector('.tab.on').textContent`)) === "Normal body armour", await sjs(`document.querySelector('.tab.on').textContent`));
+  await sclick(".tab:nth-child(2)");
+  check("a tab switches the document", (await sjs<string>(`document.querySelector('.doc-title').textContent`)) === "Normal helmets");
+  await click("#threadDocs");
+  await sleep(250);
+  check("the thread bar's documents button opens them", (await sideLook()).open && /2 documents/.test((await look()).text));
+
+  // --- another thread: the side panel follows ---
+  await newThread();
+  check("a new thread has no documents: the side panel closes", !(await sideLook()).open);
+  await askScripted("an ordinary question", "**Ordinary.**", 400);
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await click("#qHist");
+  check("History marks the threads that have documents, with an icon and the title or a count", (await count(".hrow .hdoc")) === 1 && (await count(".hrow .hdoc svg")) === 1, (await look()).text.slice(0, 300));
+  await shot("document-history-indicator");
+  await click("#histDocs");
+  check("and can show only those", (await count(".hrow")) === 1);
+  await click(".hrow");
+  await sleep(500);
+  check("picking the thread brings its chips back; the side panel isn't opened by it", (await count(".docchip")) === 3 && !(await sideLook()).open);
+  await click(".docchip");
+  await sleep(300);
+  check("a chip opens it from History's thread", (await sideLook()).open && (await rows()) > 0);
+
+  // --- restart, AI off, Up and Down ---
+  await sclick(".doc tbody tr:nth-child(2) input[type=checkbox]");
+  await sleep(300);
+  await stop();
+  await start();
+  await send("ai", { arg: "off" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await click("#qHist");
+  await click("#histDocs");
+  await click(".hrow");
+  await sleep(500);
+  check("after a restart the thread's chips show the saved progress", (await count(".docchip")) === 3, await chip());
+  await click(".docchip");
+  await sleep(300);
+  check("with AI off a document opens and can be ticked, and it is saved", (await sideLook()).open && (await ticked()) >= 1, await sideLook());
+  const t0 = await ticked();
+  await sclick(".doc tbody tr:nth-child(4) input[type=checkbox]");
+  await sleep(300);
+  check("the tick is kept", (await ticked()) === t0 + 1);
+  await send("ai", { arg: "on" });
+  await newThread();
+  await send("realKey", { arg: "ArrowUp" });
+  await sleep(500);
+  await send("realKey", { arg: "ArrowUp" });
+  await sleep(500);
+  check("stepping back with Up shows the thread with documents, its side panel closed", (await count(".docchip")) === 3 && !(await sideLook()).open, { chips: await count(".docchip") });
+  await click(".docchip");
+  await sleep(300);
+  await send("realKey", { arg: "ArrowDown" });
+  await sleep(500);
+  check("stepping to a thread with no documents closes the side panel", !(await sideLook()).open, await sideLook());
+
+  // --- a flip near the screen's edge, and an old history file ---
+  await send("realKey", { arg: "ArrowUp" });
+  await sleep(500);
+  await click(".docchip");
+  await sleep(300);
+  side = await sideLook();
+  const panelNow = await panelOf();
+  const edge = { x: -1000, y: 0, width: 1000 + panelNow.x + panelNow.width + 220, height: 1000 };
+  await send("sideArea", { arg: JSON.stringify(edge) });
+  await sleep(300);
+  const flipped = await sideLook();
+  check("with no room on its side of the panel it flips to the other side, beyond the icon", flipped.side !== side.side && flipped.intended.x + flipped.intended.width <= edge.x + edge.width && flipped.intended.x >= edge.x, { before: side, after: flipped, edge });
+  await shot("document-flipped-side");
+  await send("sideScreenshot", { arg: path.join(out, `${String(++shots).padStart(2, "0")}-document-side-flipped.png`) });
+  await send("sideArea", {});
+  await sleep(300);
+  check("and goes back when there is room", (await sideLook()).side === side.side);
+  const old = saved().find((t) => !t.docs);
+  check("a thread saved before documents has none, and shows no chip", !!old);
+
+  // --- a sheet ---
+  await newThread();
+  await askScripted(
+    "put it in a sheet with a total",
+    `@doc {"action":"create","title":"Shopping","kind":"sheet","columns":["Item",{"name":"Qty","type":"number"},{"name":"Price","type":"number"},{"name":"Cost","formula":"=Qty*Price","footer":"=SUM(Cost)"},{"name":"Oops","formula":"=Qty/0"}],"rows":[{"Item":"Exalted Orb","Qty":4,"Price":3},{"Item":"Chaos Orb","Qty":2,"Price":12},{"Item":"Transmutation Shard","Qty":10,"Price":1}]}\n**A sheet with the total.**\n\n[[doc:d1]]`,
+    900,
+  );
+  check("a sheet's chip counts rows, and its panel shows row numbers, column letters, computed cells and the footer", /Shopping3 rowsOpen/.test(await chip()) && (await sjs<string>(`document.body.innerText`)).includes("46") && (await scount(".doc .rn")) >= 4 && (await scount(".doc th small")) >= 4, await chip());
+  check("an error stays in its cell", (await sjs<string>(`document.querySelector('.doc td.err')?.textContent ?? ''`)) === "#DIV/0!" && (await scount(".doc td.err")) === 3);
+  check("a sheet has no checkbox column and no Copy buttons", (await scount(".doc input[type=checkbox]")) === 0 && (await scount(".doc .mcopy")) === 0);
+  await send("sideScreenshot", { arg: path.join(out, `${String(++shots).padStart(2, "0")}-document-side-sheet.png`) });
+  await send("replyClear");
+}
+
+/** The side panel at a display scale: sized and placed in the panel's own way, the intended size held, and the list still fitting. */
+async function documentScaleChecks(scale: number): Promise<void> {
+  console.log(`\nDocuments at ${Math.round(scale * 100)}%`);
+  await stop();
+  extraArgs = [`--force-device-scale-factor=${scale}`];
+  await start();
+  await send("ai", { arg: "on" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread();
+  const l = await askScripted("all the helmets", `@doc {"action":"create","title":"Normal helmets","fill":{"source":"bases","item_class":"Helmet","first":["Strength"]}}\n**Every normal helmet base.**`, 1100);
+  const side = (await send<{ side: SideLook }>("look")).side;
+  const sideways = await send<boolean>("sideEval", { arg: `(() => { const sc = document.querySelector('.doc-scroll'); return sc.scrollWidth > sc.clientWidth + 1; })()` });
+  check(`at ${Math.round(scale * 100)}% it is docked beside the panel at its intended size`, side.open && Math.abs(side.size[0] - side.intended.width) <= 2 && Math.abs(side.size[1] - side.intended.height) <= 2 && side.intended.width <= 440 && l.bounds.y - side.at[1] <= 2 && side.at[1] - l.bounds.y <= 2, { side, panel: l.bounds });
+  check(`and the list fits without scrolling sideways`, !sideways, side);
+  await send("sideScreenshot", { arg: path.join(out, `${String(++shots).padStart(2, "0")}-document-side-${Math.round(scale * 100)}.png`) });
+  await stop();
+  extraArgs = [];
+  await start();
 }
 
 let crash: unknown;

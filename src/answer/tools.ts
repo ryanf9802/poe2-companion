@@ -11,6 +11,7 @@ import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
+import { DOC_TOOL, runDocTool, type DocBackend } from "./docsTool";
 import type { ToolCall, ToolDef } from "./types";
 
 const str = (description: string) => ({ type: "string" as const, description });
@@ -98,7 +99,7 @@ export const GAME_DATA_TOOL: ToolDef = {
     `The game's own current data for the player's game version, held locally and exact. Use it first for counts, lists, stats, levels, costs, requirements and definitions. The tool does the counting, filtering and sorting: never count rows yourself. ` +
     `Two ways to use it. (1) name: look one thing up by its exact name (give table when you know it; without table every table is searched and each hit says which one it came from) (any case, apostrophes optional, "II" or "2" for tiers, plural fine) and get its whole entry; a gem's entry has its description, numbers at levels 1, 10 and 20, quality and the game's recommended supports, and when the player saved that skill, also which sockets are free and which recommended supports aren't in it yet. ` +
     `(2) where, fields, sort, limit, count and group_by to filter and list rows, count them (count: true), or count them per value of a field (group_by). Rows shown are capped and the result says when it was cut; use count or group_by for totals. ` +
-    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value), isEmpty and hasValue (the field is empty, or filled; no value: use isEmpty for "has no ascendancy" or "no effect text"). All conditions must hold. For how a passive or atlas node is reached or how far apart two are, use route or near: the tool follows the tree's real connections (it doesn't know which passives the player already has). A list ending "INCOMPLETE LIST" is cut: nothing may be concluded from what isn't in it; look the name up exactly. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
+    `where is a list of {field, op, value}; ops: equals (a list field matches when any item equals), contains (part of text, or of an item of a list), atLeast, atMost (numbers), isTrue (yes/no fields, no value), isEmpty and hasValue (the field is empty, or filled; no value: use isEmpty for "has no ascendancy" or "no effect text"). All conditions must hold. For how a passive or atlas node is reached or how far apart two are, use route or near: the tool follows the tree's real connections (it doesn't know which passives the player already has). A list ending "INCOMPLETE LIST" is cut: nothing may be concluded from what isn't in it; look the name up exactly. Base items (armour, weapons, rings of a class) are not a table here: the document tool's fill lists them. Examples: waypoints per act: {table:"areas", where:[{field:"waypoint",op:"isTrue"},{field:"act",op:"atMost",value:6}], group_by:"act"}; supports for a skill type: {table:"skills", where:[{field:"kind",op:"equals",value:"support"},{field:"appliesTo",op:"contains",value:"Projectile"}], fields:["name","description"]}. ` +
     `Tables:\n${gameDataDescription()}`,
   parameters: {
     type: "object",
@@ -167,8 +168,8 @@ export const PRICE_TOOL: ToolDef = {
 };
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
-export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+export function toolsFor(withGameData: boolean, withMarket = false, withDocs = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withDocs ? [DOC_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -180,6 +181,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "currency_rate") return "Checking the currency exchange";
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
+  if (name === "document") return input.action === "read" ? "Reading the document" : "Updating the document";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
@@ -197,6 +199,8 @@ export interface ToolBackends {
   tables?: GameTables;
   /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
   market?: MarketBackend;
+  /** The conversation's documents (decision 0030). */
+  docs?: DocBackend;
   /** The class and ascendancy names the game log gave (for which passives are options). */
   playerClasses?: () => string[];
   /** What the player has said in this conversation, so a support they named is marked as already in use. */
@@ -279,7 +283,7 @@ export function runGameData(tables: GameTables, input: Record<string, unknown>, 
   return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, docs, playerClasses, playerText }: ToolBackends): ToolRunner {
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -304,6 +308,10 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       }
       case "query_wiki_table": {
         refuseReplaced(tables, need("table"));
+        // With the base item data loaded, a list of bases is the document tool's (decision 0030): the wiki's table is behind the patch and its count disagrees.
+        if (docs?.index && input.table === "items" && /class_id|rarity_id|base_item/i.test(JSON.stringify([input.where, input.fields, input.group_by, input.order_by]))) {
+          throw new Error('The wiki\'s items table is out of date for base items (its counts disagree with the game). For every base of an item class, use the document tool: create with fill {source:"bases", item_class:"Body Armour"} lists them all from the game data, and its count is the one to state. Don\'t answer from this table.');
+        }
         const opt = (key: string) => (typeof input[key] === "string" && input[key] ? (input[key] as string) : undefined);
         const q: TableQuery = { table: need("table"), fields: need("fields"), where: opt("where"), group_by: opt("group_by"), order_by: opt("order_by"), limit: typeof input.limit === "number" ? input.limit : undefined };
         return wiki.table(q);
@@ -322,6 +330,10 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");
         return runMarketTool(market, input);
+      }
+      case "document": {
+        if (!docs) throw new Error("Documents aren't available.");
+        return runDocTool(docs, input);
       }
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");

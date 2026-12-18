@@ -1,5 +1,6 @@
 import { asksAboutAtlasTree, asksAboutPassiveTree } from "../engine/data/trees";
 import type { Turn } from "./prompt";
+import { LIST_NOTE } from "./listAll";
 
 // Questions where the model must look something up before it answers (decision 0022, amended for #88). Small models skip the
 // lookup and describe the game from memory; for these two kinds that is how invented screen locations happen, so the app
@@ -103,7 +104,7 @@ export function isReportedPrice(question: string, history: readonly (Pick<Turn, 
   return SEE_PRICE.some((re) => re.test(q));
 }
 
-export type LookupKind = "screen" | "pushback" | "price" | "tree" | "place";
+export type LookupKind = "screen" | "pushback" | "price" | "tree" | "place" | "list";
 
 export function lookupKindOf(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): LookupKind | undefined {
   // A price the player sees beats the estimate: no lookup, and no defending it.
@@ -136,6 +137,7 @@ const TREE_NOTE = `This question is about the passive tree or the atlas tree. Lo
 export const GAME_DATA_NUDGE = "You haven't looked at the game data yet, and this question is about the passive tree or the atlas tree. Look it up now with query_game_data (atlas_passives, passives, route, near) and answer from what it returns, following the lookup_required note. Names that only a web page gave are from an older tree.";
 
 export function lookupNote(kind: LookupKind): string {
+  if (kind === "list") return `<lookup_required>\n${LIST_NOTE}\n</lookup_required>`;
   if (kind === "price") return `<player_report>\n${PRICE_NOTE}\n</player_report>`;
   if (kind === "place") return `<lookup_required>\n${PLACE_NOTE}\n</lookup_required>`;
   if (kind === "tree") return `<lookup_required>\n${TREE_NOTE}\n</lookup_required>`;
