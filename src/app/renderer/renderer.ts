@@ -1354,8 +1354,19 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !recordingKey) window.panel.hide();
 });
 
-// Keep the window as tall as its content, so empty space never blocks clicks on the game. Main caps the height
-// (about 80% of the screen); past that only the conversation scrolls. Batched, so streaming words don't resize it each time.
+// The window is as tall as the room allows and ignores the mouse outside the visible panel: a mouse move (forwarded to the page even while the window ignores
+// the mouse) says whether the cursor is over the panel, and only then does the window take the mouse. A button held (a drag that selects text) keeps it.
+let overPanel = false;
+const setCapture = (on: boolean): void => {
+  if (on === overPanel) return;
+  overPanel = on;
+  window.panel.capture(on);
+};
+document.addEventListener("mousemove", (e) => setCapture(!!(e.target as Element | null)?.closest?.("#root") || e.buttons !== 0), { passive: true });
+document.documentElement.addEventListener("mouseleave", () => setCapture(false));
+
+// Tell the main process how tall the visible panel is (it keeps its own idea of where the box is). The window never resizes for it: it is as tall as the room allows,
+// and the box is sized by this page's CSS, pinned to the edge nearest the icon; past the window's height only the conversation scrolls. Batched, so streaming words don't send one each time.
 let fitTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFit = 0;
 /**

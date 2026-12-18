@@ -1892,39 +1892,23 @@ async function draftChecks(): Promise<void> {
   await sleep(300);
 }
 
-/** What a change of the panel's height does to its window: the bounds it set, in order, and whether the edge nearest the icon held still. */
-interface BoundsStep {
-  t: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-function sequenceReport(log: BoundsStep[], growsUp: boolean, anchor: number): { calls: number; heights: number[]; moved: number; minGapMs: number; repeated: number } {
-  const edge = (b: BoundsStep) => (growsUp ? b.y + b.height : b.y);
-  const gaps = log.slice(1).map((b, i) => b.t - log[i]!.t);
-  return {
-    calls: log.length,
-    heights: log.map((b) => b.height),
-    moved: log.filter((b) => edge(b) !== anchor).length,
-    minGapMs: gaps.length ? Math.round(Math.min(...gaps) * 10) / 10 : 0,
-    repeated: log.filter((b, i) => i > 0 && b.height === log[i - 1]!.height && b.y === log[i - 1]!.y && b.x === log[i - 1]!.x).length,
-  };
-}
-
 /**
- * The panel's height changes (a line added with Shift+Enter, a question sent, an answer streaming) with the icon at several heights of the screen:
- * the edge nearest the icon must not move at all (exact pixels), each change is one setBounds with position and size together, and there is at
- * most one change per frame.
+ * The panel's window is as tall as the room allows and is laid out once, when the panel opens (or the room changes): adding lines, sending and a
+ * streaming answer change only the visible box inside it, in the page's CSS. So while the panel is open none of them may call setBounds at all, and the edge of
+ * the visible box nearest the icon must be exactly where the icon puts it (sampled all the time). At 100%, 125% and 150%.
  */
 async function steadyChecks(scale: number): Promise<void> {
-  console.log(`\nThe panel holds still while its height changes (${Math.round(scale * 100)}%)`);
+  console.log(`\nThe panel is never resized while its content changes (${Math.round(scale * 100)}%)`);
   const realKey = (k: string) => send("realKey", { arg: k });
-  const boundsNow = async () => send<BoundsStep[]>("boundsLog");
   await stop();
-  extraArgs = [`--force-device-scale-factor=${scale}`];
+  extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
   await start();
   await send("ai", { arg: "on" });
+  const box0 = async (): Promise<void> => {
+    await send("box", { arg: "clear" });
+    await sleep(80);
+  };
+  const step = (v: number) => Math.round(v / 4) * 4;
   for (const [name, frac] of [["upper half", 0.3], ["middle, above", 0.46], ["middle, below", 0.56], ["lower half", 0.8]] as const) {
     await send("clickGame");
     await sleep(300);
@@ -1944,9 +1928,11 @@ async function steadyChecks(scale: number): Promise<void> {
     await press();
     await box0();
     await sleep(400);
-    // The edge the app holds: the icon's own edge on a whole step (the window's bounds read back can differ by a physical pixel, so they are not the reference).
-    const step = (v: number) => Math.round(v / 4) * 4;
+    // The edge of the visible box nearest the icon is the icon's own edge, on a whole step.
     const anchor = at.growsUp ? step(at.bounds.y + at.bounds.height) : step(at.bounds.y);
+    const edgeOf = (b: Electron.Rectangle) => (at.growsUp ? b.y + b.height : b.y);
+    const opened = (await look()).bounds;
+    check(`${name}: the visible panel opens with its icon-side edge on the icon's`, edgeOf(opened) === anchor, { anchor, opened });
     const phases: Array<[string, () => Promise<void>]> = [
       ["Shift+Enter lines", async () => {
         for (let i = 0; i < 6; i++) {
@@ -1969,29 +1955,141 @@ async function steadyChecks(scale: number): Promise<void> {
     ];
     for (const [phase, run] of phases) {
       await send("boundsLog", { arg: "clear" });
+      const heights = new Set<number>();
+      const edges = new Set<number>();
+      let sampling = true;
+      const sampler = (async () => {
+        while (sampling) {
+          const b = (await look()).bounds;
+          heights.add(b.height);
+          edges.add(edgeOf(b));
+          await sleep(50);
+        }
+      })();
       await run();
-      const log = await boundsNow();
-      const r = sequenceReport(log, at.growsUp, anchor);
-      const file = path.join(out, `bounds-${Math.round(scale * 100)}-${name.replace(/\W+/g, "-")}-${phase.replace(/\W+/g, "-")}.json`);
-      writeFileSync(file, JSON.stringify({ icon: at.bounds, growsUp: at.growsUp, anchor, log }, null, 1));
-      console.log(`  ${name} (${at.growsUp ? "grows up" : "grows down"}), ${phase}: ${JSON.stringify({ ...r, heights: r.heights.slice(0, 12) })}`);
-      check(`${name}, ${phase}: the edge nearest the icon never moves`, r.moved === 0, { anchor, ...r, first: log.slice(0, 4) });
-      check(`${name}, ${phase}: no change repeats and none comes within a frame of the one before`, r.repeated === 0 && (r.calls < 2 || r.minGapMs >= 14), r);
+      sampling = false;
+      await sampler;
+      const calls = (await send<unknown[]>("boundsLog")).length;
+      console.log(`  ${name} (${at.growsUp ? "grows up" : "grows down"}), ${phase}: ${JSON.stringify({ setBounds: calls, visibleHeights: [...heights].length, edge: [...edges] })}`);
+      check(`${name}, ${phase}: the window is not resized or moved at all (no setBounds)`, calls === 0, calls);
+      check(`${name}, ${phase}: the visible box's icon-side edge never moves (sampled while it changed)`, edges.size === 1 && edges.has(anchor), { anchor, edges: [...edges] });
     }
     await send("escape");
     await sleep(300);
   }
-  async function box0(): Promise<void> {
-    await send("box", { arg: "clear" });
-    await sleep(80);
+}
+
+/** The window ignores the mouse outside the visible box (so the game has it there) and takes it inside; auto-hide and "the cursor is over the panel" mean the visible box. */
+async function panelMouseChecks(): Promise<void> {
+  console.log("\nThe mouse: only the visible box takes it");
+  const at = () => send<{ window: Electron.Rectangle; visible: Electron.Rectangle; cap: number }>("panelWindow");
+  const mouse = () => send<{ ignoring: boolean; capturing: boolean }>("panelMouse");
+  await send("ai", { arg: "on" });
+  await send("clickGame");
+  await sleep(300);
+  check("closed, the window ignores the mouse", (await mouse()).ignoring === true, await mouse());
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread(); // a short panel (an unseen long answer would fill the window)
+  await send("box", { arg: "clear" });
+  await sleep(500);
+  const p = await at();
+  check("the window is taller than the visible box (it has the room, the box has the content)", p.window.height > p.visible.height + 100 && p.visible.x === p.window.x, p);
+  check("and the visible box lies inside it", p.visible.y >= p.window.y && p.visible.y + p.visible.height <= p.window.y + p.window.height, p);
+  const rel = (x: number, y: number) => ({ x: Math.round(x - p.window.x), y: Math.round(y - p.window.y) });
+  const inside = rel(p.visible.x + p.visible.width / 2, p.visible.y + p.visible.height / 2);
+  const growsUp = p.visible.y + p.visible.height === p.window.y + p.window.height;
+  const outside = rel(p.visible.x + p.visible.width / 2, growsUp ? p.window.y + 30 : p.window.y + p.window.height - 30);
+  await send("mouseMove", inside);
+  check("a mouse move over the visible box makes the window take the mouse", (await mouse()).capturing && !(await mouse()).ignoring, await mouse());
+  await send("mouseMove", outside);
+  check("a mouse move in the window's transparent part gives the mouse back to the game (clicks and the wheel pass through)", !(await mouse()).capturing && (await mouse()).ignoring, await mouse());
+  await send("mouseMove", inside);
+  check("and over the box again it takes it", (await mouse()).capturing, await mouse());
+  await send("clickGame");
+  await sleep(400);
+  check("closing the panel gives the mouse back at once", (await mouse()).ignoring, await mouse());
+
+  // Auto-hide and the hotkey over the panel use the visible box. The cursor starts over the box; a move into the transparent part, far from the box, closes it.
+  await send("hover", { x: p.visible.x + p.visible.width / 2, y: p.visible.y + p.visible.height / 2 });
+  await send("copyDelay", { arg: "1200" });
+  await send("hotkey");
+  await sleep(300);
+  const far = growsUp ? p.window.y + 20 : p.window.y + p.window.height - 20;
+  check("opening without focus (the copy still running): the panel is up", (await look()).open && (await look()).active === "game", await look());
+  await send("hover", { x: p.visible.x + p.visible.width / 2, y: far });
+  await sleep(500);
+  check("a cursor in the window but far from the visible box closes it (auto-hide goes by the box, not the window)", !(await look()).open, { far, visible: p.visible, window: p.window });
+  await sleep(1200);
+  await send("copyDelay", { arg: "0" });
+  await send("clickGame");
+  await sleep(300);
+  // The hotkey over the window's transparent part is not "over the panel": it is a press over the game, which copies.
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await sleep(300);
+  const keys = (await send<{ keys: number }>("copies")).keys;
+  await send("hover", { x: p.visible.x + p.visible.width / 2, y: far });
+  await press();
+  check("the hotkey with the cursor in the window but off the visible box is a press over the game (one copy), not a close", (await send<{ keys: number }>("copies")).keys === keys + 1, await send("copies"));
+  await send("clickGame");
+  await sleep(300);
+}
+
+/**
+ * Does the page ever draw an older state while the panel's height changes? A frame recorder runs in the page (every animation frame: the box's
+ * content and class, the conversation's blocks, the visible panel's rectangle) while lines are added, a question is sent and an answer streams.
+ * No frame may show less content than the frame before it, or the box going back to its empty look with text in it, or the conversation losing a block.
+ */
+async function frameChecks(): Promise<void> {
+  console.log("\nNo frame of an older state while the height changes");
+  const realKey = (k: string) => send("realKey", { arg: k });
+  await send("ai", { arg: "on" });
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("box", { arg: "clear" });
+  await send("evalJs", { arg: `(() => { window.__frames = []; const tick = () => { const q = document.getElementById("question"); const t = document.getElementById("thread"); const r = document.getElementById("root").getBoundingClientRect();
+    window.__frames.push({ t: performance.now(), text: q ? q.textContent.length : -1, blank: q ? q.classList.contains("blank") : null, kids: t ? t.children.length : -1, answer: t ? t.textContent.length : -1, top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }); window.__raf = requestAnimationFrame(tick); }; tick(); return true; })()` });
+  for (let i = 0; i < 6; i++) {
+    await realKey("a");
+    await realKey("shift+Enter");
+    await sleep(100);
   }
+  await send("reply", { arg: `**Streamed.**\n\n${lines(40)}` });
+  await send("ask", { arg: "frame question" });
+  await sleep(2200);
+  const frames = await send<Array<{ t: number; text: number; blank: boolean | null; kids: number; answer: number; top: number; bottom: number; h: number }>>("evalJs", { arg: `(() => { cancelAnimationFrame(window.__raf); return window.__frames; })()` });
+  // While the box holds text it is never "blank"; the box's text only grows until it is sent; the conversation's text only grows.
+  let sent = false;
+  let bad: unknown;
+  for (let i = 1; i < frames.length && !bad; i++) {
+    const a = frames[i - 1]!;
+    const b = frames[i]!;
+    if (b.kids > a.kids) sent = true;
+    if (!sent && b.text < a.text) bad = { i, a, b, why: "the box lost text" };
+    else if (b.text > 0 && b.blank) bad = { i, b, why: "the box looked empty with text in it" };
+    else if (b.kids < a.kids) bad = { i, a, b, why: "the conversation lost a block" };
+    else if (b.answer < a.answer && b.kids === a.kids) bad = { i, a, b, why: "an answer lost text" };
+  }
+  check(`over ${frames.length} frames the page never draws an older state`, frames.length > 60 && !bad, bad);
+  const shifts = frames.filter((f, i) => i > 0 && (f.bottom !== frames[i - 1]!.bottom) && (f.top !== frames[i - 1]!.top && f.h === frames[i - 1]!.h));
+  check("and the visible panel never moves as a whole (its height changes, its position doesn't)", shifts.length === 0, shifts.slice(0, 3));
+  await send("clickGame");
+  await sleep(300);
 }
 
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "frames") {
+    await start();
+    await frameChecks();
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "steady") {
     await start();
     await steadyChecks(1.25);
     await steadyChecks(1.5);
+    await steadyChecks(1);
+    await panelMouseChecks();
     return;
   }
   if (process.env.APP_TEST_ONLY === "flow") {
@@ -2618,6 +2716,8 @@ async function main(): Promise<void> {
   // After the icon's checks: these drag the icon to the top and the bottom of the screen, which is where it then stays.
   await steadyChecks(1.25);
   await steadyChecks(1.5);
+  await steadyChecks(1);
+  await panelMouseChecks();
   await layoutChecks(LAYOUT_SCENARIOS);
   await sweepChecks();
 

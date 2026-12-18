@@ -152,6 +152,10 @@ export const testPlatform: Platform = {
   },
 };
 
+/** The visible panel's rectangle (the box inside the panel window), when the app says where it is: what a test means by the panel's bounds. */
+let visibleRect: (() => { x: number; y: number; width: number; height: number }) | undefined;
+export const setVisibleRectProvider = (fn: typeof visibleRect): void => void (visibleRect = fn);
+
 export type Command = { id: number; cmd: string; arg?: string; x?: number; y?: number };
 
 export function startTestControl(win: BrowserWindow, state: () => Record<string, unknown>): void {
@@ -212,6 +216,10 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         await new Promise((r) => setTimeout(r, 60));
         return true;
       }
+      case "mouseMove": // a mouse move at a point of the panel page, as the operating system forwards it (even while the window ignores the mouse)
+        win.webContents.sendInputEvent({ type: "mouseMove", x: c.x ?? 0, y: c.y ?? 0 });
+        await new Promise((r) => setTimeout(r, 80));
+        return true;
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
       case "scroll": // scroll the conversation to its top or bottom
@@ -269,14 +277,16 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           ...state(),
           active,
           text: await js(`document.body.innerText.replace(/\\s+/g, " ").trim()`),
-          contentHeight: await js("document.body.scrollHeight"),
+          // The visible panel's height and the box's place in it (the window is taller than the panel and the panel sits at one edge of it).
+          contentHeight: await js("Math.ceil(document.getElementById('root').getBoundingClientRect().height)"),
           ...((await js(`(() => { const r = document.getElementById("root"); const t = document.getElementById("thread"); const q = document.getElementById("question");
-            const qb = q && q.getBoundingClientRect(); const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
+            const qb = q && q.getBoundingClientRect(); const rt = r.getBoundingClientRect().top; const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
             return { rootOpen: r.classList.contains("open"), rootOpacity: Number(cs.opacity), rootTransform: cs.transform,
               thread: t ? { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight, scrollTop: t.scrollTop } : null,
-              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
+              inputTop: qb ? qb.top - rt : null, inputBottom: qb ? qb.bottom - rt : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
               sourceLinks: [...document.querySelectorAll(".sources button")].map((b) => b.textContent), sourceText: [...document.querySelectorAll(".sources")].map((s) => s.textContent).join(" | ") }; })()`)) as object),
-          bounds: win.getBounds(),
+          bounds: visibleRect?.() ?? win.getBounds(),
+          windowBounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,
         };
       case "layout": // where everything is, for the checks that nothing runs off the panel

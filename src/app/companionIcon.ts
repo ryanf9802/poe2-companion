@@ -3,7 +3,7 @@ import path from "node:path";
 import { clampToArea, displayFor, iconState, isSavedPosition, resolvePosition, STATE_LABELS, toSaved, DragTracker, VisibilityGate, type DisplayInfo, type IconInputs, type IconState } from "./companionIconLogic";
 import { growsUp, panelPlacement, panelTopFor } from "./panelPlacement";
 import type { Platform } from "./platform";
-import { panelSize, placePanelWindow, snapNear } from "./panelSize";
+import { panelSize, snapNear } from "./panelSize";
 import { paths } from "./paths";
 import { getSettings, saveSettings } from "./settings";
 import { registerTestCommand, setSimulatedCursor } from "./testPlatform";
@@ -29,7 +29,7 @@ export interface IconHost {
   /** Click on the icon: open the panel on the question box (or the unread answer), or close it. */
   toggle(): void;
   /** The open panel followed a dragged icon: it may now open from another side or edge. */
-  panelMoved(origin: { x: number; y: number }, panelHeight: number): void;
+  panelMoved(): void;
 }
 
 let host: IconHost;
@@ -91,6 +91,11 @@ export function panelRoom(): number {
 /** The work area the panel is placed in, for the height cap's share. */
 export const panelArea = (): Rectangle => workAreaOfIcon();
 
+/** Where the panel window goes beside the icon, without counting as opening it. */
+export function panelPlacementNow(width: number, height: number): { x: number; y: number; origin: { x: number; y: number } } {
+  return panelPlacement(bounds, { width, height }, workAreaOfIcon());
+}
+
 /** The panel's left edge beside the icon, at its intended width. Pure: it doesn't count as opening the panel. */
 export function panelLeft(): number {
   return panelPlacement(bounds, panelSize(), workAreaOfIcon()).x;
@@ -143,10 +148,8 @@ function place(rect: Rectangle): void {
 function followWithPanel(): void {
   const panel = host.panel();
   if (!panel || !host.inputs().panelOpen) return;
-  const size = panelSize();
-  const p = panelPlacement(bounds, size, workAreaOfIcon());
-  placePanelWindow(panel, p.x, p.y);
-  host.panelMoved(p.origin, size.height);
+  // The room changed with the icon: the main process lays the panel window out again for it (one setBounds).
+  host.panelMoved();
 }
 
 function dragTo(pos: { x: number; y: number }): void {

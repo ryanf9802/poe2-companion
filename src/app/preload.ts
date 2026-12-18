@@ -105,6 +105,8 @@ const api = {
   openSettings: () => ipcRenderer.send("openSettings"),
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),
   resize: (height: number) => ipcRenderer.send("resize", height),
+  /** The cursor is over the visible panel (true) or not: the window ignores the mouse, and so lets the game have it, everywhere else. */
+  capture: (on: boolean) => ipcRenderer.send("capture", on),
   setKey: (key: string, provider: string): Promise<Result> => ipcRenderer.invoke("setKey", key, provider),
   clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),

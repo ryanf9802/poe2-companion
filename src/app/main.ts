@@ -41,7 +41,7 @@ import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerTestCommand, scriptedAnswer, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
 import { runMarketTool, runPriceCheck } from "../answer/tools";
 import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -53,8 +53,8 @@ import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
-import { capPanelHeight, checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
-import { noteAnswer, panelArea, panelGrowsUp, panelLeft, panelRoom, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
+import { checkPanelDrift, panelSize, panelVisibleHeight, panelVisibleRect, placePanelWindow, requestPanelHeight, setPanelWindowHeight } from "./panelSize";
+import { noteAnswer, panelArea, panelGrowsUp, panelPlacementNow, panelRoom, panelSpot, startCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -253,14 +253,41 @@ function panelOpen(): boolean {
   return panelVisible;
 }
 
-/** Put the panel beside the companion icon, and tell the page which point and edge it opens from. */
-function placePanel(): void {
-  capPanelHeight(panelRoom(), panelArea().height);
+/**
+ * Lay the panel window out beside the companion icon, as tall as the room allows, and tell the page which point and edge it opens from. This is the only
+ * time the window changes size or place while the panel is open: when the room itself changes (the panel opens, the icon moves, the display or its scale
+ * changes). The visible box inside it grows and shrinks with the page's CSS, pinned to the edge nearest the icon, and never resizes the window.
+ */
+function layoutPanel(opening = false): void {
+  if (!win) return;
+  setPanelWindowHeight(testAreaHeight ?? panelArea().height, panelRoom());
   const { width, height } = panelSize();
-  const spot = panelSpot(width, height);
-  placePanelWindow(win!, spot.x, spot.y);
-  setPanelOrigin(spot.origin, height);
+  const spot = opening ? panelSpot(width, height) : panelPlacementNow(width, height);
+  placePanelWindow(win, spot.x, spot.y);
+  // The origin is a point of the visible box (which is pinned to the window's edge nearest the icon), not of the window.
+  const visible = panelVisibleHeight();
+  const up = panelGrowsUp();
+  setPanelOrigin({ x: spot.origin.x, y: Math.min(Math.max(spot.origin.y - (up ? height - visible : 0), 0), visible) }, visible);
 }
+const placePanel = (): void => layoutPanel(true);
+
+/**
+ * The panel window ignores the mouse outside the visible box, so the game gets clicks and the wheel there: the page tells main when the cursor is over the
+ * box (a forwarded mouse move shows it even while the window ignores the mouse), and main stops ignoring it only then.
+ */
+let capturing = false;
+let mouseIgnoring = true;
+function applyMouse(): void {
+  if (!win) return;
+  mouseIgnoring = !(panelVisible && panelClickable && capturing);
+  if (panelVisible && panelClickable) win.setIgnoreMouseEvents(mouseIgnoring, { forward: true });
+  else win.setIgnoreMouseEvents(true);
+}
+ipcMain.on("capture", (e, on: unknown) => {
+  if (!win || e.sender !== win.webContents) return;
+  capturing = on === true;
+  applyMouse();
+});
 
 /** `origin` is the panel's point nearest the icon. The page gets it from the edge that stays put, so it holds as the panel grows. */
 function setPanelOrigin(origin: { x: number; y: number }, height: number): void {
@@ -288,8 +315,9 @@ function showPanel(focus: boolean, clickable = true): void {
   panelVisible = true;
   startReading();
   // While an item is being copied the panel may sit right over it: it must not take the hover away from the game.
-  win.setIgnoreMouseEvents(!clickable);
   panelClickable = clickable;
+  capturing = false;
+  applyMouse();
   win.setOpacity(1);
   if (!win.isVisible()) platform.present(win);
   if (!wasOpen) win.webContents.send("reveal", panelOrigin, panelAnchor);
@@ -317,7 +345,8 @@ function hidePanel(returnFocus = true): void {
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win);
-  win.setIgnoreMouseEvents(true);
+  capturing = false;
+  applyMouse();
   win.webContents.send("conceal");
   closeTimer = setTimeout(() => {
     closeTimer = undefined;
@@ -331,7 +360,7 @@ function startCursorWatch(): void {
   watchTimer = setInterval(() => {
     if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || marketPin) return;
     const cursor = platform.cursor();
-    const panel = win.getBounds();
+    const panel = panelVisibleRect(panelGrowsUp());
     if (autoHide.moved(cursor, panel)) {
       log("autoHide", { cursor, panel });
       hidePanel();
@@ -515,7 +544,7 @@ function onLateItem(text: string, press: number): void {
 }
 
 /** Is the cursor over the panel? Then the hotkey closes it at once, as it always did. */
-const cursorOverPanel = (): boolean => !!win && distanceTo(win.getBounds(), platform.cursor()) === 0;
+const cursorOverPanel = (): boolean => !!win && distanceTo(panelVisibleRect(panelGrowsUp()), platform.cursor()) === 0;
 
 /**
  * The app's one hotkey (decision 0016, amended by #86):
@@ -648,24 +677,23 @@ ipcMain.on("hide", () => hidePanel());
 /** App test only: the height cap main applies, whatever the display says (the page must scroll when main caps lower than it expected). */
 let testAreaHeight: number | undefined;
 /**
- * The page's height request. The window changes by one setBounds with its position and size together, and the edge nearest the icon stays exactly where
- * it was: the cap is the room on the side the panel grows toward, so the position never has to give way. Requests that arrive together are one change.
+ * The page's height request: the height of the visible box. Nothing is resized (the window is as tall as the room allows, see layoutPanel): main only
+ * keeps its own idea of where the visible box is, for hit-testing, auto-hide and a docked side panel.
  */
-let wantedHeight: number | undefined;
 ipcMain.on("resize", (_e, height: number) => {
-  if (!win) return;
-  if (wantedHeight === undefined) setImmediate(applyHeight);
-  wantedHeight = height;
+  requestPanelHeight(height);
 });
-function applyHeight(): void {
-  const wanted = wantedHeight;
-  wantedHeight = undefined;
-  if (!win || wanted === undefined) return;
-  const h = requestPanelHeight(wanted, testAreaHeight ?? panelArea().height, panelRoom());
-  if (h === undefined) return;
-  placePanelWindow(win, panelLeft(), panelTop(h));
+/** App test only: the cap main applies, whatever the display says (the page must scroll when main caps lower than it expected). The window is laid out for it. */
+if (platform.simulated) {
+  registerTestCommand("panelCap", (c) => {
+    testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined;
+    if (panelVisible) layoutPanel();
+    return true;
+  });
+  setVisibleRectProvider(() => panelVisibleRect(panelGrowsUp()));
+  registerTestCommand("panelMouse", () => ({ ignoring: mouseIgnoring, capturing }));
+  registerTestCommand("panelWindow", () => ({ window: win?.getBounds(), visible: panelVisibleRect(panelGrowsUp()), cap: panelSize().height }));
 }
-if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
 ipcMain.on("typing", () => {
   typedSincePress = true;
 });
@@ -1197,8 +1225,8 @@ app.whenReady().then(async () => {
       }
     },
   );
-  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
-    setPanelOrigin(origin, height);
+  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: () => {
+    layoutPanel();
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, threads: listThreads().length, game: detectedGameVersion() ?? null, logs: logDir() });
