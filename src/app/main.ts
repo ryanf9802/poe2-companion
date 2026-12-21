@@ -54,7 +54,7 @@ import { getSettings, loadSettings, saveSettings, type Settings } from "./settin
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
 import { checkPanelDrift, panelSize, panelVisibleHeight, panelVisibleRect, placePanelWindow, requestPanelHeight, setPanelWindowHeight } from "./panelSize";
-import { noteAnswer, panelArea, panelGrowsUp, panelPlacementNow, panelRoom, panelSpot, startCompanionIcon } from "./companionIcon";
+import { noteAnswer, panelArea, panelGrowsUp, panelPlacementNow, panelRoom, panelSpot, startCompanionIcon, stopCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -350,7 +350,7 @@ function hidePanel(returnFocus = true): void {
   win.webContents.send("conceal");
   closeTimer = setTimeout(() => {
     closeTimer = undefined;
-    if (!panelVisible) win?.setOpacity(0);
+    if (!panelVisible && win && !win.isDestroyed()) win.setOpacity(0);
   }, CLOSE_MS + 40);
   if (hadFocus && returnFocus) platform.focusGame();
 }
@@ -358,7 +358,7 @@ function hidePanel(returnFocus = true): void {
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    if (!win || !panelVisible || platform.panelFocused(win) || !autoHide || marketPin) return;
+    if (!win || win.isDestroyed() || !panelVisible || platform.panelFocused(win) || !autoHide || marketPin) return;
     const cursor = platform.cursor();
     const panel = panelVisibleRect(panelGrowsUp());
     if (autoHide.moved(cursor, panel)) {
@@ -522,7 +522,7 @@ function focusAsk(): void {
   const press = pressId;
   setTimeout(() => {
     if (press !== pressId || busy || handingBack) return;
-    if (panelOpen() && win && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
+    if (panelOpen() && win && !win.isDestroyed() && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
   }, 400);
 }
 
@@ -1294,6 +1294,13 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   log("quit");
+  // Nothing may touch a window after this: stop the timers that do.
+  stopCompanionIcon();
+  stopCursorWatch();
+  if (closeTimer) clearTimeout(closeTimer);
+  closeTimer = undefined;
+  if (readTimer) clearTimeout(readTimer);
+  readTimer = undefined;
   platform.stopInput();
 });
 app.on("window-all-closed", () => {
