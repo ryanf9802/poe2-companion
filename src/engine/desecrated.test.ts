@@ -3,6 +3,7 @@ import { analyzeItem } from "./analyze";
 import { GameDataIndex } from "./data/gamedata";
 import type { GameData } from "./data/types";
 import { parseItem } from "./item/parse";
+import { summarizeReport } from "./summary";
 import mini from "./testdata/mini-game-data.json";
 
 // A made-up armour piece with a desecrated line (and a fractured one): the item engine reads the header blocks like any other modifier, so tiers,
@@ -111,5 +112,23 @@ describe("a desecrated or fractured modifier on armour", () => {
     const r = analyzeItem(parseItem(copy('{ Unrevealed Desecrated Prefix Modifier }').replace("49(43-55)% increased Armour", "Unrevealed Desecrated Prefix")), index);
     expect(r.mods[0]!.mod.unrevealed).toBe(true);
     expect(r.defence!.modeled.armour).toBe(110);
+  });
+});
+
+describe("the facts say what quality gives, as numbers", () => {
+  it("armour at 20% quality, with the sum spelled out (so the model never computes it)", () => {
+    const r = analyzeItem(parseItem(HYBRID.replace("Armour: 1720 (augmented)", "Quality: +10% (augmented)\nArmour: 1720 (augmented)")), hybridIndex);
+    expect(r.atMaxQuality?.defence?.armour).toBe(Math.round((496 + 237 + 49) * (1 + 1.2 + 0.2)));
+    const text = summarizeReport(r);
+    expect(text).toMatch(/At 20% quality \(engine\): 1877 armour \(now \d+\)/);
+    expect(text).toContain("it is not a separate multiplier");
+  });
+  it("is left out at 20% quality or more, and for a corrupted item", () => {
+    expect(summarizeReport(analyzeItem(parseItem(copy('{ Prefix Modifier "Mammoth\'s" (Tier: 2) — Defences }', 20)), index))).not.toContain("At 20% quality");
+    expect(summarizeReport(analyzeItem(parseItem(`${copy('{ Prefix Modifier "Mammoth\'s" (Tier: 2) — Defences }')}\n--------\nCorrupted`), index))).not.toContain("At 20% quality");
+  });
+  it("gives a weapon's damage at 20% quality the same way", () => {
+    const sword = analyzeItem(parseItem("Item Class: One Hand Swords\nRarity: Normal\nTest Blade\n--------\nQuality: +5% (augmented)\nPhysical Damage: 10-20\nAttacks per Second: 1.50\n--------\nItem Level: 10"), new GameDataIndex({ ...(mini as GameData), bases: [{ name: "Test Blade", itemClass: "One Hand Sword", tags: ["sword", "default"], dropLevel: 1, requirements: { level: 1, str: 0, dex: 0, int: 0 }, props: { physMin: 10, physMax: 20, attackTime: 667, crit: 500 }, implicits: [] }] }));
+    expect(summarizeReport(sword)).toMatch(/At 20% quality \(engine\): [\d.]+ DPS \(now [\d.]+\)/);
   });
 });

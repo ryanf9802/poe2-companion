@@ -31,6 +31,18 @@ export function summarizeReport(report: ItemReport): string {
     const d = report.defence.modeled;
     out.push(`Defences (engine): ${d.armour} armour, ${d.evasion} evasion, ${d.energyShield} energy shield`);
   }
+  const q = report.atMaxQuality;
+  if (q && !report.locked) {
+    const sign = q.changePercent >= 0 ? "+" : "";
+    if (q.defence && report.defence) {
+      const now = report.defence.modeled;
+      const parts = (["armour", "evasion", "energyShield"] as const).filter((k) => q.defence![k] || now[k]).map((k) => `${q.defence![k]} ${k === "energyShield" ? "energy shield" : k} (now ${now[k]})`);
+      out.push(`At ${q.quality}% quality (engine): ${parts.join(", ")}; ${sign}${q.changePercent}% on the item's total defence. Quality adds ${q.quality}% to the item's increased defences (the same sum as its % increased modifiers: it is not a separate multiplier), so don't work it out yourself.`);
+    } else if (q.weapon && report.weapon) {
+      const w = report.weapon.modeled;
+      out.push(`At ${q.quality}% quality (engine): ${round(q.weapon.totalDps)} DPS (now ${round(w.totalDps)}), physical ${q.weapon.physical.min}-${q.weapon.physical.max} (now ${w.physical.min}-${w.physical.max}); ${sign}${q.changePercent}%. Quality adds ${q.quality}% to the weapon's increased physical damage (the same sum as its % increased modifiers: it is not a separate multiplier), so don't work it out yourself.`);
+    }
+  }
   if (report.locked) out.push(report.locked);
   if (report.maxPrefixes !== undefined && !report.locked) {
     out.push(
