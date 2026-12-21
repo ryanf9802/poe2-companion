@@ -50,8 +50,6 @@ export interface LoopOptions {
     current: boolean;
     /** The names of the items it is about: what the model read has to mention one of them. */
     names: string[];
-    /** The first, automatic wiki search, which is part of what the model had. */
-    excerpt?: string;
   };
   /** A direction in the answer ("northeast", "top-left") that no source the model read gives: asked once to remove it (src/answer/directions.ts). */
   checkDirections?: boolean;
@@ -203,7 +201,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
       }
       if (o.thin && !thinNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && !lookups.some((l) => /^(?:price_check|market_filters|currency_rate)$/.test(l.name))) {
         const couldnt = COULDNT_CONFIRM.test(message.text);
-        const covered = wikiCovers(lookups, o.thin.names, o.thin.excerpt);
+        const covered = wikiCovers(lookups, o.thin.names);
         // Not when the screen-location rule above already asked for the web.
         if (!covered && !webNudged && o.webSearch && o.thin.current) {
           thinNudged = true;
@@ -212,7 +210,8 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
           messages.push(message, { role: "user", text: WEB_THIN_NUDGE });
           continue;
         }
-        if (!covered && couldnt && statesHowItWorks(message.text)) {
+        // A quest item is the report's case: nothing says what it allows, so steps and rules are unsourced even with no admission.
+        if (!covered && (couldnt || o.thin.names.length > 0) && statesHowItWorks(message.text)) {
           thinNudged = true;
           warnings.push("said it couldn't find it, then said how it works; asked again");
           o.onLookup?.("Checking the answer");

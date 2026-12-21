@@ -186,7 +186,7 @@ export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "
 function thinCheck(o: AnswerOptions): NonNullable<LoopOptions["thin"]> {
   // A question with no item of its own is about the latest items of the conversation.
   const items = o.items?.length ? o.items : (o.latest ?? []);
-  return { current: isCurrentContentQuestion(o.question, items.map((i) => i.facts)), names: items.filter((i) => isQuestItemFacts(i.facts)).map((i) => i.name), excerpt: o.wiki };
+  return { current: isCurrentContentQuestion(o.question, items.map((i) => i.facts)), names: items.filter((i) => isQuestItemFacts(i.facts)).map((i) => i.name) };
 }
 
 /** One question, start to finish: the prompt, the tool loop, the sources and the components. The app and the eval runner both call this. */
