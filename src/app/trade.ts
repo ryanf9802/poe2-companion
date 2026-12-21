@@ -40,7 +40,7 @@ function client(): TradeApi {
 export function priceService(): PriceService | undefined {
   if (!tradeOn()) return undefined;
   service ??= new PriceService({
-    api: { stats: (v) => client().stats(v), begin: () => client().begin() },
+    api: { stats: (v) => client().stats(v), begin: (o) => client().begin(o) },
     enabled: tradeOn,
     league: async () => (fake ? "Test League" : (await lookupBackends().rates.rate("Divine Orb", "Exalted Orb")).league),
     exaltedPer: async (name) => {
@@ -52,7 +52,7 @@ export function priceService(): PriceService | undefined {
 }
 
 /** For the model's price_check tool: undefined while the setting is off. */
-export const tradeEstimate = (card: MarketCardData): Promise<PriceOutcome> | undefined => priceService()?.check(card);
+export const tradeEstimate = (card: MarketCardData, opts?: { patient?: boolean }): Promise<PriceOutcome> | undefined => priceService()?.check(card, opts);
 
 // ----- the app test -----
 
@@ -77,7 +77,7 @@ class FakeTrade implements TradeApi {
       { id: "explicit.stat_mana", text: "+# to maximum Mana", type: "explicit" },
     ];
   }
-  begin() {
+  begin(_opts?: { patient?: boolean }) {
     return {
       search: async () => {
         this.searches++;
@@ -114,4 +114,13 @@ export function initTrade(): void {
     fake!.searches = fake!.fetches = fake!.statCalls = 0;
     return true;
   });
+}
+
+/** The exchange's stand-in in the app test: Exalted per one, or undefined when the exchange "doesn't list it". */
+export function testExchange(name: string): number | undefined {
+  const fixed: Record<string, number> = { "Divine Orb": 100, "Chaos Orb": 0.2, "Orb of Chance": 0.1, "Orb of Annulment": 20 };
+  if (fixed[name] !== undefined) return fixed[name];
+  // Omens: a different price for each name, so a ranking has an order to show.
+  if (/^Omen of /i.test(name)) return 5 + (name.length % 9) * 7;
+  return undefined;
 }

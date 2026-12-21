@@ -10,6 +10,8 @@ export const MAX_FETCHES = 1;
 export const MAX_LISTINGS = 10;
 /** A wait this short is sat out inside a price check the player asked for; a longer one is reported instead. */
 export const MAX_WAIT_MS = 3000;
+/** A batch (a ranking of several items) sits out a longer wait per request, as its progress line says; the search and fetch limits per item stay. */
+export const PATIENT_WAIT_MS = 20_000;
 
 export const tradeUserAgent = (version: string): string => `poe2-companion/${version} (+https://github.com/ryanf9802/poe2-companion)`;
 
@@ -73,8 +75,8 @@ export interface TradeCheck {
 export interface TradeApi {
   /** The stat list (mod text to stat id), from disk when it is for this game version. */
   stats(gameVersion: string): Promise<StatEntry[]>;
-  /** Start one price check. */
-  begin(): TradeCheck;
+  /** Start one price check. A patient one (one of a batch) waits longer for the site's limits before giving up. */
+  begin(opts?: { patient?: boolean }): TradeCheck;
 }
 
 export interface TradeClientOptions {
@@ -125,13 +127,14 @@ export class TradeClient implements TradeApi {
     return entries;
   }
 
-  begin(): TradeCheck {
+  begin(opts?: { patient?: boolean }): TradeCheck {
+    const maxWait = opts?.patient ? PATIENT_WAIT_MS : MAX_WAIT_MS;
     let searches = 0;
     let fetches = 0;
     return {
       search: async (league, query) => {
         if (++searches > MAX_SEARCHES) throw new TradeError("limit", "A price check makes at most 3 searches.");
-        const body = (await this.request("search", "POST", `${TRADE_BASE}/search/${REALM}/${encodeURIComponent(league)}`, query)) as { id?: string; total?: number; result?: string[] };
+        const body = (await this.request("search", "POST", `${TRADE_BASE}/search/${REALM}/${encodeURIComponent(league)}`, query, maxWait)) as { id?: string; total?: number; result?: string[] };
         this.o.onSearch?.(query, Number(body.total ?? body.result?.length ?? 0));
         return { id: String(body.id ?? ""), total: Number(body.total ?? body.result?.length ?? 0), result: body.result ?? [] };
       },
@@ -141,7 +144,7 @@ export class TradeClient implements TradeApi {
         if (!wanted.length) return [];
         void league;
         const url = `${TRADE_BASE}/fetch/${wanted.map(encodeURIComponent).join(",")}?query=${encodeURIComponent(queryId)}&realm=${REALM}`;
-        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; implicitMods?: string[]; explicitMods?: string[]; desecratedMods?: string[]; fracturedMods?: string[]; stackSize?: number } } | null> };
+        const body = (await this.request("fetch", "GET", url, undefined, maxWait)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; implicitMods?: string[]; explicitMods?: string[]; desecratedMods?: string[]; fracturedMods?: string[]; stackSize?: number } } | null> };
         const listings = (body.result ?? [])
           .filter((r): r is NonNullable<typeof r> => !!r)
           .map((r) => {
@@ -164,7 +167,7 @@ export class TradeClient implements TradeApi {
     };
   }
 
-  private async request(kind: string, method: "GET" | "POST", url: string, body?: unknown): Promise<unknown> {
+  private async request(kind: string, method: "GET" | "POST", url: string, body?: unknown, maxWait = MAX_WAIT_MS): Promise<unknown> {
     if (!this.o.enabled()) throw new TradeError("off", "Trade lookups are turned off.");
     if (this.halted) throw new TradeError("blocked", this.halted);
     const down = this.downUntil.get(kind);
@@ -173,7 +176,7 @@ export class TradeClient implements TradeApi {
       throw new TradeError("down", `the trade site isn't answering (it failed a few minutes ago; trying again in about ${minutes} minute${minutes === 1 ? "" : "s"})`);
     }
     const wait = this.limiter.wait(kind);
-    if (wait > MAX_WAIT_MS) {
+    if (wait > maxWait) {
       const seconds = Math.ceil(wait / 1000);
       // The server said to wait, or it is this app's own spacing of requests that does.
       const server = this.limiter.serverWait(kind) >= wait;

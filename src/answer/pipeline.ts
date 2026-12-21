@@ -1,6 +1,6 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
 import { estimateInResult } from "../engine/trade/service";
-import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../engine/market";
+import { priceHeadline, withoutValueJudgements, withRanking, type MarketCardData, type RankingShown } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LookupTrace, type LoopResult } from "./loop";
@@ -158,6 +158,8 @@ export interface AnswerOptions extends PromptInput {
   reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
+  /** The rankings the price_check tool made during this answer (several items priced as one): the answer carries the last one's bold line and table. */
+  ranks?: readonly RankingShown[];
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -212,10 +214,18 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
-    if (priced.length) {
+    const rank = o.ranks?.at(-1);
+    if (priced.length || rank) {
+      // Several things priced: every number of every result (and of the ranking) may be stated, and no single item's headline is forced on the answer.
+      const estimates = priced.map((l) => estimateInResult(l.output)).filter((e): e is NonNullable<typeof e> => !!e);
+      // The rates of currency checked in the same answer (omens, orbs) are the exchange's own numbers: the first two lines of each result.
+      const rates = loop.lookups.filter((l) => (l.name === "price_check" || l.name === "currency_rate") && !l.error && /^(?:Currency, no modifiers|\d)/.test(l.output)).flatMap((l) => [...l.output.split("\n").slice(0, 2).join(" ").matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]));
+      const numbers = [...new Set([...estimates.flatMap((e) => e.numbers), ...(rank?.numbers ?? []), ...rates])];
       const card = [...(o.marketCards?.values() ?? [])].find((c) => c.name);
-      const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
-      finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
+      const single = priced.length === 1 && !rank;
+      const fallback = rank ? rank.headline : single ? estimates[0]?.headline || (card ? priceHeadline(card) : priced[0]!.output.split("\n")[0]!) : `${priced.length} things were price checked.`;
+      finished.text = withoutValueJudgements(finished.text, fallback, estimates.length || rank ? { numbers } : undefined);
+      if (rank) finished.text = withRanking(finished.text, rank);
     }
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls, stallInfo: loop.stallInfo };
   } catch (err) {
