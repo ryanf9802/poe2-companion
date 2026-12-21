@@ -62,6 +62,8 @@ export interface ItemReport {
   weapon?: { modeled: WeaponResult; tooltipDps?: number; matchesTooltip: boolean };
   defence?: { modeled: DefenceResult; matchesTooltip: boolean };
   upgrades: UpgradeOption[];
+  /** What the item would be at 20% quality, from the same maths as the numbers above, when it has less. Said as a number so nobody computes it. */
+  atMaxQuality?: { quality: number; defence?: DefenceResult; weapon?: WeaponResult; changePercent: number };
   /** Set when normal currency can't change the item (corrupted, mirrored): it has no upgrades, rerolls or open affixes to offer. One line, for the model and the card. */
   locked?: string;
   notes: string[];
@@ -152,6 +154,10 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
       );
     }
     report.weapon = { modeled, matchesTooltip };
+    if (quality < 20) {
+      const at20 = weaponDamage(base.props, localStats, 20);
+      report.atMaxQuality = { quality: 20, weapon: at20, changePercent: pct(at20.totalDps, modeled.totalDps) };
+    }
     report.upgrades = upgradeOptions(report.mods, (id) => index.mod(id), (s) => weaponDamage(base.props, s, quality).totalDps, localStats, DPS_STATS);
     if (quality < 20) {
       const withQuality = weaponDamage(base.props, localStats, 20).totalDps;
@@ -175,6 +181,7 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
       closeTo(item.properties["Energy Shield"], modeled.energyShield);
     if (!matchesTooltip) notes.push("Modelled defences differ from the tooltip (runes or unmatched mods?). Percentages are relative to the model.");
     report.defence = { modeled, matchesTooltip };
+    if (quality < 20) report.atMaxQuality = { quality: 20, defence: defences(base.props, localStats, 20), changePercent: pct(total(localStats, 20), total(localStats, quality)) };
     report.upgrades = upgradeOptions(report.mods, (id) => index.mod(id), (s) => total(s, quality), localStats, DEFENCE_STATS);
     if (quality < 20) {
       report.upgrades.push({

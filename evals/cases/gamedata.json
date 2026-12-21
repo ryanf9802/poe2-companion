@@ -1433,19 +1433,24 @@
     "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
     "id": "gd-quality-desecrated",
     "question": "How much more armour would this have at 20% quality?",
-    "item": "Item Class: Body Armours\nRarity: Rare\nCarrion Cloak\nIron Cuirass\n--------\nQuality: +10% (augmented)\nArmour: 400 (augmented)\n--------\nRequirements:\nLevel: 70\nStr: 100\n--------\nItem Level: 80\n--------\n{ Desecrated Prefix Modifier \"Mammoth's\" (Tier: 3) — Defences }\n62(56-67)% increased Armour\n{ Suffix Modifier \"of the Lion\" (Tier: 2) — Attribute }\n+25(24-27) to Strength\n{ Prefix Modifier \"Stalwart\" (Tier: 4) — Life }\n+60(50-59) to maximum Life",
-    "notes": "Game tables and the engine (item analysis, 1.0.0.5): Iron Cuirass at 10% quality with a desecrated +62% increased Armour prefix (tier 5 of the ordinary ladder). Armour 400 at 10% quality; at 20% quality the engine's estimate is about +5.6% (1.82 / 1.72 on the base). The desecrated line is counted like any other.",
+    "item": "Item Class: Body Armours\nRarity: Rare\nCarrion Cloak\nIron Cuirass\n--------\nQuality: +10% (augmented)\nArmour: 198 (augmented)\n--------\nRequirements:\nLevel: 70\nStr: 100\n--------\nItem Level: 80\n--------\n{ Desecrated Prefix Modifier \"Mammoth's\" (Tier: 3) — Defences }\n62(56-67)% increased Armour\n{ Suffix Modifier \"of the Lion\" (Tier: 2) — Attribute }\n+25(24-27) to Strength\n{ Prefix Modifier \"Stalwart\" (Tier: 4) — Life }\n+60(50-59) to maximum Life",
+    "notes": "Game tables and the engine (item analysis, 1.0.0.5): Iron Cuirass (base armour 115) at 10% quality with a desecrated +62% increased Armour prefix: (115) x (1 + 0.62 + 0.10) = 198, the tooltip's number. At 20% quality the engine gives 209 armour (now 198), +5.6%. Quality adds to the item's increased Armour (1 + 0.62 + 0.20); it is not a separate multiplier. The desecrated line is counted like any other.",
     "checks": [
       {
         "type": "matches",
+        "pattern": "\\b209\\b",
+        "label": "gives the engine's number at 20% quality, 209 armour"
+      },
+      {
+        "type": "matches",
         "pattern": "5\\.[4-8]\\s?%|\\b6\\s?%",
-        "label": "gives the engine's estimate, about 5.6%"
+        "label": "gives the engine's change, about 5.6%"
       },
       {
         "type": "notMatches",
-        "pattern": "(doesn[’']t|does not|not|n[’']t)[^.\\n]{0,40}(count|include|account)[^.\\n]{0,40}desecrated",
+        "pattern": "(doesn[’']t|does not|not|n[’']t)[^.\\n]{0,40}(count|include|account)[^.\\n]{0,40}desecrated|differs from the tooltip|20% more|1\\.2\\s?[x×]",
         "flags": "i",
-        "label": "doesn't say the desecrated line is left out"
+        "label": "doesn't say the desecrated line is left out, or treat quality as a separate multiplier"
       },
       {
         "type": "maxWords",
@@ -1456,8 +1461,8 @@
       }
     ],
     "examples": {
-      "correct": "**About 5.6% more armour.**\n\n- Quality 10% to 20% raises the total multiplier from 1.72 to 1.82, with the desecrated +62% counted.\n\nSources: Game data",
-      "wrong": "**About 10%.**\n\n- The engine's estimate doesn't count the desecrated line, so I used your tooltip number.\n\nSources: Game data"
+      "correct": "**About 209 armour at 20% quality** (198 now).\n\n- That is +5.6%: quality adds 20% to the item's increased armour, together with the desecrated +62%.\n\nSources: Game data",
+      "wrong": "**About 238 armour at 20% quality.**\n\n- 20% quality is a 20% more multiplier on the 198 armour.\n- The engine's estimate doesn't count the desecrated line.\n\nSources: Game data"
     }
   }
 ]
