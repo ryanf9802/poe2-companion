@@ -42,12 +42,12 @@ import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
-import { runMarketTool, runPriceCheck } from "../answer/tools";
-import { gemPriceAnswer, isPriceQuestion, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
+import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
+import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries, rankingRequest, rankingText, showRanking, withRanking, type RankEntry, type RankingShown, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult, type PriceOutcome } from "../engine/trade/service";
-import { initTrade, priceService, tradeEstimate } from "./trade";
+import { initTrade, priceService, testExchange, tradeEstimate } from "./trade";
 import type { InstantPrice, MarketCardData } from "../engine/market";
 import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
@@ -1002,6 +1002,57 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
   send({ type: "done" });
 }
 
+/** What `amount` of a currency is worth in Exalted on the exchange (the app test has a small stand-in). Rejects with the exchange's words when it doesn't list the item. */
+async function exchangeExalted(name: string, amount: number): Promise<number> {
+  if (/^exalted/i.test(name)) return amount;
+  if (platform.simulated) {
+    const rate = testExchange(name);
+    if (rate === undefined) throw new Error(`Nobody traded ${name} on the exchange in the last full hour.`);
+    return rate * amount;
+  }
+  return (await lookupBackends().rates.rate(name, "Exalted Orb")).rate * amount;
+}
+
+/**
+ * "Which of these is worth the most?", asked of several items (its own, or the thread's latest question's) or named things: every one priced in turn, ranked, in one answer
+ * with no model (decision 0029). The exchange's items go first; the trade lookups follow one at a time within the site's limits, with a progress line.
+ */
+async function instantRanking(event: { sender: Electron.WebContents }, asked: Asked, order: "highest" | "lowest", names: string[], qid?: number): Promise<void> {
+  const id = askId;
+  const threadId = currentThreadId!;
+  const send = answerSender(event, id, qid);
+  send({ type: "start" });
+  currentSources = [];
+  const refs = (asked.held.length ? asked.held : threadItems.latest).map((h) => h.ref).filter((r, i, all) => all.indexOf(r) === i);
+  const entries: RankEntry[] = [];
+  for (const ref of refs) {
+    const target = threadItems.items.find((i) => i.ref === ref);
+    const read = target?.text ? readCached(target.text) : undefined;
+    const gem = read?.gem && target?.text ? parseGem(target.text) : undefined;
+    if (read?.report) entries.push({ name: read.report.item.name ?? read.report.item.baseType, check: priceCheck(read.report) });
+    else if (gem) entries.push({ name: gem.name, check: gemPriceCheck(gem, index?.data.gameVersion ?? "") });
+    else entries.push({ name: target?.name ?? ref, check: { message: "it could not be read as an item" } });
+  }
+  const ctx = index ? nameContext(index, gameTables()) : undefined;
+  for (const n of names) entries.push({ name: n, check: ctx ? nameCheck(n, ctx) : { message: "the game's item lists aren't loaded" } });
+  const ranking = await rankEntries(
+    entries,
+    {
+      rate: exchangeExalted,
+      estimate: (card) => tradeEstimate(card, { patient: true }),
+      divineInExalted: () => exchangeExalted("Divine Orb", 1).catch(() => undefined),
+    },
+    { order, onProgress: (done, total) => send({ type: "lookup", text: `Checking ${done} of ${total}` }) },
+  );
+  const shown = showRanking(ranking);
+  const text = rankingText(shown);
+  log("rank", { items: entries.length, priced: ranking.rows.filter((r) => r.exalted !== undefined).length, cut: ranking.cut, order });
+  send({ type: "final", text, components: {} });
+  log("answer", { priceCheck: true, ranking: true });
+  recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: text, at: Date.now(), ...turnOf(asked) });
+  send({ type: "done" });
+}
+
 /**
  * A price request that names something ("price check irradiated tablets", "how much is Headhunter"), asked with no item: the same instant turn, from the name
  * (a unique, a kind of tablet or waystone, a base type, a currency). Only a name the game data resolves comes here; anything else goes to the model, whose
@@ -1037,6 +1088,11 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     const name = priceRequestName(asked.typed);
     const named = name ? nameCheck(name, nameContext(index, gameTables())) : undefined;
     if (named && !("message" in named)) return instantNamedCheck(event, asked, named, qid);
+  }
+  // "Which of these is worth the most?" (only that asked): every item or name priced and ranked, in code.
+  const ranked = rankingRequest(asked.typed);
+  if (ranked?.pure && index && (asked.held.length || threadItems.latest.length) + ranked.names.length >= 2) {
+    return instantRanking(event, asked, ranked.order, ranked.names, qid);
   }
   // A question that is only a price request, about an item (its own, or the thread's latest), never needs the model.
   if ((asked.held.length || threadItems.latest.length) && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
@@ -1127,6 +1183,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       refLookup: makeRefLookup(items),
       index,
       item: pick,
+      itemRefs: () => threadItems.latest.map((l) => l.ref),
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
@@ -1134,13 +1191,19 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     if (platform.simulated && testAiOn()) {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
+      const scriptedRanks: RankingShown[] = [];
       const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
       let priced = false;
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, level, cards, item: pick, estimate: tradeEstimate, names: () => nameContext(index!, gameTables()) }, undefined, input.item, (input as { name?: unknown }).name) : runMarketTool({ index, level, cards, item: pick }, input);
+        const backend = { index, level, cards, item: pick, estimate: tradeEstimate, names: () => nameContext(index!, gameTables()), latestRefs: () => threadItems.latest.map((l) => l.ref), progress: (t: string) => send({ type: "lookup", text: t }), ranks: scriptedRanks };
+        const facts = __price
+          ? isComparison(input)
+            ? await runPriceCompare(backend, exchangeExalted, input)
+            : await runPriceCheck(backend, undefined, input.item, (input as { name?: unknown }).name)
+          : runMarketTool({ index, level, cards, item: pick }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;
@@ -1152,6 +1215,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       // As in answer(): after a price check the app knows no prices, so judgements of worth are left out.
       const card = [...cards.values()].find((c) => c.name);
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
+      if (scriptedRanks.length) finished.text = withRanking(withoutValueJudgements(finished.text, scriptedRanks.at(-1)!.headline, { numbers: scriptedRanks.at(-1)!.numbers }), scriptedRanks.at(-1)!);
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });

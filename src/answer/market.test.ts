@@ -145,10 +145,10 @@ describe("the price_check tool", () => {
   const report = (text: string) => analyzeItem(parseItem(text), priceIndex);
   const pb = (text?: string) => ({ index: priceIndex, cards: new Map<string, MarketCardData>(), hovered: () => (text ? report(text) : undefined) });
 
-  it("is offered with the market tool, and takes only an optional item ref", () => {
+  it("is offered with the market tool, and takes only optional inputs", () => {
     expect(toolsFor(true).map((t) => t.name)).not.toContain("price_check");
     expect(toolsFor(true, true).map((t) => t.name)).toContain("price_check");
-    expect(Object.keys(PRICE_TOOL.parameters.properties)).toEqual(["item", "name"]);
+    expect(Object.keys(PRICE_TOOL.parameters.properties)).toEqual(["item", "name", "items", "names", "all", "order"]);
     expect(PRICE_TOOL.parameters.required).toBeUndefined();
   });
 

@@ -77,7 +77,7 @@ export type PriceOutcome =
   | { kind: "off" }
   | { kind: "none"; reason: string; retryAfter?: number; /** The site answered and there is nothing to compare: kept like an estimate. */ settled?: boolean }
   /** Too few listings could be converted to Exalted, but several ask in one currency: what they ask, in that currency. Never a converted or estimated number. */
-  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
+  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; /** With a spread: the middle of the sampled asking prices, in Exalted (for ranking). */ median?: number; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
   | { kind: "estimate"; estimate: Estimate; units: Units; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
 
 /** The same item and the same filters: a key for the cache. */
@@ -101,7 +101,7 @@ export class PriceService {
     const s = spreadOf(prices.filter((p): p is number => p !== undefined));
     if (!s) return { kind: "none", reason: prices.length ? "none of the listings could be converted to Exalted" : "no similar listings with a price", settled: true };
     const shown = showSpread(s, best.total, await this.units(), best.result.length);
-    return { kind: "asking", spread: true, league, searches, loosened: best.loosened, ...shown };
+    return { kind: "asking", spread: true, median: s.median, league, searches, loosened: best.loosened, ...shown };
   }
 
   private readonly cache = new Map<string, { at: number; outcome: PriceOutcome }>();
@@ -111,14 +111,15 @@ export class PriceService {
     this.now = d.now ?? Date.now;
   }
 
-  async check(card: MarketCardData): Promise<PriceOutcome> {
+  /** `patient`: one of a batch (a ranking), which waits longer for the site's limits than a single press does. */
+  async check(card: MarketCardData, opts?: { patient?: boolean }): Promise<PriceOutcome> {
     if (!this.d.enabled()) return { kind: "off" };
     try {
       const league = await this.d.league();
       const key = cacheKey(card, league);
       const hit = this.cache.get(key);
       if (hit && this.now() - hit.at < CACHE_MS) return hit.outcome.kind === "estimate" || hit.outcome.kind === "asking" ? { ...hit.outcome, cached: true } : hit.outcome;
-      const outcome = await this.run(card, league);
+      const outcome = await this.run(card, league, !!opts?.patient);
       // Only an answer is kept; a failure is tried again on the next press (the limiter still holds requests back).
       if (outcome.kind === "estimate" || outcome.kind === "asking" || (outcome.kind === "none" && outcome.settled)) this.cache.set(key, { at: this.now(), outcome });
       return outcome;
@@ -127,11 +128,11 @@ export class PriceService {
     }
   }
 
-  private async run(card: MarketCardData, league: string): Promise<PriceOutcome> {
+  private async run(card: MarketCardData, league: string, patient = false): Promise<PriceOutcome> {
     const stats = new StatIndex(await this.d.api.stats(card.gameVersion));
     const steps = planSearches(card, !!card.corrupted, stats);
     if (!Array.isArray(steps)) return { kind: "none", reason: steps.reason };
-    const check = this.d.api.begin();
+    const check = this.d.api.begin(patient ? { patient } : undefined);
     let best: { id: string; total: number; result: string[]; loosened: boolean; ignoredCorruption: boolean } | undefined;
     let searches = 0;
     for (const step of steps.filter((s) => s.role !== "opinion")) {

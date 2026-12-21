@@ -40,7 +40,7 @@ function client(): TradeApi {
 export function priceService(): PriceService | undefined {
   if (!tradeOn()) return undefined;
   service ??= new PriceService({
-    api: { stats: (v) => client().stats(v), begin: () => client().begin() },
+    api: { stats: (v) => client().stats(v), begin: (o) => client().begin(o) },
     enabled: tradeOn,
     league: async () => (fake ? "Test League" : (await lookupBackends().rates.rate("Divine Orb", "Exalted Orb")).league),
     exaltedPer: async (name) => {
@@ -52,16 +52,20 @@ export function priceService(): PriceService | undefined {
 }
 
 /** For the model's price_check tool: undefined while the setting is off. */
-export const tradeEstimate = (card: MarketCardData): Promise<PriceOutcome> | undefined => priceService()?.check(card);
+export const tradeEstimate = (card: MarketCardData, opts?: { patient?: boolean }): Promise<PriceOutcome> | undefined => priceService()?.check(card, opts);
 
 // ----- the app test -----
 
-type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "chance" | "none" | "limited" | "down";
+type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "chance" | "none" | "limited" | "down" | "ranked";
 
 class FakeTrade implements TradeApi {
   scenario: Scenario = "normal";
   searches = 0;
   fetches = 0;
+  /** A pause in every search (ms), so a batch's progress line can be seen. */
+  delay = 0;
+  /** What the last search was for: the "ranked" scenario prices each thing differently by it. */
+  private last = "";
   statCalls = 0;
   /** Exalted per unit, as the exchange would say. */
   readonly rates: Record<string, number> = { "Divine Orb": 100, "Regal Orb": 0.25, "Orb of Alchemy": 0.05, "Exalted Orb": 1 };
@@ -77,10 +81,12 @@ class FakeTrade implements TradeApi {
       { id: "explicit.stat_mana", text: "+# to maximum Mana", type: "explicit" },
     ];
   }
-  begin() {
+  begin(_opts?: { patient?: boolean }) {
     return {
-      search: async () => {
+      search: async (_league: string, query: unknown) => {
         this.searches++;
+        this.last = JSON.stringify(query);
+        if (this.delay) await new Promise((r) => setTimeout(r, this.delay));
         if (this.scenario === "down") throw new TradeError("down", "the trade site seems to be down right now");
         if (this.scenario === "limited") throw new TradeError("rate_limited", "The trade site is rate limiting this app. Try again in 42 seconds.", 42);
         if (!getSettings().tradeLookups) throw new TradeError("off", "off");
@@ -89,7 +95,11 @@ class FakeTrade implements TradeApi {
       },
       fetch: async (): Promise<Listing[]> => {
         this.fetches++;
-        const prices = { normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3], glut: [1, 1, 1, 1, 1, 1, 1, 1, 1], chance: [3, 3, 3, 3, 3, 3, 3, 3, 3] }[this.scenario as "normal"] ?? [];
+        // "ranked": the normal listings times a number between 1 and 9 that depends on what was searched for, so every item has a price of its own.
+        let spreadOf = 1;
+        for (const ch of this.last) spreadOf = (spreadOf * 31 + ch.charCodeAt(0)) % 9973;
+        const times = this.scenario === "ranked" ? 1 + (spreadOf % 9) : 1;
+        const prices = { ranked: [2, 2, 3, 3, 3, 4, 6, 6, 8].map((p) => p * times), normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3], glut: [1, 1, 1, 1, 1, 1, 1, 1, 1], chance: [3, 3, 3, 3, 3, 3, 3, 3, 3] }[this.scenario as "normal"] ?? [];
         const currency = { expensive: "divine", cheap: "regal", cheaper: "alch", dust: "alch", chance: "chance" }[this.scenario as "cheap"] ?? "exalted";
         // "chance" is listed in Orbs of Chance, which the fake exchange has no rate for. "cheap" is 0.5 to 1 Exalted listed in Regal Orbs; "cheaper" a few Orbs of Alchemy; "dust" under one.
         // "glut" is the magic flask of the live check: the cheapest at 1 Exalted, listed these many hours ago.
@@ -109,9 +119,22 @@ export function initTrade(): void {
     service = undefined; // a fresh cache per scenario
     return true;
   });
+  registerTestCommand("tradeDelay", (c) => {
+    fake!.delay = Number(c.arg) || 0;
+    return true;
+  });
   registerTestCommand("tradeCalls", () => ({ searches: fake!.searches, fetches: fake!.fetches, stats: fake!.statCalls }));
   registerTestCommand("tradeReset", () => {
     fake!.searches = fake!.fetches = fake!.statCalls = 0;
     return true;
   });
+}
+
+/** The exchange's stand-in in the app test: Exalted per one, or undefined when the exchange "doesn't list it". */
+export function testExchange(name: string): number | undefined {
+  const fixed: Record<string, number> = { "Divine Orb": 100, "Chaos Orb": 0.2, "Orb of Chance": 0.1, "Orb of Annulment": 20 };
+  if (fixed[name] !== undefined) return fixed[name];
+  // Omens: a different price for each name, so a ranking has an order to show.
+  if (/^Omen of /i.test(name)) return 5 + (name.length % 9) * 7;
+  return undefined;
 }
