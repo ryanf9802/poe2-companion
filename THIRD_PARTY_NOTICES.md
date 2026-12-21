@@ -4,7 +4,7 @@ poe2c is not affiliated with or endorsed by Grinding Gear Games. Path of Exile i
 
 ## Path of Building (PoE2)
 
-The effect text of passive skills (and whether a passive is only available to the Oracle ascendancy) is read at build time from the passive tree data of Path of Building for Path of Exile 2, <https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2> (`src/TreeData/<version>/tree.lua`). Path of Building is released under the MIT licence:
+The base type, source and modifier text of unique items is read at build time, as text, from the unique item files of the same project (`src/Data/Uniques/*.lua`; the item data in them is (c) Grinding Gear Games), and the effect text of passive skills (and whether a passive is only available to the Oracle ascendancy) is read at build time from the passive tree data of Path of Building for Path of Exile 2, <https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2> (`src/TreeData/<version>/tree.lua`). Path of Building is released under the MIT licence:
 
 ```
 MIT License

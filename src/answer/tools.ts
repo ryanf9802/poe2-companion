@@ -21,6 +21,7 @@ export const REPLACED_WIKI_TABLES: Record<string, string> = {
   skill_gems: "skills",
   ascendancy_classes: "ascendancies",
   augments: "augments",
+  mods: "mods",
 };
 
 function wikiTools(withGameData: boolean): ToolDef[] {

@@ -1,8 +1,13 @@
 import { cleanText } from "./build";
 import { socketOrbsFrom } from "../gem/sockets";
 import { pobAgrees, type PobTree } from "./pobTree";
+import { buildGameData } from "./build";
+import { weightFor } from "./gamedata";
+import type { GameData } from "./types";
 import { TABLE_NAMES, TABLE_SCHEMA, type GameTablesFile, type PassiveTextReport, type Row, type TableName } from "./tables";
 import { choiceOptions, optionsFromText, rootNames, storeTree, type RawAtlas } from "./treeTables";
+import type { PobUnique } from "./pobUniques";
+import type { UniqueTextReport } from "./tables";
 import { adjacency, type RawTree, type StoredTree } from "./trees";
 
 // Turns the repoe-fork/poe2 export into the compact tables of decision 0022. Pure functions over parsed JSON: the download,
@@ -124,6 +129,10 @@ export interface RawExport {
   atlas?: RawAtlas | null;
   /** Item modifiers, for the wording of passive effects (the export's own stat translations for passives are empty). */
   mods: Record<string, RawMod>;
+  /** Path of Building's unique items (text only), when they could be had. */
+  pobUniques?: PobUnique[];
+  /** Why they could not, or how current they are. */
+  pobUniquesNote?: string;
   /** Path of Building's passive tree for this game version, when it could be had (decision 0022). */
   pob?: PobTree | null;
   /** Why `pob` is missing, for the build log. */
@@ -502,7 +511,8 @@ export function buildAugments(raw: RawExport, drops: Drops): Row[] {
   return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
-export function buildUniques(raw: Record<string, RawUnique>, drops: Drops): Row[] {
+export function buildUniques(raw: Record<string, RawUnique>, drops: Drops, pob: PobUnique[] = []): Row[] {
+  const pobBy = new Map(pob.map((u) => [u.name.toLowerCase(), u]));
   const seen = new Set<string>();
   const rows: Row[] = [];
   for (const u of Object.values(raw)) {
@@ -520,7 +530,9 @@ export function buildUniques(raw: Record<string, RawUnique>, drops: Drops): Row[
       continue;
     }
     seen.add(name.toLowerCase());
-    rows.push({ name, class: u.item_class });
+    // The base, source and modifiers come from Path of Building's data (src/engine/data/pobUniques.ts); the export decides which uniques exist.
+    const p = pobBy.get(name.toLowerCase());
+    rows.push({ name, class: u.item_class, base: p?.base ?? null, source: p?.source.length ? p.source.join("; ") : null, implicits: p?.implicits ?? [], mods: p?.mods ?? [] });
   }
   return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
@@ -745,6 +757,50 @@ export function buildEmotions(bases: RawExport["baseNames"], dropsBy: Drops): Ro
   return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
+// ---------------------------------------------------------------- item modifiers
+
+/**
+ * Every modifier an item can roll (the ones in game-data.json, decision 0008), one row per modifier tier, with the item classes it can roll on and
+ * the tier it is in each (T1 is the best a class can get). The classes come from the weights: a modifier is on a class when any base of the class has a
+ * tag the modifier gives weight to. Essence, corrupted and other special modifiers aren't in the export's item and desecrated domains, so they aren't here.
+ */
+export function buildMods(raw: RawExport, version: string, drops: Drops): Row[] {
+  const data = buildGameData(raw.mods as never, raw.baseNames as never, version, "export");
+  const classTags = new Map<string, Array<Set<string>>>();
+  for (const b of data.bases) {
+    const sigs = classTags.get(b.itemClass) ?? [];
+    const sig = new Set(b.tags);
+    if (!sigs.some((s) => s.size === sig.size && [...sig].every((t) => s.has(t)))) sigs.push(sig);
+    classTags.set(b.itemClass, sigs);
+  }
+  const classesOf = (m: GameData["mods"][number]): string[] => [...classTags].filter(([, sigs]) => sigs.some((t) => weightFor(m, t) > 0)).map(([c]) => c).filter((c) => c !== "HiddenItem");
+  const onClass = new Map<string, GameData["mods"]>();
+  const classes = new Map<string, string[]>();
+  for (const m of data.mods) {
+    const cl = classesOf(m);
+    if (!cl.length) {
+      drop(drops, "can't roll on any item class");
+      continue;
+    }
+    classes.set(m.id, cl);
+    for (const c of cl) {
+      const key = `${c}|${m.domain}|${m.generation}|${m.type}`;
+      onClass.set(key, [...(onClass.get(key) ?? []), m]);
+    }
+  }
+  const rows: Row[] = [];
+  for (const m of data.mods) {
+    const cl = classes.get(m.id);
+    if (!cl) continue;
+    const tiers = cl.map((c) => {
+      const ladder = [...onClass.get(`${c}|${m.domain}|${m.generation}|${m.type}`)!].sort((a, b) => b.requiredLevel - a.requiredLevel || a.id.localeCompare(b.id));
+      return `${c} T${ladder.findIndex((x) => x.id === m.id) + 1} of ${ladder.length}`;
+    });
+    rows.push({ name: m.name || m.id, id: m.id, text: m.text.split("\n").join(" / "), generation: m.generation, kind: m.domain === "desecrated" ? "desecrated" : "normal", level: m.requiredLevel, classes: cl, tiers, groups: m.groups });
+  }
+  return rows.sort((a, b) => String(a.text).localeCompare(String(b.text)) || Number(b.level) - Number(a.level));
+}
+
 // ---------------------------------------------------------------- atlas passives, items and the tree graphs
 
 /** The atlas passive tree: one row per named passive, with its text, the options of a choice node and the passives it is connected to. */
@@ -877,19 +933,29 @@ export function buildGameTables(raw: RawExport, gameVersion: string, source: str
       skills: buildSkills(raw, dropped.skills),
       keywords,
       augments: buildAugments(raw, dropped.augments),
-      uniques: buildUniques(raw.uniques, dropped.uniques),
+      uniques: buildUniques(raw.uniques, dropped.uniques, raw.pobUniques),
       ascendancies,
       passives,
       emotions: buildEmotions(raw.baseNames, dropped.emotions),
       classes,
       atlas_passives: buildAtlasPassives(raw, dropped.atlas_passives),
       items: buildItems(raw, keywordNames, dropped.items),
+      mods: buildMods(raw, gameVersion, dropped.mods),
     },
     ...(trees.passive || trees.atlas ? { trees } : {}),
     dropped,
     socketOrbs: socketOrbsFrom(raw.baseNames),
     passiveText: passiveTextReport,
+    uniqueText: uniqueReport(raw),
   };
+}
+
+/** How many of the export's uniques got Path of Building's text, and which of Path of Building's names the export doesn't have. */
+function uniqueReport(raw: RawExport): UniqueTextReport {
+  const names = new Set(Object.values(raw.uniques).map((u) => u.name?.trim().toLowerCase()));
+  const pob = raw.pobUniques ?? [];
+  const matched = pob.filter((u) => names.has(u.name.toLowerCase())).length;
+  return { pob: pob.length, matched, notInExport: pob.filter((u) => !names.has(u.name.toLowerCase())).map((u) => u.name), ...(raw.pobUniquesNote ? { note: raw.pobUniquesNote } : {}) };
 }
 
 export function validateGameTables(file: GameTablesFile): void {
