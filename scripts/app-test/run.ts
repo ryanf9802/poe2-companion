@@ -1066,6 +1066,137 @@ async function leftOffChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** Which of several is worth the most (decision 0028): every item priced in turn and ranked, in code; with the trade site's limits kept. */
+async function rankChecks(): Promise<void> {
+  console.log("\nWhich of these is worth the most");
+  const omen = (name: string, stack = 1): string => `Item Class: Omen\nRarity: Currency\n${name}\n--------\nStack Size: ${stack}/10\n--------\nSome effect.`;
+  const boots = (name: string): string => readFileSync(path.join(root, "scripts/examples/unique-boots.txt"), "utf8").replace("Bramblejack", name);
+  const add = async (item: string): Promise<void> => {
+    const { bounds: b, workArea: w } = await look();
+    const x = b.x + b.width + 60 < w.x + w.width ? b.x + b.width + 60 : Math.max(w.x + 5, b.x - 60);
+    await send("hover", { x, y: w.y + 200, arg: item });
+    await press();
+  };
+  const table = () => send<string[][]>("evalJs", { arg: `[...document.querySelectorAll("#thread .qa:last-child .a table tbody tr")].map((tr) => [...tr.cells].map((c) => c.innerText.trim()))` });
+  const worth = (cell: string): number => (/under 1/.test(cell) ? 0.5 : Number(/about ([\d.]+) Exalted/.exec(cell)?.[1] ?? NaN));
+  const answerText = () => send<string>("evalJs", { arg: `document.querySelector("#thread .qa:last-child .a").innerText` });
+  const calls = () => send<{ searches: number; fetches: number; stats: number }>("tradeCalls");
+  const setting = async (): Promise<void> => {
+    await send("hotkey");
+    await sleep(250);
+    await click("#qSettings");
+    await sleep(300);
+    await click("#tradeLookups");
+    await sleep(300);
+    await send("escape");
+    await sleep(300);
+  };
+  await setting();
+  await send("ai", { arg: "off" });
+  await send("tradeScenario", { arg: "ranked" });
+  await send("tradeReset");
+  await send("tradeDelay", { arg: "300" });
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await newThread();
+  await send("box", { arg: "clear" });
+  const things = [omen("Omen of Whittling"), omen("Omen of Light"), boots("Bramblejack"), boots("Wanderlight"), boots("Sunspite"), boots("Hollowstep"), boots("Marrowdance"), RARE_HELM];
+  for (const t of things) await add(t);
+  check("eight items are in the box", ((await look()).tokens ?? []).length === 8, (await look()).tokens?.length);
+  await send("ask", { arg: "highest value?" });
+  const seen = new Set<string>();
+  for (let i = 0; i < 60; i++) {
+    const m = /Checking (\d+) of 8/.exec((await look()).text);
+    if (m) seen.add(m[1]!);
+    if (/Highest:/.test((await look()).text)) break;
+    await sleep(100);
+  }
+  await sleep(300);
+  const l = await look();
+  const rows = await table();
+  check("a progress line counts the items, one at a time", seen.size >= 3 && [...seen].every((n) => Number(n) >= 1 && Number(n) <= 8), [...seen]);
+  check("the answer opens with the one bold line: the highest and its price", /^Highest: /.test(l.text.trim().split("\n")[0]!) || /Highest: [^\n]+, (?:about|at most) /.test(l.text.slice(0, 300)), l.text.slice(0, 300));
+  check("the table lists all eight, each with a price and where it comes from", rows.length === 8 && rows.every((r) => /about|under 1/.test(r[2]!) && r[3]!.length > 3), rows);
+  const values = rows.map((r) => worth(r[2]!));
+  check("highest first", values.every((v, i) => i === 0 || values[i - 1]! >= v), values);
+  check("the omens are priced from the exchange and the uniques from the listings", rows.filter((r) => /exchange rate/.test(r[3]!)).length === 2 && rows.filter((r) => /estimate|asking/.test(r[3]!)).length === 6, rows.map((r) => r[3]));
+  const made = await calls();
+  check("six trade items were priced one by one within 3 searches and 1 fetch each, the omens not at all", made.fetches === 6 && made.searches <= 18 && made.searches >= 6, made);
+  check("no single item's headline sits on the answer", !/Worth 1 Exalted at most|List it for about/.test(l.text) && /priced/.test(l.text), l.text.slice(0, 400));
+  await shot("rank-eight-items");
+
+  // Saved with the thread.
+  await send("escape");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await click("#qHist");
+  await click(`.hrow[data-id="${await send<string>("firstRow")}"]`);
+  const again = await look();
+  check("it is saved in the history, table and all", /Highest: /.test(again.text) && (await table()).length === 8, again.text.slice(0, 200));
+
+  // A follow-up with no items names the thread's items.
+  await send("tradeReset");
+  await send("ask", { arg: "i'm asking about all of those items what is the highest value" });
+  await sleep(1500);
+  const rows2 = await table();
+  check("a follow-up over the thread's items ranks all eight again, mostly from what was saved", rows2.length === 8 && (await calls()).fetches === 0, { rows: rows2.length, calls: await calls(), text: (await look()).text.slice(-300) });
+  await send("ask", { arg: "which is the cheapest of these?" });
+  await sleep(1500);
+  const low = (await table()).map((r) => worth(r[2]!));
+  check("the cheapest of these puts the lowest first", low.length === 8 && low.every((v, i) => i === 0 || low[i - 1]! <= v) && /^Lowest: /m.test(await answerText()), low);
+
+  // Named things, no items.
+  await newThread();
+  await send("ask", { arg: "which unique is worth the most: windscream, kaom's roots, bonemeld" });
+  await sleep(2500);
+  const named = await table();
+  check("three named uniques are ranked by the middle of what listings ask, each with its own row", named.length === 3 && named.some((r) => /windscream/i.test(r[1]!)) && named.some((r) => /bonemeld/i.test(r[1]!)) && named.every((r) => /asking prices/.test(r[3]!)), named);
+  check("and the top one named in the bold line matches the first row", new RegExp(`Highest: ${named[0]![1]!.replace(/[^a-z ]/gi, ".")}`, "i").test(await answerText()), (await answerText()).slice(0, 200));
+  await shot("rank-named");
+
+  // AI off, currency only: no trade request at all.
+  await send("tradeReset");
+  await newThread();
+  await send("box", { arg: "clear" });
+  for (const t of [omen("Omen of Whittling"), omen("Omen of Light"), `Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 2/20`]) await add(t);
+  await send("ask", { arg: "which of these is worth the most" });
+  await sleep(900);
+  const cur = await table();
+  check("with AI off, currency is ranked from the exchange with no trade request", cur.length === 3 && /Divine/.test(cur[0]![1]!) && cur.every((r) => /exchange rate/.test(r[3]!)) && (await calls()).searches === 0, { cur, calls: await calls() });
+  await shot("rank-currency-ai-off");
+
+  // The cap.
+  await newThread();
+  await send("box", { arg: "clear" });
+  for (let i = 0; i < 14; i++) await add(omen(`Omen of Test ${i}`));
+  await send("ask", { arg: "rank these" });
+  await sleep(1500);
+  const capped = await table();
+  check("a batch is cut at 12 and says so", capped.length === 12 && /Only the first 12 are priced; 2 more were left out\./.test(await answerText()), { rows: capped.length, text: (await answerText()).slice(-200) });
+  await shot("rank-cap");
+
+  // A mixed question goes to the model with the whole ranking.
+  await send("ai", { arg: "on" });
+  await newThread();
+  await send("box", { arg: "clear" });
+  for (const t of [omen("Omen of Whittling"), omen("Omen of Light"), boots("Bramblejack")]) await add(t);
+  await send("reply", { arg: '@price {"all":true}\nThe omens are worth more than the boots, so sell the Whittling first.' });
+  await send("ask", { arg: "which is worth the most and should I sell it" });
+  await sleep(1500);
+  const mixed = await answerText();
+  check("a mixed question gets the model's words under the ranking's bold line and table", /^Highest: /.test(mixed) && (await table()).length === 3 && /sell the Whittling first/.test(mixed), mixed.slice(0, 400));
+  await send("ai", { arg: "off" });
+  await send("tradeDelay", { arg: "0" });
+  await send("tradeScenario", { arg: "normal" });
+  await send("escape");
+  await setting();
+  await send("clickGame");
+  await sleep(300);
+}
+
 /** Several items in one message (decision 0016, amended by #86): tokens in the box, how they edit, send, close and resume. */
 async function itemsChecks(): Promise<void> {
   console.log("\nSeveral items in one message");
@@ -2150,6 +2281,7 @@ async function main(): Promise<void> {
   if (process.env.APP_TEST_ONLY === "trade") {
     await start();
     await tradeChecks();
+    await rankChecks();
     return;
   }
   if (process.env.APP_TEST_ONLY === "frames") {
@@ -2769,6 +2901,7 @@ async function main(): Promise<void> {
   await marketChecks();
   await priceCheckChecks();
   await tradeChecks();
+  await rankChecks();
   await reportChecks();
   await leftOffChecks();
   await itemsChecks();

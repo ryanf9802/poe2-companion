@@ -1015,7 +1015,7 @@ async function exchangeExalted(name: string, amount: number): Promise<number> {
 
 /**
  * "Which of these is worth the most?", asked of several items (its own, or the thread's latest question's) or named things: every one priced in turn, ranked, in one answer
- * with no model (decision 0028). The exchange's items go first; the trade lookups follow one at a time within the site's limits, with a progress line.
+ * with no model (decision 0029). The exchange's items go first; the trade lookups follow one at a time within the site's limits, with a progress line.
  */
 async function instantRanking(event: { sender: Electron.WebContents }, asked: Asked, order: "highest" | "lowest", names: string[], qid?: number): Promise<void> {
   const id = askId;

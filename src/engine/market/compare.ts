@@ -5,7 +5,7 @@ import type { NamedCheck } from "./byname";
 import type { PriceCheck } from "./pricecheck";
 import type { MarketCardData } from "./types";
 
-// Decision 0028. "Which of these is worth the most?": every item priced, one after another, and ranked in one unit (Exalted), highest first.
+// Decision 0029. "Which of these is worth the most?": every item priced, one after another, and ranked in one unit (Exalted), highest first.
 // The request detector, the sequencing and the ranking text are here, pure: what a price is asked from is passed in (the exchange, the trade lookup).
 
 export type RankOrder = "highest" | "lowest";
