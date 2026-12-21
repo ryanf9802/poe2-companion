@@ -1,5 +1,6 @@
 import { DEFAULT_SOCKET_ORBS, socketLineForSkill } from "../gem/sockets";
 import type { TableExtras } from "./sources";
+import { rollRanges } from "./pobUniques";
 import { asksAboutAtlasTree, TreeRoutes, type TreeNode } from "./trees";
 import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
 
@@ -123,7 +124,7 @@ export function fullEntry(table: TableName, row: Row, skip: string[] = []): stri
   for (const key of Object.keys(TABLE_DEFS[table].fields)) {
     if (key === "name" || key === "removed" || key === "removedNote" || skip.includes(key) || isEmpty(row[key])) continue;
     const v = row[key]!;
-    out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
+    out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? (key === "mods" || key === "implicits" ? `\n${v.map((x) => `  - ${x}`).join("\n")}` : v.join(", ")) : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
   }
   return out.join("\n");
 }
@@ -266,6 +267,17 @@ export class GameTables {
 
   rows(table: TableName): readonly Row[] {
     return this.tables[table] ?? [];
+  }
+
+  /**
+   * A unique's modifiers with their roll ranges, for pricing an unidentified unique by roll: each line as a template ("#% increased Armour") and the
+   * [min, max] of each range in it. Undefined for a name that isn't a unique or has no modifier text.
+   */
+  uniqueRolls(name: string): Array<{ text: string; template: string; ranges: Array<[number, number]>; implicit: boolean }> | undefined {
+    const row = this.find(name, "uniques")[0]?.row;
+    if (!row) return undefined;
+    const lines = [...((row.implicits as string[]) ?? []).map((text) => ({ text, implicit: true })), ...((row.mods as string[]) ?? []).map((text) => ({ text, implicit: false }))];
+    return lines.length ? lines.map((l) => ({ ...l, ...rollRanges(l.text) })) : undefined;
   }
 
   /** The rows that can't be obtained any more, for the wiki search to hide the pages of (decision 0022). */
@@ -789,7 +801,9 @@ ${caveat}`;
     for (let i = 0; i < words.length; i++) {
       for (const cand of this.starts.get(words[i]!) ?? []) {
         if (!cand.words.every((w, k) => words[i + k] === w)) continue;
-        let entries = cand.entries;
+        // Affix names ("Runner's", "of the Brute") are everyday words: they are looked up by name or searched, never found in a question.
+        let entries = cand.entries.filter((e) => e.table !== "mods");
+        if (!entries.length) continue;
         // A removed gem that shares its name with something live is not the thing the player means; one that stands alone is named.
         if (entries.some((e) => e.row.removed)) {
           const live = entries.filter((e) => !e.row.removed);
@@ -1024,7 +1038,7 @@ export function compactEntry(table: TableName, row: Row): string {
     case "keywords":
       return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 2000)}`;
     case "uniques":
-      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (unique ${String(row.class)}; the game data has no mods for uniques)`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (unique ${String(row.class)}${row.base ? `, ${String(row.base)}` : ""}${row.source ? `; ${String(row.source)}` : ""})${list(row.implicits) || list(row.mods) ? `: ${[...((row.implicits as string[]) ?? []), ...((row.mods as string[]) ?? [])].join("; ")}` : "; the game data has no modifiers for it"}`;
     case "emotions":
       return `- ${name} (liquid emotion, ${row.tier} tier, drops from level ${row.dropLevel ?? "?"}${row.ancientName ? `; Time-Lost version: ${row.ancientName}` : ""}): ${clip(String(row.effect ?? ""), 200)}`;
     case "passives":
@@ -1035,6 +1049,8 @@ export function compactEntry(table: TableName, row: Row): string {
       return `- ${name} (atlas ${row.kind}, ${row.subtree === "main" ? "main tree" : `${row.subtree} subtree`})${row.text ? `: ${clip(String(row.text), 400)}` : ": no effect text in the game data"}${list(row.options) ? `. Options: ${list(row.options)}` : ""}`;
     case "items":
       return `- ${name} (item, ${row.class}; the game's own text, which is right where a wiki page differs): ${clip(String(row.description ?? ""), 500)}${row.directions ? ` How to use it: ${row.directions}` : ""}`;
+    case "mods":
+      return `- ${name} (${row.kind === "desecrated" ? "desecrated " : ""}${row.generation}, modifier level ${row.level}): ${row.text}. Rolls on ${list(row.classes)}`;
     case "classes":
       return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;
     case "augments":

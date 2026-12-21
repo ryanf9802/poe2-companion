@@ -1337,5 +1337,127 @@
       "correct": "**It's a currency orb that rerolls an item's numbers.**\n\n- It randomises the values of the modifiers an item already has, within their ranges.\n- Right click it, then left click the item to apply it.\n- It changes numbers only: the modifiers stay the same.\n\nSources: Game data",
       "wrong": "**Divine Orb.**\n\n- Valuable.\n- It drops from many monsters.\n\nSources: Game data"
     }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
+    "id": "gd-mods-boots-movement",
+    "question": "Can movement speed roll as a suffix on boots, and how high can it go?",
+    "notes": "Game tables (mods, 1.0.0.5): increased Movement Speed on Boots is a prefix with six tiers, 10% (modifier level 1), 15%, 20%, 25%, 30% and 35% (Hellion's, modifier level 82). It is never a suffix.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\bprefix\\b",
+        "flags": "i",
+        "label": "says it is a prefix"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(no|not|never|can[’']t|cannot|isn[’']t)\\b",
+        "flags": "i",
+        "label": "says it can't be a suffix"
+      },
+      {
+        "type": "matches",
+        "pattern": "35\\s?%",
+        "label": "gives the top value, 35%"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(my|from) (own )?(knowledge|memory)|couldn[’']t confirm|not a source",
+        "flags": "i",
+        "label": "doesn't rest on memory"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**No: on boots it's a prefix.**\n\n- Increased Movement Speed rolls only as a **prefix** on boots.\n- Six tiers, from 10% up to **35%** (the top tier needs modifier level 82).\n\nSources: Game data",
+      "wrong": "**Yes, as a suffix.**\n\n- It can go up to 30%.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
+    "id": "gd-unique-charm-effect",
+    "question": "What does Arakaali's Gift do?",
+    "notes": "Game tables (uniques, 1.0.0.5, from Path of Building's item data): Arakaali's Gift, an Antidote Charm (League: Dawn of the Hunt): used when you become Poisoned; Recover Life equal to (40-60)% of Mana Flask's Recovery Amount when used; Recover Mana equal to (15-20)% of Life Flask's Recovery Amount when used. Before 1.0.0 the life part was 15-20%.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "poison",
+        "flags": "i",
+        "label": "says when it is used"
+      },
+      {
+        "type": "matches",
+        "pattern": "40\\s?[-–to]+\\s?60",
+        "flags": "i",
+        "label": "gives the life recovery range"
+      },
+      {
+        "type": "matches",
+        "pattern": "15\\s?[-–to]+\\s?20",
+        "flags": "i",
+        "label": "gives the mana recovery range"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "couldn[’']t confirm|no (mod|modifier) text|doesn[’']t (list|have)",
+        "flags": "i",
+        "label": "doesn't say the text is missing"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**It's a charm that heals you when you're poisoned.**\n\n- An Antidote Charm: it is used when you become **Poisoned**.\n- Recovers Life equal to **40-60%** of your Mana Flask's recovery.\n- Also recovers Mana equal to **15-20%** of your Life Flask's recovery.\n\nSources: Game data",
+      "wrong": "**I couldn't confirm what it does.**\n\n- The wiki has no mod text for it.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
+    "id": "gd-quality-desecrated",
+    "question": "How much more armour would this have at 20% quality?",
+    "item": "Item Class: Body Armours\nRarity: Rare\nCarrion Cloak\nIron Cuirass\n--------\nQuality: +10% (augmented)\nArmour: 400 (augmented)\n--------\nRequirements:\nLevel: 70\nStr: 100\n--------\nItem Level: 80\n--------\n{ Desecrated Prefix Modifier \"Mammoth's\" (Tier: 3) — Defences }\n62(56-67)% increased Armour\n{ Suffix Modifier \"of the Lion\" (Tier: 2) — Attribute }\n+25(24-27) to Strength\n{ Prefix Modifier \"Stalwart\" (Tier: 4) — Life }\n+60(50-59) to maximum Life",
+    "notes": "Game tables and the engine (item analysis, 1.0.0.5): Iron Cuirass at 10% quality with a desecrated +62% increased Armour prefix (tier 5 of the ordinary ladder). Armour 400 at 10% quality; at 20% quality the engine's estimate is about +5.6% (1.82 / 1.72 on the base). The desecrated line is counted like any other.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "5\\.[4-8]\\s?%|\\b6\\s?%",
+        "label": "gives the engine's estimate, about 5.6%"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn[’']t|does not|not|n[’']t)[^.\\n]{0,40}(count|include|account)[^.\\n]{0,40}desecrated",
+        "flags": "i",
+        "label": "doesn't say the desecrated line is left out"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**About 5.6% more armour.**\n\n- Quality 10% to 20% raises the total multiplier from 1.72 to 1.82, with the desecrated +62% counted.\n\nSources: Game data",
+      "wrong": "**About 10%.**\n\n- The engine's estimate doesn't count the desecrated line, so I used your tooltip number.\n\nSources: Game data"
+    }
   }
 ]

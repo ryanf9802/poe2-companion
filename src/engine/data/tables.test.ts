@@ -234,7 +234,7 @@ describe("the smaller tables", () => {
   });
 
   it("uniques: one row per name, no alternate art", () => {
-    expect(tables.uniques).toEqual([{ name: "Bramblejack", class: "Body Armour" }]);
+    expect(tables.uniques).toEqual([{ name: "Bramblejack", class: "Body Armour", base: null, source: null, implicits: [], mods: [] }]);
   });
 
   it("ascendancies and classes: unused ones and classes without a released ascendancy are left out", () => {
