@@ -17,6 +17,70 @@ const data: GameData = {
 };
 const index = new GameDataIndex(data);
 
+// A made-up body armour in the shape of a reported one: a desecrated hybrid of flat and percent armour (copied with the flat line first, the game's data has
+// the percent line first), a fractured flat armour modifier and a percent armour one. Its tooltip armour is what the modifiers add up to.
+const hy = (id: string, group: string, level: number, text: string, stats: Array<[string, number, number]>, domain = "item") => ({ id, name: id, generation: "prefix", domain, type: group, groups: [group], requiredLevel: level, weights: [["str_armour", 1], ["default", 0]], stats: stats.map(([s, min, max]) => ({ id: s, min, max })), text });
+const hybridData: GameData = {
+  ...(mini as GameData),
+  bases: [{ name: "Test Plate", itemClass: "Body Armour", tags: ["str_armour", "default"], dropLevel: 1, requirements: { level: 1, str: 0, dex: 0, int: 0 }, props: { armour: 496 }, implicits: [] }],
+  mods: [
+    hy("Hyb2", "LocalArmourAndBase", 20, "(21-26)% increased Armour\n+(30-41) to Armour", [["local_physical_damage_reduction_rating_+%", 21, 26], ["local_base_physical_damage_reduction_rating", 30, 41]]),
+    hy("Hyb3", "LocalArmourAndBase", 40, "(27-32)% increased Armour\n+(42-57) to Armour", [["local_physical_damage_reduction_rating_+%", 27, 32], ["local_base_physical_damage_reduction_rating", 42, 57]]),
+    hy("Hyb4", "LocalArmourAndBase", 60, "(33-38)% increased Armour\n+(58-70) to Armour", [["local_physical_damage_reduction_rating_+%", 33, 38], ["local_base_physical_damage_reduction_rating", 58, 70]]),
+    hy("Flat2", "LocalBaseArmour", 30, "+(200-230) to Armour", [["local_base_physical_damage_reduction_rating", 200, 230]]),
+    hy("Flat3", "LocalBaseArmour", 50, "+(231-260) to Armour", [["local_base_physical_damage_reduction_rating", 231, 260]]),
+    hy("Pct2", "LocalArmourPct", 40, "(80-92)% increased Armour", [["local_physical_damage_reduction_rating_+%", 80, 92]]),
+    hy("Pct3", "LocalArmourPct", 60, "(93-100)% increased Armour", [["local_physical_damage_reduction_rating_+%", 93, 100]]),
+  ] as GameData["mods"],
+};
+const hybridIndex = new GameDataIndex(hybridData);
+const HYBRID = `Item Class: Body Armours
+Rarity: Rare
+Grim Bastion
+Test Plate
+--------
+Armour: 1720 (augmented)
+--------
+Item Level: 80
+--------
+{ Desecrated Prefix Modifier "Pangolin's" (Tier: 3) — Armour }
++49(42-57) to Armour
+27(27-32)% increased Armour
+{ Fractured Prefix Modifier "Abating" (Tier: 2) — Armour }
++237(231-260) to Armour
+{ Prefix Modifier "Impregnable" (Tier: 3) — Armour }
+93(93-100)% increased Armour
+--------
+Fractured Item`;
+
+describe("a hybrid desecrated modifier", () => {
+  it("is matched with all its lines, whatever order the copy shows them in, and the armour adds up to the tooltip", () => {
+    const r = analyzeItem(parseItem(HYBRID), hybridIndex);
+    expect(r.mods[0]!.match).toMatchObject({ tier: 2, tierCount: 3 });
+    expect(r.mods[0]!.match!.def.id).toBe("Hyb3");
+    expect(r.mods[0]!.match!.stats).toMatchObject({ local_base_physical_damage_reduction_rating: 49, "local_physical_damage_reduction_rating_+%": 27 });
+    expect(r.mods[1]!.match!.def.id).toBe("Flat3");
+    expect(r.mods[2]!.match!.def.id).toBe("Pct3");
+    // (496 + 237 + 49) x (1 + 0.93 + 0.27) = 1720.4
+    expect(r.defence!.modeled.armour).toBe(1720);
+    expect(r.defence!.matchesTooltip).toBe(true);
+    expect(r.notes.join(" ")).not.toContain("Modelled defences differ");
+  });
+  it("counts both lines in the quality estimate and offers tier upgrades for it", () => {
+    const r = analyzeItem(parseItem(HYBRID), hybridIndex);
+    const q = r.upgrades.find((u) => u.kind === "quality")!;
+    expect(q.changePercent).toBeCloseTo(((1 + 1.2 + 0.2) / (1 + 1.2) - 1) * 100, 0);
+    expect(r.upgrades.some((u) => u.kind === "tier" && /Armour/.test(u.label))).toBe(true);
+  });
+  it("matches an explicit hybrid and a plain copy with the lines in the other order too", () => {
+    const explicit = HYBRID.replace('{ Desecrated Prefix Modifier "Pangolin\'s" (Tier: 3) — Armour }', '{ Prefix Modifier "Pangolin\'s" (Tier: 3) — Armour }');
+    expect(analyzeItem(parseItem(explicit), hybridIndex).defence!.modeled.armour).toBe(1720);
+    const plain = `Item Class: Body Armours\nRarity: Rare\nGrim Bastion\nTest Plate\n--------\nItem Level: 80\n--------\n27% increased Armour\n+49 to Armour (desecrated)`.replace("27% increased Armour\n+49 to Armour (desecrated)", "+49 to Armour (desecrated)\n27% increased Armour (desecrated)");
+    const r = analyzeItem(parseItem(plain), hybridIndex);
+    expect(r.mods.every((m) => m.match)).toBe(true);
+  });
+});
+
 const copy = (header: string, quality = 10): string =>
   `Item Class: Body Armours\nRarity: Rare\nCarrion Cloak\nTest Plate\n--------\nQuality: +${quality}% (augmented)\nArmour: 100 (augmented)\n--------\nItem Level: 80\n--------\n${header}\n49(43-55)% increased Armour`;
 
