@@ -44,9 +44,10 @@ describe("coverage by what the model read", () => {
     const names = ["Sevira's First Signet"];
     expect(wikiCovers([l("read_wiki_page", STUB)], names)).toBe(false);
     expect(wikiCovers([l("search_wiki", GENERIC), l("read_wiki_page", GENERIC)], names)).toBe(false);
+    // A long list of search snippets that names the item is still not coverage.
+    expect(wikiCovers([l("search_wiki", `[Sevira's First Signet]\n${"Sevira's First Signet, a quest item. ".repeat(60)}`)], names)).toBe(false);
     expect(wikiCovers([l("search_wiki", "Nothing found.")], names)).toBe(false);
     expect(wikiCovers([l("read_wiki_page", `Sevira's First Signet\n${"Used at the altar. ".repeat(80)}`)], names)).toBe(true);
-    expect(wikiCovers([], names, `Sevira's First Signet ${"x".repeat(THIN_PAGE_CHARS)}`)).toBe(true);
   });
   it("without names, a long page or game data result covers, a search alone doesn't", () => {
     expect(wikiCovers([l("read_wiki_page", "x".repeat(THIN_PAGE_CHARS))])).toBe(true);
@@ -72,6 +73,24 @@ describe("thin coverage with the web offered", () => {
     expect(provider.requests[3]!.messages.at(-1)).toEqual({ role: "user", text: WEB_THIN_NUDGE });
     expect(r.warnings).toContain("wiki coverage thin without the web; asked again");
     expect(labels.at(-1)).toBe("Searching the web");
+  });
+
+  it("replays the live failure: a 2,000 character search naming the item, a 264 character page, three quest items, no web search", async () => {
+    const names = ["Sevira's First Signet", "Sevira's Second Signet", "Sevira's Third Signet"];
+    outputs.search_wiki = `[Sevira's First Signet]\n${"Sevira's First Signet. Sevira's Second Signet. ".repeat(45)}`.slice(0, 2000);
+    try {
+      const provider = new ScriptedProvider([
+        { toolCalls: [{ name: "search_wiki", input: { query: "Sevira's Signet" } }] },
+        read,
+        { text: "To get rid of them anyway, drag them off the inventory screen to drop them." },
+        { text: "**Not confirmed.**", usage: { searches: 1 } },
+      ]);
+      const r = await runLoop({ ...base, provider, webSearch: web, thin: { current: true, names } });
+      expect(r.rounds).toBe(4);
+      expect(provider.requests[3]!.messages.at(-1)).toEqual({ role: "user", text: WEB_THIN_NUDGE });
+    } finally {
+      outputs.search_wiki = GENERIC;
+    }
   });
 
   it("asks for a league question that was answered with no lookup, and for a stub page that was read", async () => {
@@ -122,11 +141,22 @@ describe("thin coverage with the web search off", () => {
     expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: UNSOURCED_NUDGE });
   });
 
+  it("also catches steps and drop rules for a quest item with no admission at all", async () => {
+    for (const text of ["**Drag them off the inventory screen.**", "**Yes, dropping it is possible.** The general rule is that it can be discarded."]) {
+      const provider = new ScriptedProvider([read, { text }, { text: "**Not known.**" }]);
+      const r = await runLoop({ ...base, provider, thin });
+      expect(r.rounds, text).toBe(3);
+      expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: UNSOURCED_NUDGE });
+    }
+  });
+
   it("leaves an honest admission and a current question with no admission alone", async () => {
     const honest = new ScriptedProvider([read, { text: "**The wiki has nothing on these.**\n\n- I couldn't confirm what they are for." }]);
     expect((await runLoop({ ...base, provider: honest, thin })).rounds).toBe(2);
-    const plain = new ScriptedProvider([read, { text: "**Use them on the fight.** You can't drop them." }]);
+    const plain = new ScriptedProvider([read, { text: "**The wiki has nothing on them.**" }]);
     expect((await runLoop({ ...base, provider: plain, thin })).rounds).toBe(2);
+    const noItem = new ScriptedProvider([read, { text: "**You can drop it.**" }]);
+    expect((await runLoop({ ...base, provider: noItem, thin: { current: true, names: [] } })).rounds).toBe(2);
   });
 });
 
@@ -137,7 +167,7 @@ describe("the facts of a quest item", () => {
     const quest = facts("Item Class: Quest Items\nRarity: Quest\nSevira's First Signet\n--------\nA seal of the old warlords.");
     expect(quest).toContain(QUEST_ITEM_NOTE);
     expect(quest).toMatch(/can't be traded or put in a stash/);
-    expect(quest).not.toMatch(/can be dropped|can be discarded/);
+    expect(quest).toMatch(/can be dropped isn't known/);
     expect(isQuestItemFacts(quest)).toBe(true);
     expect(facts(RARE_SWORD_SIMPLE)).not.toContain(QUEST_ITEM_NOTE);
   });
@@ -158,5 +188,16 @@ describe("answer() sets it up", () => {
   it("not with the web off, and not for an ordinary question", async () => {
     expect(await ask("what do I do with this [item1: Sevira's First Signet]", { items: [item] })).toBe(1);
     expect(await ask("how many waypoints are in act 1", { webSearch: web })).toBe(1);
+  });
+});
+
+describe("the wiki's drop line for quest items", () => {
+  it("is replaced by a note in what the model reads", async () => {
+    const { WikiSearch } = await import("../engine/wiki/search");
+    const text = "Quest items cannot be traded or placed in a stash. They can be dropped on the ground; if they lose the item by changing instances the player may be required to return to the item's source, monster, or NPC to obtain it again.";
+    const out = new WikiSearch({ pages: [] } as never).scrubSection("", text);
+    expect(out).toContain("can't be traded or placed in a stash".replace("can't", "cannot"));
+    expect(out).not.toMatch(/dropped on the ground/);
+    expect(out).toMatch(/isn't known/);
   });
 });

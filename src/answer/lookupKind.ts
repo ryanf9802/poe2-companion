@@ -171,23 +171,23 @@ export function isQuestItemFacts(facts: string): boolean {
 const WIKI_OR_DATA = /wiki|game_data|patch_notes/;
 
 /**
- * Did the model read anything that covers the question? A wiki page or game data result of at least THIN_PAGE_CHARS counts (a search
- * result too when `names` are given and it mentions one: a search always returns something). With `names` (the items the question is
+ * Did the model read anything that covers the question? A wiki page or game data result of at least THIN_PAGE_CHARS counts; a wiki
+ * search (a list of snippets, and the first automatic search) never does. With `names` (the items the question is
  * about), the result has to mention one of them: the generic "Quest item" page doesn't cover a particular quest item.
  */
-export function wikiCovers(lookups: ReadonlyArray<{ name: string; output: string; error?: string }>, names: readonly string[] = [], excerpt = ""): boolean {
+export function wikiCovers(lookups: ReadonlyArray<{ name: string; output: string; error?: string }>, names: readonly string[] = []): boolean {
   const wanted = names.map((n) => n.trim().toLowerCase()).filter((n) => n.length >= 3);
   const mentions = (text: string): boolean => !wanted.length || wanted.some((n) => text.toLowerCase().includes(n));
-  if (excerpt.length >= THIN_PAGE_CHARS && mentions(excerpt)) return true;
   return lookups.some((l) => {
     if (l.error || !WIKI_OR_DATA.test(l.name) || l.output.length < THIN_PAGE_CHARS) return false;
     if (/^(?:Nothing found|There is no page|No rows)/i.test(l.output)) return false;
-    if (l.name === "search_wiki" && !wanted.length) return false;
+    // A list of search snippets is not coverage, even a long one that names the item: only a page or a table is.
+    if (l.name === "search_wiki") return false;
     return mentions(l.output);
   });
 }
 
-const STEPS = /\b(?:you (?:can|can't|cannot|could|should|must|need to|have to|will|won't|may)|(?:can|cannot|can't|must|will|won't) be \w+|(?:drag|drop|discard|click|right-click|talk to|speak to|hand in|turn in|bring|insert|combine|place|stash|sell|trade|walk|go to|travel|open|use (?:it|them|the))\b)/i;
+const STEPS = /\b(?:you (?:can|can't|cannot|could|should|must|need to|have to|will|won't|may)|(?:can|cannot|can't|must|will|won't) be \w+|(?:drag|drop\w*|discard\w*|stash\w*|click|right-click|talk to|speak to|hand in|turn in|bring|insert|combine|place|stash|sell|trade|walk|go to|travel|open|use (?:it|them|the))\b)/i;
 
 /** The parts of an answer, apart from the admission that something wasn't found, that say what to do or how something works. */
 export function statesHowItWorks(text: string): boolean {
