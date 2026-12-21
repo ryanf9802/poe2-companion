@@ -63,9 +63,13 @@ export function summarizeReport(report: ItemReport): string {
     }
   }
   for (const n of report.notes) out.push(`Note: ${n}`);
+  if (/\bquest items?\b/i.test(item.itemClass)) out.push(`Note: ${QUEST_ITEM_NOTE}`);
   out.push(`Game data version: ${report.gameVersion}`);
   return out.join("\n");
 }
+
+/** From the wiki's "Quest item" page (read 2026-12-21); it says nothing of league quest items, and says items can be dropped, which players report isn't so for these. */
+export const QUEST_ITEM_NOTE = "Quest items can't be traded or put in a stash (wiki, Quest item). Nothing a source gives says what this particular item is for or whether the game lets the player drop it: say only what a source for this item says, and take the player's word on what the game lets them do.";
 
 const round = (n: number): number => Math.round(n * 10) / 10;
 

@@ -3,9 +3,9 @@ import { estimateInResult } from "../engine/trade/service";
 import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
-import { LoopError, runLoop, type LookupTrace, type LoopResult } from "./loop";
+import { LoopError, runLoop, type LoopOptions, type LookupTrace, type LoopResult } from "./loop";
 import { unknownNodeNames } from "./nodeNames";
-import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { isCurrentContentQuestion, isInstilRecommendation, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -180,6 +180,13 @@ export interface AnswerResult extends FinishedAnswer {
 /** Spent before an answer failed. */
 export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "ms">;
 
+/** What the loop needs to tell whether the wiki covered a question about current league content (see LoopOptions.thin). */
+function thinCheck(o: AnswerOptions): NonNullable<LoopOptions["thin"]> {
+  // A question with no item of its own is about the latest items of the conversation.
+  const items = o.items?.length ? o.items : (o.latest ?? []);
+  return { current: isCurrentContentQuestion(o.question, items.map((i) => i.facts)), names: items.filter((i) => isQuestItemFacts(i.facts)).map((i) => i.name), excerpt: o.wiki };
+}
+
 /** One question, start to finish: the prompt, the tool loop, the sources and the components. The app and the eval runner both call this. */
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   const started = Date.now();
@@ -196,6 +203,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       ...(lookup === "tree" && o.knownName ? { checkNames: (text: string, wiki: string[], web: boolean) => unknownNodeNames(text, o.knownName!, wiki, web) } : {}),
       considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
+      thin: lookup === "price" || o.review ? undefined : thinCheck(o),
       tools: (o.tools ?? TOOLS).filter((t) => lookup !== "price" || t.name !== "price_check"),
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,

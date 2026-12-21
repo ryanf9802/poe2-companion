@@ -147,3 +147,61 @@ export const WEB_NUDGE = "You haven't searched the web yet, and the web search i
 
 /** Asked once more when the model answered without looking anything up, for the kinds above. */
 export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note. Do not repeat the earlier answer.";
+
+// Thin coverage and the web (decision 0021, amended for #108). Content of the current league, its quests, bosses and new items is
+// on the wiki late and in stubs. A model that finds little says "I couldn't find it" and then, from memory, how things work. The app
+// detects thin coverage in code: one nudge to search the web when it is offered, else one to say plainly what isn't known.
+
+/** A page, section or table result shorter than this says too little to answer from (the stub for a new quest item was 264 characters). */
+export const THIN_PAGE_CHARS = 800;
+
+/** The league, in the player's words: its name (the apostrophe and plural vary) or the word league. */
+const LEAGUE = /\bleagues?\b|\bconqueror'?s?'?\s+of\s+wraeclast\b/i;
+
+/** Does the question, or the item facts the model was given, point at current league content or a quest item? */
+export function isCurrentContentQuestion(question: string, itemFacts: readonly string[] = []): boolean {
+  return LEAGUE.test(question) || itemFacts.some(isQuestItemFacts);
+}
+
+/** The engine's facts for an item name its class on the first line: "Item: Name, Base (Quest Quest Items)". */
+export function isQuestItemFacts(facts: string): boolean {
+  return /\(\s*[^()\n]*\bQuest Items?\s*\)/i.test(facts.split("\n")[0] ?? "") || /\bItem Class: Quest Items?\b/i.test(facts);
+}
+
+const WIKI_OR_DATA = /wiki|game_data|patch_notes/;
+
+/**
+ * Did the model read anything that covers the question? A wiki page or game data result of at least THIN_PAGE_CHARS counts (a search
+ * result too when `names` are given and it mentions one: a search always returns something). With `names` (the items the question is
+ * about), the result has to mention one of them: the generic "Quest item" page doesn't cover a particular quest item.
+ */
+export function wikiCovers(lookups: ReadonlyArray<{ name: string; output: string; error?: string }>, names: readonly string[] = [], excerpt = ""): boolean {
+  const wanted = names.map((n) => n.trim().toLowerCase()).filter((n) => n.length >= 3);
+  const mentions = (text: string): boolean => !wanted.length || wanted.some((n) => text.toLowerCase().includes(n));
+  if (excerpt.length >= THIN_PAGE_CHARS && mentions(excerpt)) return true;
+  return lookups.some((l) => {
+    if (l.error || !WIKI_OR_DATA.test(l.name) || l.output.length < THIN_PAGE_CHARS) return false;
+    if (/^(?:Nothing found|There is no page|No rows)/i.test(l.output)) return false;
+    if (l.name === "search_wiki" && !wanted.length) return false;
+    return mentions(l.output);
+  });
+}
+
+const STEPS = /\b(?:you (?:can|can't|cannot|could|should|must|need to|have to|will|won't|may)|(?:can|cannot|can't|must|will|won't) be \w+|(?:drag|drop|discard|click|right-click|talk to|speak to|hand in|turn in|bring|insert|combine|place|stash|sell|trade|walk|go to|travel|open|use (?:it|them|the))\b)/i;
+
+/** The parts of an answer, apart from the admission that something wasn't found, that say what to do or how something works. */
+export function statesHowItWorks(text: string): boolean {
+  const body = text.replace(/\n\s*Sources?:.*$/is, "").replace(/\*\*/g, "");
+  return body.split(/(?<=[.!?])\s+|\n+/).some((raw) => {
+    const m = COULDNT_CONFIRM.exec(raw);
+    // In a sentence that holds the admission, only what follows it counts ("couldn't find what these are for, but you can drop them").
+    const part = m ? raw.slice(m.index + m[0].length) : raw;
+    return STEPS.test(part);
+  });
+}
+
+/** Asked once, when the wiki had little on a league or quest-item question (or the answer says it couldn't find it) and the web search wasn't used. */
+export const WEB_THIN_NUDGE = "The wiki had little on this, and the web search is available. Search the web now for it (the current league's content is new and the wiki is thin on it). Then answer from what you read, naming the sources. Don't say how it works or what to do from memory: if the search finds nothing either, say plainly what isn't known. What the player tells you about their own game stands.";
+
+/** Asked once, when the answer says it couldn't find something and then says how it works or what to do, with no source for that. */
+export const UNSOURCED_NUDGE = "You said you couldn't find this, and then said what to do or how it works. No source you read says that. Take out every step, rule or \"you can\" that no source gave, and say plainly what isn't known (and, if the web search is off in Settings, that the player can turn it on there). What the player tells you about their own game stands.";

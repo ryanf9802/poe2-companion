@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { runLoop } from "./loop";
+import { answer } from "./pipeline";
+import { isCurrentContentQuestion, isQuestItemFacts, statesHowItWorks, THIN_PAGE_CHARS, UNSOURCED_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
+import { ScriptedProvider } from "./providers/scripted";
+import { TOOLS } from "./tools";
+import { analyzeItem } from "../engine/analyze";
+import { GameDataIndex } from "../engine/data/gamedata";
+import type { GameData } from "../engine/data/types";
+import { RARE_SWORD_SIMPLE } from "../engine/item/fixtures";
+import { parseItem } from "../engine/item/parse";
+import { QUEST_ITEM_NOTE, summarizeReport } from "../engine/summary";
+import mini from "../engine/testdata/mini-game-data.json";
+import type { ToolCall } from "./types";
+
+const web = { maxUses: 2, blockedDomains: [] };
+const STUB = "Sevira's First Signet\n\nSevira's First Signet is a quest item.".padEnd(264, " ");
+const GENERIC = `Quest item\n\n${"Quest items cannot be traded or placed in a stash. ".repeat(30)}`;
+const search = { toolCalls: [{ name: "search_wiki", input: { query: "signets" } }] };
+const read = { toolCalls: [{ name: "read_wiki_page", input: { title: "Sevira's First Signet" } }] };
+const outputs: Record<string, string> = { search_wiki: GENERIC, read_wiki_page: STUB };
+const run = async (call: ToolCall): Promise<string> => outputs[call.name] ?? "";
+const base = { system: "s", messages: [{ role: "user" as const, text: "q" }], tools: TOOLS, run, maxTokens: 100 };
+const thin = { current: true, names: ["Sevira's First Signet"] };
+
+describe("what makes a question about current content", () => {
+  it("the league by name (apostrophes vary) or the word league, or a quest item's facts", () => {
+    expect(isCurrentContentQuestion("they're for the current conqueror's of wraeclast league endgame quests")).toBe(true);
+    expect(isCurrentContentQuestion("Conquerors of Wraeclast bosses")).toBe(true);
+    expect(isCurrentContentQuestion("what is the league mechanic")).toBe(true);
+    expect(isCurrentContentQuestion("what do I do with these", ["Item: Sevira's First Signet (Quest Quest Items)\nFacts: x"])).toBe(true);
+    expect(isCurrentContentQuestion("what does efficiency do", ["Item: Doom Crown, Iron Circlet (Rare Helmets)"])).toBe(false);
+    expect(isCurrentContentQuestion("how many waypoints are in act 1")).toBe(false);
+  });
+  it("reads a quest item from the item facts", () => {
+    expect(isQuestItemFacts("Item: Sun Fragment (Quest Quest Items)")).toBe(true);
+    expect(isQuestItemFacts("Item: Doom Crown, Iron Circlet (Rare Helmets)")).toBe(false);
+  });
+});
+
+describe("coverage by what the model read", () => {
+  const l = (name: string, output: string) => ({ name, output });
+  it("a stub page, the generic Quest item page and a miss don't cover a particular quest item; a real page does", () => {
+    const names = ["Sevira's First Signet"];
+    expect(wikiCovers([l("read_wiki_page", STUB)], names)).toBe(false);
+    expect(wikiCovers([l("search_wiki", GENERIC), l("read_wiki_page", GENERIC)], names)).toBe(false);
+    expect(wikiCovers([l("search_wiki", "Nothing found.")], names)).toBe(false);
+    expect(wikiCovers([l("read_wiki_page", `Sevira's First Signet\n${"Used at the altar. ".repeat(80)}`)], names)).toBe(true);
+    expect(wikiCovers([], names, `Sevira's First Signet ${"x".repeat(THIN_PAGE_CHARS)}`)).toBe(true);
+  });
+  it("without names, a long page or game data result covers, a search alone doesn't", () => {
+    expect(wikiCovers([l("read_wiki_page", "x".repeat(THIN_PAGE_CHARS))])).toBe(true);
+    expect(wikiCovers([l("query_game_data", "x".repeat(THIN_PAGE_CHARS))])).toBe(true);
+    expect(wikiCovers([l("search_wiki", "x".repeat(THIN_PAGE_CHARS))])).toBe(false);
+    expect(wikiCovers([{ ...l("read_wiki_page", "x".repeat(THIN_PAGE_CHARS)), error: "boom" }])).toBe(false);
+  });
+});
+
+describe("an answer that says how things work", () => {
+  it("finds steps and rules after the admission, and none in a bare admission", () => {
+    expect(statesHowItWorks("**I couldn't find what these signets are for, but you can drop them.**\n\nQuest items can't be stashed or sold, but can be discarded. Drag each one off the screen.")).toBe(true);
+    expect(statesHowItWorks("**I couldn't confirm where the game shows it.**\n\n- It is worked out from your life.\n- It is higher with more strength.")).toBe(false);
+  });
+});
+
+describe("thin coverage with the web offered", () => {
+  it("asks once to search the web when a quest item's wiki pages are generic or a stub (the reported case)", async () => {
+    const provider = new ScriptedProvider([search, search, { text: "**I couldn't find what these signets are for, but you can drop them.**" }, { text: "**They open the Sevira fight.**\n\nSources: Signets (poe2db.com)", usage: { searches: 1 } }]);
+    const labels: string[] = [];
+    const r = await runLoop({ ...base, provider, webSearch: web, thin, onLookup: (x) => labels.push(x) });
+    expect(r.rounds).toBe(4);
+    expect(provider.requests[3]!.messages.at(-1)).toEqual({ role: "user", text: WEB_THIN_NUDGE });
+    expect(r.warnings).toContain("wiki coverage thin without the web; asked again");
+    expect(labels.at(-1)).toBe("Searching the web");
+  });
+
+  it("asks for a league question that was answered with no lookup, and for a stub page that was read", async () => {
+    const none = new ScriptedProvider([{ text: "They are for the league." }, { text: "From the web.", usage: { searches: 1 } }]);
+    expect((await runLoop({ ...base, provider: none, webSearch: web, thin: { current: true, names: [] } })).rounds).toBe(2);
+    const stub = new ScriptedProvider([read, { text: "I couldn't confirm where you do this." }, { text: "Searched.", usage: { searches: 1 } }]);
+    expect((await runLoop({ ...base, provider: stub, webSearch: web, thin })).rounds).toBe(3);
+  });
+
+  it("asks only once", async () => {
+    const provider = new ScriptedProvider([read, { text: "I couldn't confirm it." }, { text: "Still couldn't confirm it." }]);
+    const r = await runLoop({ ...base, provider, webSearch: web, thin });
+    expect(r.rounds).toBe(3);
+  });
+
+  it("an ordinary question the wiki covers costs no extra call, even if the answer is cautious", async () => {
+    outputs.read_wiki_page = "Efficiency II\n".padEnd(1500, "x");
+    try {
+      const page = { toolCalls: [{ name: "read_wiki_page", input: { title: "Efficiency II" } }] };
+      const plain = new ScriptedProvider([page, { text: "**No.**" }]);
+      expect((await runLoop({ ...base, provider: plain, webSearch: web, thin: { current: false, names: [] } })).rounds).toBe(2);
+      const covered = new ScriptedProvider([page, { text: "**League only.** I couldn't find a drop rate." }]);
+      expect((await runLoop({ ...base, provider: covered, webSearch: web, thin: { current: true, names: [] } })).rounds).toBe(2);
+    } finally {
+      outputs.read_wiki_page = STUB;
+    }
+  });
+
+  it("does nothing when the question isn't current and the model never looked anything up, or when a web search was made", async () => {
+    const quiet = new ScriptedProvider([{ text: "I couldn't tell." }]);
+    expect((await runLoop({ ...base, provider: quiet, webSearch: web, thin: { current: false, names: [] } })).rounds).toBe(1);
+    const searched = new ScriptedProvider([{ text: "I couldn't confirm it.", usage: { searches: 1 } }]);
+    expect((await runLoop({ ...base, provider: searched, webSearch: web, thin })).rounds).toBe(1);
+  });
+
+  it("does nothing after a price check", async () => {
+    outputs.price_check = "Estimate: 1 Exalted";
+    const provider = new ScriptedProvider([{ toolCalls: [{ name: "price_check", input: {} }] }, { text: "I couldn't find more." }]);
+    expect((await runLoop({ ...base, provider, webSearch: web, thin: { current: true, names: [] } })).rounds).toBe(2);
+  });
+});
+
+describe("thin coverage with the web search off", () => {
+  it("asks once to take out steps nothing sourced, when the answer says it couldn't find it and then says what to do", async () => {
+    const provider = new ScriptedProvider([read, { text: "**I couldn't find what these are for, but you can drop them.**\n\nDrag each one off the screen." }, { text: "**Not on the wiki.** Turn on the web search in Settings." }]);
+    const r = await runLoop({ ...base, provider, thin });
+    expect(r.rounds).toBe(3);
+    expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: UNSOURCED_NUDGE });
+  });
+
+  it("leaves an honest admission and a current question with no admission alone", async () => {
+    const honest = new ScriptedProvider([read, { text: "**The wiki has nothing on these.**\n\n- I couldn't confirm what they are for." }]);
+    expect((await runLoop({ ...base, provider: honest, thin })).rounds).toBe(2);
+    const plain = new ScriptedProvider([read, { text: "**Use them on the fight.** You can't drop them." }]);
+    expect((await runLoop({ ...base, provider: plain, thin })).rounds).toBe(2);
+  });
+});
+
+describe("the facts of a quest item", () => {
+  const index = new GameDataIndex(mini as GameData);
+  const facts = (text: string) => summarizeReport(analyzeItem(parseItem(text), index));
+  it("say what the wiki says (no trading, no stash) and promise nothing about dropping; other items get no such note", () => {
+    const quest = facts("Item Class: Quest Items\nRarity: Quest\nSevira's First Signet\n--------\nA seal of the old warlords.");
+    expect(quest).toContain(QUEST_ITEM_NOTE);
+    expect(quest).toMatch(/can't be traded or put in a stash/);
+    expect(quest).not.toMatch(/can be dropped|can be discarded/);
+    expect(isQuestItemFacts(quest)).toBe(true);
+    expect(facts(RARE_SWORD_SIMPLE)).not.toContain(QUEST_ITEM_NOTE);
+  });
+});
+
+describe("answer() sets it up", () => {
+  const item = { ref: "item1", name: "Sevira's First Signet", at: 0, facts: "Item: Sevira's First Signet (Quest Quest Items)", compact: "x" };
+  const ask = async (question: string, o: { items?: (typeof item)[]; latest?: (typeof item)[]; history?: Array<{ role: "user" | "assistant"; content: string }>; webSearch?: typeof web }) => {
+    const p = new ScriptedProvider([{ text: "**I couldn't confirm that.**" }, { text: "ok", usage: { searches: 1 } }]);
+    await answer({ provider: p, run, history: o.history ?? [], question, items: o.items, latest: o.latest, webSearch: o.webSearch });
+    return p.requests.length;
+  };
+  it("a quest item, in the question or the one before it, or the league by name, with the web offered", async () => {
+    expect(await ask("what do I do with this [item1: Sevira's First Signet]", { items: [item], webSearch: web })).toBe(2);
+    expect(await ask("can't drop them", { latest: [item], webSearch: web, history: [{ role: "user", content: "x" }, { role: "assistant", content: "y" }] })).toBe(2);
+    expect(await ask("what is the conqueror's of wraeclast league about", { webSearch: web })).toBe(2);
+  });
+  it("not with the web off, and not for an ordinary question", async () => {
+    expect(await ask("what do I do with this [item1: Sevira's First Signet]", { items: [item] })).toBe(1);
+    expect(await ask("how many waypoints are in act 1", { webSearch: web })).toBe(1);
+  });
+});
