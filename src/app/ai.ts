@@ -12,7 +12,7 @@ import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { nameContext, type MarketCardData, type RankingShown } from "../engine/market";
 import type { MemoryBackend, RememberedBaseline } from "../answer/memoryTools";
-import { makeToolRunner, toolsFor } from "../answer/tools";
+import { makeToolRunner, toolsFor, type FilterBackend } from "../answer/tools";
 import { gameTables } from "./gameTables";
 import { aiIsOff, providerFor } from "./aiGate";
 import { hasCredentials, keyFor } from "./keys";
@@ -71,6 +71,8 @@ export const costFile = (): string => path.join(app.getPath("userData"), COST_FI
 export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames" | "memoryNote" | "memoryChanges" | "memoryPending"> {
   /** Memory (decision 0030): the remember and forget tools, when memory is on. */
   memory?: MemoryBackend;
+  /** The player's item filter (decision 0033): the item_filter tool, which reads their game settings folder and never writes. */
+  filters?: FilterBackend;
   /** A recent remembered item to compare with when none of that kind is attached. */
   remembered?: (kind: string | undefined) => RememberedBaseline | undefined;
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
@@ -105,7 +107,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed, stalls: r.stalls })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, index, item, itemRefs, memory, remembered, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, item, itemRefs, memory, remembered, filters, ...rest } = o;
     void _gameVersion;
     const marketCards = new Map<string, MarketCardData>();
     const ranks: RankingShown[] = [];
@@ -120,8 +122,8 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, memory, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered } }),
-      tools: toolsFor(!!tables, !!index, !!memory),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, memory, filters, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered } }),
+      tools: toolsFor(!!tables, !!index, !!memory, !!filters),
       marketCards,
       ranks,
       gameDataVersion: tables?.gameVersion,

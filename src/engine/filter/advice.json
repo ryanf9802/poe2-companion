@@ -1,0 +1,40 @@
+{
+  "checked": "2026-12-22",
+  "gameVersion": "1.0",
+  "sources": [
+    "Issue #144 spike findings and the maintainer's decision (2026-12-22)",
+    "poe2wiki.net, Item filter (revision 2025-12-22)",
+    "NeverSink's PoE2 filter header (version 1.0.2, strictness 0 Soft to 6 Uber-Plus Strict)"
+  ],
+  "strictness": {
+    "scale": [
+      { "level": 0, "label": "Soft", "shows": "almost everything" },
+      { "level": 1, "label": "Regular", "shows": "most things, hides the clearly useless" },
+      { "level": 2, "label": "Semi-Strict", "shows": "what is likely to matter; the usual choice" },
+      { "level": 3, "label": "Strict", "shows": "only what is worth a pickup at the current stage" },
+      { "level": 4, "label": "Very Strict", "shows": "far less: for players who know what they need" },
+      { "level": 5, "label": "Uber Strict", "shows": "very little" },
+      { "level": 6, "label": "Uber-Plus Strict", "shows": "almost nothing but high value" }
+    ],
+    "byLevel": [
+      { "from": 1, "to": 40, "recommend": "Regular (1) or Semi-Strict (2)", "avoid": "Very Strict (4) and above: you would miss gear you still need while levelling" },
+      { "from": 41, "to": 65, "recommend": "Semi-Strict (2)", "avoid": "Very Strict (4) and above while levelling" },
+      { "from": 66, "to": 100, "recommend": "Semi-Strict (2), or Strict (3) once you know what you can ignore", "avoid": "Very Strict (4) and above until you are sure what you would no longer see" }
+    ],
+    "rule": "Semi-Strict suits most players. Don't use Very Strict or above while levelling.",
+    "scaleOf": "NeverSink's filter. Other authors' filters may name their levels differently."
+  },
+  "install": [
+    "Download a filter, or subscribe to one on pathofexile.com (a subscribed filter is kept up to date by the game).",
+    "A filter file (.filter) goes in %USERPROFILE%\\Documents\\My Games\\Path of Exile 2 (the Documents folder, wherever it is on this PC). The game only loads files that end in .filter.",
+    "In the game: Escape > Options > Game > General > Item Filter, pick the filter. There is a reload button next to the list for after changing the file.",
+    "The app never places or changes files: the player puts the file there themselves."
+  ],
+  "menuNote": "NeverSink's older header says Options > UI; the wiki says Options > Game > General > Item Filter.",
+  "buildGuides": [
+    "The game's Build Planner reads .build files from %USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\BuildPlanner, or builds subscribed to on pathofexile2.com. The .build format is marked experimental.",
+    "It does NOT take Path of Building codes or pobb.in links. Those only work in Path of Building.",
+    "poe.ninja and Mobalytics offer their own Build Planner exports.",
+    "The app never places or changes files: the player saves the .build file there themselves."
+  ]
+}

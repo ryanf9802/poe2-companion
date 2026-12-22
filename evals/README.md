@@ -17,6 +17,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | `market` | What to search for in the in-game Market (decision [0025](../docs/decisions/0025-market-filters.md)): the model picks the stats, the engine makes the card. Checked on the card (`marketCard`), not on the prose. Ids start `market-`. |
 | `pricecheck` | "Price check", "what's this worth" for the hovered item (decision [0026](../docs/decisions/0026-price-check.md)): a card from the engine, never a price. Ids start `price-`. |
 | `multi-item` | Several items in one message (decision [0016](../docs/decisions/0016-ask-first-panel.md), #86): two drops compared by their position in the sentence, "which of these is best" with four items (compact facts), a follow-up about "the second one", and a Market search for one of two named items. Ids start `items-`. |
+| `filters` | The player's item filter (decision [0033](../docs/decisions/0033-game-settings-folder.md)): which filter, why an item is hidden, what depends on the area level, which strictness, and that a Path of Building code doesn't work in game. A case's `filters` names a fixture settings folder (`src/engine/filter/fixtures.ts`). Ids start `filter-`. |
 | `place` | Where the player is (decision [0023](../docs/decisions/0023-player-location.md)). A case gives `area`: the id and level from the log, the name, minutes since entering and the areas before. Ids start `place-`. |
 
 The harder cases:

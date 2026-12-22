@@ -127,9 +127,17 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 - Don't recommend replacing a charm or a flask because of its item level.
 - When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
 
+/** Item filters (decision 0033). Only sent when the item_filter tool is offered. */
+const FILTER_RULES = `Item filters. The item_filter tool reads the player's own item filter from their game settings folder. It only reads: you never change a file, and never say the app can place or edit one.
+- "Why didn't this drop show", "is my filter hiding this", "will my filter show this": call item_filter with the item's ref. Put the result in the bold verdict (shown or hidden), then name the deciding block in plain words (its section and what it matches) and the conditions that matched. Say only what the result lists.
+- When the result says it can't tell, say so and what it depends on. The usual one is the area level: say the answer depends on it, and ask the player, or call again with area_level when they give it. Never guess an outcome the result doesn't give.
+- "Which filter am I on", "what strictness", "is my filter up to date": call item_filter with no item. Give the name, strictness, version and last update as the result does. A warning that the game didn't load the filter comes first.
+- "Which strictness for my level", "how do I use a filter", "where do filters go": call item_filter with topic "setup". Can the game take a Path of Building code, a pobb.in link or a build guide: call it with topic "build_guides". Answer only from the result, as short steps. Tell the player where to put a file; the app never does it.
+- Leave out the Sources line for these answers: the facts are the player's own files and the app's notes.`;
+
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false, review = false, memory = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${memory ? `${MEMORY_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+export function systemPromptFor(gameData: boolean, market = false, review = false, memory = false, filters = false): string {
+  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${memory ? `${MEMORY_RULES}\n\n` : ""}${filters ? `${FILTER_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);

@@ -200,7 +200,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         messages.push(message, { role: "user", text: WEB_NUDGE });
         continue;
       }
-      if (o.thin && !thinNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && !lookups.some((l) => /^(?:price_check|market_filters|currency_rate|market_movers)$/.test(l.name))) {
+      if (o.thin && !thinNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && !lookups.some((l) => /^(?:price_check|market_filters|currency_rate|market_movers|item_filter)$/.test(l.name))) {
         const couldnt = COULDNT_CONFIRM.test(message.text);
         const covered = wikiCovers(lookups, o.thin.names);
         // Not when the screen-location rule above already asked for the web.
