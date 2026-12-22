@@ -80,14 +80,18 @@ describe("market movers", () => {
   const now = [
     market(LEAGUE, EX, 14000, DIV, 100),
     market(LEAGUE, ANNUL, 50, DIV, 100), // 0.5... 1 annul = 2 div
-    market(LEAGUE, CHAOS, 2000, DIV, 10), // 1 chaos = 0.005 div
+    market(LEAGUE, CHAOS, 2000, DIV, 20), // 1 chaos = 0.01 div
+    market(LEAGUE, "spike", 5, DIV, 0.9), // 5 trades, 0.18 div each
+    market(LEAGUE, "good", 100, DIV, 140), // 1.4 div each, busy
     market(LEAGUE, DIV, 0.5, "thin", 1), // unrelated and thin
     market(LEAGUE, "dust", 4, DIV, 0.5), // too thin to rank
   ];
   const before = [
     market(LEAGUE, EX, 10000, DIV, 100),
     market(LEAGUE, ANNUL, 100, DIV, 100), // 1 annul = 1 div
-    market(LEAGUE, CHAOS, 2000, DIV, 5),
+    market(LEAGUE, CHAOS, 2000, DIV, 10),
+    market(LEAGUE, "spike", 500, DIV, 0.5), // 0.001 div each
+    market(LEAGUE, "good", 100, DIV, 100), // 1.0 div each
     market(LEAGUE, "dust", 4, DIV, 0.5),
   ];
 
@@ -95,17 +99,22 @@ describe("market movers", () => {
     const { rates, urls } = setup({ [LAST]: now, [LAST - 3 * DAY]: before });
     const m = await rates.movers(3, 5);
     expect(urls.filter((u) => !u.endsWith(String(LAST)))).toEqual([expect.stringContaining(String(LAST - 3 * DAY))]);
-    expect(m.risers.map((x) => x.currency.id)).toEqual([ANNUL, CHAOS]);
-    expect(m.risers[0]).toMatchObject({ change: 100, volume: 50 });
+    expect(m.risers.map((x) => x.currency.id)).toEqual([ANNUL, CHAOS, "good"]);
+    expect(m.risers[0]).toMatchObject({ change: 100, volume: 50, volumeBefore: 100 });
     expect(m.risers[1]!.change).toBeCloseTo(100);
+    expect(m.risers[2]!.change).toBeCloseTo(40);
+    // +17900% on 5 trades, idle the other day: counted, never listed.
+    expect(m.risers.some((x) => x.currency.id === "spike")).toBe(false);
     expect(m.fallers.map((x) => x.currency.id)).toEqual([EX]);
     expect(m.fallers[0]!.change).toBeCloseTo((1 / 140 / (1 / 100) - 1) * 100);
-    expect(m.thin).toBe(1);
+    expect(m.thin).toBe(2);
     expect(m.divine).toMatchObject({ now: 140, before: 100 });
     const text = describeMovers(m, NOW);
     expect(text).toContain("3 days apart");
     expect(text).toContain("Divine Orb itself, in Exalted Orb: 100 -> 140 (+40%)");
-    expect(text).toContain("too thinly traded");
+    expect(text).toContain("2 thinly traded items left out");
+    expect(text).not.toContain("spike");
+    expect(text).toMatch(/traded then 100 \(about 100 Divine worth\), now 50 \(about 100 Divine worth\)/);
     expect(text).toContain("ended 20 min ago");
   });
 
