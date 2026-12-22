@@ -47,8 +47,9 @@ import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult, type PriceOutcome } from "../engine/trade/service";
-import { initTrade, priceService, testExchange, tradeEstimate } from "./trade";
-import type { InstantPrice, MarketCardData } from "../engine/market";
+import { initTrade, priceService, testCategoryPrices, testExchange, tradeEstimate } from "./trade";
+import type { Category, InstantPrice, ItemCheck, MarketCardData } from "../engine/market";
+import type { CategoryPrices } from "../engine/exchange";
 import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
@@ -1013,6 +1014,12 @@ async function exchangeExalted(name: string, amount: number): Promise<number> {
   return (await lookupBackends().rates.rate(name, "Exalted Orb")).rate * amount;
 }
 
+/** A whole kind of item (omens, lineage supports...) from the exchange's last full hour (the app test has a small stand-in). */
+async function categoryPrices(c: Category): Promise<CategoryPrices> {
+  if (platform.simulated) return testCategoryPrices(c.key, c.label);
+  return lookupBackends().rates.category(c.match);
+}
+
 /**
  * "Which of these is worth the most?", asked of several items (its own, or the thread's latest question's) or named things: every one priced in turn, ranked, in one answer
  * with no model (decision 0029). The exchange's items go first; the trade lookups follow one at a time within the site's limits, with a progress line.
@@ -1034,11 +1041,15 @@ async function instantRanking(event: { sender: Electron.WebContents }, asked: As
     else entries.push({ name: target?.name ?? ref, check: { message: "it could not be read as an item" } });
   }
   const ctx = index ? nameContext(index, gameTables()) : undefined;
-  for (const n of names) entries.push({ name: n, check: ctx ? nameCheck(n, ctx) : { message: "the game's item lists aren't loaded" } });
+  for (const n of names) {
+    const check = ctx ? nameCheck(n, ctx) : { message: "the game's item lists aren't loaded" };
+    entries.push({ name: "category" in check ? check.category.label : n, check });
+  }
   const ranking = await rankEntries(
     entries,
     {
       rate: exchangeExalted,
+      category: categoryPrices,
       estimate: (card) => tradeEstimate(card, { patient: true }),
       divineInExalted: () => exchangeExalted("Divine Orb", 1).catch(() => undefined),
     },
@@ -1058,7 +1069,7 @@ async function instantRanking(event: { sender: Electron.WebContents }, asked: As
  * (a unique, a kind of tablet or waystone, a base type, a currency). Only a name the game data resolves comes here; anything else goes to the model, whose
  * price_check tool takes a name too. The trade lookup (setting on) gives the spread of what listings ask; off, the card says what is searched and no price.
  */
-async function instantNamedCheck(event: { sender: Electron.WebContents }, asked: Asked, named: ReturnType<typeof nameCheck>, qid?: number): Promise<void> {
+async function instantNamedCheck(event: { sender: Electron.WebContents }, asked: Asked, named: ItemCheck, qid?: number): Promise<void> {
   const id = askId;
   const threadId = currentThreadId!;
   const send = answerSender(event, id, qid);
@@ -1087,6 +1098,8 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   if (!asked.held.length && index) {
     const name = priceRequestName(asked.typed);
     const named = name ? nameCheck(name, nameContext(index, gameTables())) : undefined;
+    // A whole kind of item ("how much are omens"): priced as a category, as a ranking of one.
+    if (named && "category" in named) return instantRanking(event, asked, "highest", [name!], qid);
     if (named && !("message" in named)) return instantNamedCheck(event, asked, named, qid);
   }
   // "Which of these is worth the most?" (only that asked): every item or name priced and ranked, in code.
@@ -1198,7 +1211,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const backend = { index, level, cards, item: pick, estimate: tradeEstimate, names: () => nameContext(index!, gameTables()), latestRefs: () => threadItems.latest.map((l) => l.ref), progress: (t: string) => send({ type: "lookup", text: t }), ranks: scriptedRanks };
+        const backend = { index, level, cards, item: pick, estimate: tradeEstimate, names: () => nameContext(index!, gameTables()), categoryPrices, latestRefs: () => threadItems.latest.map((l) => l.ref), progress: (t: string) => send({ type: "lookup", text: t }), ranks: scriptedRanks };
         const facts = __price
           ? isComparison(input)
             ? await runPriceCompare(backend, exchangeExalted, input)

@@ -76,6 +76,32 @@ export const MOVER_MIN_DIVINE = 10;
 /** Cached hours older than this are dropped: the latest hours and the one a week before them, with a little to spare. */
 const KEEP_HOURS = 8 * 24;
 
+/** The Divine worth an item must trade in an hour (and in the same hour a day earlier) to count in a category's median. */
+export const CATEGORY_MIN_DIVINE = 1;
+
+export interface CategoryMember {
+  currency: Currency;
+  /** Value of one unit in Divine. */
+  divine: number;
+  volume: number;
+  volumeDivine: number;
+}
+
+export interface CategoryPrices {
+  league: string;
+  /** Start of the hour the trades are from, epoch seconds. */
+  hour: number;
+  /** How many of the category's items the exchange listed that hour, busy or not. */
+  matched: number;
+  /** The busy ones, most valuable first. Only the first three and the last have names guaranteed. */
+  members: CategoryMember[];
+  /** What a Divine Orb is worth in Exalted. */
+  divineInExalted?: number;
+}
+
+/** An id with no name found: "Metadata/Items/Currency/OmenOnChaosPrefix" as "Omen On Chaos Prefix". */
+const readableId = (id: string): string => id.split("/").at(-1)!.replace(/^Currency/, "").replace(/([a-z])([A-Z0-9])/g, "$1 $2") || id;
+
 export interface Mover {
   currency: Currency;
   /** Value of one unit in Divine, now and before. */
@@ -216,6 +242,47 @@ export class ExchangeRates {
       league: name, days, hour: hour.start, earlier: before.start, risers, fallers, thin, compared: ranked.length,
       ...(d && e ? { divine: { now: d.rate, before: e.rate, change: (d.rate / e.rate - 1) * 100, volume: d.volume } } : {}),
     };
+  }
+
+  /**
+   * What a group of items is worth in general (a category such as omens), from the last full hour: every exchange item `match` accepts, valued in Divine.
+   * Thin members are left out the way the movers do it: an item has to be busy (CATEGORY_MIN_DIVINE worth traded) in the last hour and, when that
+   * hour is published, in the same hour a day earlier too, so one trade on a rarely traded item does not set the median. `match` gives the item's
+   * name when the game data knows it; the few names shown (top three and the cheapest) are looked up for the rest.
+   */
+  async category(match: (id: string) => string | true | undefined, league?: string): Promise<CategoryPrices> {
+    const hour = await this.latest();
+    const name = pickLeague(hour, league);
+    if (!name) throw new Error(`No trades for ${league ?? "any league"} in the last full hour.`);
+    const earlier = await this.hour(hour.start - 24 * HOUR).catch(() => undefined);
+    const known = new Map<string, string>();
+    const ids = new Set<string>();
+    for (const m of hour.leagues.get(name)!.values()) {
+      for (const id of m.pair) {
+        if (id === DIVINE.id || ids.has(id)) continue;
+        const hit = match(id);
+        if (!hit) continue;
+        ids.add(id);
+        if (hit !== true) known.set(id, hit);
+      }
+    }
+    const members: CategoryMember[] = [];
+    for (const id of ids) {
+      const cur: Currency = { id, name: known.get(id) ?? "" };
+      const a = rateIn(hour, name, cur, DIVINE);
+      if (!a || !(a.rate > 0)) continue;
+      const b = earlier?.leagues.has(name) ? rateIn(earlier, name, cur, DIVINE) : undefined;
+      const volumeDivine = a.volume * a.rate;
+      const busy = Math.min(volumeDivine, b ? b.volume * b.rate : Infinity);
+      if (busy < CATEGORY_MIN_DIVINE) continue;
+      members.push({ currency: cur, divine: a.rate, volume: a.volume, volumeDivine });
+    }
+    members.sort((x, y) => y.divine - x.divine);
+    const shown = [...members.slice(0, 3), ...members.slice(-1)];
+    const names = shown.some((m) => !m.currency.name) ? await this.o.namesOf?.(shown.filter((m) => !m.currency.name).map((m) => m.currency.id)).catch(() => undefined) : undefined;
+    for (const m of shown) if (!m.currency.name) m.currency = { id: m.currency.id, name: names?.get(m.currency.id) ?? readableId(m.currency.id) };
+    const d = rateIn(hour, name, DIVINE, EXALTED);
+    return { league: name, hour: hour.start, matched: ids.size, members, ...(d ? { divineInExalted: d.rate } : {}) };
   }
 
   private async currency(name: string): Promise<Currency> {

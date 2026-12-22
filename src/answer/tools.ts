@@ -1,11 +1,11 @@
 import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
-import { describeMovers, describeRate, MOVER_DAYS, type ExchangeRates, type MoverDays } from "../engine/exchange";
+import { describeMovers, describeRate, MOVER_DAYS, type CategoryPrices, type ExchangeRates, type MoverDays } from "../engine/exchange";
 import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
-import { rankEntries, rankingFacts, showRanking, type RankEntry, type RankingShown } from "../engine/market/compare";
-import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type MarketCardData, type NameContext, type NamedCheck, type PriceCheck } from "../engine/market";
+import { categoryDetail, rankEntries, rankingFacts, showRanking, showValue, type RankEntry, type RankingShown } from "../engine/market/compare";
+import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type Category, type ItemCheck, type MarketCardData, type NameContext, type PriceCheck } from "../engine/market";
 import type { ParsedGem } from "../engine/gem/types";
 import type { PickedItem } from "./context";
 import { NOT_LISTED } from "../engine/trade/answer";
@@ -192,7 +192,7 @@ export const PRICE_TOOL: ToolDef = {
       item: ITEM_PARAM,
       name: NAME_PARAM,
       items: { type: "array", items: { type: "string" }, description: 'Several items at once, by ref: for "which is worth the most", "rank these" or a price check of more than one. Never call this tool once per item: pass them all here.' },
-      names: { type: "array", items: { type: "string" }, description: "Several named things at once (uniques, currency, omens, tablets), to compare. Can be given with items." },
+      names: { type: "array", items: { type: "string" }, description: "Several named things at once (uniques, currency, omens, tablets), to compare. Can be given with items. A name can be a whole kind of item (\"omens\", \"abyssal eyes\", \"lineage supports\", \"runes\", \"essences\", \"soul cores\"): the app prices the kind as a whole (the median of its members, with the top ones) from the exchange and ranks it like any item, so for \"which kind is worth the most in general\" pass the kinds here, never single items from the guides." },
       all: { type: "boolean", description: "true: every item the player added in their latest question" },
       order: { type: "string", enum: ["highest", "lowest"], description: "With several: which comes first. Default highest" },
     },
@@ -255,6 +255,8 @@ export interface MarketBackend {
   estimate?: (card: MarketCardData, opts?: { patient?: boolean }) => Promise<PriceOutcome> | undefined;
   /** The refs of the items of the latest question that had items (for "which of these is worth the most"). */
   latestRefs?: () => string[];
+  /** A category's busy members from the exchange's last full hour (omens, runes, lineage supports...), for a price check or ranking of a whole group. */
+  categoryPrices?: (c: Category) => Promise<CategoryPrices>;
   /** A batch is at "Checking 3 of 8": the panel shows it. */
   progress?: (text: string) => void;
   /** The rankings this answer's tool calls made, for the answer to carry their table and bold line. */
@@ -301,7 +303,10 @@ export async function runPriceCompare(backend: MarketBackend, rate: (name: strin
   if (wanted.length) {
     const ctx = backend.names?.();
     if (!ctx) throw new Error("The game's item lists aren't loaded on this PC, so a name can't be looked up.");
-    for (const n of wanted) entries.push({ name: n, check: nameCheck(n, ctx) });
+    for (const n of wanted) {
+      const check = nameCheck(n, ctx);
+      entries.push({ name: "category" in check ? check.category.label : n, check });
+    }
   }
   if (!entries.length) throw new Error("There is nothing to compare: the player hasn't added items and named nothing.");
   const order = input.order === "lowest" ? "lowest" : "highest";
@@ -310,6 +315,7 @@ export async function runPriceCompare(backend: MarketBackend, rate: (name: strin
     {
       rate,
       estimate: backend.estimate ? (card) => backend.estimate!(card, { patient: true }) : undefined,
+      category: backend.categoryPrices,
       divineInExalted: () => rate("Divine Orb", 1).catch(() => undefined),
     },
     { order, onProgress: (done, total) => backend.progress?.(`Checking ${done} of ${total}`) },
@@ -326,15 +332,40 @@ export async function runPriceCheck(backend: MarketBackend, currency?: (name: st
   if (named) {
     const ctx = backend.names?.();
     if (!ctx) throw new Error("The game's item lists aren't loaded on this PC, so a name can't be looked up.");
-    return finishPriceCheck(backend, currency, nameCheck(named, ctx), "");
+    const checked = nameCheck(named, ctx);
+    if ("category" in checked) return runCategoryCheck(backend, checked.category);
+    return finishPriceCheck(backend, currency, checked, "");
   }
   const { report, gem, note } = itemFor(backend, itemRef);
   if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check. If they named something to price check (\"irradiated tablets\", a unique's name), call price_check again with `name`.");
   return finishPriceCheck(backend, currency, report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion), note);
 }
 
+/** A price check of a whole kind of item ("omens"): the median of its busy members, the top three and the cheapest, as the model's facts. No single item is priced. */
+async function runCategoryCheck(backend: MarketBackend, c: Category): Promise<string> {
+  const ranking = await rankEntries(
+    [{ name: c.label, check: { category: c } }],
+    {
+      rate: async () => {
+        throw new Error("not an item");
+      },
+      estimate: backend.estimate ? (card) => backend.estimate!(card, { patient: true }) : undefined,
+      category: backend.categoryPrices,
+      divineInExalted: async () => (await backend.categoryPrices?.(c).catch(() => undefined))?.divineInExalted,
+    },
+  );
+  const row = ranking.rows[0]!;
+  if (row.exalted === undefined) return priceMessageFacts(`${c.label}: no price, ${row.reason ?? "unknown"}.`);
+  const v = showValue(row.exalted, ranking.divine);
+  return [
+    `${c.label}, priced as a whole: ${categoryDetail(row, ranking.divine).text}`,
+    `The category's number is the median member: ${v.text}.`,
+    "These are the only prices you may state, and only for the members they are listed under. They are what the exchange traded, a value per item, never a price for one particular item you were not given.",
+  ].join("\n");
+}
+
 /** The card (or rate, or message) of a price check, as the model's facts, after the trade lookup when that setting is on. */
-async function finishPriceCheck(backend: MarketBackend, currency: ((name: string, amount: number) => Promise<string>) | undefined, r: PriceCheck | NamedCheck, note: string): Promise<string> {
+async function finishPriceCheck(backend: MarketBackend, currency: ((name: string, amount: number) => Promise<string>) | undefined, r: PriceCheck | ItemCheck, note: string): Promise<string> {
   if ("message" in r) return note + priceMessageFacts(r.message);
   let card: MarketCardData;
   let unlisted = "";

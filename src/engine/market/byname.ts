@@ -1,5 +1,6 @@
 import type { GameDataIndex } from "../data/gamedata";
 import type { GameTables } from "../data/tablesQuery";
+import { categoriesFrom, categoryNames, findCategory, type Category } from "./category";
 import type { BaseItem } from "../data/types";
 import { categoryFor, playerClass } from "../trade/query";
 import type { MarketCardData } from "./types";
@@ -11,7 +12,12 @@ export type NamedCheck =
   | { card: MarketCardData }
   /** A currency: the exchange first; not listed there, searched by name. */
   | { currency: { name: string; amount: number }; fallback: MarketCardData }
+  /** A kind of item, not one item ("omens", "lineage supports"): priced as a whole from the exchange (decision 0029). */
+  | { category: Category }
   | { message: string };
+
+/** A check that is about one item (everything but a category). */
+export type ItemCheck = Exclude<NamedCheck, { category: Category }>;
 
 export interface NameContext {
   uniques: ReadonlyArray<{ name: string; class: string }>;
@@ -19,6 +25,8 @@ export interface NameContext {
   /** Stackable currencies, omens, runes and the like by name (the game tables' items list). */
   stackables: ReadonlyArray<{ name: string; class: string }>;
   gameVersion: string;
+  /** The groups of items priced as a whole. */
+  categories?: readonly Category[];
 }
 
 /** Lowercase, no articles, no punctuation, and a plural made singular, so "irradiated tablets" and "Irradiated Tablet" compare. */
@@ -56,6 +64,10 @@ export function nameCheck(query: string, ctx: NameContext): NamedCheck {
   const q = norm(query);
   if (!q) return { message: "Say what to price check: an item name, a base type, or something like \"irradiated tablets\"." };
   const gv = ctx.gameVersion;
+
+  // "omens", "abyssal eyes", "lineage supports": a group, priced as a whole. Checked first: these are words for kinds of items, never one item's name.
+  const category = findCategory(query, ctx.categories);
+  if (category) return { category };
 
   const unique = ctx.uniques.find((u) => norm(u.name) === q);
   if (unique) {
@@ -110,7 +122,8 @@ export function nameCheck(query: string, ctx: NameContext): NamedCheck {
       }),
     };
   }
-  return { message: `I don't know an item called "${query.trim()}", so there is nothing to search by name. Hover the item and price check it, or give its exact name.` };
+  const groups = (ctx.categories ?? []).map((c) => c.label.toLowerCase());
+  return { message: `I don't know an item called "${query.trim()}": it is not an item name in the game data (uniques, base types, currency, omens, runes), and not one of the groups the app prices as a whole (${groups.length ? groups.join(", ") : "none loaded"}). Hover the item and price check it, or give its exact name.` };
 }
 
 // ---------- a typed request that names something ----------
@@ -147,5 +160,5 @@ export function priceRequestName(question: string): string | undefined {
 export function nameContext(index: GameDataIndex, tables?: GameTables): NameContext {
   const names = (table: "uniques" | "items" | "augments", fallbackClass: string): Array<{ name: string; class: string }> =>
     (tables?.rows(table) ?? []).flatMap((r) => (typeof r.name === "string" && r.name ? [{ name: r.name, class: typeof r.class === "string" && r.class ? r.class : fallbackClass }] : []));
-  return { uniques: names("uniques", "Item"), bases: index.data.bases, stackables: [...names("items", "Currency"), ...names("augments", "Currency")], gameVersion: index.data.gameVersion };
+  return { uniques: names("uniques", "Item"), bases: index.data.bases, stackables: [...names("items", "Currency"), ...names("augments", "Currency")], gameVersion: index.data.gameVersion, categories: categoriesFrom(categoryNames(tables)) };
 }

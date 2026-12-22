@@ -1,7 +1,9 @@
 import { roundPrice } from "../trade/estimate";
 import { NOT_LISTED } from "../trade/answer";
 import type { PriceOutcome } from "../trade/service";
+import type { CategoryPrices } from "../exchange";
 import type { NamedCheck } from "./byname";
+import { categoryGap, summariseCategory, tradeSample, type Category, type CategoryMemberValue } from "./category";
 import type { PriceCheck } from "./pricecheck";
 import type { MarketCardData } from "./types";
 
@@ -26,7 +28,7 @@ const FILLER = new Set(
     "which what who of these those them it they all the a an one ones item items unique uniques thing things piece pieces is are was were has have would be " +
     "worth value values valued valuable most more less least highest lowest cheapest priciest expensive costly rank ranked ranking sort sorted order ordered by price prices " +
     "im i'm i am asking about me my here there in from to and or among between please tell show give can could you list for each i'd id like want need know " +
-    "currency omen omens orb orbs rune runes tablet tablets waystone waystones gem gems amulet ring rings amulets belt belts boots gloves helmet body armour weapon weapons"
+    "general generally overall what's whats currency omen omens orb orbs rune runes tablet tablets waystone waystones gem gems amulet ring rings amulets belt belts boots gloves helmet body armour weapon weapons"
   ).split(" "),
 );
 
@@ -90,6 +92,8 @@ export interface RankDeps {
   rate(name: string, amount: number): Promise<number>;
   /** The trade lookup of a card, as one of a batch, or undefined while the setting is off. */
   estimate?(card: MarketCardData): Promise<PriceOutcome> | undefined;
+  /** A category's busy members from the exchange's last full hour (no trade search); rejects with the exchange's own words. */
+  category?(c: Category): Promise<CategoryPrices>;
   /** How many Exalted a Divine Orb is worth, for showing big numbers in Divine. */
   divineInExalted?(): Promise<number | undefined>;
   now?(): number;
@@ -117,6 +121,8 @@ export interface RankRow {
   /** Where the number comes from, in a few words. */
   source: string;
   reason?: string;
+  /** A category row ("Omens"): its value is the median of its members; this is what the number is and which members stand out. */
+  category?: { measure: string; top: CategoryMemberValue[]; cheapest?: CategoryMemberValue };
 }
 
 export interface Ranking {
@@ -136,6 +142,7 @@ async function priceEntry(e: RankEntry, deps: RankDeps, blocked: { reason?: stri
   const c = e.check;
   const row = (over: Partial<RankRow>): RankRow => ({ name: e.name, source: "", ...over });
   if ("message" in c) return row({ reason: upTo(c.message) });
+  if ("category" in c) return priceCategory(e.name, c.category, deps, blocked);
   let card: MarketCardData | undefined;
   if ("currency" in c) {
     try {
@@ -165,6 +172,47 @@ async function priceEntry(e: RankEntry, deps: RankDeps, blocked: { reason?: stri
 }
 
 /**
+ * A category as one row (decision 0029): from the exchange's last full hour, the median of its busy members with the top three and the cheapest. When the exchange
+ * has too few busy members, up to three of the members the game data names (tradeSample) are priced on the trade site, each as its own price check, and the row
+ * says that only those were checked. Nothing to fall back on: the plain reason. Never throws.
+ */
+async function priceCategory(name: string, c: Category, deps: RankDeps, blocked: { reason?: string }): Promise<RankRow> {
+  const row = (over: Partial<RankRow>): RankRow => ({ name, source: "", ...over });
+  let prices: CategoryPrices | undefined;
+  let error: string | undefined;
+  try {
+    prices = deps.category ? await deps.category(c) : undefined;
+    if (!deps.category) error = "no exchange data";
+  } catch (err) {
+    error = err instanceof Error ? err.message : "";
+  }
+  const s = prices && summariseCategory(c, prices);
+  if (s) return row({ exalted: s.exalted, source: s.source, category: { measure: s.measure, top: s.top, ...(s.cheapest ? { cheapest: s.cheapest } : {}) } });
+  const gap = categoryGap(c, prices, error);
+  const sample = tradeSample(c);
+  if (!sample.length) return row({ reason: `can't price ${c.noun} as a whole: ${gap}, and the trade site can't search a whole category` });
+  const checked: Array<{ name: string; exalted: number }> = [];
+  for (const m of sample) {
+    const card = tradeCard(m.name, m.category);
+    const r = await priceEntry({ name: m.name, check: { card } }, deps, blocked);
+    if (r.exalted !== undefined) checked.push({ name: m.name, exalted: r.exalted });
+  }
+  if (!checked.length) return row({ reason: `can't price ${c.noun} as a whole: ${gap}, and none of the ${sample.length} named on the trade site could be priced` });
+  const sorted = [...checked].sort((a, b) => b.exalted - a.exalted);
+  const mid = sorted.length % 2 ? sorted[sorted.length >> 1]!.exalted : (sorted[sorted.length / 2 - 1]!.exalted + sorted[sorted.length / 2]!.exalted) / 2;
+  return row({
+    exalted: mid,
+    source: `trade site listings of only ${checked.length} of ${c.trade.length} ${c.noun} (the first in the game data, not a sample of the best): not a price for the category as a whole`,
+    category: { measure: `median of ${checked.length} ${c.noun} checked, of ${c.trade.length}`, top: sorted.slice(0, 3), ...(sorted.length > 1 ? { cheapest: sorted.at(-1)! } : {}) },
+  });
+}
+
+/** A trade-site search card for an item known only by name. */
+function tradeCard(name: string, category?: string): MarketCardData {
+  return { type: "market", name, slot: "", category: "", rows: [], loosen: [], notes: ["Searched by name only."], gameVersion: "", spread: true, trade: { type: name, ...(category ? { category } : {}) } };
+}
+
+/**
  * Prices every entry, one after another (never at once, so the trade site's limits hold), the exchange's items first, and ranks them.
  * Each trade lookup is its own price check (3 searches and 1 fetch at most, saved results used). Past `cap` entries nothing is priced and `cut` says how many.
  * After a rate limit longer than a batch waits, the rest of the trade items say so instead of trying again.
@@ -176,7 +224,7 @@ export async function rankEntries(entries: readonly RankEntry[], deps: RankDeps,
   const started = now();
   const budget = o.budgetMs ?? RANK_BUDGET_MS;
   // Items the exchange lists go first (no trade site limit), then the trade lookups in the order asked.
-  const isExchange = (e: RankEntry): boolean => "currency" in e.check;
+  const isExchange = (e: RankEntry): boolean => "currency" in e.check || "category" in e.check;
   const exchangeFirst = taken.map((e, i) => ({ e, i }));
   exchangeFirst.sort((a, b) => Number(isExchange(b.e)) - Number(isExchange(a.e)) || a.i - b.i);
   const priced: Array<RankRow | undefined> = taken.map(() => undefined);
@@ -233,6 +281,35 @@ export interface RankingShown {
 
 const cell = (s: string): string => s.replace(/\|/g, "/").replace(/\s+/g, " ").trim();
 
+/** A member's value in a few characters: "3.5 Divine" or "12 Exalted". */
+function shortValue(exalted: number, divine?: number): { text: string; numbers: string[] } {
+  if (divine && exalted >= divine) {
+    const d = trim(roundPrice(exalted / divine));
+    return { text: `${d} Divine`, numbers: [d] };
+  }
+  const ex = exalted < 1 ? trim(Math.round(exalted * 100) / 100) : trim(roundPrice(exalted));
+  return { text: `${exalted < 1 ? "under 1" : ex} Exalted`, numbers: exalted < 1 ? ["1", ex] : [ex] };
+}
+
+/** What a category row says under its number: the measure, the top members and the cheapest, with their values. */
+export function categoryDetail(row: RankRow, divine?: number): { text: string; numbers: string[] } {
+  const c = row.category;
+  if (!c) return { text: row.source, numbers: [] };
+  const numbers: string[] = [];
+  const members = (list: readonly CategoryMemberValue[]): string =>
+    list
+      .map((m) => {
+        const v = shortValue(m.exalted, divine);
+        numbers.push(...v.numbers);
+        return `${m.name} (${v.text})`;
+      })
+      .join(", ");
+  const top = c.top.length ? `; top: ${members(c.top)}` : "";
+  const cheap = c.cheapest ? `; cheapest: ${members([c.cheapest])}` : "";
+  numbers.push(...[...c.measure.matchAll(/\d+/g)].map((m) => m[0]));
+  return { text: `${c.measure}${top}${cheap}. ${row.source}`, numbers };
+}
+
 export function showRanking(r: Ranking): RankingShown {
   const priced = r.rows.filter((x) => x.exalted !== undefined);
   const numbers: string[] = [];
@@ -245,23 +322,32 @@ export function showRanking(r: Ranking): RankingShown {
     }
     const v = showValue(row.exalted, r.divine);
     numbers.push(...v.numbers);
-    lines.push(`| ${++place} | ${cell(row.name)} | ${row.atMost ? "at most " : ""}${v.text} | ${cell(row.source)} |`);
+    const where = categoryDetail(row, r.divine);
+    numbers.push(...where.numbers);
+    lines.push(`| ${++place} | ${cell(row.name)} | ${row.atMost ? "at most " : ""}${v.text} | ${cell(where.text)} |`);
   }
   numbers.push(...Array.from({ length: r.rows.length }, (_, i) => String(i + 1)));
-  const label = r.order === "highest" ? "Highest" : "Lowest";
+  const kinds = priced.some((x) => x.category);
+  const label = `${r.order === "highest" ? "Highest" : "Lowest"}${kinds ? " in general" : ""}`;
   let headline: string;
   if (!priced.length) headline = `No prices: none of the ${r.rows.length} could be priced.`;
   else {
     const top = priced[0]!;
     const v = showValue(top.exalted!, r.divine);
-    headline = `${label}: ${top.name}, ${top.atMost ? "at most " : ""}${v.text}${priced.length > 1 && priced[1]!.exalted === top.exalted ? " (tied)" : ""}.`;
+    const tied = priced.length > 1 && priced[1]!.exalted === top.exalted ? " (tied)" : "";
+    if (top.category) {
+      const d = categoryDetail(top, r.divine);
+      numbers.push(...d.numbers);
+      headline = `${r.rows.length === 1 ? top.name : `${label}: ${top.name}`}, median ${v.text}${tied}; ${top.category.top.length ? `top: ${top.category.top.map((m) => `${m.name} (${shortValue(m.exalted, r.divine).text})`).join(", ")}` : top.category.measure}.`;
+    } else headline = `${label}: ${top.name}, ${top.atMost ? "at most " : ""}${v.text}${tied}.`;
   }
   const missing = r.rows.length - priced.length;
   const counts = priced.length ? `${priced.length} of ${r.rows.length} priced${missing ? `: the others have no price, as their rows say` : ""}.` : "";
   const cut = r.cut ? ` Only the first ${r.rows.length} are priced; ${r.cut} more ${r.cut === 1 ? "was" : "were"} left out.` : "";
   const unit = priced.length ? " All prices are in Exalted, from the exchange's rates and the trade site's listings; asking prices run above what items sell for." : "";
+  const medians = kinds ? " Categories are compared on the median of their members, so one rare expensive member does not decide it; each row lists its top members." : "";
   numbers.push(String(priced.length), String(r.rows.length), ...(r.cut ? [String(r.cut)] : []));
-  return { headline, table: lines.join("\n"), note: `${counts}${cut}${unit}`.trim(), numbers };
+  return { headline, table: lines.join("\n"), note: `${counts}${cut}${unit}${medians}`.trim(), numbers };
 }
 
 /** The ranking as the answer: the bold line, the table, a note. */
@@ -274,7 +360,7 @@ export function rankingFacts(r: Ranking, s: RankingShown): string {
   const lines = r.rows.map((row, i) => {
     if (row.exalted === undefined) return `- ${row.name}: no price (${row.reason}).`;
     const v = showValue(row.exalted, r.divine);
-    return `${priced(r, i)}. ${row.name}: ${row.atMost ? "at most " : ""}${v.text} (${row.source}).`;
+    return `${priced(r, i)}. ${row.name}: ${row.atMost ? "at most " : ""}${v.text} (${categoryDetail(row, r.divine).text.replace(/\.$/, "")}).`;
   });
   return [
     `Ranking of ${r.rows.length} things by value, ${r.order} first, every price in Exalted:`,

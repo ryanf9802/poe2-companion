@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { TradeClient, TradeError, tradeUserAgent, type Listing, type StatEntry, type StatsCache, type TradeApi } from "../engine/trade/client";
 import type { MarketCardData } from "../engine/market/types";
+import type { CategoryPrices } from "../engine/exchange";
 import { PriceService, type PriceOutcome } from "../engine/trade/service";
 import { log } from "./log";
 import { testMode } from "./testMode";
@@ -128,6 +129,13 @@ export function initTrade(): void {
     fake!.searches = fake!.fetches = fake!.statCalls = 0;
     return true;
   });
+}
+
+/** A category's stand-in in the app test: six busy members, each worth a few Divine more than the last, scaled by the kind so a ranking of kinds has an order. */
+export function testCategoryPrices(key: string, label: string): CategoryPrices {
+  const base = key === "omens" ? 0.05 : key === "lineage" ? 0.6 : 0.2;
+  const members = Array.from({ length: 6 }, (_, i) => ({ currency: { id: `Test/${key}/${i}`, name: `Test ${label} ${6 - i}` }, divine: base * (6 - i), volume: 50, volumeDivine: 50 * base * (6 - i) }));
+  return { league: "Test League", hour: 0, matched: 6, members, divineInExalted: 100 };
 }
 
 /** The exchange's stand-in in the app test: Exalted per one, or undefined when the exchange "doesn't list it". */
