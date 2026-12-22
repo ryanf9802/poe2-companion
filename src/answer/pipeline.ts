@@ -1,6 +1,6 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
 import { estimateInResult } from "../engine/trade/service";
-import { priceHeadline, withoutValueJudgements, withRanking, type MarketCardData, type RankingShown } from "../engine/market";
+import { priceHeadline, rankingRequest, withoutValueJudgements, withRanking, type MarketCardData, type RankingShown } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LoopOptions, type LookupTrace, type LoopResult } from "./loop";
@@ -223,6 +223,8 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
     const rank = o.ranks?.at(-1);
+    // The ranking's headline and table are forced onto the answer only when the player asked for a ranking by value: several items priced to answer another question are the model's to describe.
+    const asked = rank && rankingRequest(o.question) ? rank : undefined;
     if (priced.length || rank) {
       // Several things priced: every number of every result (and of the ranking) may be stated, and no single item's headline is forced on the answer.
       const estimates = priced.map((l) => estimateInResult(l.output)).filter((e): e is NonNullable<typeof e> => !!e);
@@ -231,9 +233,9 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       const numbers = [...new Set([...estimates.flatMap((e) => e.numbers), ...(rank?.numbers ?? []), ...rates])];
       const card = [...(o.marketCards?.values() ?? [])].find((c) => c.name);
       const single = priced.length === 1 && !rank;
-      const fallback = rank ? rank.headline : single ? estimates[0]?.headline || (card ? priceHeadline(card) : priced[0]!.output.split("\n")[0]!) : `${priced.length} things were price checked.`;
+      const fallback = asked ? asked.headline : single ? estimates[0]?.headline || (card ? priceHeadline(card) : priced[0]!.output.split("\n")[0]!) : `${priced.length} things were price checked.`;
       finished.text = withoutValueJudgements(finished.text, fallback, estimates.length || rank ? { numbers } : undefined);
-      if (rank) finished.text = withRanking(finished.text, rank);
+      if (asked) finished.text = withRanking(finished.text, asked);
     }
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls, stallInfo: loop.stallInfo };
   } catch (err) {

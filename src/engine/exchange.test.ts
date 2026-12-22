@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { describeRate, ExchangeRates } from "./exchange";
+import { describeMovers, describeRate, ExchangeRates } from "./exchange";
 
 const C = "Metadata/Items/Currency/Currency";
 const DIV = `${C}ModValues`;
@@ -72,5 +72,71 @@ describe("ExchangeRates", () => {
     const { rates } = setup({ [LAST]: BASE });
     await expect(rates.rate("Blorb", "div")).rejects.toThrow('No currency called "Blorb"');
     await expect(setup({ [LAST]: [market(LEAGUE, EX, 1, DIV, 1)] }).rates.rate("chaos", "div")).rejects.toThrow("Nobody traded");
+  });
+});
+
+describe("market movers", () => {
+  const DAY = 86400;
+  const now = [
+    market(LEAGUE, EX, 14000, DIV, 100),
+    market(LEAGUE, ANNUL, 50, DIV, 100), // 0.5... 1 annul = 2 div
+    market(LEAGUE, CHAOS, 2000, DIV, 10), // 1 chaos = 0.005 div
+    market(LEAGUE, DIV, 0.5, "thin", 1), // unrelated and thin
+    market(LEAGUE, "dust", 4, DIV, 0.5), // too thin to rank
+  ];
+  const before = [
+    market(LEAGUE, EX, 10000, DIV, 100),
+    market(LEAGUE, ANNUL, 100, DIV, 100), // 1 annul = 1 div
+    market(LEAGUE, CHAOS, 2000, DIV, 5),
+    market(LEAGUE, "dust", 4, DIV, 0.5),
+  ];
+
+  it("compares each currency's value in Divine with the same hour days earlier, with a volume floor", async () => {
+    const { rates, urls } = setup({ [LAST]: now, [LAST - 3 * DAY]: before });
+    const m = await rates.movers(3, 5);
+    expect(urls.filter((u) => !u.endsWith(String(LAST)))).toEqual([expect.stringContaining(String(LAST - 3 * DAY))]);
+    expect(m.risers.map((x) => x.currency.id)).toEqual([ANNUL, CHAOS]);
+    expect(m.risers[0]).toMatchObject({ change: 100, volume: 50 });
+    expect(m.risers[1]!.change).toBeCloseTo(100);
+    expect(m.fallers.map((x) => x.currency.id)).toEqual([EX]);
+    expect(m.fallers[0]!.change).toBeCloseTo((1 / 140 / (1 / 100) - 1) * 100);
+    expect(m.thin).toBe(1);
+    expect(m.divine).toMatchObject({ now: 140, before: 100 });
+    const text = describeMovers(m, NOW);
+    expect(text).toContain("3 days apart");
+    expect(text).toContain("Divine Orb itself, in Exalted Orb: 100 -> 140 (+40%)");
+    expect(text).toContain("too thinly traded");
+    expect(text).toContain("ended 20 min ago");
+  });
+
+  it("asks for at most the one extra hour, then the hour before it, and caches them", async () => {
+    const { rates, urls } = setup({ [LAST]: now, [LAST - 7 * DAY - 3600]: before });
+    const m = await rates.movers(7);
+    expect(m.earlier).toBe(LAST - 7 * DAY - 3600);
+    expect(urls).toHaveLength(3);
+    await rates.movers(7);
+    expect(urls).toHaveLength(4); // the missing hour is asked for again, nothing else is
+  });
+
+  it("says plainly when the earlier hour or the league isn't there", async () => {
+    await expect(setup({ [LAST]: now }).rates.movers(1)).rejects.toThrow(/isn't available for 1 day ago/);
+    await expect(setup({ [LAST]: now, [LAST - DAY]: before }).rates.movers(1, 5, "Nowhere League")).resolves.toMatchObject({ league: LEAGUE });
+    await expect(setup({ [LAST]: now, [LAST - DAY]: [market("Standard", EX, 300, DIV, 10)] }).rates.movers(1)).rejects.toThrow(/no exchange data 1 day ago/);
+  });
+
+  it("names the listed currencies from their ids when the lookup is there", async () => {
+    const urls: string[] = [];
+    const rates = new ExchangeRates({
+      userAgent: "test",
+      now: () => NOW,
+      findItem: async () => undefined,
+      namesOf: async (ids) => new Map(ids.map((id) => [id, id === ANNUL ? "Orb of Annulment" : "Other"])),
+      fetchImpl: (async (url: string) => {
+        urls.push(url);
+        const markets = ({ [LAST]: now, [LAST - DAY]: before } as Record<number, unknown[]>)[Number(url.split("/").at(-1))];
+        return markets ? new Response(JSON.stringify({ markets })) : new Response("", { status: 404 });
+      }) as unknown as typeof fetch,
+    });
+    expect((await rates.movers(1)).risers[0]!.currency.name).toBe("Orb of Annulment");
   });
 });

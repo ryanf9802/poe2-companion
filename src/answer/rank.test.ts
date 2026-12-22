@@ -100,12 +100,12 @@ describe("price_check with several things", () => {
 });
 
 describe("an answer about several things", () => {
-  const say = async (text: string, calls: Array<Record<string, unknown>>, estimates: Record<string, PriceOutcome> = {}) => {
+  const say = async (text: string, calls: Array<Record<string, unknown>>, estimates: Record<string, PriceOutcome> = {}, question = "which of these is worth the most") => {
     const ranks: RankingShown[] = [];
     const b = backend({ estimate: async (card) => estimates[card.name ?? ""] ?? estimateOf(5), ranks });
     const provider = new ScriptedProvider((r) => (r.messages.at(-1)!.role !== "tool" ? { toolCalls: calls.map((input) => ({ name: "price_check", input })) } : { text }));
     const run = makeToolRunner({ wiki: undefined as never, rates: { rate: async () => ({ rate: 100 }) } as never, market: b });
-    return answer({ provider, run, tools: toolsFor(false, true), marketCards: b.cards, ranks, history: [], question: "q" });
+    return answer({ provider, run, tools: toolsFor(false, true), marketCards: b.cards, ranks, history: [], question });
   };
 
   it("opens with the ranking's bold line and its table, whatever the model opened with, and keeps every price of the ranking", async () => {
@@ -113,6 +113,15 @@ describe("an answer about several things", () => {
     expect(r.text.startsWith("**Highest: Divine Orb, ")).toBe(true);
     expect(r.text).toContain("| # | Item | Worth | Where it comes from |");
     expect(r.text).toContain("Doom Crown asks about 40 Exalted");
+  });
+
+  it("forces no ranking line or table when the question isn't a ranking, and the model's own text stands", async () => {
+    const q = "I have 22 divine. should I invest it in items that will go up in value?";
+    const r = await say("**Hold some Divine, spend some on crafting materials.**\n\nThe Divine Orb trades at about 3 Divine.", [{ all: true }], {}, q);
+    expect(r.text).not.toContain("Highest:");
+    expect(r.text).not.toContain("| # | Item | Worth |");
+    expect(r.text.startsWith("**Hold some Divine")).toBe(true);
+    expect(r.lookups.some((l) => l.name === "price_check" && l.output.includes("Ranking of"))).toBe(true);
   });
 
   it("removes a price the ranking doesn't hold", async () => {

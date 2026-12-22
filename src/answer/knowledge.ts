@@ -104,7 +104,7 @@ export function createLookups(search: WikiSearch | undefined, appVersion: string
     client,
   });
   // Item names are matched through the wiki's item table, which carries the game's own ids.
-  const rates = new ExchangeRates({ userAgent, findItem: (name) => wiki.itemId(name) });
+  const rates = new ExchangeRates({ userAgent, findItem: (name) => wiki.itemId(name), namesOf: (ids) => wiki.itemNames(ids) });
   const patches = new Map<string, { info?: PatchInfo; failedAt?: number }>();
   const patch = async (gameVersion: string | undefined): Promise<PatchInfo | undefined> => {
     const key = patchOf(gameVersion);

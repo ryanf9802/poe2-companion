@@ -1,7 +1,7 @@
 import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
-import { describeRate, type ExchangeRates } from "../engine/exchange";
+import { describeMovers, describeRate, MOVER_DAYS, type ExchangeRates, type MoverDays } from "../engine/exchange";
 import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
 import { rankEntries, rankingFacts, showRanking, type RankEntry, type RankingShown } from "../engine/market/compare";
@@ -80,6 +80,20 @@ export const RATE_TOOL: ToolDef = {
       league: str('Only if the player names one: "hardcore", "Standard" or a league name. Default: the current softcore league'),
     },
     required: ["have", "want"],
+  },
+};
+
+export const MOVERS_TOOL: ToolDef = {
+  name: "market_movers",
+  description:
+    "Which currencies on the in-game Currency Exchange have gone up or down in value over the last 1, 3 or 7 days, from what players actually traded (exact figures, not opinion): the biggest risers and fallers with their % change and trade volume, thinly traded ones left out, and what Divine itself did against Exalted. Use it first for \"what's rising\", \"what should I invest in\", \"is X going up or down\", \"should I hold or spend my Divines\", and any question about how prices are trending this league. For one currency's rate right now use currency_rate. It covers exchange currencies only, not gear.",
+  parameters: {
+    type: "object",
+    properties: {
+      days: { type: "number", enum: [...MOVER_DAYS], description: "How far back to compare: 1, 3 or 7 days. Default 7" },
+      limit: { type: "number", description: "How many risers and how many fallers to list, 1 to 10. Default 5" },
+      league: str('Only if the player names one: "hardcore", "Standard" or a league name. Default: the current softcore league'),
+    },
   },
 };
 
@@ -187,7 +201,7 @@ export const PRICE_TOOL: ToolDef = {
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
 export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, MOVERS_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -197,6 +211,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
+  if (name === "market_movers") return "Comparing currency prices over the last days";
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
@@ -380,6 +395,11 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       case "currency_rate": {
         const amount = typeof input.amount === "number" && input.amount > 0 ? input.amount : 1;
         return describeRate(await rates.rate(need("have"), need("want"), typeof input.league === "string" && input.league ? input.league : undefined), amount);
+      }
+      case "market_movers": {
+        const days = MOVER_DAYS.includes(input.days as MoverDays) ? (input.days as MoverDays) : 7;
+        const limit = typeof input.limit === "number" ? input.limit : 5;
+        return describeMovers(await rates.movers(days, limit, typeof input.league === "string" && input.league ? input.league : undefined));
       }
       case "search_patch_notes":
         return runPatchNotesTool(notes?.(), input);

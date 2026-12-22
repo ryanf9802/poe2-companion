@@ -55,8 +55,45 @@ export interface ExchangeOptions {
   userAgent: string;
   /** Find a tradeable item by name (the wiki's item table). */
   findItem: (name: string) => Promise<Currency | undefined>;
+  /** The names of items by their ids (for the market movers list). Ids it doesn't know are left out. */
+  namesOf?: (ids: string[]) => Promise<Map<string, string>>;
   /** Epoch ms. */
   now?: () => number;
+}
+
+export type MoverDays = 1 | 3 | 7;
+export const MOVER_DAYS: readonly MoverDays[] = [1, 3, 7];
+/** Currencies traded for less than this much Divine worth in either hour are left out of the movers: a few trades say little. */
+export const MOVER_FLOOR_DIVINE = 3;
+/** Cached hours older than this are dropped: the latest hours and the one a week before them, with a little to spare. */
+const KEEP_HOURS = 8 * 24;
+
+export interface Mover {
+  currency: Currency;
+  /** Value of one unit in Divine, now and before. */
+  now: number;
+  before: number;
+  /** Percent change of the value. */
+  change: number;
+  /** Units traded in the later hour, and what that is worth in Divine. */
+  volume: number;
+  volumeDivine: number;
+}
+
+export interface Movers {
+  league: string;
+  days: MoverDays;
+  /** Start of the later and the earlier hour, epoch seconds. */
+  hour: number;
+  earlier: number;
+  risers: Mover[];
+  fallers: Mover[];
+  /** Divine itself, priced in Exalted (there is nothing bigger to price it in). */
+  divine?: { now: number; before: number; change: number; volume: number };
+  /** How many currencies were traded in both hours but too thinly to rank. */
+  thin: number;
+  /** How many were compared. */
+  compared: number;
 }
 
 export function parseHour(start: number, markets: RawMarket[]): Hour {
@@ -127,6 +164,51 @@ export class ExchangeRates {
     return { have: from, want: to, league: name, hour: hour.start, ...found, ...(dayAgo ? { dayAgo } : {}) };
   }
 
+  /** How each currency's value (in Divine) moved between the last full hour and the same hour `days` days earlier. */
+  async movers(days: MoverDays = 7, limit = 5, league?: string): Promise<Movers> {
+    const hour = await this.latest();
+    const name = pickLeague(hour, league);
+    if (!name) throw new Error(`No trades for ${league ?? "any league"} in the last full hour.`);
+    // At most two extra hours: the one asked for, then the one before it when that isn't published (yet or any more).
+    const target = hour.start - days * 24 * HOUR;
+    let before: Hour | undefined;
+    for (const start of [target, target - HOUR]) {
+      before = await this.hour(start).catch(() => undefined);
+      if (before) break;
+    }
+    if (!before) throw new Error(`GGG's exchange data isn't available for ${days} day${days === 1 ? "" : "s"} ago, so there is nothing to compare with.`);
+    if (!before.leagues.has(name)) throw new Error(`${name} has no exchange data ${days} day${days === 1 ? "" : "s"} ago (the league may have started later).`);
+    const ids = new Set<string>();
+    for (const m of hour.leagues.get(name)!.values()) for (const id of m.pair) ids.add(id);
+    const all: Mover[] = [];
+    let thin = 0;
+    for (const id of ids) {
+      if (id === DIVINE.id) continue;
+      const cur: Currency = { id, name: id.split("/").at(-1)!.replace(/^Currency/, "").replace(/([a-z])([A-Z])/g, "$1 $2") || id };
+      const a = rateIn(hour, name, cur, DIVINE);
+      const b = rateIn(before, name, cur, DIVINE);
+      if (!a || !b || !(a.rate > 0) || !(b.rate > 0)) continue;
+      if (a.volume * a.rate < MOVER_FLOOR_DIVINE || b.volume * b.rate < MOVER_FLOOR_DIVINE) {
+        thin++;
+        continue;
+      }
+      all.push({ currency: cur, now: a.rate, before: b.rate, change: (a.rate / b.rate - 1) * 100, volume: a.volume, volumeDivine: a.volume * a.rate });
+    }
+    const n = Math.max(1, Math.min(10, Math.round(limit)));
+    const byChange = [...all].sort((x, y) => y.change - x.change);
+    const risers = byChange.filter((m) => m.change > 0).slice(0, n);
+    const fallers = byChange.filter((m) => m.change < 0).reverse().slice(0, n);
+    const shown = [...risers, ...fallers];
+    const names = await this.o.namesOf?.(shown.map((m) => m.currency.id)).catch(() => undefined);
+    if (names) for (const m of shown) m.currency = { id: m.currency.id, name: names.get(m.currency.id) ?? m.currency.name };
+    const d = rateIn(hour, name, DIVINE, EXALTED);
+    const e = rateIn(before, name, DIVINE, EXALTED);
+    return {
+      league: name, days, hour: hour.start, earlier: before.start, risers, fallers, thin, compared: all.length,
+      ...(d && e ? { divine: { now: d.rate, before: e.rate, change: (d.rate / e.rate - 1) * 100, volume: d.volume } } : {}),
+    };
+  }
+
   private async currency(name: string): Promise<Currency> {
     const key = name.trim().toLowerCase();
     if (ALIASES[key]) return ALIASES[key];
@@ -159,8 +241,9 @@ export class ExchangeRates {
       });
       p.catch(() => this.hours.delete(start));
       this.hours.set(start, p);
-      // Keep only what can still be asked for: the newest hours and the ones a day before them.
-      for (const old of this.hours.keys()) if (old < start - 30 * HOUR) this.hours.delete(old);
+      // Keep only what can still be asked for: the newest hours and the ones up to a week before them (market movers).
+      const newest = Math.max(start, ...this.hours.keys());
+      for (const old of this.hours.keys()) if (old < newest - KEEP_HOURS * HOUR) this.hours.delete(old);
     }
     return p;
   }
@@ -193,5 +276,23 @@ export function describeRate(r: Rate, amount = 1, now = Date.now()): string {
     const change = (r.rate / r.dayAgo - 1) * 100;
     lines.push(`A day earlier 1 ${r.have.name} was ${num(r.dayAgo)} ${r.want.name} (${change >= 0 ? "up" : "down"} ${Math.abs(change).toFixed(0)}% since).`);
   }
+  return lines.join("\n");
+}
+
+const pct = (n: number): string => `${n >= 0 ? "+" : "-"}${Math.abs(n).toFixed(Math.abs(n) >= 10 ? 0 : 1)}%`;
+const stamp = (epoch: number): string => new Date(epoch * 1000).toISOString().slice(0, 13).replace("T", " ") + ":00 UTC";
+
+/** The movers as facts for the model. All arithmetic is done here. */
+export function describeMovers(m: Movers, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now / 1000 - (m.hour + HOUR)) / 60));
+  const row = (x: Mover): string => `- ${x.currency.name}: ${pct(x.change)} (${num(x.before)} -> ${num(x.now)} Divine each); ${Math.round(x.volume).toLocaleString("en-US")} traded that hour, about ${num(x.volumeDivine)} Divine worth`;
+  const lines = [
+    `Market movers, ${m.league}: value of each currency in Divine Orb, ${m.days} day${m.days === 1 ? "" : "s"} apart.`,
+    `Compared the hour starting ${stamp(m.hour)} (ended ${minutes} min ago) with the hour starting ${stamp(m.earlier)}. ${m.compared} currencies compared; ${m.thin} more were left out as too thinly traded (under ${MOVER_FLOOR_DIVINE} Divine worth in an hour).`,
+  ];
+  if (m.divine) lines.push(`Divine Orb itself, in Exalted Orb: ${num(m.divine.before)} -> ${num(m.divine.now)} (${pct(m.divine.change)}); ${Math.round(m.divine.volume).toLocaleString("en-US")} Divine traded that hour.`);
+  lines.push("Biggest risers:", ...(m.risers.length ? m.risers.map(row) : ["- none"]));
+  lines.push("Biggest fallers:", ...(m.fallers.length ? m.fallers.map(row) : ["- none"]));
+  lines.push("This is two hours of trades, not a trend line: one busy or quiet hour can move a thin currency.");
   return lines.join("\n");
 }
