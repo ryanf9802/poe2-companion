@@ -60,7 +60,7 @@ describe("what a Forgemark could become", () => {
 
 const dir = new URL("../../data/", import.meta.url);
 const real = existsSync(new URL("game-tables.json", dir)) && existsSync(new URL("game-data.json", dir));
-describe.skipIf(!real)("with the real data", () => {
+if (real) describe("with the real data", () => {
   const gloves = "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found";
   const rt = new GameTables(JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile);
   const ri = new GameDataIndex(JSON.parse(readFileSync(new URL("game-data.json", dir), "utf8")) as GameData);

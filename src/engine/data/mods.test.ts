@@ -59,7 +59,7 @@ describe("the mods table", () => {
 
 const dir = new URL("../../../data/", import.meta.url);
 const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 6;
-describe.skipIf(!real)("the real data", () => {
+if (real) describe("the real data", () => {
   const t = new GameTables(JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile);
   it("has movement speed on boots as a prefix, six tiers with their values", () => {
     const text = t.query({ table: "mods", where: [{ field: "text", op: "contains", value: "increased Movement Speed" }, { field: "classes", op: "contains", value: "Boots" }, { field: "kind", op: "equals", value: "normal" }], fields: ["name", "generation", "level", "text", "tiers"] });

@@ -94,7 +94,7 @@ describe("uniques in the tables", () => {
 
 const dir = new URL("../../../data/", import.meta.url);
 const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 6;
-describe.skipIf(!real)("the real data", () => {
+if (real) describe("the real data", () => {
   const file = JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile;
   const t = new GameTables(file);
   it("has Edyrn's Tusks' current modifiers and a charm's", () => {

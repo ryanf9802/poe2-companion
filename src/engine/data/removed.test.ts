@@ -458,7 +458,7 @@ describe("the wiki search and lookups", () => {
 // The real built data, when it is there (npm run data, npm run wiki): the traps the task listed.
 const dataDir = new URL("../../../data/", import.meta.url);
 const real = ["game-tables.json", "patch-notes.json", "wiki-index.json"].every((f) => existsSync(new URL(f, dataDir)));
-describe.skipIf(!real)("the real data", () => {
+if (real) describe("the real data", () => {
   const read = <T>(f: string): T => JSON.parse(readFileSync(new URL(f, dataDir), "utf8")) as T;
   const file = read<GameTablesFile>("game-tables.json");
   const report = applyRemovals(file, read<PatchNotesFile>("patch-notes.json"), read<WikiIndexFile>("wiki-index.json"));
