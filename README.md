@@ -36,7 +36,7 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level, and says what to loosen if nothing turns up. Hover the item you want to replace first and the minimums start above its own stats. It does not show prices for gear.
 - **Price check.** Hover an item, press the hotkey, and type **price check**, **pc**, **how much is this worth** or similar. The answer, in the conversation like any other, is the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search (for currency, the live exchange rate). It needs no AI key: a plain price request never goes to the model. A question that asks more ("is it worth using?") goes to the model, which can still price check as part of its answer.
 - **Live currency rates.** "How many Exalted is a Divine?" is answered from the Currency Exchange totals GGG publishes, with the age of the figure.
-- **Your item filter.** Ask "which filter am I on?" or hover an item and ask "why didn't this show?" or "will my filter show this?". It reads your filter (it has to be selected in the game) and names the block that hides or shows the item, and says so when something it can't read from a copied item (usually the area level) decides it. It also answers which strictness to use for your level and whether the game takes a Path of Building code (it doesn't). It only reads that folder and never changes a file.
+- **Your item filter.** Ask "which filter am I on?" or hover an item and ask "why didn't this show?" or "will my filter show this?". It reads your filter (it has to be selected in the game) and names the block that hides or shows the item, and says so when something it can't read from a copied item (usually the area level) decides it. It also answers which strictness to use for your level, whether your filter suits your level (and how to switch if not: it tells you the steps and never changes anything), and whether the game takes a Path of Building code (it doesn't). It only reads that folder and never changes a file.
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
@@ -54,6 +54,7 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 - *Was Snipe nerfed?*
 - *Why isn't this ring showing on the ground?* (with the item under the cursor)
 - *Which filter strictness for level 30?*
+- *Is my filter ideal for my level?*
 - *Who is the boss here and where is the next waypoint?*
 - *What's the best class at the moment?*
 

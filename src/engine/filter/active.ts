@@ -33,6 +33,17 @@ export function strictnessOf(raw: string): Strictness {
   return { raw: raw.trim(), ...(n !== undefined ? { level: n } : {}), ...(label ? { label } : {}) };
 }
 
+/** The tag in a NeverSink filter's name ("NeverSink-2semistr-PoE2") that says its strictness, when the file has no "# TYPE:" line. */
+const NAME_TAGS: Array<[RegExp, number]> = [[/soft/, 0], [/regular/, 1], [/semistr/, 2], [/verystr/, 4], [/uberstr/, 5], [/uberplu/, 6], [/strict/, 3]];
+
+export function strictnessFromName(name: string): Strictness | undefined {
+  const m = /(?:^|[-_ ])([0-6])([a-z]+)(?=$|[-_ ])/i.exec(name);
+  if (!m) return undefined;
+  const tag = m[2]!.toLowerCase();
+  const hit = NAME_TAGS.find(([re, n]) => re.test(tag) && n === Number(m[1]));
+  return hit ? { raw: `${hit[1]}-${tag.toUpperCase()} (from the filter's name)`, level: hit[1], label: STRICTNESS[hit[1]]! } : undefined;
+}
+
 export interface FilterHeader {
   name?: string;
   version?: string;
@@ -143,9 +154,10 @@ export class FilterSource {
       const notes: string[] = [];
       if (!base.loadedOk) notes.push(keys.loaded ? `The game last loaded "${keys.loaded}", not "${keys.selected}": it may not have picked up the newly selected filter yet, or it failed to load.` : "The game doesn't say it loaded this filter successfully (it may have failed to load, or the game hasn't been restarted or the filter reloaded since selecting it).");
       const name = h.name ?? c.file.replace(/^OnlineFilters[\\/]/, "").replace(/\.filter$/i, "");
+      const strictness = h.strictness ?? strictnessFromName(name);
       return {
         path: full,
-        active: { ...base, status: "ok", file: c.file, name, source: c.source, ...(h.strictness ? { strictness: h.strictness } : {}), ...(h.style ? { style: h.style } : {}), ...(h.author ? { author: h.author } : {}), ...(h.version ? { version: h.version } : {}), ...(h.filterVersion ? { filterVersion: h.filterVersion } : {}), ...(h.updated ? { updated: h.updated } : {}), ...(h.filterType ? { filterType: h.filterType } : {}), notes },
+        active: { ...base, status: "ok", file: c.file, name, source: c.source, ...(strictness ? { strictness } : {}), ...(h.style ? { style: h.style } : {}), ...(h.author ? { author: h.author } : {}), ...(h.version ? { version: h.version } : {}), ...(h.filterVersion ? { filterVersion: h.filterVersion } : {}), ...(h.updated ? { updated: h.updated } : {}), ...(h.filterType ? { filterType: h.filterType } : {}), notes },
       };
     }
     return { active: { ...base, status: "file-missing", notes: [`The selected filter "${keys.selected}" isn't in the settings folder (checked OnlineFilters and the folder itself).`] } };
