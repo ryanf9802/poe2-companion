@@ -7,7 +7,7 @@ type CreateParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming;
 
 /** The part of the SDK client the adapter uses, so tests can stand in for it. */
 export interface OpenAIClientLike {
-  chat: { completions: { create(params: CreateParams): PromiseLike<AsyncIterable<Chunk>> } };
+  chat: { completions: { create(params: CreateParams, options?: { signal?: AbortSignal }): PromiseLike<AsyncIterable<Chunk>> } };
 }
 
 export interface OpenAIOptions {
@@ -66,7 +66,7 @@ export class OpenAIProvider implements Provider {
       ...(this.o.compatible ? { max_tokens: req.maxTokens } : { max_completion_tokens: req.maxTokens }),
       ...(capabilities.effort && req.effort ? { reasoning_effort: req.effort } : {}),
     };
-    const stream = await this.o.client.chat.completions.create(params);
+    const stream = await this.o.client.chat.completions.create(params, req.signal ? { signal: req.signal } : undefined);
 
     let text = "";
     let refusal = "";
@@ -74,6 +74,7 @@ export class OpenAIProvider implements Provider {
     let usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 };
     const calls = new Map<number, { id: string; name: string; args: string }>();
     for await (const chunk of stream) {
+      req.onActivity?.();
       if (chunk.usage) {
         const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
         // prompt_tokens counts cached tokens too; ours doesn't.

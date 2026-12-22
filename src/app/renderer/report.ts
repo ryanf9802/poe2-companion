@@ -1,3 +1,5 @@
+import { shortText } from "../question";
+
 // The "Report a problem" view and the quiet link under an answer (issue #91). The page's part only: saving is done in main.
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -23,7 +25,7 @@ export function aboutFromClick(target: EventTarget | null): ReportAbout | undefi
 export function renderReportView(host: HTMLElement, about: ReportAbout | undefined, back: () => void): void {
   host.className = "";
   host.innerHTML = `<div class="settings report">
-    ${about?.question ? `<div class="hint">About your question: <b>${esc(about.question.slice(0, 120))}</b></div>` : ""}
+    ${about?.question ? `<div class="hint">About your question: <b>${esc(shortText(about.question, 160))}</b></div>` : ""}
     <h2>What went wrong?</h2>
     <textarea id="repNote" rows="4" maxlength="4000" placeholder="Optional. A few words help, like what you asked and what you expected."></textarea>
     <div class="row"><button class="btn" id="repSave">Save report</button></div>

@@ -9,18 +9,24 @@ export interface GameVersion {
   hotfix?: string;
   /** Fourth number on data exports: "1.0.0.4" -> 4. */
   build?: number;
+  /** Every number after the patch, in order: "1.0.0.4.3" -> [4, 3]. Absent for a plain version. */
+  extra?: number[];
 }
 
-/** "1.0.0", "1.0.0b" (hotfix), "1.0.0.4" (data export). */
-const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?([a-z])?$/i;
+/** "1.0.0", "1.0.0b" (hotfix), "1.0.0.4" and "1.0.0.4.3" (data exports: any number of further numbers). */
+const VERSION = /^v?(\d+)\.(\d+)\.(\d+)((?:\.\d+)*)([a-z])?$/i;
 /** "1.0.x" or "1.0": any patch of that minor version. */
 const SERIES = /^v?(\d+)\.(\d+)(?:\.x)?$/i;
 
 export function parseGameVersion(text: string | undefined): GameVersion | undefined {
   const m = VERSION.exec((text ?? "").trim());
   if (!m) return undefined;
+  const extra = m[4] ? m[4].slice(1).split(".").map(Number) : [];
   const v: GameVersion = { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) };
-  if (m[4] !== undefined) v.build = Number(m[4]);
+  if (extra.length) {
+    v.build = extra[0];
+    v.extra = extra;
+  }
   if (m[5]) v.hotfix = m[5].toLowerCase();
   return v;
 }
@@ -30,13 +36,24 @@ export function compareGameVersions(a: GameVersion, b: GameVersion): number {
   return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
 
+/** Compare every number, a shorter version counting as zeros after its end (1.0.0.4 < 1.0.0.4.3 < 1.0.0.5; 1.0.10 > 1.0.9). The hotfix letter breaks a tie. */
+export function compareVersionsFully(a: GameVersion, b: GameVersion): number {
+  const na = [a.major, a.minor, a.patch, ...(a.extra ?? [])];
+  const nb = [b.major, b.minor, b.patch, ...(b.extra ?? [])];
+  for (let i = 0; i < Math.max(na.length, nb.length); i++) {
+    const d = (na[i] ?? 0) - (nb[i] ?? 0);
+    if (d) return d;
+  }
+  return (a.hotfix ?? "").localeCompare(b.hotfix ?? "");
+}
+
 export type Target = { kind: "patch"; version: GameVersion } | { kind: "series"; major: number; minor: number };
 
 /** A target is "1.0.0" (that patch, any hotfix) or "1.0.x" (any patch of 1.0). */
 export function parseTarget(text: string): Target | undefined {
   const t = text.trim();
   const patch = parseGameVersion(t);
-  if (patch && patch.build === undefined && !patch.hotfix) return { kind: "patch", version: patch };
+  if (patch && !patch.extra && !patch.hotfix) return { kind: "patch", version: patch };
   const s = SERIES.exec(t);
   if (s) return { kind: "series", major: Number(s[1]), minor: Number(s[2]) };
   return undefined;

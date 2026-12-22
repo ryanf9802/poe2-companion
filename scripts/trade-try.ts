@@ -66,7 +66,7 @@ function dryRun(text: string): void {
     ...(card.pseudo ? [{ id: "pseudo.total", text: `+#% ${card.pseudo.text}`, type: "pseudo" }] : []),
   ]);
   const plan = planSearches(card, !!card.corrupted, stats);
-  if (Array.isArray(plan)) plan.forEach((p, i) => console.log(`\n${i + 1}. ${p.label}\n${JSON.stringify(p.query)}`));
+  if (Array.isArray(plan)) plan.forEach((p, i) => console.log(`\n${i + 1}. ${p.role === "opinion" ? "[second opinion, only run if the ceiling found enough and a search is left] " : ""}${p.label}\n${JSON.stringify(p.query)}`));
   else console.log(`No search: ${plan.reason}`);
 }
 
@@ -103,7 +103,7 @@ const client = new TradeClient({
       const price = l.price ? `${l.price.amount} ${l.price.currency}` : "no price";
       const nums = Object.entries(l.details?.numbers ?? {}).map(([k, v]) => `${k} ${Math.round(v)}`).join(", ");
       console.log(`    ${price.padEnd(16)} ${age.padEnd(12)} ${l.stackSize ? `stack ${l.stackSize}  ` : ""}${nums}`);
-      for (const m of (l.details?.mods ?? []).slice(0, 4)) console.log(`        ${m}`);
+      for (const m of (l.details?.mods ?? []).slice(0, 12)) console.log(`        ${m}`);
     }
   },
   onRequest: (i) => {

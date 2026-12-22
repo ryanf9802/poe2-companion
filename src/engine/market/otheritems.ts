@@ -3,7 +3,7 @@ import { textSlots } from "../data/gamedata";
 import type { ParsedGem } from "../gem/types";
 import { splitMagicName } from "../item/magic";
 import type { ParsedItem } from "../item/types";
-import { categoryFor } from "../trade/query";
+import { categoryFor, playerClass } from "../trade/query";
 import { displayText } from "./catalog";
 import type { MarketCardData, MarketRow, TradeSpec } from "./types";
 import { MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
@@ -139,7 +139,7 @@ export function textCard(report: ItemReport): Built {
     card: {
       type: "market",
       name: item.name ?? item.baseType,
-      slot: item.itemClass,
+      slot: playerClass(item.itemClass),
       category: item.itemClass,
       base: { label: waystone ? "Waystone" : split.base, from: "this item" },
       ...(facts.length ? { facts } : {}),
@@ -175,7 +175,7 @@ export function normalCard(report: ItemReport): Built {
     card: {
       type: "market",
       name: type,
-      slot: item.itemClass,
+      slot: playerClass(item.itemClass),
       category: item.itemClass,
       base: { label: type, from: "this item" },
       ...(facts.length ? { facts } : {}),
@@ -228,7 +228,7 @@ export function stackableCard(item: ParsedItem, amount: number, gameVersion: str
   return {
     type: "market",
     name,
-    slot: item.itemClass,
+    slot: playerClass(item.itemClass),
     category: item.itemClass || "Currency",
     base: { label: name, from: "this item" },
     ...(amount > 1 ? { facts: [`${amount} held`] } : {}),

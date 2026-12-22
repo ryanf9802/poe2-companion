@@ -1,4 +1,4 @@
-// The memory file on disk (decision 0029): reading it, replacing it without ever losing the old one, and the one-time move of the
+// The memory file on disk (decision 0030): reading it, replacing it without ever losing the old one, and the one-time move of the
 // old build text out of the profile. No Electron here, so tests can run it on a temp folder.
 import { copyFile, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { emptyMemory, importBuildText, parseMemory, serializeMemory, setCharacter, type MemoryFile } from "../engine/memory";

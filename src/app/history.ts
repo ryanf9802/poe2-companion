@@ -1,9 +1,9 @@
-// Pure logic for question history: threads, recall cursor, filtering. No Electron imports, so it
+// Pure logic for question history: threads, stepping between them, filtering. No Electron imports, so it
 // runs in main, in the renderer bundle and in tests.
 
 import type { ComponentData } from "../engine/components";
 import type { PromptItem, Turn } from "../answer/prompt";
-import { isItem, modelText, type Seg } from "./question";
+import { modelText, type Seg } from "./question";
 
 export interface HistoryTurn {
   q: string;
@@ -21,6 +21,11 @@ export interface HistoryTurn {
    * `segs` is the same with the items in place, by their ref in the thread (older files have no `segs`).
    */
   segs?: Seg[];
+  /**
+   * What the model is told this answer was, when the answer on screen isn't it (a price check kept as a thread's first turn: the card and the app's
+   * result as facts). Absent: the model reads `a`.
+   */
+  context?: string;
   /** The items the question holds, in the order they stand, each with when it was copied (epoch ms). Older files list the one item they brought in. */
   items?: TurnItem[];
   /** What the app saved or forgot with this answer ("Remembered: helmet, boots"), as the line under it said. Kept as text: its Undo works only while the turn is the latest. Absent in older files. */
@@ -33,7 +38,7 @@ export interface ThreadItem {
   name: string;
   /** "" when unknown (older files). */
   rarity: string;
-  /** The item as copied, so a resumed thread and a recalled question can bring it back. Absent in older files. */
+  /** The item as copied, so a resumed thread can bring it back. Absent in older files. */
   text?: string;
   /** Only in older files, which kept the engine's facts instead of the text. */
   facts?: string;
@@ -167,38 +172,13 @@ export function contextTurns(thread: Thread | undefined, resolve: (item: ThreadI
     });
     return [
       { role: "user" as const, content: questionForModel(t, thread.items), ...(items.length ? { items } : {}) },
-      { role: "assistant" as const, content: t.a },
+      { role: "assistant" as const, content: t.context ?? t.a },
     ];
   });
 }
 
 /** Where the player was at the thread's latest question, for the history list when there is no item. */
 export const threadArea = (t: Thread): string | undefined => t.turns.at(-1)?.area;
-
-/** A question to bring back in the box: its content with the items by ref, and those items. */
-export interface RecallEntry {
-  q: string;
-  segs: Seg[];
-  items: ThreadItem[];
-  /** When each item was copied. */
-  held: TurnItem[];
-}
-
-/** Every question ever asked, newest first, each distinct question once (like shell history), with its items. */
-export function recallEntries(threads: readonly Thread[], max = MAX_THREADS): RecallEntry[] {
-  const all = threads.flatMap((t) => t.turns.map((turn) => ({ turn, thread: t }))).sort((a, b) => b.turn.at - a.turn.at);
-  const seen = new Set<string>();
-  const out: RecallEntry[] = [];
-  for (const { turn, thread } of all) {
-    if (seen.has(turn.q)) continue;
-    seen.add(turn.q);
-    const segs = turn.segs ?? [{ t: turn.q }];
-    const items = segs.flatMap((s) => (isItem(s) ? thread.items.filter((i) => i.ref === s.item && i.text) : []));
-    out.push({ q: turn.q, segs, items, held: turn.items ?? [] });
-    if (out.length >= max) break;
-  }
-  return out;
-}
 
 /** Threads whose items, questions or answers contain every word of the query (case-insensitive). */
 export function filterThreads(threads: readonly Thread[], query: string): Thread[] {
@@ -229,30 +209,22 @@ export function relativeTime(at: number, now: number): string {
   return new Date(at).toISOString().slice(0, 10);
 }
 
-// ---------- Up/Down recall in the question input ----------
+// ---------- Up and Down between threads ----------
 
-export interface Recall<T> {
-  /** -1 = not recalling (showing the user's own draft); 0 = newest question. */
-  index: number;
-  draft: T | undefined;
-}
+/** Where a thread is among the saved ones (most recent first), for "2 of 14"; -1 for the fresh thread, which is not saved until something is asked. */
+export const threadPosition = (ids: readonly string[], current: string | undefined): number => (current ? ids.indexOf(current) : -1);
 
-export const freshRecall = <T>(): Recall<T> => ({ index: -1, draft: undefined });
-
-/** Up: go one question further back. `value` is what to put in the box, or undefined for no change. */
-export function recallOlder<T>(r: Recall<T>, questions: readonly T[], current: T): { recall: Recall<T>; value?: T } {
-  if (!questions.length) return { recall: r };
-  if (r.index === -1) return { recall: { index: 0, draft: current }, value: questions[0] };
-  const index = Math.min(r.index + 1, questions.length - 1);
-  return { recall: { ...r, index }, value: questions[index] };
-}
-
-/** Down: go one question newer; past the newest, restore the draft. */
-export function recallNewer<T>(r: Recall<T>, questions: readonly T[]): { recall: Recall<T>; value?: T } {
-  if (r.index === -1) return { recall: r };
-  if (r.index === 0) return { recall: { index: -1, draft: r.draft }, value: r.draft };
-  const index = Math.min(r.index - 1, questions.length - 1);
-  return { recall: { ...r, index }, value: questions[index] };
+/**
+ * Up shows the previous thread (one further back), Down the next newer one and finally the fresh, empty thread. Undefined at either end: nothing moves.
+ * `to` is a thread's id, or "fresh".
+ */
+export function stepThread(ids: readonly string[], current: string | undefined, key: "ArrowUp" | "ArrowDown"): { to: string } | undefined {
+  const at = threadPosition(ids, current);
+  const next = key === "ArrowUp" ? at + 1 : at - 1;
+  if (key === "ArrowDown" && at < 0) return undefined;
+  if (next < 0) return { to: "fresh" };
+  const id = ids[next];
+  return id ? { to: id } : undefined;
 }
 
 // ---------- loading ----------
@@ -316,6 +288,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
         ...(components && Object.keys(components).length ? { components: components as Record<string, ComponentData> } : {}),
         ...(sources.length ? { sources: sources.map((x) => ({ title: x.title, url: x.url })) } : {}),
         ...(typeof t.area === "string" && t.area ? { area: t.area.slice(0, 80) } : {}),
+        ...(typeof t.context === "string" && t.context ? { context: t.context.slice(0, 12000) } : {}),
         ...(segs?.length ? { segs } : {}),
         ...(held?.length ? { items: held } : {}),
         ...(typeof t.memory === "string" && t.memory ? { memory: t.memory.slice(0, 200) } : {}),

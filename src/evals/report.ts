@@ -105,6 +105,7 @@ export const HARD_KINDS: Record<string, string> = {
   patch: "patch notes (what changed and when, the player's hotfix)",
   place: "knowing where the player is (decision 0023)",
   gd: "game data (counts, lists and stats from the game tables)",
+  review: "gear reviews (a set of items worked out in code, #106)",
 };
 export const kindOf = (caseId: string): string | undefined => (caseId.split("-")[0]! in HARD_KINDS ? caseId.split("-")[0] : undefined);
 
@@ -176,6 +177,11 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
   for (const s of summaries) {
     const avg = s.avgCost === undefined ? "unknown" : `${dollars(s.avgCost)}${s.unpriced ? ` (+${s.unpriced} unpriced)` : ""}`;
     out.push(`| ${s.model} | ${avg} | ${s.avgCost === undefined ? "unknown" : dollars(s.totalCost)} | ${secs(s.avgMs)} | ${secs(s.medianMs)} | ${s.avgLookups?.toFixed(1) ?? "–"} | ${s.avgSearches?.toFixed(1) ?? "–"} | ${s.errors} | ${s.skipped} |`);
+  }
+  const stalled = run.attempts.filter((a) => a.stalls);
+  if (stalled.length) {
+    const timedOut = stalled.filter((a) => a.status === "error").length;
+    out.push("", `Stalls: ${stalled.length} answer${stalled.length === 1 ? "" : "s"} had a model call that stalled (${timedOut} ended in a time-out, the rest were asked again and answered; the stalled tries' cost isn't known and isn't in the costs). ${stalled.map((a) => `${a.caseId} · ${a.model}${a.stallInfo?.length ? ` (${a.stallInfo.map((i) => `try ${i.attempt + 1}, round ${i.round + 1}: ${i.reason} after ${(i.ms / 1000).toFixed(1)} s${i.retried ? ", asked again" : ", gave up"}`).join("; ")})` : ""}`).join("; ")}.`);
   }
   const unpricedTotal = summaries.reduce((n, s) => n + s.searchesUnpriced, 0);
   if (unpricedTotal) out.push("", `Web searches aren't in these costs: ${unpricedTotal} ran, and the price per search isn't confirmed (searchPerK in models.json is null).`);

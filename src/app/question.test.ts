@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ITEMS, STALE_MS, addItemAt, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, mapItems, modelText, normalize, planAdd, plainText, spacing, splice, units, type Seg } from "./question";
+import { MAX_ITEMS, STALE_MS, addItemAt, shortText, hasText, itemIds, keptOnNewThread, mapItems, modelText, normalize, planAdd, plainText, spacing, splice, units, type Seg } from "./question";
 
 const t = (text: string): Seg => ({ t: text });
 const item = (id: string): Seg => ({ item: id });
 const insertPlan = { action: "insert", replaceAll: false } as const;
 
 describe("the box as segments", () => {
-  it("joins text, drops empties and turns line breaks and non-breaking spaces into spaces", () => {
-    expect(normalize([t("a"), t(""), t("b c"), item("x"), t("d\n e")])).toEqual([t("ab c"), item("x"), t("d e")]);
+  it("joins text, drops empties, turns non-breaking spaces into spaces and keeps line breaks", () => {
+    expect(normalize([t("a"), t(""), t("b c"), item("x"), t("d\r\n e")])).toEqual([t("ab c"), item("x"), t("d\n e")]);
     expect(normalize([t("​")])).toEqual([]);
   });
 
@@ -105,18 +105,20 @@ describe("the question as it is sent and shown", () => {
   });
 });
 
-describe("recall and new thread", () => {
-  it("takes the arrow only at the first or last line with nothing selected", () => {
-    expect(arrowTakenByRecall("ArrowUp", 0, 3, true)).toBe(true);
-    expect(arrowTakenByRecall("ArrowUp", 1, 3, true)).toBe(false);
-    expect(arrowTakenByRecall("ArrowDown", 2, 3, true)).toBe(true);
-    expect(arrowTakenByRecall("ArrowDown", 1, 3, true)).toBe(false);
-    expect(arrowTakenByRecall("ArrowUp", 0, 3, false)).toBe(false);
-  });
-
+describe("new thread", () => {
   it("keeps only the items copied during this opening, in the box's order", () => {
     const box = [t("hello "), item("old"), t(" and "), item("b"), t(" "), item("a")];
     expect(keptOnNewThread(box, new Set(["a", "b"]))).toEqual([item("b"), t(" "), item("a"), t(" ")]);
     expect(keptOnNewThread(box, new Set())).toEqual([]);
+  });
+});
+
+describe("a question cut for a line", () => {
+  const q = "my equipment: [Undiluted Ultimate Life Flask of the Apprentice] [Doom Crown] and more";
+  it("is left alone when it fits", () => expect(shortText(q, 200)).toBe(q));
+  it("is never cut in the middle of an item's name", () => {
+    const cut = shortText(q, 40);
+    expect(cut).toBe("my equipment:…");
+    expect(shortText(q, 70)).toBe("my equipment: [Undiluted Ultimate Life Flask of the Apprentice]…");
   });
 });

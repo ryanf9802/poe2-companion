@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { createLookups, loadWikiSearch, wikiContextFor as contextFor, type Lookups } from "../answer/knowledge";
+import { getPatchNotes } from "./patchNotes";
 import type { WikiContext } from "../engine/wiki/context";
 import type { WikiHit, WikiSearch } from "../engine/wiki/search";
 import { paths } from "./paths";
@@ -35,6 +36,6 @@ export const wikiSearchEngine = (): WikiSearch | undefined => search;
 
 /** Lookups the model makes while answering, and live currency rates. */
 export function lookupBackends(): Lookups {
-  lookups ??= createLookups(search, app.getVersion());
+  lookups ??= createLookups(search, app.getVersion(), getPatchNotes);
   return lookups;
 }

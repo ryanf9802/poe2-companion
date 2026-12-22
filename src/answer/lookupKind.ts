@@ -1,3 +1,4 @@
+import { asksAboutAtlasTree, asksAboutPassiveTree } from "../engine/data/trees";
 import type { Turn } from "./prompt";
 
 // Questions where the model must look something up before it answers (decision 0022, amended for #88). Small models skip the
@@ -89,12 +90,32 @@ export const STAND_ALONE = " The player never saw your earlier draft, so write y
 
 export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer." + STAND_ALONE;
 
-export type LookupKind = "screen" | "pushback";
+/** A price the player says they see in the game's Market, after the app priced an item: what they see wins over the app's estimate (decision 0027). */
+const PRICE = String.raw`\d+(?:[.,]\d+)?\s*(?:x\s*)?(?:ex(?:alt(?:ed)?s?)?|div(?:ine)?s?|chaos|c\b|regals?|alch(?:emy|s)?|aug(?:mentation|s)?|trans(?:mute|mutation|s)?|orbs?)\b`;
+const SEE_PRICE = [
+  new RegExp(String.raw`\b(?:i|we)(?:'m| am| can| just)? (?:see|seeing|saw|find|found|get|getting|noticed?)\b[^.?!]{0,100}\b${PRICE}`),
+  new RegExp(String.raw`\b(?:similar|same|others?|ones|they|those|these|listed|listings?|selling|sell|sold|cost|costs|go(?:ing)? for|asking)\b[^.?!]{0,80}\b(?:for|at|around|about|under|only|from)\s+(?:like |just )?(?:around |about |roughly )?${PRICE}`),
+];
+const PRICE_WORDS = /\b(?:list it for|worth|asking|only \d+ like it|exalted|divine|regal|chaos)\b/i;
 
-export function lookupKindOf(question: string, history: readonly Pick<Turn, "role">[]): LookupKind | undefined {
+/** "I see a bunch similar in game for around 1 chaos": the player reports a price they see, after an answer that priced something. */
+export function isReportedPrice(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): boolean {
+  if (!history.some((t) => t.role === "assistant" && PRICE_WORDS.test(t.content ?? ""))) return false;
+  const q = question.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!q || q.length > 220 || /\?\s*$/.test(q) && /^(?:what|how much|which|why)\b/.test(q)) return false;
+  return SEE_PRICE.some((re) => re.test(q));
+}
+
+export type LookupKind = "screen" | "pushback" | "price" | "tree" | "place";
+
+export function lookupKindOf(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): LookupKind | undefined {
+  // A price the player sees beats the estimate: no lookup, and no defending it.
+  if (isReportedPrice(question, history)) return "price";
   // A pushback about a screen location is both; the note for it covers screens too.
   if (isPushback(question, history)) return "pushback";
   if (isScreenLocationQuestion(question)) return "screen";
+  if (asksAboutAtlasTree(question) || asksAboutPassiveTree(question)) return "tree";
+  if (isWorldLocationQuestion(question)) return "place";
   return undefined;
 }
 
@@ -102,8 +123,25 @@ const SCREEN_NOTE = `This question asks where something is shown on the game's s
 
 const PUSHBACK_NOTE = `The player is doubting or disputing your last answer. Don't defend it or take it back from memory: look it up again first (the wiki, the game data and, if you have it, the web), then say what the sources show. If they back the player, say so plainly. If you can't find a source for what you said earlier, say that you can't confirm it and that you shouldn't have stated it as fact. Don't swap in a new unsourced claim, and never describe screen locations or menu steps you haven't read in a source.`;
 
+const PRICE_NOTE = `The player says what they see in the game's Market for similar items. What they see beats the app's estimate, which came from a few listings: accept it plainly, don't repeat or defend the estimate, and don't say "the estimate still says". Tell them to list near the cheapest similar one they see, at the price they gave. You have not seen those listings: say nothing about them (that they are worse, bait, rare, unsold, a different roll or why they cost what they do), and give no other price. Don't call price_check again.`;
+
 /** The block put in front of the question (decision 0022). */
+/** "Where is the Reliquary Vault", "where can I find X": about the game world, not the interface. */
+export function isWorldLocationQuestion(question: string): boolean {
+  return /\bwhere(?:'s|\s+(?:is|are))\b/i.test(question.replace(/\s+/g, " "));
+}
+
+const PLACE_NOTE = `This question asks where something is in the game world or how to reach it. Look it up before you answer (the wiki, the game data and, if you have it, the web). Give a place, a direction or a way to get there only if a source you read says so, and name it the way the source does. If no source gives where it is, say so plainly in one line, and give what the sources do say (for example that it is reached through the Atlas, or what you need to get in). Never give compass directions or screen positions from memory.`;
+
+const TREE_NOTE = `This question is about the passive tree or the atlas tree. Look in the game data (query_game_data: atlas_passives, passives, and route and near for routes and distances) before you answer: node names, what they do, how they connect and what a route costs come from it, and the tree changed in 1.0.0. A web guide or wiki page may give opinions on which nodes to take, but name only nodes the game data has: a name only a guide or old wiki page gives is from an older version, so leave it out or say so. Routes are counted from a fresh start: say the player's own allocated nodes aren't known.`;
+
+/** Asked once when a tree question was answered without a single game data lookup (a web search alone isn't enough). */
+export const GAME_DATA_NUDGE = "You haven't looked at the game data yet, and this question is about the passive tree or the atlas tree. Look it up now with query_game_data (atlas_passives, passives, route, near) and answer from what it returns, following the lookup_required note. Names that only a web page gave are from an older tree." + STAND_ALONE;
+
 export function lookupNote(kind: LookupKind): string {
+  if (kind === "price") return `<player_report>\n${PRICE_NOTE}\n</player_report>`;
+  if (kind === "place") return `<lookup_required>\n${PLACE_NOTE}\n</lookup_required>`;
+  if (kind === "tree") return `<lookup_required>\n${TREE_NOTE}\n</lookup_required>`;
   return `<lookup_required>\n${kind === "screen" ? SCREEN_NOTE : PUSHBACK_NOTE}\n</lookup_required>`;
 }
 
@@ -112,3 +150,61 @@ export const WEB_NUDGE = "You haven't searched the web yet, and the web search i
 
 /** Asked once more when the model answered without looking anything up, for the kinds above. */
 export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note." + STAND_ALONE;
+
+// Thin coverage and the web (decision 0021, amended for #108). Content of the current league, its quests, bosses and new items is
+// on the wiki late and in stubs. A model that finds little says "I couldn't find it" and then, from memory, how things work. The app
+// detects thin coverage in code: one nudge to search the web when it is offered, else one to say plainly what isn't known.
+
+/** A page, section or table result shorter than this says too little to answer from (the stub for a new quest item was 264 characters). */
+export const THIN_PAGE_CHARS = 800;
+
+/** The league, in the player's words: its name (the apostrophe and plural vary) or the word league. */
+const LEAGUE = /\bleagues?\b|\bconqueror'?s?'?\s+of\s+wraeclast\b/i;
+
+/** Does the question, or the item facts the model was given, point at current league content or a quest item? */
+export function isCurrentContentQuestion(question: string, itemFacts: readonly string[] = []): boolean {
+  return LEAGUE.test(question) || itemFacts.some(isQuestItemFacts);
+}
+
+/** The engine's facts for an item name its class on the first line: "Item: Name, Base (Quest Quest Items)". */
+export function isQuestItemFacts(facts: string): boolean {
+  return /\(\s*[^()\n]*\bQuest Items?\s*\)/i.test(facts.split("\n")[0] ?? "") || /\bItem Class: Quest Items?\b/i.test(facts);
+}
+
+const WIKI_OR_DATA = /wiki|game_data|patch_notes/;
+
+/**
+ * Did the model read anything that covers the question? A wiki page or game data result of at least THIN_PAGE_CHARS counts; a wiki
+ * search (a list of snippets, and the first automatic search) never does. With `names` (the items the question is
+ * about), the result has to mention one of them: the generic "Quest item" page doesn't cover a particular quest item.
+ */
+export function wikiCovers(lookups: ReadonlyArray<{ name: string; output: string; error?: string }>, names: readonly string[] = []): boolean {
+  const wanted = names.map((n) => n.trim().toLowerCase()).filter((n) => n.length >= 3);
+  const mentions = (text: string): boolean => !wanted.length || wanted.some((n) => text.toLowerCase().includes(n));
+  return lookups.some((l) => {
+    if (l.error || !WIKI_OR_DATA.test(l.name) || l.output.length < THIN_PAGE_CHARS) return false;
+    if (/^(?:Nothing found|There is no page|No rows)/i.test(l.output)) return false;
+    // A list of search snippets is not coverage, even a long one that names the item: only a page or a table is.
+    if (l.name === "search_wiki") return false;
+    return mentions(l.output);
+  });
+}
+
+const STEPS = /\b(?:you (?:can|can't|cannot|could|should|must|need to|have to|will|won't|may)|(?:can|cannot|can't|must|will|won't) be \w+|(?:drag|drop\w*|discard\w*|stash\w*|click|right-click|talk to|speak to|hand in|turn in|bring|insert|combine|place|stash|sell|trade|walk|go to|travel|open|use (?:it|them|the))\b)/i;
+
+/** The parts of an answer, apart from the admission that something wasn't found, that say what to do or how something works. */
+export function statesHowItWorks(text: string): boolean {
+  const body = text.replace(/\n\s*Sources?:.*$/is, "").replace(/\*\*/g, "");
+  return body.split(/(?<=[.!?])\s+|\n+/).some((raw) => {
+    const m = COULDNT_CONFIRM.exec(raw);
+    // In a sentence that holds the admission, only what follows it counts ("couldn't find what these are for, but you can drop them").
+    const part = m ? raw.slice(m.index + m[0].length) : raw;
+    return STEPS.test(part);
+  });
+}
+
+/** Asked once, when the wiki had little on a league or quest-item question (or the answer says it couldn't find it) and the web search wasn't used. */
+export const WEB_THIN_NUDGE = "The wiki had little on this, and the web search is available. Search the web now for it (the current league's content is new and the wiki is thin on it). Then answer from what you read, naming the sources. Don't say how it works or what to do from memory: if the search finds nothing either, say plainly what isn't known. What the player tells you about their own game stands." + STAND_ALONE;
+
+/** Asked once, when the answer says it couldn't find something and then says how it works or what to do, with no source for that. */
+export const UNSOURCED_NUDGE = "You said you couldn't find this, and then said what to do or how it works. No source you read says that. Take out every step, rule or \"you can\" that no source gave, and say plainly what isn't known (and, if the web search is off in Settings, that the player can turn it on there). What the player tells you about their own game stands." + STAND_ALONE;

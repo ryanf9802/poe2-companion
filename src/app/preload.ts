@@ -42,19 +42,6 @@ export interface AnswerEvent {
   memory?: { text: string; undoable: boolean };
 }
 
-/** A question to bring back with Up and Down: its content with the items as ids the box can ask with again. */
-export interface RecallItem {
-  q: string;
-  segs: Seg[];
-  items: ItemInfo[];
-}
-
-/** What a price check shows as its question: "Price check: [item]". */
-export interface PriceCheckStarted {
-  segs: Seg[];
-  info: ItemInfo;
-}
-
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
 export interface Peek {
   blocks: ComponentData[];
@@ -77,7 +64,8 @@ interface Common {
 }
 
 export type PanelState =
-  | (Common & { kind: "ask" })
+  /** `fresh`: the hotkey opened the panel on a new thread: whatever the page held of the last one is let go. */
+  | (Common & { kind: "ask"; fresh?: boolean })
   | (Common & { kind: "settings" })
   | (Common & { kind: "report" });
 
@@ -106,8 +94,8 @@ const api = {
   },
   /** Send the box's content: text and items by id. */
   ask: (segs: Seg[], qid: number) => ipcRenderer.send("ask", segs, qid),
-  /** Price check of the item added last among `ids` (the box's items), else of the conversation's latest question: a Market card from the engine, no model. */
-  priceCheck: (ids: string[], qid: number): Promise<PriceCheckStarted | undefined> => ipcRenderer.invoke("priceCheck", ids, qid),
+  /** The box holds an unsent draft, or no longer does: with one, the hotkey reopens this thread instead of starting a new one. */
+  boxDraft: (has: boolean) => ipcRenderer.send("boxDraft", has),
   /** The player typed in the box: a late item then doesn't go in. */
   typing: () => ipcRenderer.send("typing"),
   /** The card of the item added last among `ids` (else of the conversation's latest). */
@@ -120,11 +108,14 @@ const api = {
   openSettings: () => ipcRenderer.send("openSettings"),
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),
   resize: (height: number) => ipcRenderer.send("resize", height),
+  /** The cursor is over the visible panel (true) or not: the window ignores the mouse, and so lets the game have it, everywhere else. */
+  capture: (on: boolean) => ipcRenderer.send("capture", on),
   setKey: (key: string, provider: string): Promise<Result> => ipcRenderer.invoke("setKey", key, provider),
   clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
-  historyRecall: (): Promise<RecallItem[]> => ipcRenderer.invoke("history:recall"),
+  /** Up and Down between threads: the one on screen (null: a new one) and the saved ones' ids, most recently updated first. */
+  historyNav: (): Promise<{ current: string | null; ids: string[] }> => ipcRenderer.invoke("history:nav"),
   /** Ends the conversation. Resolves with the ids of the items copied during this opening: those still in the box stay. */
   newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),

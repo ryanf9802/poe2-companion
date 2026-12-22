@@ -1,7 +1,10 @@
-import { COULDNT_CONFIRM, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { directionsNudge, inventedDirections } from "./directions";
+import { nodeNamesNudge } from "./nodeNames";
+import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
 import { isMemoryTool } from "./memoryTools";
+import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
-import { addUsage, NO_USAGE, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
+import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
 
 /** Model calls that may use tools. The call after these has to answer with what it found. */
 export const MAX_LOOKUP_ROUNDS = 6;
@@ -37,6 +40,27 @@ export interface LoopOptions {
    * search made, is asked once to search the web first.
    */
   webIfUnconfirmed?: boolean;
+  /**
+   * Thin coverage (decision 0021, amended for #108). When nothing the model read covers the question (src/answer/lookupKind.ts: wikiCovers) and
+   * it is about current league content (`current`), an answer made with no web search is asked once to search the web, if it is offered.
+   * Otherwise (any question), an answer that says it couldn't find something and then says how it works or what to do is asked once to take
+   * that out.
+   */
+  thin?: {
+    /** The question is about the current league or holds a quest item. */
+    current: boolean;
+    /** The names of the items it is about: what the model read has to mention one of them. */
+    names: string[];
+  };
+  /** A direction in the answer ("northeast", "top-left") that no source the model read gives: asked once to remove it (src/answer/directions.ts). */
+  checkDirections?: boolean;
+  /** A passive or atlas tree question: an answer with no game data lookup is asked once to make one (a web search alone is not enough). */
+  requireGameData?: boolean;
+  /**
+   * The names in the answer that no table has but a source the model read gave (src/answer/nodeNames.ts): when there are any, the model is asked
+   * once to remove them or say they are from an older version. Gets the answer and the text of what the model read.
+   */
+  checkNames?: (answer: string, wikiText: string[], webSearched: boolean) => string[];
   /** A recommendation about instilling: asked once to look at ordinary notables too if only the instil-exclusive ones were searched. */
   considerOrdinaryNotables?: boolean;
   /** A web search is starting (its query, when known). */
@@ -59,6 +83,10 @@ export interface LoopResult {
   webResults: WebResult[];
   /** Optional features that failed and were worked around, for the log. */
   warnings: string[];
+  /** Model calls that stalled and were asked again (providers/watchdog.ts). */
+  stalls: number;
+  /** Each of them: how long, which round and try, why. */
+  stallInfo: NonNullable<ChatResult["stallInfo"]>;
 }
 
 /** An error that carries what was spent before it happened, so the cost can still be recorded. */
@@ -83,10 +111,21 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let pauses = 0;
   let nudged = false;
   let webNudged = false;
+  let thinNudged = false;
   let ordinaryNudged = false;
+  let dataNudged = false;
+  let namesChecked = false;
+  let directionsChecked = false;
+  let stalls = 0;
+  const stallInfo: LoopResult["stallInfo"] = [];
+  // The whole question gets one limit, lookups included; a web search question more.
+  const deadline = questionDeadline(!!o.webSearch);
   try {
     for (let round = 0; ; round++) {
+      if (Date.now() >= deadline) throw new ModelTimeoutError();
       const reply = await o.provider.chat({
+        deadline,
+        round: rounds,
         system: o.system,
         messages,
         tools: o.tools,
@@ -98,6 +137,8 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         onText: o.onText,
       });
       rounds++;
+      stalls += reply.stalls ?? 0;
+      stallInfo.push(...(reply.stallInfo ?? []));
       usage = addUsage(usage, reply.usage);
       for (const r of reply.webResults ?? []) if (!webResults.has(r.url)) webResults.set(r.url, r);
       warnings.push(...(reply.warnings ?? []));
@@ -118,6 +159,33 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         messages.push(message, { role: "user", text: LOOKUP_NUDGE });
         continue;
       }
+      if (o.requireGameData && !dataNudged && reply.stop === "answered" && !message.toolCalls.length && !lookups.some((l) => l.name === "query_game_data" && !l.error)) {
+        dataNudged = true;
+        warnings.push("tree question answered without the game data; asked again");
+        o.onLookup?.("Looking at the game data");
+        messages.push(message, { role: "user", text: GAME_DATA_NUDGE });
+        continue;
+      }
+      if (o.checkDirections && !directionsChecked && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches) {
+        directionsChecked = true;
+        const invented = inventedDirections(message.text, JSON.stringify([...messages, ...lookups.map((l) => l.output)]));
+        if (invented.length) {
+          warnings.push(`directions no source gives (${invented.join(", ")}); asked again`);
+          o.onLookup?.("Checking the directions");
+          messages.push(message, { role: "user", text: directionsNudge(invented) });
+          continue;
+        }
+      }
+      if (o.checkNames && !namesChecked && reply.stop === "answered" && !message.toolCalls.length) {
+        namesChecked = true;
+        const unknown = o.checkNames(message.text, lookups.filter((l) => !l.error && /wiki/.test(l.name)).map((l) => l.output), webResults.size > 0 || usage.searches > 0);
+        if (unknown.length) {
+          warnings.push(`names not in the current tree (${unknown.join(", ")}); asked again`);
+          o.onLookup?.("Checking the node names");
+          messages.push(message, { role: "user", text: nodeNamesNudge(unknown) });
+          continue;
+        }
+      }
       if (o.considerOrdinaryNotables && !ordinaryNudged && reply.stop === "answered" && !message.toolCalls.length && onlyOffTreeLooked(lookups)) {
         ordinaryNudged = true;
         warnings.push("looked only at instil-exclusive notables; asked again");
@@ -132,8 +200,28 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         messages.push(message, { role: "user", text: WEB_NUDGE });
         continue;
       }
+      if (o.thin && !thinNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && !lookups.some((l) => /^(?:price_check|market_filters|currency_rate|market_movers)$/.test(l.name))) {
+        const couldnt = COULDNT_CONFIRM.test(message.text);
+        const covered = wikiCovers(lookups, o.thin.names);
+        // Not when the screen-location rule above already asked for the web.
+        if (!covered && !webNudged && o.webSearch && o.thin.current) {
+          thinNudged = true;
+          warnings.push("wiki coverage thin without the web; asked again");
+          o.onLookup?.("Searching the web");
+          messages.push(message, { role: "user", text: WEB_THIN_NUDGE });
+          continue;
+        }
+        // A quest item is the report's case: nothing says what it allows, so steps and rules are unsourced even with no admission.
+        if (!covered && (couldnt || o.thin.names.length > 0) && statesHowItWorks(message.text)) {
+          thinNudged = true;
+          warnings.push("said it couldn't find it, then said how it works; asked again");
+          o.onLookup?.("Checking the answer");
+          messages.push(message, { role: "user", text: UNSOURCED_NUDGE });
+          continue;
+        }
+      }
       if (!message.toolCalls.length || (reply.stop !== "wants_tools" && reply.stop !== "paused") || round >= MAX_LOOKUP_ROUNDS) {
-        return { text: message.text, usage, rounds, lookups, stop: reply.stop, webResults: [...webResults.values()], warnings };
+        return { text: message.text, usage, rounds, lookups, stop: reply.stop, webResults: [...webResults.values()], warnings, stalls, stallInfo };
       }
       const first = message.toolCalls[0]!;
       o.onLookup?.(describeLookup(first.name, first.input));

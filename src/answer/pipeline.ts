@@ -1,11 +1,12 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
 import { estimateInResult } from "../engine/trade/service";
-import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../engine/market";
+import { priceHeadline, rankingRequest, withoutValueJudgements, withRanking, type MarketCardData, type RankingShown } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
-import { LoopError, runLoop, type LookupTrace } from "./loop";
-import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { LoopError, runLoop, type LoopOptions, type LookupTrace, type LoopResult } from "./loop";
+import { isCurrentContentQuestion, isInstilRecommendation, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { correctMemoryClaims, describeChanges, type MemoryChanges } from "./memoryTools";
+import { unknownNodeNames } from "./nodeNames";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -23,6 +24,54 @@ export interface FinishedAnswer {
   sources: { title: string; url: string }[];
   /** Data for each component marker in the answer, by marker key. */
   components: Record<string, ComponentData>;
+}
+
+/**
+ * Players don't know their rares' names ("what is Kraken Span?"): the first mention of a piece by its bare name gets its slot after it,
+ * "Tide Stride (your boots)". Not when the answer already says the slot beside the name (with or without "your", in bold, in a list of
+ * several pieces, in a possessive), and never inside a bracket: "Body armour (Grim Aegis):" is left as it is.
+ */
+export function withSlotNames(text: string, pieces: ReadonlyArray<{ name: string; phrase: string; words?: readonly string[] }> | undefined): string {
+  let out = text;
+  for (const p of pieces ?? []) {
+    if (p.name.length < 3) continue;
+    const at = out.indexOf(p.name);
+    if (at < 0) continue;
+    const lineStart = out.lastIndexOf("\n", at - 1) + 1;
+    const lineEnd = out.indexOf("\n", at) < 0 ? out.length : out.indexOf("\n", at);
+    // The same sentence and list item: back to the last sentence end or line start, forward to the next.
+    const sentenceBefore = out.slice(lineStart, at).split(/[.!?]\s+/).pop() ?? "";
+    const sentenceAfter = out.slice(at + p.name.length, lineEnd).split(/[.!?]\s+/)[0] ?? "";
+    const before = sentenceBefore.slice(-60);
+    const after = sentenceAfter.slice(0, 40);
+    const words = [...new Set([...(p.words ?? []), p.phrase.replace(/^your\s+/i, "")])].filter(Boolean);
+    const slotWord = new RegExp(`\\b(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i");
+    const open = (before.match(/\(/g)?.length ?? 0) > (before.match(/\)/g)?.length ?? 0);
+    if (open || slotWord.test(before) || slotWord.test(after) || /^['’]s\b/.test(after)) continue;
+    out = `${out.slice(0, at + p.name.length)} (${p.phrase})${out.slice(at + p.name.length)}`;
+  }
+  return out;
+}
+
+/**
+ * When the player gave their resistance numbers, the first line of the answer carries them and the gap (they are the main fact, and a model
+ * sometimes leaves them out): if it doesn't show every figure, the app puts its own line first.
+ */
+export function withReviewLead(text: string, lead: { text: string; figures: number[] } | undefined): string {
+  if (!lead) return text;
+  const first = text.split("\n").find((l) => l.trim()) ?? "";
+  const shows = (n: number): boolean => new RegExp(`(?<![\\d.])${Math.abs(n)}(?![\\d.])`).test(first);
+  return lead.figures.every(shows) ? text : `${lead.text}\n\n${text}`;
+}
+
+/** The text with the review's card marker on its own line, before the sources line, when the model left it out. */
+export function withReviewMarker(text: string): string {
+  if (/^\s*\[\[\s*market\s*:\s*review\s*\]\]\s*$/m.test(text)) return text;
+  const lines = text.replace(/\s+$/, "").split("\n");
+  const at = lines.findLastIndex((l) => /^\s*Sources?:/i.test(l));
+  const marker = ["", "[[market:review]]", ""];
+  if (at < 0) return [...lines, ...marker].join("\n");
+  return [...lines.slice(0, at), ...marker, ...lines.slice(at)].join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /** The model names the pages it used on a last line, which becomes links; component markers are resolved from engine data. Anything unresolvable is dropped. */
@@ -79,6 +128,8 @@ export function withoutFilterAdvice(text: string): string {
 }
 
 export interface AnswerOptions extends PromptInput {
+  /** Whether a name is in the game tables: the names of a tree answer are checked against it (src/answer/nodeNames.ts). */
+  knownName?: (name: string) => boolean;
   provider: Provider;
   run: ToolRunner;
   refLookup?: RefLookup;
@@ -100,12 +151,20 @@ export interface AnswerOptions extends PromptInput {
   tools?: ToolDef[];
   /** The game version of the game tables, shown on a "Game data" source. */
   gameDataVersion?: string;
+  /** The Market card of a gear review (src/engine/loadout/card.ts), made in code: it goes under the id "review" and is added to the answer if the model left it out. */
+  reviewCard?: MarketCardData;
+  /** The line a review's answer must open with when the player gave their numbers (see withReviewLead). */
+  reviewLead?: { text: string; figures: number[] };
+  /** The names of the pieces a review is about, with the phrase that names their slot (see withSlotNames). */
+  reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
-  /** What this question saved and forgot so far (decision 0029). The answer's memory line is made from it, and claims it doesn't back are taken out. */
+  /** What this question saved and forgot so far (decision 0030). The answer's memory line is made from it, and claims it doesn't back are taken out. */
   memoryChanges?: MemoryChanges;
   /** The side call that reads what the player said about themselves (src/answer/memoryExtract.ts), running beside the answer. Awaited before the memory line is made. */
   memoryPending?: Promise<unknown>;
+  /** The rankings the price_check tool made during this answer (several items priced as one): the answer carries the last one's bold line and table. */
+  ranks?: readonly RankingShown[];
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -122,10 +181,20 @@ export interface AnswerResult extends FinishedAnswer {
   warnings: string[];
   /** What the app saved or forgot for this answer, as the line under it says. Absent when nothing happened. */
   memory?: { text: string; undoable: boolean };
+  /** Model calls that stalled and were asked again: the stalled tries' cost isn't known, so a cost with stalls is a little low. */
+  stalls: number;
+  stallInfo: LoopResult["stallInfo"];
 }
 
 /** Spent before an answer failed. */
 export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "ms">;
+
+/** What the loop needs to tell whether the wiki covered a question about current league content (see LoopOptions.thin). */
+function thinCheck(o: AnswerOptions): NonNullable<LoopOptions["thin"]> {
+  // A question with no item of its own is about the latest items of the conversation.
+  const items = o.items?.length ? o.items : (o.latest ?? []);
+  return { current: isCurrentContentQuestion(o.question, items.map((i) => i.facts)), names: items.filter((i) => isQuestItemFacts(i.facts)).map((i) => i.name) };
+}
 
 /** One question, start to finish: the prompt, the tool loop, the sources and the components. The app and the eval runner both call this. */
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
@@ -135,12 +204,16 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.tools?.some((t) => t.name === "forget")),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review, !!o.tools?.some((t) => t.name === "forget")),
       messages: buildMessages({ ...o, lookup }),
-      requireLookup: !!lookup,
+      requireLookup: lookup === "screen" || lookup === "pushback" || lookup === "place",
+      checkDirections: true,
+      requireGameData: lookup === "tree" && !!o.tools?.some((t) => t.name === "query_game_data"),
+      ...(lookup === "tree" && o.knownName ? { checkNames: (text: string, wiki: string[], web: boolean) => unknownNodeNames(text, o.knownName!, wiki, web) } : {}),
       considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
-      tools: o.tools ?? TOOLS,
+      thin: lookup === "price" || o.review ? undefined : thinCheck(o),
+      tools: (o.tools ?? TOOLS).filter((t) => lookup !== "price" || t.name !== "price_check"),
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,
       effort: o.effort ?? "medium",
@@ -150,20 +223,32 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       onLookup: o.onLookup,
       onTool: o.onTool,
     });
-    const finished = finishAnswer(loop.text, o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, o.marketCards);
+    // A review's card was made in code: it is in the answer whether or not the model placed its marker.
+    const cards = o.reviewCard ? new Map([...(o.marketCards ?? []), ["review", o.reviewCard]]) : o.marketCards;
+    const finished = finishAnswer(o.reviewCard ? withReviewMarker(withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead)) : withReviewLead(withSlotNames(loop.text, o.reviewNames), o.reviewLead), o.refLookup, o.onComponentDropped, loop.webResults, o.onSourceDropped, o.gameDataVersion, cards);
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
-    if (priced.length) {
+    const rank = o.ranks?.at(-1);
+    // The ranking's headline and table are forced onto the answer only when the player asked for a ranking by value: several items priced to answer another question are the model's to describe.
+    const asked = rank && rankingRequest(o.question) ? rank : undefined;
+    if (priced.length || rank) {
+      // Several things priced: every number of every result (and of the ranking) may be stated, and no single item's headline is forced on the answer.
+      const estimates = priced.map((l) => estimateInResult(l.output)).filter((e): e is NonNullable<typeof e> => !!e);
+      // The rates of currency checked in the same answer (omens, orbs) are the exchange's own numbers: the first two lines of each result.
+      const rates = loop.lookups.filter((l) => (l.name === "price_check" || l.name === "currency_rate") && !l.error && /^(?:Currency, no modifiers|\d)/.test(l.output)).flatMap((l) => [...l.output.split("\n").slice(0, 2).join(" ").matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]));
+      const numbers = [...new Set([...estimates.flatMap((e) => e.numbers), ...(rank?.numbers ?? []), ...rates])];
       const card = [...(o.marketCards?.values() ?? [])].find((c) => c.name);
-      const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
-      finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
+      const single = priced.length === 1 && !rank;
+      const fallback = asked ? asked.headline : single ? estimates[0]?.headline || (card ? priceHeadline(card) : priced[0]!.output.split("\n")[0]!) : `${priced.length} things were price checked.`;
+      finished.text = withoutValueJudgements(finished.text, fallback, estimates.length || rank ? { numbers } : undefined);
+      if (asked) finished.text = withRanking(finished.text, asked);
     }
     // Only what the app saved is said to have been saved: the model's own claims are checked against it.
     await o.memoryPending?.catch(() => undefined);
     if (o.memoryChanges) finished.text = correctMemoryClaims(finished.text, o.memoryChanges);
     const memory = o.memoryChanges && describeChanges(o.memoryChanges);
-    return { ...finished, ...(memory ? { memory } : {}), raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings };
+    return { ...finished, ...(memory ? { memory } : {}), raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls, stallInfo: loop.stallInfo };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);
     throw err;

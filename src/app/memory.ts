@@ -1,4 +1,4 @@
-// The player's memory (decision 0029): what they told the companion about themselves, in fixed places, in memory.json in the app's data
+// The player's memory (decision 0030): what they told the companion about themselves, in fixed places, in memory.json in the app's data
 // folder. This is the app's one copy: the answer path, the Memory screen and the first-run move of the old build text all go through it.
 import { app } from "electron";
 import path from "node:path";

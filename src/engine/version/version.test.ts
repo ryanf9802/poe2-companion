@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assessCompat,
   compareGameVersions,
+  compareVersionsFully,
   lastLogVersion,
   matchesTarget,
   parseClientLogVersion,
@@ -16,7 +17,9 @@ describe("parseGameVersion", () => {
   it("reads game, hotfix and data-export forms", () => {
     expect(v("1.0.0")).toEqual({ major: 1, minor: 0, patch: 0 });
     expect(v("1.0.0b")).toEqual({ major: 1, minor: 0, patch: 0, hotfix: "b" });
-    expect(v("1.0.0.4")).toEqual({ major: 1, minor: 0, patch: 0, build: 4 });
+    expect(v("1.0.0.4")).toEqual({ major: 1, minor: 0, patch: 0, build: 4, extra: [4] });
+    expect(v("1.0.0.4.3")).toEqual({ major: 1, minor: 0, patch: 0, build: 4, extra: [4, 3] });
+    expect(v("1.0.0.4.3b")).toMatchObject({ hotfix: "b", extra: [4, 3] });
     expect(v(" v1.2.10 ")).toEqual({ major: 1, minor: 2, patch: 10 });
   });
   it("rejects junk", () => {
@@ -116,5 +119,37 @@ describe("assessCompat", () => {
   });
   it("lists several targets", () => {
     expect(assessCompat({ targets: ["1.0.x", "1.1.0"], game: "1.2.0" }).notice).toContain("built for 1.0.x, 1.1.0");
+  });
+});
+
+describe("versions of any length (1.0.0.4.3)", () => {
+  const all = ["1.0.0", "1.0.0b", "1.0.0.4", "1.0.0.4.3", "1.0.1", "1.0.10"];
+  it("parses each, and nonsense not at all", () => {
+    for (const s of all) expect(parseGameVersion(s), s).toBeDefined();
+    for (const s of ["", "1.0", "1.0.0.", "1.0.0.x", "1.0.0..4", "one.two.three", "1.0.0.4.3.b.c", undefined]) expect(parseGameVersion(s as string), String(s)).toBeUndefined();
+  });
+
+  it("at patch level the build numbers and letters never count (what 'older than the game' means)", () => {
+    expect(compareGameVersions(v("1.0.0.4.3"), v("1.0.0b"))).toBe(0);
+    expect(compareGameVersions(v("1.0.0.4"), v("1.0.0.4.3"))).toBe(0);
+    expect(compareGameVersions(v("1.0.0.4.3"), v("1.0.1"))).toBeLessThan(0);
+    expect(compareGameVersions(v("1.0.10"), v("1.0.1"))).toBeGreaterThan(0);
+  });
+
+  it("compared in full, a shorter version is zeros after its end", () => {
+    const ordered = ["1.0.0", "1.0.0b", "1.0.0.4", "1.0.0.4.3", "1.0.0.5", "1.0.1", "1.0.10"];
+    for (let i = 0; i < ordered.length - 1; i++) expect(compareVersionsFully(v(ordered[i]!), v(ordered[i + 1]!)), `${ordered[i]} < ${ordered[i + 1]}`).toBeLessThan(0);
+    expect(compareVersionsFully(v("1.0.0.4"), v("1.0.0.4.0"))).toBe(0);
+    expect(compareVersionsFully(v("1.0.9"), v("1.0.10"))).toBeLessThan(0);
+  });
+
+  it("targets stay plain: 1.0.0.4.3 is not a target, 1.0.x covers it", () => {
+    expect(parseTarget("1.0.0.4.3")).toBeUndefined();
+    expect(matchesTarget(v("1.0.0.4.3"), parseTarget("1.0.x")!)).toBe(true);
+  });
+
+  it("the data being 1.0.0.4.3 no longer hides that it lags the game", () => {
+    expect(assessCompat({ game: "1.0.1", targets: ["1.0.x"], dataVersion: "1.0.0.4.3" })).toMatchObject({ state: "data-outdated", behind: ["data"] });
+    expect(assessCompat({ game: "1.0.0b", targets: ["1.0.x"], dataVersion: "1.0.0.4.3" }).state).toBe("ok");
   });
 });

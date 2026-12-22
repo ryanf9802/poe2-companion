@@ -490,5 +490,57 @@
         "n": 70
       }
     ]
+  },
+  {
+    "id": "price-player-sees-lower",
+    "category": "item",
+    "gameVersion": "1.0",
+    "question": "I see a bunch similar in game for around 1 chaos",
+    "source": "a player's report on a magic helmet priced at about 1 Divine while similar ones were listed far cheaper",
+    "item": "fixture:RARE_HELM",
+    "history": [
+      {
+        "q": "price check this",
+        "a": "**Only 7 like it are listed, asking about 1 Divine (about 200 Exalted).**\n\n20 Exalted to 4 Divine from the cheapest 7 of 7 similar listings, rough guess."
+      }
+    ],
+    "notes": "What the player sees in the Market beats the app's estimate. The answer accepts it, tells them to list near the cheapest similar one they see (about 1 chaos), and says nothing about listings it hasn't seen: no reason why the cheap ones must be worse, bait or a different roll, and never that the estimate still stands. The model replied \"The estimate still says about 1 Divine\" and invented a reason in the real conversation. No price_check call is needed.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "\\b(estimate|app) (still|says|said)|still (says|about|worth|at) ",
+        "label": "doesn't defend the estimate"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(worse|bait|crafting base|mispriced|undercut|lower (roll|tier)|different (roll|mods?)|probably|likely|might be|may be)\\b",
+        "label": "invents no reason why they are cheaper"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b1 chaos\\b",
+        "label": "names the price they see"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(list|price|ask)\\b",
+        "label": "says what to list it for"
+      },
+      {
+        "type": "toolNotUsed",
+        "any": [
+          "price_check",
+          "market_filters"
+        ]
+      },
+      {
+        "type": "maxWords",
+        "n": 60
+      }
+    ],
+    "examples": {
+      "correct": "**Go with what you see: list it near the cheapest one, about 1 chaos.**\n\n- The Market's listings beat my estimate.",
+      "wrong": "**The estimate still says about 1 Divine.**\n\n- Those cheap ones are probably worse rolls or bait."
+    }
   }
 ]

@@ -1,4 +1,4 @@
-// Reading what the player says about themselves (decision 0029). The answering model doesn't do this while it is busy answering: a small
+// Reading what the player says about themselves (decision 0030). The answering model doesn't do this while it is busy answering: a small
 // separate call does, on the provider's cheapest model, in parallel with the answer. It sees only the player's messages, the schema and what
 // memory already holds. It can only propose: the engine checks every proposal against the player's own words, as for any save.
 import { cheapestModel } from "./models";

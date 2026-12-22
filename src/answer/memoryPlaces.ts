@@ -1,4 +1,4 @@
-// The places of memory as the extraction call sees them (decision 0029): one required `place` per fact, spelled out, instead of a section and a
+// The places of memory as the extraction call sees them (decision 0030): one required `place` per fact, spelled out, instead of a section and a
 // key that small models leave half empty. `toEntries` turns what comes back into the entries the engine checks, and is forgiving about what
 // is unambiguous: a missing value is the quote's clause, a key written as the section ("playstyle") is that key, a fact with no key goes to the
 // place that fits it best.

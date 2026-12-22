@@ -7,7 +7,7 @@ const GEAR_DROPPED = 5;
 
 /** The copy of a profile written before gear and skills were dropped (decision 0009). */
 export const OLD_PROFILE_FILE = "profile.v4.json";
-/** The copy of a v5 profile, which still has the build line that memory took over (decision 0029). */
+/** The copy of a v5 profile, which still has the build line that memory took over (decision 0030). */
 export const V5_PROFILE_FILE = "profile.v5.json";
 
 /**

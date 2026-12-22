@@ -2,7 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-14
-- **Amended by:** #61 (skills and supports), #83 (the gear screen records) and #85 (all of that removed: the profile is the character and the build line) and #87 (the build line is gone too: what the player says about themselves is memory, [0029](0029-memory.md))
+- **Amended by:** #61 (skills and supports), #83 (the gear screen records) and #85 (all of that removed: the profile is the character and the build line) and #87 (the build line is gone too: what the player says about themselves is memory, [0030](0030-memory.md))
 
 ## Context
 
@@ -14,7 +14,7 @@ The profile is built only from sources inside our limits ([0005](0005-game-inter
 
 - **Character name, class and level** come from `Client.txt` level-up lines (`Name (Class) is now level N`). The app reads only the appended part of the file on each hotkey press (the last 4 MB at startup), with no background timer. The log prints level-ups for everyone nearby, so a name counts as the player's only if it was never seen joining or leaving the area and has levelled more than once (more often than that to replace a character we already have, unless it is low level). The engine can forget a wrong guess (`notMyCharacter`); no screen offers that for now.
 - **Switching character parks the old one's build** under its name and brings back the new one's. Log lines never delete a build.
-- **Build** was one line of free text the player wrote. **Superseded by [0029](0029-memory.md)**: it is now the Build "archetype" of the character's memory, moved there once from the profile (schema 6 drops `build`).
+- **Build** was one line of free text the player wrote. **Superseded by [0030](0030-memory.md)**: it is now the Build "archetype" of the character's memory, moved there once from the profile (schema 6 drops `build`).
 - **No gear and no gems** (#85, replacing the gear screen of #83 and the skills of #61). The app doesn't record what the player wears or which skills and supports they use. Removed with them: the Gear and gems screen and Ctrl+G, recording, "Wearing this?", "Add to skill" and "+ support", skills granted by weapons, "Not your character?", the screen capture and Windows text recognition that read support names, and their prompts and settings. An upgrade starts from the item attached to the question ([0025](0025-market-filters.md)): hover the item to replace and ask for a better one. The player's own words about their gear are for the memory work (#87), which will supersede this record where they differ.
 - The log gives one name for class or ascendancy, so `className` is stored as printed. `ascendancy` is optional and stays empty until a later source fills it.
 - The profile is stored as `profile.json` in the app's user data folder, replaced atomically. `schemaVersion` is 6 (v6, #87, dropped `build`, now memory): v5 dropped `gear`, `skills`, `damageTags` and `defenceTags`, from the character and from the parked ones; everything else is kept (character, parked characters with their build, the names of other players, the log position, the build line). Saved gear and gems are not migrated. Before anything is written, a file older than v5 is copied once, untouched, to `profile.v4.json` next to it, and an existing copy is never overwritten. Any change to the shape needs a migration step in `src/engine/profile/profile.ts`. The `profile.json.bak` copy made at each start is gone too: it only existed so recorded gear wasn't lost.

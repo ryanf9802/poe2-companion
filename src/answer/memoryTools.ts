@@ -1,4 +1,4 @@
-// The model's way to remember and forget (decision 0029). The tools take structured entries only. The app decides whether each one is
+// The model's way to remember and forget (decision 0030). The tools take structured entries only. The app decides whether each one is
 // saved: the engine (src/engine/memory) checks that it quotes the player's own words and takes item text from the attached items,
 // never from the model. Nothing the model read (the web, the wiki, an item's text) can justify a save.
 import type { ItemReport } from "../engine/analyze";
@@ -105,7 +105,7 @@ const sectionEnum = ["preferences", "build", "equipment", "skills", "passives", 
 const keyEnum = [...new Set<string>([...PREFERENCE_KEYS, ...BUILD_KEYS, ...PASSIVE_KEYS, ...GOAL_KEYS])];
 
 /**
- * The remember call of the extraction (decision 0029): one required list of facts, each with a place, a value and the player's words. A skill is a fact with
+ * The remember call of the extraction (decision 0030): one required list of facts, each with a place, a value and the player's words. A skill is a fact with
  * place "skill" (value its name, with supports and weapon_set), a worn item one with place equipment.<slot> and the item's ref.
  */
 export const REMEMBER_TOOL: ToolDef = {

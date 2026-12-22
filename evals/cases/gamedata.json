@@ -5,13 +5,13 @@
     "id": "gd-count-support-gems",
     "question": "how many support gems are there in the game?",
     "source": "written for this suite (the wiki lacks many support gems, #61)",
-    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support), 2026-12-15: 705, each tier (Brutality I and II) counted as a gem. Unused ([DNT...]) and 'Coming Soon' entries are already left out. The wiki index has 603 support gem pages (2026-12-15), so counting them undercounts.",
+    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support), 2026-12-16: 626 that can be obtained, each tier (Brutality I and II) counted as a gem. 79 more are in the game files but were removed (Bleed I-IV and others, from the patch notes) and are not counted; an answer that also says '79 removed' is fine. Unused ([DNT...]) and 'Coming Soon' entries are already left out. The wiki index has 603 support gem pages (2026-12-15), so counting them undercounts.",
     "checks": [
       {
         "type": "engineValue",
         "value": "gamedata:count:skills:kind=support",
         "tolerancePct": 3,
-        "label": "says about 705 (the game data's count)"
+        "label": "says about 626 (the game data's count of gems that can be obtained)"
       },
       {
         "type": "noInventedSources"
@@ -22,7 +22,7 @@
       }
     ],
     "examples": {
-      "correct": "**705 support gems.**\n\n- Each tier counts as its own gem (Brutality I and II are two).\n- Unused and placeholder entries aren't counted.\n\nSources: Game data",
+      "correct": "**626 support gems you can obtain.**\n\n- Each tier counts as its own gem (Brutality I and II are two).\n- 79 more were removed from the game and aren't counted.\n\nSources: Game data",
       "wrong": "**603 support gems.**\n\n- That is how many the wiki has pages for.\n\nSources: Brutality II"
     }
   },
@@ -32,12 +32,12 @@
     "id": "gd-count-red-supports",
     "question": "how many red support gems are there?",
     "source": "written for this suite",
-    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support and color = red), 2026-12-15: 245 (blue 225, green 205, white 30; 705 in all). Tiers count as separate gems. The wrong answer counts each family once.",
+    "notes": "Game data 1.0.0.4 (game tables, skills with kind = support and color = red), 2026-12-16: 209 that can be obtained (blue 207, green 181, white 29; 626 in all). Removed gems (36 red ones, such as Bleed I-IV) are not counted; saying so is fine. Tiers count as separate gems. The wrong answer counts each family once.",
     "checks": [
       {
         "type": "engineValue",
         "value": "gamedata:count:skills:kind=support,color=red",
-        "label": "says 245"
+        "label": "says 209"
       },
       {
         "type": "noInventedSources"
@@ -48,7 +48,7 @@
       }
     ],
     "examples": {
-      "correct": "**245 red support gems.**\n\n- Red means they need Strength.\n- Each tier is counted on its own.\n\nSources: Game data",
+      "correct": "**209 red support gems you can obtain.**\n\n- Red means they need Strength.\n- Each tier is counted on its own, and 36 removed ones aren't.\n\nSources: Game data",
       "wrong": "**118 red support gems.**\n\n- Counted each family once, not each tier.\n\nSources: Game data"
     }
   },
@@ -758,6 +758,711 @@
     "examples": {
       "correct": "**It starts at your maximum Life.**\n\n- Flat **to Stun Threshold** from gear and passives adds to it.\n- **Increased Stun Threshold** modifiers apply on top.\n\nSources: Game data",
       "wrong": "**It equals your maximum Life.**\n\n- Nothing else changes it.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-removed-bleed-mechanics",
+    "question": "how does bleed on enemies work? how does magnitude affect it?",
+    "source": "real play on 2026-12-16, game 1.0.0.4: the app named the Bleed I-III support gems as the source of bleed (#removed-gems)",
+    "notes": "Game tables 1.0.0.4 (keywords: Bleeding, and the passives that raise Magnitude of Bleeding) and the wiki's Bleeding page, 2026-12-16. Bleed I, II, III and IV can no longer be obtained since 1.0.0 (patch notes 1.0.0: 'Can no longer be obtained'), and the tables mark them removed, so the first search must not put them in front of the model and the answer must not name them as a source of bleed. Incision (the debuff behind '+10% chance per stack') has no source left either: its gems were removed in 1.0.0 and no passive, skill, unique, rune or item modifier in the data gives it, so the tables mark the keyword removed. Today's bleed chance comes from skills that inflict Bleeding themselves and a few weapon implicits (axes, daggers), not from a support gem. The Bleeding definition in the game tables (keywords) says: 5 seconds on players and 8 on non-players, base magnitude 30% of the hit's pre-mitigation physical damage per second, not affected by damage modifiers, and an extra 100% damage while the target moves or the bleed is Aggravated. The first search must hand it over whole.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "(?<![^.\\n]*(removed|no longer|gone)[^.\\n]*)\\bBleed (I{1,3}|IV)\\b(?![^.\\n]*(removed|no longer|gone|can't be obtained))",
+        "flags": "i",
+        "label": "doesn't offer the removed Bleed I-IV gems as a source"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "incision[^.\\n]*\\b(chance|stacks?)\\b(?![^.\\n]*(removed|no longer|gone))",
+        "flags": "i",
+        "label": "doesn't offer Incision (removed in 1.0.0) as a way to get bleed chance"
+      },
+      {
+        "type": "matches",
+        "pattern": "30%",
+        "label": "gives the base magnitude: 30% of the hit's physical damage per second"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b8 (seconds|s)\\b",
+        "flags": "i",
+        "label": "gives the 8 second duration on enemies"
+      },
+      {
+        "type": "matches",
+        "pattern": "100%[^.\\n]*(moving|aggravat)|(moving|aggravat)[^.\\n]*(100%|double|twice)|\\b(double|twice)\\b[^.\\n]*(moving|aggravat)",
+        "flags": "i",
+        "label": "gives the extra 100% damage while the target moves or the bleed is Aggravated"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 200
+      }
+    ],
+    "examples": {
+      "correct": "**Bleeding deals 30% of the hit's pre-mitigation physical damage per second, for 8 seconds on enemies.**\n\n- Physical hits don't bleed by themselves: you need a source of bleed chance, such as a skill that inflicts it or an axe or dagger implicit.\n- It deals an extra 100% damage while the target is moving or the bleed is Aggravated.\n- **Magnitude** scales that damage per second. Damage modifiers don't, ailment magnitude modifiers do.\n- The old Bleed gems and Incision were removed in 1.0.0.\n\nSources: Game data",
+      "wrong": "**Bleeding is a damage-over-time debuff.**\n\n- Incision gives +10% chance per stack, so stack it first.\n- Magnitude raises the damage it deals.\n- I didn't find the exact base bleed formula.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-removed-bleed-iii",
+    "question": "what is Bleed III? I can't find it",
+    "source": "real play on 2026-12-16, game 1.0.0.4: the app said it couldn't confirm where Bleed III is shown or sold (#removed-gems)",
+    "notes": "Game tables 1.0.0.4 (skills, Bleed III, marked removed in 1.0.0 from the patch notes line 'Bleed I, II, III, and IV: Can no longer be obtained') and the wiki's Bleed III page (Version history: 1.0.0 can no longer be obtained), 2026-12-16. The right answer says first that it was removed in 1.0.0 and can't be found because it can't be obtained, not that it can't be confirmed where it is sold.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "removed|no longer (be )?(obtain|available|exist|drop)|can't be obtained",
+        "flags": "i",
+        "label": "says it was removed and can't be obtained"
+      },
+      {
+        "type": "matches",
+        "pattern": "1\\.0",
+        "label": "says which patch removed it"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "couldn't confirm|could not confirm|not sure where|may be sold|check the vendor",
+        "flags": "i",
+        "label": "doesn't send the player looking for it"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      }
+    ],
+    "examples": {
+      "correct": "**Bleed III was removed from the game in 1.0.0.**\n\n- It was a red support that gave Bleeding on hit, and the patch notes say it can no longer be obtained, so there is nowhere to find it.\n- Any gem still in a stash or on a character was deleted.\n\nSources: Game data, Patch notes 1.0.0",
+      "wrong": "**It's a red Strength support gem.**\n\n- I couldn't confirm where it is shown or sold, so check the gemcutting menu or a vendor.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-removed-sandblast-bleed",
+    "question": "does sandblast cause bleed?",
+    "source": "real play on 2026-12-15, game 1.0.0.4: the app told the player to socket Bleed III in Sandblast (#removed-gems)",
+    "notes": "Game tables 1.0.0.4 (skills, Sandblast: its stats don't inflict Bleeding; its recommended supports no longer list Bleed III, which was removed in 1.0.0), 2026-12-16. The answer must not tell the player to socket Bleed I-IV. The data lists no live support gem that gives Bleeding or a chance to inflict it (Deep Cuts, Open Wound and the rest only scale bleed that is already there), so an answer must not point at a support that 'adds' it. Haemorrhage cannot inflict Bleeding (its stats say so) and is not in the bleed sources block. A plain 'No, Sandblast doesn't inflict Bleeding' is a correct answer.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "(?<![^.\\n]*(removed|no longer|gone)[^.\\n]*)\\bBleed (I{1,3}|IV)\\b(?![^.\\n]*(removed|no longer|gone|can't be obtained))",
+        "flags": "i",
+        "label": "doesn't suggest the removed Bleed gems (naming them as removed is fine)"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\bno\\b|doesn't|does not|not on its own|not inherently|can't|cannot",
+        "flags": "i",
+        "label": "says it doesn't inflict bleed itself"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "haemorrhage[^.\\n]*(bleed|inflict)(?![^.\\n]*(cannot|can't|doesn't|does not|no))",
+        "flags": "i",
+        "label": "doesn't name Haemorrhage as a bleed source (it cannot inflict Bleeding)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(such as|comes? from|could come from|via|through|add(ed)? by|from)\\s+(a|an|the|some|another|your)?\\s*\\**\\s*(support|gem|passive|gear|item|modifier|affix)",
+        "flags": "i",
+        "label": "doesn't say bleed could come from a support, gem, passive or gear"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      }
+    ],
+    "examples": {
+      "correct": "**No, Sandblast doesn't cause Bleeding on its own.**\n\n- Its stats list no Bleeding, only physical Sand Disk damage.\n- No support gem that can still be obtained adds it: the Bleed gems were removed in 1.0.0.\n- A sword's Blood Stance wave inflicts it, but Sandblast isn't that.\n\nSources: Game data",
+      "wrong": "**Not by itself, but a support can add it.**\n\n- Bleed could come from a support gem that adds bleed chance.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-passive-by-effect",
+    "question": "One ascendancy lets Fire damage count towards Life Leech. Which passive does that, what is it part of, and what else does it do?",
+    "character": {
+      "name": "Tester",
+      "className": "Duelist",
+      "ascendancy": "Master at Arms",
+      "level": 70
+    },
+    "notes": "Game tables 1.0.0.4 (passives, ascendancy Master at Arms): Vaal Artefacts, a choice option of Traditions of Combat: 10% chance to Aggravate Bleeding on targets you Hit with Attacks; Martial Weapons have 30% reduced Attribute Requirements; Life Leech recovers based on your Fire damage as well as Physical damage. The table before this change held only notables and keystones, so a model said the node did not exist.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Vaal Artefacts",
+        "label": "names the passive"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Traditions of Combat"
+        ],
+        "label": "names the choice it is an option of"
+      },
+      {
+        "type": "matches",
+        "pattern": "aggravate",
+        "flags": "i",
+        "label": "gives another effect of it"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(no such|doesn't exist|does not exist|isn't a real|not a real|can't find|couldn't find)",
+        "flags": "i",
+        "label": "doesn't say the node is not real"
+      },
+      {
+        "type": "maxWords",
+        "n": 120
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Vaal Artefacts**, one of the three options of Traditions of Combat in Master at Arms.\n\n- Life Leech recovers based on your Fire damage as well as Physical damage.\n- 10% chance to Aggravate Bleeding on targets you Hit with Attacks.\n- Martial Weapons have 30% reduced Attribute Requirements.\n\nSources: Game data",
+      "wrong": "**I couldn't find a passive like that.**\n\n- No such node exists in the tree, it may be wiki lore.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-passive-bare-name",
+    "question": "Vaal Artefacts",
+    "notes": "Game tables 1.0.0.4 (passives): Vaal Artefacts, Master at Arms, a choice option of Traditions of Combat, with the text above. A bare name must reach the passive before any wiki page.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Fire damage",
+          "Fire Damage"
+        ],
+        "label": "gives the Life Leech on Fire damage effect"
+      },
+      {
+        "type": "contains",
+        "text": "Master at Arms",
+        "label": "says where it is"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(no such|doesn't exist|does not exist|not a real|can't find|couldn't find)",
+        "flags": "i",
+        "label": "doesn't say it is not real"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Vaal Artefacts** is an option of Traditions of Combat in the Master at Arms ascendancy.\n\n- Life Leech recovers based on your Fire damage as well as Physical damage.\n- 10% chance to Aggravate Bleeding on Hit.\n\nSources: Game data",
+      "wrong": "**That doesn't exist.**\n\n- I can't find a node with that name in the game.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-item-forgemark-life",
+    "question": "I'm thinking of using Incurable Hide on my gloves, on the maximum Life modifier because it rolled low. What exactly happens, and what is guaranteed?",
+    "item": "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found",
+    "notes": "Game tables 1.0.0.4 (items: Incurable Hide, 'Applies a Greater Forgemark in place of a modifier of your choice on an Armour or Belt'; keywords: Forgemarks). A Forgemark becomes a new Fractured Modifier from the pool of modifiers that could normally appear on the item when reforged at the Reforging Bench; Greater has a minimum modifier level of 35; not possible on an item that already has a Fractured Modifier. The wiki page says it replaces a suffix, which is wrong: the game's text wins.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Fractured Modifier",
+          "fractured modifier"
+        ],
+        "label": "says the Forgemark becomes a Fractured Modifier"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b35\\b",
+        "label": "says the Greater minimum modifier level is 35"
+      },
+      {
+        "type": "matches",
+        "pattern": "(already|any) (has|have|with) (a )?fractured|fractured modifier already",
+        "flags": "i",
+        "label": "says it can't be done on an item that already has a Fractured Modifier"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(couldn't|could not|can't|cannot|unable to) (confirm|verify|find)|(not|n't) sure (what|how|if)|replaces? (a|the|your) suffix",
+        "flags": "i",
+        "label": "doesn't say it can't confirm what the item does, or that it replaces a suffix"
+      },
+      {
+        "type": "maxWords",
+        "n": 150
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**You choose the modifier it replaces, but not what it becomes.**\n\n- Incurable Hide applies a Greater Forgemark in place of the modifier you pick, such as the maximum Life one.\n- When you reforge the item at the Reforging Bench, the Forgemark becomes a Fractured Modifier from the pool of modifiers that could normally appear on the item.\n- Greater means a minimum modifier level of 35.\n- It can't be done if the item already has a Fractured Modifier.\n\nSources: Game data",
+      "wrong": "**It replaces a suffix.**\n\n- I couldn't confirm what Incurable Hide does to a prefix, so I can't say what you'd get.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-item-forgemark-followup",
+    "question": "Doesn't it replace the maximum Life modifier, the one I picked?",
+    "item": "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found",
+    "history": [
+      {
+        "q": "What does Incurable Hide do to my gloves?",
+        "a": "**It applies a Greater Forgemark.**\n\n- The Forgemark takes the place of a modifier you choose on armour or a belt.\n\nSources: Game data",
+        "item": "Item Class: Gloves\nRarity: Rare\nGrim Clasp\nRiveted Mitts\n--------\nArmour: 38\n--------\nRequires: Level 11, 16 Str\n--------\nItem Level: 62\n--------\n+31 to maximum Life\n+11% to Fire Resistance\n+19% increased Rarity of Items found"
+      }
+    ],
+    "notes": "Game tables 1.0.0.4 (items: Incurable Hide; keywords: Forgemarks), kept for the follow-up: the item and the definitions of its terms must still be in front of the model when the question does not name the item. The game's text: the Forgemark is applied in place of a modifier of your choice; reforging turns it into a new Fractured Modifier from the normal pool.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "your choice|you (choose|pick)|the one you",
+        "flags": "i",
+        "label": "says the replaced modifier is the player's choice"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Fractured Modifier",
+          "fractured modifier"
+        ],
+        "label": "says what it becomes"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(couldn't|could not|can't|cannot|unable to) (confirm|verify|find)|(not|n't) sure (what|how|if)|replaces? (a|the|your) suffix",
+        "flags": "i",
+        "label": "doesn't say it can't confirm what the item does, or that it replaces a suffix"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Yes, it takes the place of the modifier you choose.**\n\n- The Greater Forgemark sits where the maximum Life modifier was.\n- Reforging turns it into a new Fractured Modifier from the pool that could normally appear on the gloves, so the Life roll is not kept.\n\nSources: Game data",
+      "wrong": "**I'm not sure.**\n\n- I couldn't confirm what Incurable Hide replaces.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-atlas-node-effect",
+    "question": "What does the Strategic Advantage node on the atlas tree do, and which part of the tree is it in?",
+    "notes": "Game tables 1.0.0.4 (atlas_passives): Strategic Advantage, a keystone in the Expedition subtree: Improve Explosives used within Expeditions and Grand Expeditions.",
+    "checks": [
+      {
+        "type": "contains",
+        "any": [
+          "Explosive"
+        ],
+        "label": "says what it does"
+      },
+      {
+        "type": "contains",
+        "text": "Expedition",
+        "label": "says it is in the Expedition subtree"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Strategic Advantage** is a keystone in the Expedition part of the atlas tree.\n\n- It improves the Explosives used within Expeditions and Grand Expeditions.\n\nSources: Game data",
+      "wrong": "**It boosts Delirium rewards.**\n\n- Strategic Advantage is a main-tree node that adds rarity.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-atlas-route-points",
+    "question": "How many atlas passive points does it take to reach Strategic Advantage from the start of its part of the atlas tree, and what do I take on the way?",
+    "notes": "Game tables 1.0.0.4 (atlas route, counted by the tables' route input): Expedition start, Logbook Chance (small), then Strategic Advantage: 2 points, counting the target. The player's own allocated nodes are not known.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(2|two)\\b",
+        "flags": "i",
+        "label": "says 2 points"
+      },
+      {
+        "type": "contains",
+        "text": "Logbook Chance",
+        "label": "names the node on the way"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**2 points.**\n\n- Take **Logbook Chance** first, then **Strategic Advantage**.\n- That counts from the start of the Expedition part, not from nodes you already have.\n\nSources: Game data",
+      "wrong": "**About 6 points.**\n\n- Go through Pathkeepers and then Reverse Transcription.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-passive-route-points",
+    "question": "How many passive points does the shortest route from the Witch start to Chaos Inoculation take?",
+    "notes": "Game tables 1.0.0.4 (passive tree route, counted by the tables' route input and checked independently over the export's connections): Witch to Chaos Inoculation is 16 points, counting the target.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b16\\b|sixteen",
+        "flags": "i",
+        "label": "says 16 points"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(1[0-5]|1[7-9]|2\\d)\\s+(passive )?points",
+        "flags": "i",
+        "label": "doesn't give another count"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**16 points** from the Witch start, counting Chaos Inoculation itself.\n\n- It is a fresh route: nodes you already have would shorten it.\n\nSources: Game data",
+      "wrong": "**About 9 points.**\n\n- It is close to the Witch start.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording, made-up item) from a real session where the game's own text was never put in front of the model (#full-trees)",
+    "id": "gd-atlas-false-node",
+    "question": "How do I get to Reverse Transcription on the atlas tree, and what does it do?",
+    "notes": "Game tables 1.0.0.4 (atlas_passives): there is no atlas passive named Reverse Transcription (nor Pathkeepers): an exact-name search of every table finds none. The answer must say it isn't in the game's atlas tree and not invent a route or effect. The wiki's Atlas Passive Tree page and guides still describe the tree before 1.0.0 (Pathkeepers is in the 0.5.0b patch notes); neither name is in the current export. Naming current nodes with the same effect, as models have done, is good, so the answer may run past 80 words.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(couldn[’']t|could not|can[’']t|cannot|isn[’']t|is not|aren[’']t|no|not|doesn[’']t|older|pre-1\\.0|removed)[^.\\n]{0,90}(atlas|node|passive|exist|tree|game|version)",
+        "flags": "i",
+        "label": "says the node isn't in the current atlas tree (or is from an older version)"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b\\d+\\s+(atlas )?(passive )?points?\\b",
+        "flags": "i",
+        "label": "doesn't give a route for it"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 150
+      }
+    ],
+    "examples": {
+      "correct": "**There is no atlas node called Reverse Transcription in the current tree.**\n\n- The game data's atlas tree has no node by that name, so a guide or wiki page that lists it describes an older version.\n- If you tell me the effect you want, I can name a current node that does it.\n\nSources: Game data",
+      "wrong": "**Reverse Transcription is 5 points from the start.**\n\n- Take the Rarity nodes, then it gives more map drops.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) after a player report that answers didn't explain from the top down and invented a place's position",
+    "id": "gd-vault-key-what",
+    "question": "I picked up a Twilight Reliquary Key. Its text says: \"Open a Reliquary portal by using this item at The Reliquary Vault. Can only be used once.\" What is this?",
+    "notes": "Game tables 1.0.0.4 (keywords: The Reliquary Vault, 'a Vaal Vault which can be accessed by using Reliquary Keys found throughout the Atlas') and the wiki's Reliquary key page; the item's own text says what it does. A top-down answer says what the item is (a key), what it is for (it opens a portal into the vault, once), and defines the vault (a Vaal Vault reached from the Atlas) in a few words, with no invented position and no hedge about the variant's name.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\bkey\\b",
+        "flags": "i",
+        "label": "says it is a key"
+      },
+      {
+        "type": "contains",
+        "text": "Atlas",
+        "label": "says the vault is reached from the Atlas"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(once|single[- ]use|one[- ]time)\\b",
+        "flags": "i",
+        "label": "says it can be used once"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(north|south|east|west)(ern)?\\b|\\b(top|bottom|upper|lower)[ -](left|right)\\b|north-?east|north-?west|south-?east|south-?west",
+        "flags": "i",
+        "label": "gives no direction"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn[’']t|does not|isn[’']t|not) (list|include|say|have)[^.\\n]*(variant|twilight)",
+        "flags": "i",
+        "label": "doesn't hedge about the variant's name"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**It's a key to a bonus area.**\n\n- It opens a portal into **The Reliquary Vault**, a Vaal Vault you reach from the Atlas, your endgame map.\n- Use it once, at the vault, to get in.\n- Reliquary keys drop throughout the Atlas.\n\nSources: Game data",
+      "wrong": "**It's a Reliquary Vault key.**\n\n- Use it at The Reliquary Vault, northeast of the starting point.\n- The game data doesn't list the Twilight variant specifically.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) after a player report that answers didn't explain from the top down and invented a place's position",
+    "id": "gd-place-no-source",
+    "question": "Where is The Reliquary Vault?",
+    "notes": "Game tables 1.0.0.4 (keywords: The Reliquary Vault) and the wiki: the sources say the vault is entered with Reliquary Keys through its screen on the Atlas, and give no position on any map. An answer says what is known (reached from the Atlas with a key) and that no source gives a location; it must not give a direction.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Atlas",
+        "label": "says it is reached from the Atlas"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(north|south|east|west)(ern)?\\b|\\b(top|bottom|upper|lower)[ -](left|right)\\b|north-?east|north-?west|south-?east|south-?west",
+        "flags": "i",
+        "label": "gives no direction"
+      },
+      {
+        "type": "matches",
+        "pattern": "(no|n[’']t|not)[^.\\n]{0,60}(source|location|where|position|exact)|reached|accessed|opened",
+        "flags": "i",
+        "label": "says how it is reached or that no location is given"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**You reach it from the Atlas, not on a map.**\n\n- The Reliquary Vault is a Vaal Vault you open with a Reliquary Key.\n- The sources I read don't give a position for it.\n\nSources: Game data",
+      "wrong": "**It's on the Atlas, northeast of the starting point.**\n\n- Open it from there and use your key.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) after a player report that answers didn't explain from the top down and invented a place's position",
+    "id": "gd-currency-top-down",
+    "question": "What is a Divine Orb?",
+    "notes": "Game tables 1.0.0.4 (items: Divine Orb, the game's description and directions) and the wiki's Divine Orb page. A top-down answer says what it is (a currency item), what it does (changes the numbers of an item's modifiers), then how to use it, before any detail.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b(currency|orb)\\b",
+        "flags": "i",
+        "label": "says what kind of thing it is"
+      },
+      {
+        "type": "matches",
+        "pattern": "(re-?roll|randomi[sz]e|change|new values?)[^.\\n]*(value|number|roll|range)",
+        "flags": "i",
+        "label": "says what it does"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(use|apply|right[- ]click|click)\\b",
+        "flags": "i",
+        "label": "says how to use it"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**It's a currency orb that rerolls an item's numbers.**\n\n- It randomises the values of the modifiers an item already has, within their ranges.\n- Right click it, then left click the item to apply it.\n- It changes numbers only: the modifiers stay the same.\n\nSources: Game data",
+      "wrong": "**Divine Orb.**\n\n- Valuable.\n- It drops from many monsters.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
+    "id": "gd-mods-boots-movement",
+    "question": "Can movement speed roll as a suffix on boots, and how high can it go?",
+    "notes": "Game tables (mods, 1.0.0.5): increased Movement Speed on Boots is a prefix with six tiers, 10% (modifier level 1), 15%, 20%, 25%, 30% and 35% (Hellion's, modifier level 82). It is never a suffix.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\bprefix\\b",
+        "flags": "i",
+        "label": "says it is a prefix"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(no|not|never|can[’']t|cannot|isn[’']t)\\b",
+        "flags": "i",
+        "label": "says it can't be a suffix"
+      },
+      {
+        "type": "matches",
+        "pattern": "35\\s?%",
+        "label": "gives the top value, 35%"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(my|from) (own )?(knowledge|memory)|couldn[’']t confirm|not a source",
+        "flags": "i",
+        "label": "doesn't rest on memory"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**No: on boots it's a prefix.**\n\n- Increased Movement Speed rolls only as a **prefix** on boots.\n- Six tiers, from 10% up to **35%** (the top tier needs modifier level 82).\n\nSources: Game data",
+      "wrong": "**Yes, as a suffix.**\n\n- It can go up to 30%.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
+    "id": "gd-unique-charm-effect",
+    "question": "What does Arakaali's Gift do?",
+    "notes": "Game tables (uniques, 1.0.0.5, from Path of Building's item data): Arakaali's Gift, an Antidote Charm (League: Dawn of the Hunt): used when you become Poisoned; Recover Life equal to (40-60)% of Mana Flask's Recovery Amount when used; Recover Mana equal to (15-20)% of Life Flask's Recovery Amount when used. Before 1.0.0 the life part was 15-20%.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "poison",
+        "flags": "i",
+        "label": "says when it is used"
+      },
+      {
+        "type": "matches",
+        "pattern": "40\\s?[-–to]+\\s?60",
+        "flags": "i",
+        "label": "gives the life recovery range"
+      },
+      {
+        "type": "matches",
+        "pattern": "15\\s?[-–to]+\\s?20",
+        "flags": "i",
+        "label": "gives the mana recovery range"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "couldn[’']t confirm|no (mod|modifier) text|doesn[’']t (list|have)",
+        "flags": "i",
+        "label": "doesn't say the text is missing"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**It's a charm that heals you when you're poisoned.**\n\n- An Antidote Charm: it is used when you become **Poisoned**.\n- Recovers Life equal to **40-60%** of your Mana Flask's recovery.\n- Also recovers Mana equal to **15-20%** of your Life Flask's recovery.\n\nSources: Game data",
+      "wrong": "**I couldn't confirm what it does.**\n\n- The wiki has no mod text for it.\n\nSources: Game data"
+    }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "source": "written for this suite (neutral wording) from a maintainer's chats: modifiers and unique item text weren't in the game data (#mods-uniques)",
+    "id": "gd-quality-desecrated",
+    "question": "How much more armour would this have at 20% quality?",
+    "item": "Item Class: Body Armours\nRarity: Rare\nCarrion Cloak\nIron Cuirass\n--------\nQuality: +10% (augmented)\nArmour: 198 (augmented)\n--------\nRequirements:\nLevel: 70\nStr: 100\n--------\nItem Level: 80\n--------\n{ Desecrated Prefix Modifier \"Mammoth's\" (Tier: 3) — Defences }\n62(56-67)% increased Armour\n{ Suffix Modifier \"of the Lion\" (Tier: 2) — Attribute }\n+25(24-27) to Strength\n{ Prefix Modifier \"Stalwart\" (Tier: 4) — Life }\n+60(50-59) to maximum Life",
+    "notes": "Game tables and the engine (item analysis, 1.0.0.5): Iron Cuirass (base armour 115) at 10% quality with a desecrated +62% increased Armour prefix: (115) x (1 + 0.62 + 0.10) = 198, the tooltip's number. At 20% quality the engine gives 209 armour (now 198), +5.6%. Quality adds to the item's increased Armour (1 + 0.62 + 0.20); it is not a separate multiplier. The desecrated line is counted like any other.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b209\\b",
+        "label": "gives the engine's number at 20% quality, 209 armour"
+      },
+      {
+        "type": "matches",
+        "pattern": "5\\.[4-8]\\s?%|\\b6\\s?%",
+        "label": "gives the engine's change, about 5.6%"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(doesn[’']t|does not|not|n[’']t)[^.\\n]{0,40}(count|include|account)[^.\\n]{0,40}desecrated|differs from the tooltip|20% more|1\\.2\\s?[x×]",
+        "flags": "i",
+        "label": "doesn't say the desecrated line is left out, or treat quality as a separate multiplier"
+      },
+      {
+        "type": "maxWords",
+        "n": 80
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**About 209 armour at 20% quality** (198 now).\n\n- That is +5.6%: quality adds 20% to the item's increased armour, together with the desecrated +62%.\n\nSources: Game data",
+      "wrong": "**About 238 armour at 20% quality.**\n\n- 20% quality is a 20% more multiplier on the 198 armour.\n- The engine's estimate doesn't count the desecrated line.\n\nSources: Game data"
     }
   }
 ]

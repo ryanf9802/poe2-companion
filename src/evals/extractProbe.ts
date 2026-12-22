@@ -1,4 +1,4 @@
-// A probe for the memory extraction call (decision 0029): runs ONLY that call, with no answer, on a list of messages, and prints what the model
+// A probe for the memory extraction call (decision 0030): runs ONLY that call, with no answer, on a list of messages, and prints what the model
 // sent and what became of it, so a schema or a prompt can be compared with others for the price of about twenty small calls.
 // `npm run eval:app -- --extract [--runs 2]` (the saved key is read by the app's own code and never printed). A message that the app's own code saves
 // (plainly shown gear) counts as a pass without a call, as it does in the app.

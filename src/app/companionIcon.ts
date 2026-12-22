@@ -3,7 +3,7 @@ import path from "node:path";
 import { clampToArea, displayFor, iconState, isSavedPosition, resolvePosition, STATE_LABELS, toSaved, DragTracker, VisibilityGate, type DisplayInfo, type IconInputs, type IconState } from "./companionIconLogic";
 import { growsUp, panelPlacement, panelTopFor } from "./panelPlacement";
 import type { Platform } from "./platform";
-import { panelSize, placePanelWindow } from "./panelSize";
+import { panelSize, snapNear } from "./panelSize";
 import { paths } from "./paths";
 import { getSettings, saveSettings } from "./settings";
 import { registerTestCommand, setSimulatedCursor } from "./testPlatform";
@@ -29,7 +29,7 @@ export interface IconHost {
   /** Click on the icon: open the panel on the question box (or the unread answer), or close it. */
   toggle(): void;
   /** The open panel followed a dragged icon: it may now open from another side or edge. */
-  panelMoved(origin: { x: number; y: number }, panelHeight: number): void;
+  panelMoved(): void;
 }
 
 let host: IconHost;
@@ -79,6 +79,23 @@ export function panelTop(height: number): number {
   return panelTopFor(height, bounds, workAreaOfIcon());
 }
 
+/**
+ * The most height the panel can have and still hold the edge nearest the icon still: the room between the icon and the screen edge it grows toward
+ * (less the margin panelTopFor keeps below it), whatever the work area's share says.
+ */
+export function panelRoom(): number {
+  const area = workAreaOfIcon();
+  return growsUp(bounds, area) ? snapNear(bounds.y + bounds.height) - area.y : area.y + area.height - 8 - snapNear(bounds.y);
+}
+
+/** The work area the panel is placed in, for the height cap's share. */
+export const panelArea = (): Rectangle => workAreaOfIcon();
+
+/** Where the panel window goes beside the icon, without counting as opening it. */
+export function panelPlacementNow(width: number, height: number): { x: number; y: number; origin: { x: number; y: number } } {
+  return panelPlacement(bounds, { width, height }, workAreaOfIcon());
+}
+
 /** The panel's left edge beside the icon, at its intended width. Pure: it doesn't count as opening the panel. */
 export function panelLeft(): number {
   return panelPlacement(bounds, panelSize(), workAreaOfIcon()).x;
@@ -101,20 +118,25 @@ function currentState(): { state: IconState; open: boolean } {
   return { state, open: inp.panelOpen };
 }
 
+/** A timer or a late callback can run after the window is closed at quit: calls on a destroyed window throw. */
+function live(w: BrowserWindow | undefined): boolean {
+  return !!w && !w.isDestroyed();
+}
+
 function push(): void {
-  if (!win || !ready) return;
+  if (!live(win) || !ready) return;
   const { state, open } = currentState();
   const key = `${state}|${open}`;
   if (key === sent) return;
   sent = key;
-  win.webContents.send("iconState", { state, open, label: STATE_LABELS[state] });
+  win!.webContents.send("iconState", { state, open, label: STATE_LABELS[state] });
 }
 
 function setVisible(next: boolean): void {
-  if (!win || next === visible) return;
+  if (!live(win) || next === visible) return;
   visible = next;
-  win.setOpacity(next ? 1 : 0);
-  win.setIgnoreMouseEvents(!next);
+  win!.setOpacity(next ? 1 : 0);
+  win!.setIgnoreMouseEvents(!next);
 }
 
 function tick(): void {
@@ -124,17 +146,15 @@ function tick(): void {
 
 function place(rect: Rectangle): void {
   bounds = rect;
-  win?.setBounds(rect);
+  if (live(win)) win!.setBounds(rect);
 }
 
 /** The panel follows the icon while it is dragged, so the two never come apart. */
 function followWithPanel(): void {
   const panel = host.panel();
   if (!panel || !host.inputs().panelOpen) return;
-  const size = panelSize();
-  const p = panelPlacement(bounds, size, workAreaOfIcon());
-  placePanelWindow(panel, p.x, p.y);
-  host.panelMoved(p.origin, size.height);
+  // The room changed with the icon: the main process lays the panel window out again for it (one setBounds).
+  host.panelMoved();
 }
 
 function dragTo(pos: { x: number; y: number }): void {
@@ -145,7 +165,7 @@ function dragTo(pos: { x: number; y: number }): void {
 }
 
 function fromWindow(e: Electron.IpcMainEvent): boolean {
-  return !!win && e.sender === win.webContents;
+  return live(win) && e.sender === win!.webContents;
 }
 
 /** Create the icon window. Safe to call once, after the app is ready. */
@@ -170,6 +190,7 @@ export function startCompanionIcon(h: IconHost): void {
   void win.loadFile(path.join(paths.appDir, "out", "icon.html"));
   const w = win;
   w.once("ready-to-show", () => {
+    if (w.isDestroyed()) return;
     w.setOpacity(0);
     w.setIgnoreMouseEvents(true);
     h.platform.present(w);

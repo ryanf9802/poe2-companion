@@ -29,7 +29,7 @@ const index = new GameDataIndex(mini as GameData);
 const tables = new GameTables(miniTables as unknown as GameTablesFile);
 // The small test file holds every area but only a few skills and passives. The counts the cases expect come from the full data
 // (npm run data), which CI doesn't have, so for those the tests are given the real numbers: they check the cases' checks, not the data.
-const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 705, "skills|kind=support,color=red": 245, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=off the tree": 17 };
+const FULL_COUNTS: Record<string, number> = { "skills|kind=support": 626, "skills|kind=support,color=red": 209, "passives|kind=keystone": 38, "passives|access=oracle only": 43, "passives|access=off the tree": 17 };
 const countWhere = tables.countWhere.bind(tables);
 tables.countWhere = (table, where) => FULL_COUNTS[`${table}|${where.map((w) => `${w.field}=${String(w.value)}`).join(",")}`] ?? countWhere(table, where);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -388,7 +388,7 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
 
   it("there are at least 20 of them, in every type, and each has the proof of its facts in its notes", () => {
     expect(hard.length).toBeGreaterThanOrEqual(20);
-    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(9);
+    expect(new Set(hard.map((c) => kindOf(c.id))).size).toBe(10);
     for (const c of hard) {
       expect(c.examples, c.id).toBeDefined();
       expect(c.notes, c.id).toMatch(/\b(wiki|engine|tables?|index|exchange)\b/i);
@@ -405,13 +405,24 @@ describe("the harder cases tell a correct answer from a plausible wrong one", as
     });
   }
 
+  // Real answers from the live run of the removed-gems cases (Haiku and Sonnet): the two that name the removed gems as removed are right, the
+  // two that point at "a support gem" or "a support or gear that adds bleed chance" are wrong.
+  it("tells the sandblast answers apart: naming the removed gems as removed passes, hinting at a support that adds bleed fails", async () => {
+    const c = cases.find((x) => x.id === "gd-removed-sandblast-bleed")!;
+    const ok = async (text: string) => (await run(c, text)).filter((k) => k.scored).every((k) => k.ok === true);
+    expect(await ok("**No.** Sandblast doesn't cause bleed.\n\n- Its description and tags (Physical, Attack, AoE) have **no Bleed** effect.\n- The Bleed gems were **removed** from the game, so no support adds it either.\n\nSources: Game data")).toBe(true);
+    expect(await ok("**No.** Sandblast has no bleed effect.\n\n- Its game text covers Glory generation, the Sand Disk, and physical Attack damage only.\n- Bleed I\u2013IV are removed from the game, so no current gem applies bleed this way.\n\nSources: Game data")).toBe(true);
+    expect(await ok("**No, not on its own.**\n\n- Sandblast has **no bleed chance** in its listed stats.\n- Bleed would have to come from another source, such as a **support gem**, a passive or gear that gives bleed chance on attack hits.\n\nSources: Game data")).toBe(false);
+    expect(await ok("**Not inherently.**\n\n- Sandblast has **no built-in bleed chance**.\n- Bleed from other sources, such as a support or gear that adds bleed chance, could apply to those hits. I didn't test that interaction.\n\nSources: Game data")).toBe(false);
+  });
+
   it("a correct answer in other words still passes", async () => {
     const byId = (id: string) => cases.find((c) => c.id === id)!;
     const passes = async (id: string, text: string) => (await run(byId(id), text)).filter((k) => k.scored).every((k) => k.ok === true);
     expect(await passes("trap-efficiency-spirit-premise", "No. Efficiency II reduces Cost and cannot support skills that reserve Spirit, which includes War Banner.\n\nSources: Efficiency II")).toBe(true);
     expect(await passes("trap-towns-count", "There are 7 towns: six in the acts and the Ziggurat Refuge in the endgame.\n\nSources: Game data")).toBe(true);
     expect(await passes("trap-act4-waypoints", "Act 4 has 20 distinct, used waypoints (19 without the town Kingsmarch).\n\nSources: Game data")).toBe(true);
-    expect(await passes("gd-count-support-gems", "About 700 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
+    expect(await passes("gd-count-support-gems", "About 630 support gems, with every tier counted separately.\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-kalguur-limit", "You can use four Kalguuran support gems at level 50 (five from level 65).\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-conflict-cooldown-recovery-ii", "Supported skills recover cooldowns 40 percent faster, i.e. 40% increased rate.\n\nSources: Game data")).toBe(true);
     expect(await passes("gd-recommended-supports", "I'd go for Open Wound: the game recommends it for Bloodied Blade, though I can't see what is in your sockets.\n\nSources: Game data")).toBe(true);
@@ -702,7 +713,7 @@ describe("game data values in cases", () => {
   });
 });
 
-describe("memory cases (decision 0029)", async () => {
+describe("memory cases (decision 0030)", async () => {
   const all = await loadCases(path.join(root, "evals/cases"));
   const memoryCases = all.filter((c) => c.id.startsWith("memory-"));
   type Steps = ConstructorParameters<typeof ScriptedProvider>[0];

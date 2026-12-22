@@ -23,7 +23,7 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^wands?$/, "weapon.wand"],
   [/^sceptres?$/, "weapon.sceptre"],
   [/^staves$|^staff$/, "weapon.staff"],
-  [/^quarterstaves$|^quarterstaff$/, "weapon.warstaff"],
+  [/^quarterstaves$|^quarterstaff$|^warstaff$|^warstaves$/, "weapon.warstaff"],
   [/^spears?$/, "weapon.spear"],
   [/^flails?$/, "weapon.flail"],
   [/^daggers?$/, "weapon.dagger"],
@@ -37,7 +37,7 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^claws?$/, "weapon.claw"],
   [/^fishing rods?$|^fishingrod$/, "weapon.rod"],
   [/^traps?$|^traptool$/, "weapon.trap"],
-  [/^(tower|crest)\s?shields?$/, "armour.shield"],
+  [/^(tower|crest)\s?shields?$|^targes?$/, "armour.shield"],
   // Items the game data has no bases for. The class names are the game's, in singular or plural; unverified for the ones with no sample.
   [/^life flasks?$/, "flask.life"],
   [/^mana flasks?$/, "flask.mana"],
@@ -61,6 +61,9 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/^meta gems?$/, "gem.metagem"],
 ];
 
+/** The game data's item class as a player calls it: the data says Warstaff and Targe where the game says Quarterstaff and Shield. */
+export const playerClass = (itemClass: string): string => (/^warstaff$/i.test(itemClass.trim()) ? "Quarterstaff" : /^targe$/i.test(itemClass.trim()) ? "Shield" : itemClass);
+
 export const categoryFor = (itemClass: string): string | undefined => {
   const k = itemClass.trim().toLowerCase();
   return CATEGORIES.find(([re]) => re.test(k))?.[1];
@@ -80,12 +83,19 @@ const WEAPON_LOCAL = /physical damage|attack speed|critical|accuracy|adds # to #
 const ARMOUR_LOCAL = /armour|evasion|energy shield|block/i;
 
 export class StatIndex {
+  /** By the stat's kind ("explicit", "desecrated", "fractured") and its text. */
   private readonly byText = new Map<string, StatEntry[]>();
+  private readonly extra = new Map<string, StatEntry[]>();
   private readonly pseudo: Array<{ text: string; id: string }> = [];
 
   constructor(entries: StatEntry[]) {
     for (const e of entries) {
       if (e.type === "pseudo") this.pseudo.push({ text: norm(e.text), id: e.id });
+      if (e.type === "desecrated" || e.type === "fractured") {
+        const key = `${e.type}:${norm(e.text)}`;
+        this.extra.set(key, [...(this.extra.get(key) ?? []), e]);
+        continue;
+      }
       if (e.type !== "explicit") continue;
       const k = norm(e.text);
       const list = this.byText.get(k);
@@ -101,7 +111,9 @@ export class StatIndex {
   }
 
   /** The stat id for a modifier text with #, or undefined. When the site has a local and a global form, the item's category decides. */
-  idFor(text: string, category: string): string | undefined {
+  idFor(text: string, category: string, kind?: "desecrated" | "fractured"): string | undefined {
+    // A desecrated or fractured modifier has a stat of its own on the site (desecrated.stat_..., fractured.stat_...): the explicit one would never match it.
+    if (kind) return this.extra.get(`${kind}:${norm(text)}`)?.[0]?.id;
     // Flask and charm stats that exist for both are told apart in the site's list by a suffix: "#% increased Duration (Charm)".
     const suffix = category === "flask.charm" ? " (charm)" : category.startsWith("flask.") ? " (flask)" : "";
     const found = this.byText.get(norm(text)) ?? (suffix ? this.byText.get(norm(text) + suffix) : undefined);
@@ -115,6 +127,8 @@ export class StatIndex {
 }
 
 export interface SearchStep {
+  /** "opinion": the same base and rarity as the item, asked after the ceiling is known (magic items). It never sets the price. */
+  role?: "opinion";
   /** What this search is, for the log and the hand-run check. */
   label: string;
   query: unknown;
@@ -150,7 +164,12 @@ interface Must {
 
 /** A row matched on the site's list: in its wording if it has it, else in the copied (reduced) wording with the bounds flipped back. */
 function match(row: MarketRow, stats: StatIndex, category: string): Must | undefined {
-  let id = stats.idFor(row.text, category);
+  // A total over several modifiers is the site's pseudo stat.
+  if (row.pseudo) {
+    const total = stats.pseudoFor(row.text);
+    return total ? { row, id: total, min: row.min, negative: false, ...(row.lowerMin !== undefined && row.lowerMin < row.min ? { lower: row.lowerMin } : {}) } : undefined;
+  }
+  let id = stats.idFor(row.text, category, row.kind);
   let sign = 1;
   if (!id && row.negative && row.copiedText) {
     id = stats.idFor(row.copiedText, category);
@@ -305,6 +324,7 @@ function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, cat
  * A rare with no starting filter the site can match falls back to the total elemental resistance, when the site's list has one.
  */
 export function planSearches(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
+  if (card.trade?.ceiling) return planCeiling(card, corrupted, stats);
   const spec = card.trade;
   const category = spec?.category ?? categoryFor(card.category);
   const unique = !!card.searchName;
@@ -363,5 +383,32 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   const ignore = corrupted;
   if (looser) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));
   else if (ignore) steps.push(make("available", false, true, "buyout or in person, corruption ignored"));
+  return steps;
+}
+
+/**
+ * A magic item that is equipped (decision 0027, amended): what a buyer would pay is set by the cheapest equal-or-better item of any rarity in its
+ * category, not by items of its own base and rarity (a few crafting bases at hopeful prices). So the searches are the rare's: category, non-unique,
+ * the same modifier minimums, and the displayed defence or DPS. When the base may carry value (`valuableBase`) the same-base magic search follows as a
+ * second opinion, last and only if the budget of three searches allows. If the ceiling can't be planned (no modifier the site's list matches), the
+ * same-base search is the plan, as it was.
+ */
+function planCeiling(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
+  const spec = card.trade!;
+  const sameBase = (): SearchStep[] | PlanFailure => planSearches({ ...card, trade: { ...spec, ceiling: undefined } }, corrupted, stats);
+  // A ceiling that dropped a modifier the site can't match would be a looser one than the item: then the same-base search is the plan.
+  const category = spec.category ?? categoryFor(card.category) ?? "";
+  if (card.rows.some((r) => r.need === "must" && !match(r, stats, category))) return sameBase();
+  const ceiling = planSearches({ ...card, trade: undefined }, corrupted, stats);
+  if (!Array.isArray(ceiling)) return sameBase();
+  const steps = ceiling.map((s): SearchStep => ({ ...s, label: `any rarity: ${s.label}` }));
+  if (spec.ceiling?.valuableBase) {
+    const base = sameBase();
+    if (Array.isArray(base) && base[0]) {
+      const query = JSON.parse(JSON.stringify(base[0].query)) as { query: { status: { option: Status } } };
+      query.query.status.option = "available";
+      steps.push({ ...base[0], query, role: "opinion", status: "available", label: `the same base and rarity: ${base[0].label.replace(/^instant buyout/, "buyout or in person")}` });
+    }
+  }
   return steps;
 }

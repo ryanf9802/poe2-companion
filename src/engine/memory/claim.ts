@@ -49,7 +49,7 @@ export function quoteClaimsSetup(quote: string, playerMessages: string[]): boole
   return playerMessages.some((m) => clausesAround(quote, m).some(claimsOwnSetup));
 }
 
-// ---- facts about the build, told in passing (decision 0029) ----
+// ---- facts about the build, told in passing (decision 0030) ----
 
 /** Hypotheticals, other people and doubt: what the player says there isn't about their own setup. */
 const NOT_A_FACT =

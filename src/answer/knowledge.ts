@@ -2,13 +2,19 @@ import { isRelevant } from "./followUp";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
+import { applyRemovals } from "../engine/data/removed";
+import { applyWikiItems, WIKI_ITEMS_FILE, type WikiItemsFile } from "../engine/wiki/items";
+import { extrasFromGameData } from "../engine/data/sources";
+import type { GameData } from "../engine/data/types";
+import { PATCH_NOTES_FILE, type PatchNotesFile } from "../engine/patchnotes/types";
 import { GameTables, type GameContext } from "../engine/data/tablesQuery";
 import { ExchangeRates } from "../engine/exchange";
 import { buildWikiContext, type WikiContext } from "../engine/wiki/context";
 import { WikiClient, wikiUserAgent } from "../engine/wiki/fetch";
 import { WikiLookup } from "../engine/wiki/lookup";
 import { WikiSearch, type WikiHit } from "../engine/wiki/search";
-import { currentPatch, patchOf, type PatchInfo } from "./patch";
+import { currentPatch, patchFromNotes, patchOf, type PatchInfo } from "./patch";
+import type { PatchNotes } from "../engine/patchnotes/notes";
 import type { WikiIndexFile } from "../engine/wiki/types";
 
 // The wiki index and the lookups the model makes while answering, built the same way for the app and the eval runner.
@@ -47,21 +53,32 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
   try {
     const file = JSON.parse(await readFile(path.join(dataDir, GAME_TABLES_FILE), "utf8")) as GameTablesFile;
     if (file.schema !== TABLE_SCHEMA || !file.tables) throw new Error("unsupported game tables version");
-    return new GameTables(file);
+    // What can't be obtained any more is worked out here, from the patch notes and the wiki's version histories as they are now: the notes
+    // gain a version after every patch, and the tables are only rebuilt when the game's export changes (decision 0022).
+    const read = async <T>(name: string): Promise<T | undefined> => JSON.parse(await readFile(path.join(dataDir, name), "utf8")) as T;
+    const notes = await read<PatchNotesFile>(PATCH_NOTES_FILE).catch(() => undefined);
+    const wiki = await read<WikiIndexFile>(WIKI_INDEX_FILE).catch(() => undefined);
+    applyRemovals(file, notes, wiki?.schema === 1 ? wiki : undefined);
+    // Items of Path of Exile 1 that the game files still carry are dropped, and removed ones marked (src/engine/wiki/items.ts); without the file nothing is.
+    const wikiItems = await read<WikiItemsFile>(WIKI_ITEMS_FILE).catch(() => undefined);
+    file.tables.items = applyWikiItems(file.tables.items ?? [], wikiItems, wiki?.pages.map((p) => p.title)).rows;
+    // Item data (weapon implicits, random modifiers) lets the lookup of an ailment say where it can still come from.
+    const items = await read<GameData>("game-data.json").catch(() => undefined);
+    return new GameTables(file, items?.bases && items.mods && items.implicits ? extrasFromGameData(items) : undefined);
   } catch {
     return undefined;
   }
 }
 
 /** Game data entries whose names appear in the question, for the first message. Undefined when the tables are missing or nothing matches. */
-export function gameDataContextFor(tables: GameTables | undefined, question: string, prior: string[] = []): GameContext | undefined {
-  return tables?.contextFor(question, { prior });
+export function gameDataContextFor(tables: GameTables | undefined, question: string, prior: string[] = [], itemTexts: string[] = []): GameContext | undefined {
+  return tables?.contextFor(question, { prior, itemTexts });
 }
 
 export interface Lookups {
   wiki: WikiLookup;
   rates: ExchangeRates;
-  /** The player's major patch and its release date, from the wiki's versions table. Kept after the first answer; a failure is not retried for a few minutes. */
+  /** The player's major patch and its release date, from the patch notes, else the wiki's versions table. Kept after the first answer; a failure is not retried for a few minutes. */
   patch: (gameVersion: string | undefined) => Promise<PatchInfo | undefined>;
 }
 
@@ -70,7 +87,7 @@ const PATCH_WAIT_MS = 3000;
 const PATCH_RETRY_MS = 10 * 60_000;
 
 /** Lookups the model makes while answering. Someone is waiting, so no long retries and a short timeout. */
-export function createLookups(search: WikiSearch | undefined, appVersion: string): Lookups {
+export function createLookups(search: WikiSearch | undefined, appVersion: string, notes?: () => PatchNotes | undefined): Lookups {
   const userAgent = wikiUserAgent(appVersion);
   const client = new WikiClient({
     userAgent,
@@ -81,17 +98,23 @@ export function createLookups(search: WikiSearch | undefined, appVersion: string
   const wiki = new WikiLookup({
     search: (query) => search?.search(query, { limit: 5 }) ?? [],
     page: (title) => search?.page(title),
+    removedIn: (title) => search?.removedIn(title),
+    scrub: (heading, text) => search?.scrubSection(heading, text) ?? text,
+    namesTitle: (title, text) => search?.namesTitle(title, text) ?? false,
     client,
   });
   // Item names are matched through the wiki's item table, which carries the game's own ids.
-  const rates = new ExchangeRates({ userAgent, findItem: (name) => wiki.itemId(name) });
+  const rates = new ExchangeRates({ userAgent, findItem: (name) => wiki.itemId(name), namesOf: (ids) => wiki.itemNames(ids) });
   const patches = new Map<string, { info?: PatchInfo; failedAt?: number }>();
   const patch = async (gameVersion: string | undefined): Promise<PatchInfo | undefined> => {
     const key = patchOf(gameVersion);
     if (!key) return undefined;
+    // The patch notes first: no request, and they may arrive (or be updated) after the app started.
+    const fromNotes = patchFromNotes(notes?.(), gameVersion);
+    if (fromNotes) return fromNotes;
     const kept = patches.get(key);
     if (kept?.info?.date || (kept?.failedAt !== undefined && Date.now() - kept.failedAt < PATCH_RETRY_MS)) return kept.info ?? { version: key };
-    const found = await Promise.race([currentPatch(client, gameVersion), new Promise<undefined>((resolve) => setTimeout(resolve, PATCH_WAIT_MS))]);
+    const found = await Promise.race([currentPatch(client, gameVersion, notes?.()), new Promise<undefined>((resolve) => setTimeout(resolve, PATCH_WAIT_MS))]);
     patches.set(key, found?.date ? { info: found } : { failedAt: Date.now() });
     return found ?? { version: key };
   };

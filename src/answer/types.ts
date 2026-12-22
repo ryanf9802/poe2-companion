@@ -106,6 +106,13 @@ export interface ChatRequest {
   webSearch?: WebSearchRequest;
   /** A web search is starting (with its query, when known). */
   onWebSearch?: (query: string) => void;
+  /** Set by the watchdog (providers/watchdog.ts): the adapter stops the request when this fires. */
+  signal?: AbortSignal;
+  /** The adapter calls this for every real event of the stream, so the watchdog can tell a slow answer from a stalled one. */
+  onActivity?: () => void;
+  /** When the question as a whole runs out of time (epoch ms), and which model call of it this is (0 is the first). */
+  deadline?: number;
+  round?: number;
 }
 
 export interface ChatResult {
@@ -116,6 +123,10 @@ export interface ChatResult {
   webResults?: WebResult[];
   /** Things that went wrong with an optional feature and were worked around (a search that failed, say). For the log, never for the player. */
   warnings?: string[];
+  /** Times this call stalled and was asked again (the stalled tries' cost isn't known: only the last try's usage is here). */
+  stalls?: number;
+  /** What each stall was (providers/watchdog.ts StallInfo), for the eval report. */
+  stallInfo?: Array<{ ms: number; round: number; attempt: number; retried: boolean; reason: string }>;
 }
 
 /** What a model can do. Flags that are false make the adapter leave the feature out, so answers still work. */

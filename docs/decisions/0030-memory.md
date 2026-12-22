@@ -1,4 +1,4 @@
-# 0029: Memory: what the player says about themselves, in fixed places
+# 0030: Memory: what the player says about themselves, in fixed places
 
 - **Status:** accepted
 - **Date:** 2026-12-15

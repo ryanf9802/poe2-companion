@@ -52,12 +52,12 @@ describe("PriceService", () => {
   const card = HELM_CARD();
 
   it("estimates from listings and shows the price, the range and the count", async () => {
-    const api = new FakeApi([9], ex([2, 2, 3, 3, 4, 5, 6, 6, 8]));
+    const api = new FakeApi([12], ex([2, 2, 3, 3, 4, 5, 6, 6, 8]));
     const o = await service(api).check(card);
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
     expect(o.headline).toBe("List it for about 3 Exalted.");
-    expect(o.detail).toMatch(/^2 to \d+(\.\d+)? Exalted across 9 similar listings\.$/);
+    expect(o.detail).toMatch(/^2 to \d+(\.\d+)? Exalted from the cheapest 9 of 12 similar listings\.$/);
     expect(api.searches).toHaveLength(1);
     expect(api.fetches).toHaveLength(1);
   });
@@ -76,13 +76,13 @@ describe("PriceService", () => {
 
   it("converts every currency with the live rates", async () => {
     const mixed: Listing[] = [...ex([0.1, 0.1, 0.12], "divine"), ...ex([10, 12, 14], "exalted").map((l, i) => ({ ...l, id: `e${i}` }))];
-    const o = await service(new FakeApi([6], mixed)).check(card);
+    const o = await service(new FakeApi([12], mixed)).check(card);
     expect(o.kind === "estimate" && o.estimate.used).toBe(6);
   });
 
   it("ignores listings in a currency it can't convert, and those without a price", async () => {
     const odd: Listing[] = [{ id: "x1", price: { amount: 5, currency: "mystery" } }, { id: "x2" }, ...ex([4, 4, 5, 5])];
-    const o = await service(new FakeApi([6], odd)).check(card);
+    const o = await service(new FakeApi([12], odd)).check(card);
     expect(o.kind === "estimate" && o.estimate.unpriced).toBe(2);
   });
 
@@ -97,6 +97,19 @@ describe("PriceService", () => {
     const o = await service(new FakeApi([], [], new TradeError("rate_limited", "The trade site is rate limiting this app. Try again in 42 seconds.", 42))).check(card);
     expect(o).toMatchObject({ kind: "none", retryAfter: 42 });
     expect(priceText(o)).toMatch(/Try again in 42 seconds/);
+  });
+
+  it("says the trade site seems to be down, with no status code, and never keeps that as a price", async () => {
+    const api = new FakeApi([], [], new TradeError("down", "the trade site seems to be down right now"));
+    let begun = 0;
+    const begin = api.begin.bind(api);
+    api.begin = () => (begun++, begin());
+    const s = service(api);
+    const o = await s.check(card);
+    expect(o).toMatchObject({ kind: "none", reason: "the trade site seems to be down right now" });
+    expect(priceText(o)).toBe("**No price: the trade site seems to be down right now.** The filters to search by hand are below.");
+    await s.check(card);
+    expect(begun).toBe(2);
   });
 
   it("keeps the same item's result for 10 minutes and only that", async () => {
@@ -122,7 +135,7 @@ describe("PriceService", () => {
   });
 
   it("makes no call at all when the setting is off", async () => {
-    const api = new FakeApi([9], ex([2, 2, 3]));
+    const api = new FakeApi([12], ex([2, 2, 3]));
     const o = await service(api, { enabled: () => false }).check(card);
     expect(o).toEqual({ kind: "off" });
     expect(api.statCalls + api.searches.length + api.fetches.length).toBe(0);
@@ -134,8 +147,8 @@ describe("the answer", () => {
   const listings = ex([2, 2, 3, 3, 4, 5, 6, 6, 8]);
 
   it("with a price: one bold line, one detail line, and the filters behind a control", async () => {
-    const { answer } = await withEstimate(priceAnswer(report), service(new FakeApi([9], listings)));
-    expect(answer.text).toBe("**List it for about 3 Exalted.**\n\n2 to 6 Exalted across 9 similar listings.\n\n[[market:p1]]");
+    const { answer } = await withEstimate(priceAnswer(report), service(new FakeApi([12], listings)));
+    expect(answer.text).toBe("**List it for about 3 Exalted.**\n\n2 to 6 Exalted from the cheapest 9 of 12 similar listings.\n\n[[market:p1]]");
     expect(answer.components["market:p1"]).toMatchObject({ collapsed: true });
   });
 
@@ -148,12 +161,12 @@ describe("the answer", () => {
   it("with lookups off, or no service, it is exactly the card answer as before", async () => {
     const base = priceAnswer(report);
     expect((await withEstimate(base, undefined)).answer).toBe(base);
-    expect((await withEstimate(base, service(new FakeApi([9], listings), { enabled: () => false }))).answer).toBe(base);
+    expect((await withEstimate(base, service(new FakeApi([12], listings), { enabled: () => false }))).answer).toBe(base);
     expect(applyOutcome(base, base.components["market:p1"] as never, { kind: "off" })).toBe(base);
   });
 
   it("tells the model the estimate, and that it is the only price it may state", async () => {
-    const o = await service(new FakeApi([9], listings)).check(card());
+    const o = await service(new FakeApi([12], listings)).check(card());
     const facts = estimateFacts(o).join("\n");
     expect(facts).toMatch(/^Estimate from 9 similar listings/);
     expect(estimateInResult(facts)).toMatchObject({ headline: "List it for about 3 Exalted." });
@@ -197,11 +210,12 @@ describe("PriceService for items searched by type or name", () => {
     const hours = [57, 29, 1, 37, 41, 27, 54, 38, 10, 81];
     const listings = ex(Array(10).fill(1)).map((l, i) => ({ ...l, indexed: new Date(now - hours[i]! * 3_600_000).toISOString() }));
     const o = await service(new FakeApi([1162], listings), { now: () => now }).check(HELM_CARD());
-    expect(o.kind === "estimate" && o.headline).toBe("Worth 1 Exalted at most, and it may not sell.");
-    expect(o.kind === "estimate" && o.detail).toBe("1162 similar ones are listed, the cheapest at 1 Exalted, many for over a day.");
+    // The filters the search used are named, and no worth is claimed beyond the listings.
+    expect(o.kind === "estimate" && o.headline).toBe("Similar ones are listed from 1 Exalted, and it may not sell.");
+    expect(o.kind === "estimate" && o.detail).toBe("1162 similar helmets with 70+ maximum life and 35%+ fire resistance are listed, the cheapest at 1 Exalted, many for over a day. Rolls and modifiers these filters don't cover can be worth more.");
     const facts = estimateFacts(o).join("\n");
-    expect(estimateInResult(facts)).toMatchObject({ headline: "Worth 1 Exalted at most, and it may not sell." });
-    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162"]));
+    expect(estimateInResult(facts)).toMatchObject({ headline: "Similar ones are listed from 1 Exalted, and it may not sell." });
+    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162", "70", "35"]));
     // Under 1,000 listings and no age: priced as before.
     const plain = await service(new FakeApi([500], ex(Array(10).fill(1))), { now: () => now }).check(HELM_CARD());
     expect(plain.kind === "estimate" && plain.headline).toBe("List it for about 1 Exalted.");

@@ -229,11 +229,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const index = await loadIndex(io.root, args.fake, print);
     const search = await loadWikiSearch(path.join(io.root, "data"));
     const tables = await loadTables(io.root, args.fake, print);
-    const lookups = createLookups(search, io.appVersion);
+    search?.setRemoved(tables?.removedEntries() ?? []);
     const notes = await loadPatchNotes(path.join(io.root, "data"));
+    const lookups = createLookups(search, io.appVersion, () => notes);
     // The current major patch's release date, told to the model and used to spot stale sources. One wiki request, not made in a fake run.
     const patch = args.fake || !webCases ? undefined : await lookups.patch(index.data.gameVersion);
-    if (webCases && !args.fake) print(patch?.date ? `Current patch ${patch.version}, released ${patch.date} (from the wiki).` : "The wiki didn't give the current patch's release date: the stale-source check can't run.");
+    if (webCases && !args.fake) print(patch?.date ? `Current patch ${patch.version}, released ${patch.date} (from the ${patch.source ?? "wiki"}).` : "Neither the patch notes nor the wiki gave the current patch's release date: the stale-source check can't run.");
     const makeProvider = (m: ModelInfo): Provider => (args.fake ? fakeModel() : createProvider(m, { apiKey: keys.get(m.provider), baseUrl: args.baseUrl }));
     const tape = new Tape(args.tools, args.recording ?? path.join(io.root, "evals", "recordings", "tools.json"));
     await tape.load();

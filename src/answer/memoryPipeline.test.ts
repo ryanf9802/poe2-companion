@@ -3,7 +3,7 @@ import { normalizeThreads } from "../app/history";
 import { emptyMemory, entriesOf } from "../engine/memory";
 import { CHAR, NOW, RARE_HELM } from "../engine/memory/testing";
 import { answer } from "./pipeline";
-import { LOOKUP_NUDGE, ORDINARY_NOTABLES_NUDGE, STAND_ALONE, WEB_NUDGE } from "./lookupKind";
+import { GAME_DATA_NUDGE, LOOKUP_NUDGE, ORDINARY_NOTABLES_NUDGE, STAND_ALONE, UNSOURCED_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE } from "./lookupKind";
 import { newChanges, runMemoryTool, type MemoryBackend } from "./memoryTools";
 import { ScriptedProvider } from "./providers/scripted";
 import { systemPromptFor, buildMessages } from "./prompt";
@@ -74,7 +74,7 @@ describe("the answer's memory line", () => {
 describe("prompts", () => {
   it("only offer memory when its tools are there", () => {
     expect(systemPromptFor(true)).not.toMatch(/Memory\. The <character> block/);
-    expect(systemPromptFor(true, false, true)).toMatch(/never ask "shall I remember this\?"/);
+    expect(systemPromptFor(true, false, false, true)).toMatch(/never ask "shall I remember this\?"/);
     expect(toolsFor(true).map((t) => t.name)).not.toContain("remember");
   });
 
@@ -84,7 +84,7 @@ describe("prompts", () => {
   });
 
   it("every nudge says the earlier draft was never shown and the reply must stand alone", () => {
-    for (const nudge of [LOOKUP_NUDGE, WEB_NUDGE, ORDINARY_NOTABLES_NUDGE]) {
+    for (const nudge of [LOOKUP_NUDGE, WEB_NUDGE, ORDINARY_NOTABLES_NUDGE, GAME_DATA_NUDGE, WEB_THIN_NUDGE, UNSOURCED_NUDGE]) {
       expect(nudge.endsWith(STAND_ALONE)).toBe(true);
     }
     expect(STAND_ALONE).toMatch(/never saw your earlier draft/);

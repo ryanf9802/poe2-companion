@@ -21,13 +21,16 @@ export function fakeAnthropic(replies: Array<Reply | Error>): AnthropicClientLik
           const next = replies[Math.min(requests.length, replies.length) - 1]!;
           const texts: Array<(d: string) => void> = [];
           const blocks: Array<(b: Reply["content"][number]) => void> = [];
+          const events: Array<() => void> = [];
           return {
-            on(event: "text" | "contentBlock", listener: ((d: string) => void) | ((b: Reply["content"][number]) => void)) {
+            on(event: "text" | "contentBlock" | "streamEvent", listener: ((d: string) => void) | ((b: Reply["content"][number]) => void) | (() => void)) {
               if (event === "text") texts.push(listener as (d: string) => void);
-              else blocks.push(listener as (b: Reply["content"][number]) => void);
+              else if (event === "contentBlock") blocks.push(listener as (b: Reply["content"][number]) => void);
+              else events.push(listener as () => void);
             },
             async finalMessage() {
               if (next instanceof Error) throw next;
+              for (const e of events) e();
               for (const b of next.content) {
                 if (b.type === "text") for (const l of texts) l(b.text ?? "");
                 else for (const l of blocks) l(b);

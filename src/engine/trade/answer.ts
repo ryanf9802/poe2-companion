@@ -20,7 +20,7 @@ export async function withEstimate(base: InstantPrice, service: PriceService | u
 
 export function applyOutcome(base: InstantPrice, card: MarketCardData, outcome: PriceOutcome): InstantPrice {
   if (outcome.kind === "off") return base;
-  if (outcome.kind === "estimate") {
+  if (outcome.kind === "estimate" || outcome.kind === "asking") {
     return { text: `**${outcome.headline}**\n\n${outcome.detail}\n\n[[market:p1]]`, components: { "market:p1": { ...card, collapsed: true } } };
   }
   return { text: `**No price: ${outcome.reason}.**\n\n${priceHeadline(card)}\n\n[[market:p1]]`, components: { "market:p1": card } };

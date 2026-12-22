@@ -46,11 +46,13 @@ export interface CostRecord {
   cost: number | null;
   /** The answer failed after these tokens were spent. */
   failed?: boolean;
+  /** Model calls that stalled and were asked again (the aborted tries' tokens aren't known and aren't in the numbers above). */
+  stalls?: number;
   /** The cost leaves out the searches: their price isn't confirmed. */
   searchesUnpriced?: boolean;
 }
 
-export function makeRecord(o: { model: ModelInfo; usage: Usage; lookups: number; rounds: number; ms: number; item: boolean; failed?: boolean; now?: Date }): CostRecord {
+export function makeRecord(o: { model: ModelInfo; usage: Usage; lookups: number; rounds: number; ms: number; item: boolean; failed?: boolean; stalls?: number; now?: Date }): CostRecord {
   return {
     t: (o.now ?? new Date()).toISOString(),
     provider: o.model.provider,
@@ -66,6 +68,7 @@ export function makeRecord(o: { model: ModelInfo; usage: Usage; lookups: number;
     item: o.item,
     cost: costOf(o.usage, o.model),
     ...(o.failed ? { failed: true } : {}),
+    ...(o.stalls ? { stalls: o.stalls } : {}),
     ...(searchesUnpriced(o.usage, o.model) ? { searchesUnpriced: true } : {}),
   };
 }

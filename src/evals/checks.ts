@@ -25,7 +25,7 @@ export interface Subject {
   searches?: number;
   /** Web sources the model named that matched no search result, so the app dropped them. */
   droppedSources?: string[];
-  /** The memory before and after the answer, what it saved and forgot, and the line under the answer (decision 0029). Only in cases with memory tools. */
+  /** The memory before and after the answer, what it saved and forgot, and the line under the answer (decision 0030). Only in cases with memory tools. */
   memory?: { before: MemoryFile; after: MemoryFile; changes: MemoryChanges; line?: string };
 }
 
@@ -70,8 +70,10 @@ function wasRead(title: string, s: Subject): boolean {
   const t = lower(title);
   if (/^(market filters \()?game data/.test(t)) return !!s.dataText || !!s.itemFacts || s.lookups.some((l) => l.name === "query_game_data" || l.name === "market_filters" || l.name === "price_check");
   if (/^data:/.test(t)) return s.lookups.some((l) => l.name === "query_wiki_table" || l.name === "list_table_fields");
-  if (/currency exchange/.test(t)) return s.lookups.some((l) => l.name === "currency_rate");
+  if (/currency exchange/.test(t)) return s.lookups.some((l) => l.name === "currency_rate" || l.name === "market_movers");
   if (lower(s.wikiText).includes(t)) return true;
+  // A game data entry of the first search names itself ("Skill Speed (game keyword)"): citing it is citing what was attached.
+  if (s.dataText && lower(s.dataText).includes(t)) return true;
   return s.lookups.some((l) => lower(JSON.stringify(l.input)).includes(t) || lower(l.output).includes(t));
 }
 

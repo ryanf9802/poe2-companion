@@ -14,6 +14,13 @@ import { paths } from "./paths";
 
 let tables: GameTables | undefined;
 let building = false;
+let onLoaded: ((t: GameTables | undefined) => void) | undefined;
+
+/** Called after every load of the tables (the wiki search hides the pages of removed gems from them). Also called now when they are loaded already. */
+export function whenTablesLoaded(fn: (t: GameTables | undefined) => void): void {
+  onLoaded = fn;
+  if (tables) fn(tables);
+}
 
 const targetFile = (): string => path.join(paths.dataDir, GAME_TABLES_FILE);
 /** The bundled worker (scripts/build-app.mjs). In the installed app it sits unpacked beside the asar archive: a worker can't start from inside it. */
@@ -23,6 +30,7 @@ export async function loadGameTables(): Promise<void> {
   const started = performance.now();
   tables = await readGameTables(paths.dataDir);
   setAreaLookup(tables && areaLookupFrom(tables));
+  onLoaded?.(tables);
   if (tables) {
     const ms = Math.round(performance.now() - started);
     console.log(`Game tables ${tables.gameVersion}: ${Object.entries(tables.sizes()).map(([k, v]) => `${v} ${k}`).join(", ")} (${ms} ms)`);
@@ -33,8 +41,8 @@ export async function loadGameTables(): Promise<void> {
 export const gameTables = (): GameTables | undefined => tables;
 
 /** Game data entries whose names are in the question. */
-export function gameContextFor(question: string, prior: string[] = []): GameContext | undefined {
-  return gameDataContextFor(tables, question, prior);
+export function gameContextFor(question: string, prior: string[] = [], itemTexts: string[] = []): GameContext | undefined {
+  return gameDataContextFor(tables, question, prior, itemTexts);
 }
 
 function buildInWorker(): Promise<TablesWorkerResult> {

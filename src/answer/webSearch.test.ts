@@ -234,7 +234,7 @@ describe("freshness and the prompt", () => {
   it("finds the major patch's date in the wiki's versions table", async () => {
     const asked: Array<Record<string, string>> = [];
     const client = { query: async (p: Record<string, string>) => (asked.push(p), { cargoquery: [{ title: { version: "1.0.0", "release date": "2026-12-11 00:00:00" } }] }) };
-    expect(await currentPatch(client, "1.0.0.4")).toEqual({ version: "1.0.0", date: "2026-12-11" });
+    expect(await currentPatch(client, "1.0.0.4")).toEqual({ version: "1.0.0", date: "2026-12-11", source: "wiki" });
     expect(asked[0]).toMatchObject({ tables: "versions", where: "version LIKE '1.0.0%'" });
     expect(await currentPatch(client, "1.0.0b")).toMatchObject({ version: "1.0.0" });
     expect(patchOf("not a version")).toBeUndefined();

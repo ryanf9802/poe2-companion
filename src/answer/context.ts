@@ -62,7 +62,7 @@ export function characterText(profile: Profile | undefined): string | undefined 
 }
 
 /**
- * The character block of the prompt (decision 0029): what the player said about themselves, with its ages (memoryPrompt), after the character the
+ * The character block of the prompt (decision 0030): what the player said about themselves, with its ages (memoryPrompt), after the character the
  * log shows when memory doesn't name one yet. Aging values come with their dates, old ones without their value.
  */
 export function memoryText(file: MemoryFile, profile: Profile | undefined, now: number, who?: { name: string; level?: number }): string | undefined {

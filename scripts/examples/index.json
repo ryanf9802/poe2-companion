@@ -108,5 +108,10 @@
     "file": "bound-quest.txt",
     "type": "item that can't be traded",
     "source": "constructed"
+  },
+  {
+    "file": "magic-greathelm.txt",
+    "type": "magic helmet (armour, life and armour-to-elemental): the ceiling case of decision 0027's amendment",
+    "source": "constructed from a player's report: magic Warmonger Greathelm, item level 65, 325 armour, +131 life, +29% armour also applies to elemental damage"
   }
 ]

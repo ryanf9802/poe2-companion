@@ -63,6 +63,8 @@ function askLines(e: Ev): string | undefined {
       return `web search result: ${fields(d)}`;
     case "cost":
       return `model ${String(d.model ?? "?")}: ${String(d.input ?? "?")} in, ${String(d.output ?? "?")} out, ${String(d.rounds ?? "?")} round(s)`;
+    case "modelStall":
+      return `the model stalled (${String(d.reason ?? "?")}) after ${String(d.ms ?? "?")} ms in round ${String(d.round ?? "?")}${d.retried ? ", asked again" : ", gave up"}`;
     case "marketFilters":
     case "tradePrice":
     case "priceCheck":
