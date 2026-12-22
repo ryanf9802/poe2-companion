@@ -576,11 +576,11 @@ async function onHotkey(): Promise<void> {
     hidePanel();
     return;
   }
-  // Every press that opens the panel starts a new thread (Up then brings the last one back), unless an answer finished while it was closed and hasn't been seen.
-  // Two exceptions: an answer that finished while the panel was closed and hasn't been seen, and an unsent draft (text or items): then the panel
-  // reopens on the same thread with the draft as it was. With both, the thread with its unseen answer and its draft.
-  const fresh = !panelOpen() && answerState !== "unread" && !boxHasDraft;
-  if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread", draft: boxHasDraft });
+  // Every press that opens the panel starts a new thread (Up then brings the last one back).
+  // Two exceptions: an answer not yet seen (still on its way, or finished while the panel was closed and not read), and an unsent draft (text or items):
+  // then the panel reopens on the same thread, with the question and its progress or answer, and the draft as it was.
+  const fresh = !panelOpen() && answerState === "none" && !boxHasDraft;
+  if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState !== "none", draft: boxHasDraft });
   busy = true;
   try {
     const started = Date.now();
