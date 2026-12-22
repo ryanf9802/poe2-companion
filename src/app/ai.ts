@@ -6,13 +6,15 @@ import { buildMessages, type Freshness } from "../answer/prompt";
 import { todayOf } from "../answer/patch";
 import { webSearchRequest } from "../answer/webSearchConfig";
 import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../answer/pipeline";
-import { playerModel, resolveModel } from "../answer/models";
+import { cheapestModel, playerModel, resolveModel } from "../answer/models";
+import { extractMemory, setupStatement, type ExtractResult } from "../answer/memoryExtract";
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { nameContext, type MarketCardData, type RankingShown } from "../engine/market";
+import type { MemoryBackend, RememberedBaseline } from "../answer/memoryTools";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
-import { providerFor } from "./aiGate";
+import { aiIsOff, providerFor } from "./aiGate";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
 import { getProfile } from "./profile";
@@ -34,9 +36,43 @@ export function aiConfigured(): boolean {
   return hasCredentials(currentModel().provider);
 }
 
+/**
+ * Reads what the player said about themselves (decision 0030) with one small call on the provider's cheapest model, beside the answer. Started
+ * only when the message holds such a statement. Its cost is logged with the answer's, and a failure is logged and ignored. Resolves when it is done.
+ */
+export function startMemoryExtraction(o: { backend: MemoryBackend; question: string; previous: string[]; known?: string }): Promise<ExtractResult> | undefined {
+  // With AI off nothing goes to a provider, this call included (issue #105).
+  if (aiIsOff() || !setupStatement(o.question)) return undefined;
+  const model = cheapestModel(currentModel().provider);
+  const started = Date.now();
+  let provider;
+  try {
+    provider = providerFor(model, { apiKey: keyFor(model.provider), baseUrl: getSettings().openaiBaseUrl });
+  } catch (err) {
+    log("memoryExtractFailed", err instanceof Error ? err : { error: String(err) });
+    return undefined;
+  }
+  return extractMemory({ provider, ...o }).then((r) => {
+    // What came back, without the player's words: the places proposed, what was saved, and why anything was refused.
+    const d = r.detail;
+    const places = (d?.proposals ?? []).map((p) => {
+      const e = p as { section?: unknown; key?: unknown; slot?: unknown; name?: unknown };
+      return [e.section, e.key ?? e.slot].filter((x) => typeof x === "string").join(":");
+    });
+    if (r.error) log("memoryExtractFailed", { model: model.id, error: r.error.slice(0, 200) });
+    else log("memoryExtract", { model: model.id, called: d?.called ?? false, stop: d?.stop ?? null, proposed: places, saved: d?.saved ?? [], refused: (d?.refused ?? []).map((x) => `${x.label}: ${x.reason.slice(0, 80)}`), input: r.usage.input, output: r.usage.output });
+    void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: 0, rounds: 1, ms: Date.now() - started, item: false, failed: !!r.error })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
+    return r;
+  });
+}
+
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames" | "memoryNote" | "memoryChanges" | "memoryPending"> {
+  /** Memory (decision 0030): the remember and forget tools, when memory is on. */
+  memory?: MemoryBackend;
+  /** A recent remembered item to compare with when none of that kind is attached. */
+  remembered?: (kind: string | undefined) => RememberedBaseline | undefined;
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
@@ -69,7 +105,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed, stalls: r.stalls })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, index, item, itemRefs, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, item, itemRefs, memory, remembered, ...rest } = o;
     void _gameVersion;
     const marketCards = new Map<string, MarketCardData>();
     const ranks: RankingShown[] = [];
@@ -84,8 +120,8 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
-      tools: toolsFor(!!tables, !!index),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, memory, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered } }),
+      tools: toolsFor(!!tables, !!index, !!memory),
       marketCards,
       ranks,
       gameDataVersion: tables?.gameVersion,

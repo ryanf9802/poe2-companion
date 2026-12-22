@@ -62,6 +62,16 @@ export function playerModel(id: string | undefined): ModelInfo {
   return m.offered === false ? resolveModel(undefined) : m;
 }
 
+/**
+ * The cheapest model of a provider, for small side calls such as reading what the player said about themselves (decision 0030): the lowest known
+ * input price, else (prices unknown) a "mini" or "nano" model, else the provider's first model.
+ */
+export function cheapestModel(provider: ProviderId): ModelInfo {
+  const own = MODELS.filter((m) => m.provider === provider);
+  const priced = own.filter((m) => m.inputPerM !== null).sort((a, b) => a.inputPerM! - b.inputPerM!);
+  return priced[0] ?? own.find((m) => /mini|nano|small|haiku/i.test(m.id)) ?? own[0] ?? resolveModel(DEFAULT_MODEL_ID);
+}
+
 /** What the Settings list needs: no prices. */
 export function listModels(): Array<{ id: string; label: string; provider: ProviderId }> {
   return MODELS.filter((m) => m.offered !== false).map((m) => ({ id: m.id, label: m.label, provider: m.provider }));

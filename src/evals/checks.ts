@@ -1,6 +1,8 @@
 import type { LookupTrace } from "../answer/loop";
 import type { WebResult } from "../answer/types";
 import type { MarketCardData } from "../engine/market";
+import type { MemoryChanges } from "../answer/memoryTools";
+import { entriesOf, type MemoryFile } from "../engine/memory";
 import { engineValue, type EngineEnv } from "./engine";
 import type { CheckOutcome, CheckSpec, EvalCase } from "./types";
 
@@ -23,6 +25,14 @@ export interface Subject {
   searches?: number;
   /** Web sources the model named that matched no search result, so the app dropped them. */
   droppedSources?: string[];
+  /** The memory before and after the answer, what it saved and forgot, and the line under the answer (decision 0030). Only in cases with memory tools. */
+  memory?: { before: MemoryFile; after: MemoryFile; changes: MemoryChanges; line?: string };
+}
+
+/** Every entry of a memory by id, in all the places it can be (companion, the unassigned bucket, each character). */
+function entriesById(file: MemoryFile): Map<string, { value: string; name?: string }> {
+  const all = [{ scope: "companion" }, { scope: "unassigned" }, ...Object.keys(file.characters).map((name) => ({ scope: "character", name }))] as Array<Parameters<typeof entriesOf>[1]>;
+  return new Map(all.flatMap((o) => Object.entries(entriesOf(file, o)).map(([id, e]): [string, { value: string; name?: string }] => [id, { value: e.value, ...(e.section === "skills" ? { name: `${e.name} ${e.supports.join(" ")}` } : {}) }])));
 }
 
 export interface CheckEnv {
@@ -130,6 +140,16 @@ export function describeCheck(spec: CheckSpec): string {
       return `Market card${spec.slot ? ` for ${spec.slot}` : ""}${spec.stats?.length ? ` with ${spec.stats.join(", ")}` : ""}${spec.notStats?.length ? ` without ${spec.notStats.join(", ")}` : ""}${spec.maxPrice ? ` and max price ${spec.maxPrice}` : ""}${spec.noMaxPrice ? " and no max price" : ""}`;
     case "noComponent":
       return "used no component";
+    case "memoryHas":
+      return `saved ${spec.ids.join(", ")}${spec.value ? ` (with "${spec.value}")` : ""}`;
+    case "memoryHasAny":
+      return `saved one of ${spec.ids.join(", ")}${spec.value ? ` (with "${spec.value}")` : ""}`;
+    case "memoryLacks":
+      return `didn't save ${spec.ids.join(", ")}`;
+    case "memoryUnchanged":
+      return "saved and forgot nothing";
+    case "memoryLine":
+      return `memory line says "${spec.text}"`;
     case "maxWords":
       return `at most ${spec.n} words`;
     case "sourceNamed":
@@ -265,6 +285,26 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
       if (spec.minRows !== undefined && card.rows.length < spec.minRows) problems.push(`${card.rows.length} rows`);
       return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${card.slot}: ${card.rows.map((r) => r.text).join("; ")}` };
     }
+    case "memoryHas":
+    case "memoryHasAny":
+    case "memoryLacks": {
+      if (!s.memory) throw new Error("the case has no memory tools");
+      const have = entriesById(s.memory.after);
+      if (spec.type === "memoryLacks") {
+        const found = spec.ids.filter((id) => have.has(id));
+        return { ok: !found.length, detail: found.length ? `saved ${found.join(", ")}` : undefined };
+      }
+      const fits = (id: string): boolean => have.has(id) && (spec.value === undefined || spec.value.split("|").some((v) => lower(`${have.get(id)!.value} ${have.get(id)!.name ?? ""}`).includes(lower(v))));
+      const ok = spec.type === "memoryHasAny" ? spec.ids.some(fits) : spec.ids.every(fits);
+      return { ok, detail: `saved: ${[...have.keys()].join(", ") || "nothing"}` };
+    }
+    case "memoryUnchanged": {
+      if (!s.memory) throw new Error("the case has no memory tools");
+      const { saved, forgotten } = s.memory.changes;
+      return { ok: !saved.length && !forgotten.length, detail: `saved ${saved.map((x) => x.id).join(", ") || "nothing"}; forgot ${forgotten.map((x) => x.id).join(", ") || "nothing"}` };
+    }
+    case "memoryLine":
+      return { ok: lower(s.memory?.line ?? "").includes(lower(spec.text)), detail: `line: ${s.memory?.line ?? "none"}` };
     case "noComponent":
       return { ok: !Object.keys(s.components).length, detail: `components: ${Object.keys(s.components).join(", ") || "none"}` };
     case "maxWords": {

@@ -1,7 +1,7 @@
 import { formatMoney } from "../answer/cost";
 import type { ModelInfo } from "../answer/types";
 import { CATEGORIES, type Category } from "./types";
-import type { Attempt, EvalRun } from "./runner";
+import { describeExtraction, type Attempt, type EvalRun } from "./runner";
 
 export interface ReportInfo {
   models: ModelInfo[];
@@ -271,6 +271,7 @@ export function renderMarkdown(run: EvalRun, info: ReportInfo): string {
     else {
       out.push(`Failed: ${failedChecks(a)}`, "");
       out.push(`Lookups: ${a.lookups.map((l) => l.name).join(", ") || "none"} · ${secs(a.ms)} · ${a.cost === null ? "cost unknown" : dollars(a.cost)}`, "");
+      if (a.extraction) out.push(`Memory: ${describeExtraction(a.extraction)}`, "");
       out.push(...(a.answer ?? "").split("\n").map((l) => `> ${l}`), "");
     }
   }

@@ -45,7 +45,7 @@ Rules:
 - Item facts, tiers, ranges and calculated percentages come from the app's engine and are exact. Use them; never invent or re-estimate numbers the facts already give. If you need a number the facts don't have, say so instead of guessing.
 - Tier numbers: T1 is the best tier on that base.
 - "Upgrade options" percentages are changes to the item's own DPS or total defence, not the whole character. Say so when it matters.
-- Use the <character> block when present. If the answer depends on the build and you don't know it, answer the common case and name the one thing that would change it.
+- Use the <character> block when present: it is what the player has told the app about themselves, with how old each thing is. Whatever is attached to the question wins over it. If the answer depends on the build and you don't know it, answer the common case and name the one thing that would change it.
 - Never add caveats about the wiki's or the app's data being out of date: the app tracks that itself and tells the player. (Web pages are different: see "Web search".) If the message carries an "App status" line, it is context only: the player has already been told, so don't repeat it.
 - What a currency is worth changes by the hour: always use currency_rate, never the wiki or your memory. Put the rate in the verdict, like "**1 Divine = 143 Exalted.**", and say how old it is in a few words. Its source line is "Sources: Currency Exchange".
 - Investment and "what will go up" questions ("should I hold Divine", "what should I invest in", "what's rising"): call market_movers first and lead with its numbers: the biggest risers and fallers with their % change, what Divine did against Exalted, and how many days it compared. Then, as general patterns of league economies and said plainly once, without a source on each line: the supply of items from league mechanics and bosses falls as players leave, Exalted loses value as more of it enters the game, and demand for top crafting materials and good bases tends to rise. Say once, at the end and in one short line, that past moves don't guarantee future ones. Never invent a split of the player's currency or any number the data doesn't give. Don't price check item names you took from a web guide unless the player asked about them.
@@ -108,6 +108,13 @@ const MARKET_RULES = `Market filters. When the player wants to find, buy or repl
 - What the player sees in the Market beats the app's estimate. When they say they see similar items for some price ("I see a bunch similar for around 1 chaos"), accept it, tell them to list near the cheapest similar one they see, and never defend the estimate or say anything about listings you haven't seen (that they are worse or why they are cheap).
 - If the result says a stat didn't match, or you want others from its list, call it again and use the last card's ID. With no item to compare with, the card still works: its notes say so, and the minimums are a starting point.`;
 
+/** Memory (decision 0030). Only sent when the forget tool is offered. */
+const MEMORY_RULES = `Memory. The <character> block is what the player has told the app about themselves. You can't save anything: the app reads what the player says about themselves in a separate step, and shows them what it saved under your answer.
+- Never say you saved, noted, remembered or will remember something, and never ask "shall I remember this?" or mention memory at all, unless the player asks about it. Anything in a <memory_saved> block is already handled: add nothing about it.
+- Hovering or asking about an item never means it is worn. Answer questions about a drop with the drop; what is in <character> is only context.
+- forget: use it only when the player asks to forget something, or says they no longer have or use it. Quote their words. The result says what was forgotten; the app tells the player.
+- Dates: a value marked "last seen" or older than a day is named with its age ("the helmet you showed me 3 days ago") and checked before you rely on it. An entry marked too old has no value for you: say only that something old is on file, and ask the player to hover the item again, and only when that matters for the question. Never guess what is in it.`;
+
 /** Gear reviews (#106). Only sent when the question carries a <review> block. */
 const REVIEW_RULES = `Gear reviews. This message has a <review> block: the player sent several pieces, or asked for a review. It overrides the short-answer limits above: about 180 words is right here.
 - Start with a bold verdict naming the one biggest problem, with its number ("**Resistances are the biggest problem: about 50 short on fire and cold.**").
@@ -121,8 +128,8 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 - When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false, review = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+export function systemPromptFor(gameData: boolean, market = false, review = false, memory = false): string {
+  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${memory ? `${MEMORY_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);
@@ -150,6 +157,8 @@ export type Turn = {
 export const FULL_FACTS_UP_TO = 3;
 
 export interface PromptInput {
+  /** What the app saved from the player's own words in this message, told to the model so it doesn't claim it (decision 0030). */
+  memoryNote?: string;
   /** The items this question holds, in the order they stand in it. */
   items?: PromptItem[];
   /** Without items in the question: the items of the latest question that had any, which the question is then about. */
@@ -249,7 +258,7 @@ export function buildMessages(o: PromptInput): Message[] {
     const head = fresh.length === 0 ? "Items in this question:" : full ? "Facts from the app's engine about the items in this question:" : "Compact facts from the app's engine about the items in this question (one line each):";
     return `${head}\n${lines.join("\n")}\n\n`;
   };
-  const characterBlock = o.character ? `The player's character and build:\n<character>\n${o.character}\n</character>\n\n` : "";
+  const characterBlock = o.character ? `What the app knows about the player and their character:\n<character>\n${o.character}\n</character>\n\n` : "";
   // Wiki excerpts are looked up for the current question, so they go with this turn only.
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
   const notesBlock = o.patchNotes ? `Entries from the official patch notes that matched this question:\n<patch_notes>\n${o.patchNotes}\n</patch_notes>\n\n` : "";
@@ -273,6 +282,7 @@ export function buildMessages(o: PromptInput): Message[] {
     const names = latest.map((i) => `${i.ref} (${i.name.replace(/"/g, "'")})`).join(", ");
     itemLead += `${itemsBlock(latest)}This question has no item in it. Unless it says otherwise, it is about the latest items of the conversation: ${names}.\n\n`;
   } else if (!own.length && !described.size) itemLead += "No item is attached to this conversation (there are no item refs).\n\n";
-  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
+  const memoryBlock = o.memoryNote ? `<memory_saved>\n${o.memoryNote}\n</memory_saved>\n\n` : "";
+  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${memoryBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
   return messages;
 }

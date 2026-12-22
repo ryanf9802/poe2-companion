@@ -3,6 +3,7 @@ import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
+import type { ForgetRequest, MemoryScreen } from "./memory";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
 
@@ -29,7 +30,7 @@ export interface ModelChoice {
 
 export interface AnswerEvent {
   /** "lookup": a wiki lookup is running (text says which). "final": the finished answer, replacing what was streamed. */
-  type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final";
+  type: "start" | "delta" | "done" | "error" | "sources" | "lookup" | "final" | "memory";
   /** The page's number for the question this event belongs to (sent with `ask`). */
   qid?: number;
   text?: string;
@@ -37,6 +38,8 @@ export interface AnswerEvent {
   attribution?: string;
   /** With "final": data for the components the answer placed, by marker key. */
   components?: Record<string, ComponentData>;
+  /** With "memory": the line under the answer ("Remembered: helmet, boots"), and whether its Undo works. Made from what the app saved. */
+  memory?: { text: string; undoable: boolean };
 }
 
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
@@ -54,8 +57,8 @@ interface Common {
   settings: PanelSettings;
   /** One line shown under the header when the app and the game are out of step; absent otherwise. */
   compatNotice?: string;
-  /** The player's one-line build description; empty when not set. */
-  build: string;
+  /** The name of the character being played (the Memory button shows it quietly), or "" when none is known. */
+  memoryWho: string;
   /** The app's version and its update state (#94). */
   update: UpdateView;
 }
@@ -116,7 +119,11 @@ const api = {
   /** Ends the conversation. Resolves with the ids of the items copied during this opening: those still in the box stay. */
   newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
-  setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
+  memoryScreen: (): Promise<MemoryScreen> => ipcRenderer.invoke("memory:screen"),
+  memoryForget: (req: ForgetRequest): Promise<MemoryScreen> => ipcRenderer.invoke("memory:forget", req),
+  memoryPlay: (name: string): Promise<MemoryScreen> => ipcRenderer.invoke("memory:play", name),
+  /** Undo what the latest answer saved or forgot. Resolves with the line to show in its place. */
+  memoryUndo: (): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke("memory:undo"),
   /** An update is ready: restart into it now. */
   installUpdate: () => ipcRenderer.send("installUpdate"),
   /** Main asks for the unsent text just before an update restarts the app. */

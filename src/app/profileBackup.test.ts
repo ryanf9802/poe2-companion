@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { keepOldProfile, OLD_PROFILE_FILE } from "./profileBackup";
+import { keepOldProfile, OLD_PROFILE_FILE, V5_PROFILE_FILE } from "./profileBackup";
 
 let dir: string;
 let file: string;
@@ -28,11 +28,21 @@ describe("keeping the old profile", () => {
     expect(await readFile(path.join(dir, OLD_PROFILE_FILE), "utf8")).toBe("first copy");
   });
 
+  it("keeps a v5 file (with its build line) untouched, once", async () => {
+    const v5 = JSON.stringify({ schemaVersion: 5, build: "Duelist" });
+    await writeFile(file, v5);
+    expect(await keepOldProfile(file, v5)).toBe(true);
+    expect(await readFile(path.join(dir, V5_PROFILE_FILE), "utf8")).toBe(v5);
+    await expect(readFile(path.join(dir, OLD_PROFILE_FILE), "utf8")).rejects.toThrow();
+    expect(await keepOldProfile(file, JSON.stringify({ schemaVersion: 5, build: "changed" }))).toBe(false);
+    expect(await readFile(path.join(dir, V5_PROFILE_FILE), "utf8")).toBe(v5);
+  });
+
   it("leaves a current file alone", async () => {
-    const now = JSON.stringify({ schemaVersion: 5 });
+    const now = JSON.stringify({ schemaVersion: 6 });
     await writeFile(file, now);
     expect(await keepOldProfile(file, now)).toBe(false);
-    await expect(readFile(path.join(dir, OLD_PROFILE_FILE), "utf8")).rejects.toThrow();
+    await expect(readFile(path.join(dir, V5_PROFILE_FILE), "utf8")).rejects.toThrow();
   });
 
   it("leaves text that isn't a profile alone", async () => {

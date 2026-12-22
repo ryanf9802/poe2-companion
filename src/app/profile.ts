@@ -4,7 +4,7 @@ import path from "node:path";
 import { gemFacts } from "../engine/gem/describe";
 import { parseGem } from "../engine/gem/parse";
 import { gemPeek, type GemPeek } from "../engine/gem/peek";
-import { applyLogEvents, deserialize, emptyProfile, parseLogText, serialize, setBuild, type Profile } from "../engine/profile";
+import { applyLogEvents, deserialize, parseLogText, serialize, storedVersion, type Profile } from "../engine/profile";
 import { gameTables } from "./gameTables";
 import { LogTail } from "./logTail";
 import { log } from "./log";
@@ -23,11 +23,17 @@ export function getProfile(): Profile | undefined {
   return profile;
 }
 
+/** Told after each read of the log which names levelled up (never someone seen joining or leaving the area), so memory can drop a manual choice of character. */
+let levelUpListener: ((names: string[]) => void) | undefined;
+export function onLevelUps(cb: (names: string[]) => void): void {
+  levelUpListener = cb;
+}
+
 export async function loadProfile(): Promise<Profile | undefined> {
   try {
     const text = await readFile(file(), "utf8");
     // A file from before gear and skills were dropped is kept as it was, before anything is written (decision 0009).
-    if (await keepOldProfile(file(), text)) log("profileKept", { as: "profile.v4.json" });
+    if (await keepOldProfile(file(), text)) log("profileKept", { version: storedVersion(text) ?? null });
     profile = deserialize(text);
     log("profile", { who: whoLabel() ?? null });
   } catch {
@@ -100,7 +106,11 @@ async function readLog(): Promise<void> {
     await feedPlace(read, tail, logPath);
     if (!read.text) return;
     const before = profile;
-    profile = applyLogEvents(profile, parseLogText(read.text));
+    const events = parseLogText(read.text);
+    profile = applyLogEvents(profile, events);
+    const others = new Set(profile?.others ?? []);
+    const levelled = [...new Set(events.flatMap((e) => (e.type === "level" && !others.has(e.name) ? [e.name] : [])))];
+    if (levelled.length) levelUpListener?.(levelled);
     if (profile !== before) {
       if (profile?.character?.name !== before?.character?.name) log("character", { from: before?.character?.name ?? null, to: profile?.character?.name ?? null });
       await persist();
@@ -108,17 +118,6 @@ async function readLog(): Promise<void> {
   } catch (err) {
     console.warn("Could not read the game log:", err);
   }
-}
-
-export function getBuild(): string {
-  return profile?.build ?? "";
-}
-
-/** Save the one-line build description. Works before any character is known. */
-export async function saveBuild(text: string): Promise<string> {
-  profile = setBuild(profile ?? emptyProfile(), text);
-  await persist();
-  return profile.build ?? "";
 }
 
 /** "Nadoros, level 59 Master at Arms", once the log has shown who the player is. */

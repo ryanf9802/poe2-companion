@@ -85,7 +85,10 @@ export function onlyOffTreeLooked(lookups: ReadonlyArray<{ name: string; input: 
 }
 
 /** Asked once, when a recommendation about instilling was made from the 17 instil-exclusive notables alone. */
-export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer.";
+/** Every nudge ends with this: the earlier draft was never shown, and models otherwise write "as I said in my first answer". */
+export const STAND_ALONE = " The player never saw your earlier draft, so write your reply as a complete answer that stands alone: don't mention an earlier answer, draft or this request.";
+
+export const ORDINARY_NOTABLES_NUDGE = "You only looked at the notables that exist nowhere but through instilling (access \"off the tree\"). Ordinary passive-tree notables can be instilled too, so they are candidates as well. Before you answer, search the ordinary notables that fit the player's build (passives with access normal, filtered on what their build wants), then compare both groups in your answer." + STAND_ALONE;
 
 /** A price the player says they see in the game's Market, after the app priced an item: what they see wins over the app's estimate (decision 0027). */
 const PRICE = String.raw`\d+(?:[.,]\d+)?\s*(?:x\s*)?(?:ex(?:alt(?:ed)?s?)?|div(?:ine)?s?|chaos|c\b|regals?|alch(?:emy|s)?|aug(?:mentation|s)?|trans(?:mute|mutation|s)?|orbs?)\b`;
@@ -133,7 +136,7 @@ const PLACE_NOTE = `This question asks where something is in the game world or h
 const TREE_NOTE = `This question is about the passive tree or the atlas tree. Look in the game data (query_game_data: atlas_passives, passives, and route and near for routes and distances) before you answer: node names, what they do, how they connect and what a route costs come from it, and the tree changed in 1.0.0. A web guide or wiki page may give opinions on which nodes to take, but name only nodes the game data has: a name only a guide or old wiki page gives is from an older version, so leave it out or say so. Routes are counted from a fresh start: say the player's own allocated nodes aren't known.`;
 
 /** Asked once when a tree question was answered without a single game data lookup (a web search alone isn't enough). */
-export const GAME_DATA_NUDGE = "You haven't looked at the game data yet, and this question is about the passive tree or the atlas tree. Look it up now with query_game_data (atlas_passives, passives, route, near) and answer from what it returns, following the lookup_required note. Names that only a web page gave are from an older tree.";
+export const GAME_DATA_NUDGE = "You haven't looked at the game data yet, and this question is about the passive tree or the atlas tree. Look it up now with query_game_data (atlas_passives, passives, route, near) and answer from what it returns, following the lookup_required note. Names that only a web page gave are from an older tree." + STAND_ALONE;
 
 export function lookupNote(kind: LookupKind): string {
   if (kind === "price") return `<player_report>\n${PRICE_NOTE}\n</player_report>`;
@@ -143,10 +146,10 @@ export function lookupNote(kind: LookupKind): string {
 }
 
 /** Asked once, when a screen-location answer says it couldn't confirm and the web search that was offered wasn't used. */
-export const WEB_NUDGE = "You haven't searched the web yet, and the web search is available. Search it now for where the game shows this. Then answer from what you read: state a screen location only if a source says so, and a forum or guide post about an older version of the game must be marked with its date or version in your answer. If nothing confirms it, keep saying that you couldn't confirm it, and give no steps through the interface.";
+export const WEB_NUDGE = "You haven't searched the web yet, and the web search is available. Search it now for where the game shows this. Then answer from what you read: state a screen location only if a source says so, and a forum or guide post about an older version of the game must be marked with its date or version in your answer. If nothing confirms it, keep saying that you couldn't confirm it, and give no steps through the interface." + STAND_ALONE;
 
 /** Asked once more when the model answered without looking anything up, for the kinds above. */
-export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note. Do not repeat the earlier answer.";
+export const LOOKUP_NUDGE = "You haven't looked anything up for this question yet. Search now (the wiki, the game data and, if you have it, the web), and answer from what you read, following the lookup_required note." + STAND_ALONE;
 
 // Thin coverage and the web (decision 0021, amended for #108). Content of the current league, its quests, bosses and new items is
 // on the wiki late and in stubs. A model that finds little says "I couldn't find it" and then, from memory, how things work. The app
@@ -201,7 +204,7 @@ export function statesHowItWorks(text: string): boolean {
 }
 
 /** Asked once, when the wiki had little on a league or quest-item question (or the answer says it couldn't find it) and the web search wasn't used. */
-export const WEB_THIN_NUDGE = "The wiki had little on this, and the web search is available. Search the web now for it (the current league's content is new and the wiki is thin on it). Then answer from what you read, naming the sources. Don't say how it works or what to do from memory: if the search finds nothing either, say plainly what isn't known. What the player tells you about their own game stands.";
+export const WEB_THIN_NUDGE = "The wiki had little on this, and the web search is available. Search the web now for it (the current league's content is new and the wiki is thin on it). Then answer from what you read, naming the sources. Don't say how it works or what to do from memory: if the search finds nothing either, say plainly what isn't known. What the player tells you about their own game stands." + STAND_ALONE;
 
 /** Asked once, when the answer says it couldn't find something and then says how it works or what to do, with no source for that. */
-export const UNSOURCED_NUDGE = "You said you couldn't find this, and then said what to do or how it works. No source you read says that. Take out every step, rule or \"you can\" that no source gave, and say plainly what isn't known (and, if the web search is off in Settings, that the player can turn it on there). What the player tells you about their own game stands.";
+export const UNSOURCED_NUDGE = "You said you couldn't find this, and then said what to do or how it works. No source you read says that. Take out every step, rule or \"you can\" that no source gave, and say plainly what isn't known (and, if the web search is off in Settings, that the player can turn it on there). What the player tells you about their own game stands." + STAND_ALONE;

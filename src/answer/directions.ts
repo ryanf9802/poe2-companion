@@ -1,3 +1,4 @@
+import { STAND_ALONE } from "./lookupKind";
 // A check on directions in an answer (decision 0022). "It's northeast of the starting point" in an answer, with no such words in the question, the
 // game data, the wiki text or any tool result the model read, is made up. The check looks only for compass points and screen corners, which a source
 // either has or doesn't; when the model searched the web it is skipped, because the app can't see the pages a web search read.
@@ -15,5 +16,5 @@ export function inventedDirections(answer: string, sources: string): string[] {
 }
 
 export function directionsNudge(terms: string[]): string {
-  return `Your answer gives a direction (${terms.join(", ")}) that nothing you read says. Remove it. If no source says where it is, say that in one line and give what the sources do say (for example how it is reached). Keep the rest of the answer.`;
+  return `Your answer gives a direction (${terms.join(", ")}) that nothing you read says. Remove it. If no source says where it is, say that in one line and give what the sources do say (for example how it is reached). Keep the rest of the answer.${STAND_ALONE}`;
 }

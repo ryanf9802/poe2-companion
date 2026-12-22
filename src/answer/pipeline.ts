@@ -4,8 +4,9 @@ import { priceHeadline, rankingRequest, withoutValueJudgements, withRanking, typ
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LoopOptions, type LookupTrace, type LoopResult } from "./loop";
-import { unknownNodeNames } from "./nodeNames";
 import { isCurrentContentQuestion, isInstilRecommendation, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { correctMemoryClaims, describeChanges, type MemoryChanges } from "./memoryTools";
+import { unknownNodeNames } from "./nodeNames";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -158,6 +159,10 @@ export interface AnswerOptions extends PromptInput {
   reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
+  /** What this question saved and forgot so far (decision 0030). The answer's memory line is made from it, and claims it doesn't back are taken out. */
+  memoryChanges?: MemoryChanges;
+  /** The side call that reads what the player said about themselves (src/answer/memoryExtract.ts), running beside the answer. Awaited before the memory line is made. */
+  memoryPending?: Promise<unknown>;
   /** The rankings the price_check tool made during this answer (several items priced as one): the answer carries the last one's bold line and table. */
   ranks?: readonly RankingShown[];
 }
@@ -174,6 +179,8 @@ export interface AnswerResult extends FinishedAnswer {
   webResults: WebResult[];
   /** Optional features that failed and were worked around. */
   warnings: string[];
+  /** What the app saved or forgot for this answer, as the line under it says. Absent when nothing happened. */
+  memory?: { text: string; undoable: boolean };
   /** Model calls that stalled and were asked again: the stalled tries' cost isn't known, so a cost with stalls is a little low. */
   stalls: number;
   stallInfo: LoopResult["stallInfo"];
@@ -197,7 +204,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review, !!o.tools?.some((t) => t.name === "forget")),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: lookup === "screen" || lookup === "pushback" || lookup === "place",
       checkDirections: true,
@@ -237,7 +244,11 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       finished.text = withoutValueJudgements(finished.text, fallback, estimates.length || rank ? { numbers } : undefined);
       if (asked) finished.text = withRanking(finished.text, asked);
     }
-    return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls, stallInfo: loop.stallInfo };
+    // Only what the app saved is said to have been saved: the model's own claims are checked against it.
+    await o.memoryPending?.catch(() => undefined);
+    if (o.memoryChanges) finished.text = correctMemoryClaims(finished.text, o.memoryChanges);
+    const memory = o.memoryChanges && describeChanges(o.memoryChanges);
+    return { ...finished, ...(memory ? { memory } : {}), raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls, stallInfo: loop.stallInfo };
   } catch (err) {
     if (err instanceof LoopError) throw new AnswerError(err.message, { usage: err.partial.usage, rounds: err.partial.rounds, lookups: err.partial.lookups, ms: Date.now() - started }, err.original);
     throw err;

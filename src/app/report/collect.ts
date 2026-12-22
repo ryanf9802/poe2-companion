@@ -127,7 +127,7 @@ export function buildSummary(input: ReportInput, notes: readonly string[] = []):
   L.push("Data", line("Game data", data.gameData), line("Game tables", data.tables), line("Wiki index", data.wiki), line("Patch notes", data.patchNotes), line("App targets game versions", data.targets.join(", ")), "");
   L.push("AI", line("AI", input.settings.aiOff ? "OFF: the player turned AI off, so no request went to an AI provider" : "on"), "");
   L.push("AI keys (yes or no, never the key)", ...Object.entries(input.keys).map(([p, has]) => `  ${p}: ${has ? "yes" : "no"}`), "");
-  L.push("Settings", ...Object.entries(input.settings).map(([k, v]) => line(k, typeof v === "object" ? JSON.stringify(v) : v)), line("build line", input.build ? input.build : "(none)"), "");
+  L.push("Settings", ...Object.entries(input.settings).map(([k, v]) => line(k, typeof v === "object" ? JSON.stringify(v) : v)), "");
   const errors = recentErrors(input.logs);
   L.push(`Recent errors (${errors.length ? `last ${errors.length} in the logs` : "none in the logs"})`, ...errors.map((e) => `  ${e}`), "");
   if (found.thread && found.turn !== undefined) {

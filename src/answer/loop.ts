@@ -1,6 +1,7 @@
 import { directionsNudge, inventedDirections } from "./directions";
 import { nodeNamesNudge } from "./nodeNames";
 import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
+import { isMemoryTool } from "./memoryTools";
 import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
@@ -151,7 +152,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         continue;
       }
       // Answered without looking anything up, when the question needs a lookup: ask once more, keeping what it said out of the answer.
-      if (o.requireLookup && !nudged && reply.stop === "answered" && !message.toolCalls.length && !lookups.length && !webResults.size && !usage.searches) {
+      if (o.requireLookup && !nudged && reply.stop === "answered" && !message.toolCalls.length && !lookups.some((l) => !isMemoryTool(l.name)) && !webResults.size && !usage.searches) {
         nudged = true;
         warnings.push("answered without a lookup; asked again");
         o.onLookup?.("Looking it up");
