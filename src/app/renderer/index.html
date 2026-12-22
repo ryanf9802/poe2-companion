@@ -69,12 +69,14 @@
       .field { display: flex; align-items: flex-start; gap: 6px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
       .field:focus-within { border-color: var(--gold); }
       [data-ready="0"] .field { opacity: 0.75; }
-      /* The question box: plain text with item tokens. It grows with its text, up to about five lines, then scrolls. */
+      /* The question box: plain text with item tokens, and line breaks (Shift+Enter). It grows with its text, up to about five lines, then scrolls; the scrollbar's
+         width is always reserved, so a scrollbar coming and going never rewraps the text. */
       .qbox {
-        flex: 1; min-width: 0; min-height: 22px; max-height: 7.8em; overflow-y: auto; padding: 6px 4px 6px 0; outline: none;
+        position: relative; flex: 1; min-width: 0; min-height: 1.55em; max-height: 7.8em; overflow-y: auto; scrollbar-gutter: stable; padding: 6px 4px 6px 0; outline: none;
         white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; color: var(--text); user-select: text; cursor: text; caret-color: var(--gold);
       }
-      .qbox.empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+      /* The placeholder is drawn over the empty box, not in its line: as inline text it came before the caret, which then showed after it. (The box is "blank", not "empty": the list rule `.empty` gave an empty box other padding, so it jumped when typing began.) */
+      .qbox.blank::before { content: attr(data-placeholder); position: absolute; left: 0; right: 4px; top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); pointer-events: none; }
       /* A token is one character to the caret: it can't be edited into, only selected, moved over and deleted. */
       .tok {
         display: inline-block; vertical-align: bottom; max-width: min(15em, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -85,6 +87,11 @@
       .tok.sm { font-size: 11.5px; line-height: 15px; padding: 0 5px; max-width: 12em; vertical-align: text-bottom; }
       .tok.rarity-Rare { color: var(--rare); } .tok.rarity-Magic { color: var(--magic); } .tok.rarity-Unique { color: var(--unique); } .tok.rarity-Gem { color: var(--gem); }
       .about { margin-top: 5px; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+      .about.open { max-height: 7.6em; overflow-y: auto; }
+      .moretoks { display: none; margin-left: 3px; color: var(--gold); font-size: 11.5px; }
+      .qa.collapsed .q .tok.extra { display: none; }
+      .qa.collapsed .q .tok { max-width: 6.5em; }
+      .qa.collapsed .q .moretoks { display: inline; }
       .qa .qitem .tok { vertical-align: baseline; }
       .qa .q .tok { vertical-align: text-bottom; }
       .quick { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 5px 0 0; }
@@ -116,15 +123,16 @@
       .mkt { margin: 8px 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,0.025); }
       .mkt-head { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
       .mkt-head b { color: var(--text); font-size: 13px; }
-      .mkt-rows { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 8px; align-items: center; font-variant-numeric: tabular-nums; }
+      .mkt-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; font-variant-numeric: tabular-nums; }
       .mkt-row { display: contents; }
       .mkt-name { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; font-size: 13px; }
       .mkt-facts { color: var(--text); font-size: 12px; margin: 2px 0 4px; }
       .mkt-more { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; margin-top: 4px; }
-      .mkt-row .stat { font-size: 12.5px; }
+      .mkt-row .stat { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
       .mkt-row.nice .stat { color: var(--muted); }
-      .mkt-row .min { text-align: right; font-weight: 600; white-space: nowrap; }
-      .mkt-row .min small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
+      .mkt-row .min { text-align: right; font-weight: 600; white-space: nowrap; max-width: 13.5em; }
+      /* The note names the item it compares with, and that name can be long: it wraps inside its own column. */
+      .mkt-row .min small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
       .mcopy { background: rgba(255,255,255,0.07); border: 1px solid var(--line); color: var(--text); border-radius: 4px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
       .mcopy:hover, .mcopy:focus-visible { color: var(--gold); border-color: var(--gold); outline: none; }
       .mcopy.done { color: var(--good); border-color: var(--good); }
@@ -180,7 +188,8 @@
       .sources { margin-top: 5px; color: var(--muted); font-size: 11px; }
       .sources .linkbtn { font-size: 11px; text-decoration: underline; }
       .sources div { opacity: 0.8; }
-      .qa .q { color: var(--gold); font-weight: 600; }
+      .qa .q { color: var(--gold); font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+      .answer { overflow-wrap: anywhere; }
       .qa .qitem { color: var(--muted); font-size: 11px; margin-top: 1px; }
       .rep { margin-top: 3px; text-align: right; }
       .rlink { font-size: 10.5px; opacity: 0.45; }
@@ -208,7 +217,11 @@
       #thread > .qa:first-child { border-top: none; }
       .qa.collapsed .q { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-weight: 400; color: var(--muted); }
       .qa.collapsed .q::before { content: "\25B8 "; }
-      #thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 14px 10px; }
+      /* The scrollbar's width is always reserved, so text never rewraps when it comes and goes; `fits` (a hair of overflow at most) hides it. See measure() in renderer.ts. */
+      #thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 14px 10px; }
+      #thread.fits { overflow-y: hidden; }
+      #thread.scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px); mask-image: linear-gradient(to bottom, transparent 0, #000 12px); }
+      #navHint { opacity: 0.8; }
       .threadbar { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
       .hist input[type=text] { margin-bottom: 4px; }
       .gemcard .sub b { color: var(--text); font-weight: 600; }

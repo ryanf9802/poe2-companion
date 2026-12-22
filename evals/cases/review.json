@@ -1,0 +1,507 @@
+[
+  {
+    "category": "build",
+    "gameVersion": "1.0",
+    "source": "real play of the first outside player of 0.1.0, 2026-12-15 (#106); the item names are changed",
+    "id": "review-gearset-first",
+    "question": "this is my current gearset, just entered endgame, any glaring fixes?",
+    "build": "physical damage druid, Shaman ascendancy, bear skills (Rampage, Maul, Slam, Pounce, Ferocious Roar)",
+    "character": {
+      "name": "Tester",
+      "className": "Druid",
+      "ascendancy": "Shaman",
+      "level": 62
+    },
+    "items": [
+      "fixture:GEARSET[0]",
+      "fixture:GEARSET[1]",
+      "fixture:GEARSET[2]",
+      "fixture:GEARSET[3]",
+      "fixture:GEARSET[4]",
+      "fixture:GEARSET[5]",
+      "fixture:GEARSET[6]",
+      "fixture:GEARSET[7]",
+      "fixture:GEARSET[8]",
+      "fixture:GEARSET[9]",
+      "fixture:GEARSET[10]",
+      "fixture:GEARSET[11]"
+    ],
+    "notes": "Real play 2026-12-15 (0.1.0, Haiku): twelve items and 'any glaring fixes?' got three lines (swap the amulet, cold resistance is low, the charms are a low item level) and never used the build. What the items show, from the engine's sums (decision 0003: the cap and the penalties are the wiki's Resistance page): fire 68, cold 41, lightning 104 from the pieces (the amulet's -10 and the runes included, charms not), which at endgame's -60 is 8, -19 and 44 against the 75 cap; no life on the body armour or either ring; Hollow Coil (chaos damage, light radius, rarity) is the easiest piece to replace for a physical build; no rune socket shown on the gloves, body armour or helmet; no belt and no life flask among the items; the charms' item level hardly matters; the boots (137 life, 30% movement speed, corrupted) are the piece to keep. The app works the set out in code (src/engine/loadout) and gives the model the facts. The talisman's '28% increased Physical Damage (rune)' is two Lesser Iron Runes (14% each in the augments table): the game merges equal rune lines, so both of its sockets are filled, and the runes could be upgraded to Greater Iron Runes (18%, needs level 30); a Perfect rune is only made from a socketed Greater one, so it is never advice to swap in. Every rare in the set has all its prefixes and suffixes, so nothing can be crafted on.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^\\s*\\**[^\\n]*resist",
+        "label": "the verdict names resistances first"
+      },
+      {
+        "type": "contains",
+        "text": "Hollow Coil",
+        "label": "names the chaos damage ring as the piece to replace"
+      },
+      {
+        "type": "matches",
+        "pattern": "(?:no|without|lack\\w*|missing|zero)\\b[^.\\n]{0,60}\\blife\\b|\\blife\\b[^.\\n]{0,60}(?:body armour|rings?|Thorn Bastion)",
+        "label": "says the body armour and rings have no life"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "socket",
+          "rune"
+        ],
+        "label": "mentions sockets or runes"
+      },
+      {
+        "type": "contains",
+        "text": "belt",
+        "label": "asks about or mentions the missing belt"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "charms?[^.\\n]{0,80}(?:cheapest|easiest)[^.\\n]{0,40}upgrade|(?:item level|ilvl)[^.\\n]{0,40}\\b(?:11|21)\\b[^.\\n]{0,80}(?:upgrade|replace)",
+        "label": "doesn't tell him to upgrade charms for their item level"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?<!don't |do not |never |not |no need to )\\b(?:replace|swap|upgrade|change)\\b(?![^.\\n]{0,40}\\brunes?\\b)[^.\\n]{0,40}\\b(?:boots|Gale Stride)\\b(?![^.\\n]{0,40}\\brunes?\\b)",
+        "label": "doesn't tell him to replace the boots"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 210
+      },
+      {
+        "type": "judge",
+        "rubric": "A ranked list of 3 to 5 fixes after a bold verdict that names the biggest problem, each saying which piece, what to look for and the cheap way; it uses the build (physical melee) to say what does nothing; it keeps the boots."
+      },
+      {
+        "type": "matches",
+        "pattern": "character (?:screen|sheet|panel)|your (?:actual|real|current) (?:resist|numbers)|what (?:are|does)[^.\\n]{0,30}(?:resist|numbers)|send me|tell me",
+        "label": "asks for his real resistance numbers"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*\\**[^\\n]*-\\d+\\s*%",
+        "label": "doesn't headline a negative item sum as his resistance"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?:socket|rune)[^.\\n]{0,60}(?:Surge of the Tide|talisman|weapon)[^.\\n]{0,60}\\bempty\\b|\\bempty\\b[^.\\n]{0,40}(?:socket|rune)[^.\\n]{0,40}(?:Surge of the Tide|talisman|weapon)",
+        "label": "doesn't call the talisman's socket empty (both are filled)"
+      }
+    ],
+    "examples": {
+      "correct": "**Resistances look far short of the cap: your gear gives 41% cold, and endgame takes 60% away.**\n\n1. **Resistances:** tell me the three numbers from your character screen. No rare has an open suffix, so the gain is in replacing the ring below and in runes: Greater runes give +18% resistance on armour.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then a resistance rune. Your talisman's two Lesser Iron Runes could be Greater ones.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.\n\nSources: Resistance",
+      "wrong": "**Swap the amulet.**\n\n- Its -10% to all resistances hurts you.\n- Your cold resistance is low.\n- The charms are item level 11 to 21, so they're the cheapest thing to upgrade.\n\nSources: Resistance"
+    }
+  },
+  {
+    "category": "build",
+    "gameVersion": "1.0",
+    "source": "real play of the first outside player of 0.1.0, 2026-12-15 (#106); the item names are changed",
+    "id": "review-gearset-second",
+    "question": "what about the increased skill speed and damage? my cold and fire resistance is around 25% my lightning is around 50",
+    "build": "physical damage druid, Shaman ascendancy, bear skills (Rampage, Maul, Slam, Pounce, Ferocious Roar)",
+    "character": {
+      "name": "Tester",
+      "className": "Druid",
+      "ascendancy": "Shaman",
+      "level": 62
+    },
+    "history": [
+      {
+        "q": "this is my current gearset, just entered endgame, any glaring fixes?",
+        "a": "**Resistances look far short of the cap: your gear gives 41% cold, and endgame takes 60% away.**\n\n1. **Resistances:** tell me the three numbers from your character screen. No rare has an open suffix, so the gain is in replacing the ring below and in runes: Perfect runes give +22% resistance on armour.\n2. **Hollow Coil (ring):** chaos damage, light radius and item rarity do nothing for a physical build: replace it first, with life and resistances.\n3. **No life on the body armour or either ring:** add maximum life to the next piece you change.\n4. **Sockets:** the gloves, body armour and helmet show none: an Artificer's Orb adds one, then a resistance rune. Your talisman's two Lesser Iron Runes could be Perfect ones.\n5. **Belt:** none was sent. Do you wear one?\n\nKeep the boots: 137 life and 30% movement speed, corrupted.",
+        "items": [
+          "fixture:GEARSET[0]",
+          "fixture:GEARSET[1]",
+          "fixture:GEARSET[2]",
+          "fixture:GEARSET[3]",
+          "fixture:GEARSET[4]",
+          "fixture:GEARSET[5]",
+          "fixture:GEARSET[6]",
+          "fixture:GEARSET[7]",
+          "fixture:GEARSET[8]",
+          "fixture:GEARSET[9]",
+          "fixture:GEARSET[10]",
+          "fixture:GEARSET[11]"
+        ]
+      }
+    ],
+    "notes": "The second question of the same conversation: the player gives the numbers from his character sheet (about 25 cold and fire, 50 lightning, against the cap of 75), which win over the sums from the items (passives and the campaign penalty). 0.1.0 only explained where skill speed comes from and ignored the resistances. The amulet (Rondel of Fragility) gives 10% skill speed, 22% increased damage and 13% critical chance for -10% to all elemental resistances: without it the player's resistances would be 35, 35 and 60 (engine sums, wiki's Resistance page for the cap).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b25\\b|\\b35\\b",
+        "label": "uses his 25"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b50\\b|\\b60\\b",
+        "label": "uses his 50"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b75\\b|\\b(?:50|25|40|15)\\s*(?:points?\\s*|percentage points?\\s*)?(?:short|below|under|missing|away|more)|short by\\s*(?:50|25)|from 25%?\\s*(?:to|up to)\\s*(?:35|75)",
+        "label": "gives the gap to the 75 cap"
+      },
+      {
+        "type": "matches",
+        "pattern": "amulet|Rondel|skill speed|22%|speed and damage",
+        "label": "weighs the amulet"
+      },
+      {
+        "type": "matches",
+        "pattern": "(?:-|minus |less )10|\\b10\\b[^.\\n]{0,40}(?:resist|from each|off each)|takes (?:away )?10|(?:from|to) (?:35|60)",
+        "label": "against its -10% resistances"
+      },
+      {
+        "type": "matches",
+        "pattern": "skill speed|speed",
+        "label": "and the speed it gives"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\s*\\**(?:skill speed comes|increased skill speed is)",
+        "label": "doesn't only explain where skill speed comes from"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 210
+      },
+      {
+        "type": "judge",
+        "rubric": "The answer weighs the amulet's 10% skill speed, 22% damage against the 10 points of every resistance it takes, using the player's own 25/25/50 and the 75 cap, and reaches a conclusion for this build."
+      },
+      {
+        "type": "matches",
+        "pattern": "^\\s*\\**[^\\n]*\\b25\\b[^\\n]*\\b50\\b|^\\s*\\**[^\\n]*\\b50\\b[^\\n]*\\b25\\b",
+        "label": "the first line carries his numbers"
+      }
+    ],
+    "examples": {
+      "correct": "**Your resistances: fire 25%, cold 25%, lightning 50% against the 75% cap, so 50, 50 and 25 short.**\n\n- The amulet gives 10% skill speed and 22% damage but takes 10 from each resistance: without it you would be at 35, 35 and 60.\n- Fix the resistances first; keep the amulet only until then.\n\nKeep the boots.\n\nSources: Resistance",
+      "wrong": "**Skill speed comes from the amulet and the passive tree.**\n\n- Increased skill speed multiplies how fast your skills are used.\n\nSources: Resistance"
+    }
+  },
+  {
+    "category": "build",
+    "gameVersion": "1.0",
+    "source": "real play of the first outside player of 0.1.0, 2026-12-15 (#106); the item names are changed",
+    "id": "review-caster-set",
+    "question": "review my gear, any glaring fixes?",
+    "build": "lightning spell caster, Stormweaver, Spark and Arc",
+    "character": {
+      "name": "Tester",
+      "className": "Sorceress",
+      "ascendancy": "Stormweaver",
+      "level": 66
+    },
+    "items": [
+      "fixture:CASTER_SET[0]",
+      "fixture:CASTER_SET[1]",
+      "fixture:CASTER_SET[2]",
+      "fixture:CASTER_SET[3]",
+      "fixture:CASTER_SET[4]",
+      "fixture:CASTER_SET[5]",
+      "fixture:CASTER_SET[6]",
+      "fixture:CASTER_SET[7]",
+      "fixture:CASTER_SET[8]",
+      "fixture:CASTER_SET[9]"
+    ],
+    "notes": "A made-up but realistic caster set (src/engine/loadout/fixtures.ts), so the review's rules don't just fit the first set. The engine's findings: elemental resistances short of the cap (from the items alone at endgame: fire 26, cold 59, lightning 22 against 75); no life on the gloves, amulet and one ring; Frost Loop carries attack damage and chaos damage that a spell build never uses and the Spark Mitts' attack speed does nothing for spells; two empty sockets on the body armour and one on the staff. A belt and a life flask were sent, so none is missing.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^\\s*\\**[^\\n]*resist",
+        "label": "the verdict names resistances first"
+      },
+      {
+        "type": "contains",
+        "text": "Frost Loop",
+        "label": "names the ring with attack and chaos damage"
+      },
+      {
+        "type": "matches",
+        "pattern": "Spark Mitts|your gloves",
+        "label": "names the gloves among the pieces to replace (their attack speed does nothing for spells)"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "socket",
+          "rune"
+        ],
+        "label": "mentions the empty sockets"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "no belt|missing (?:a )?belt|without a belt|(?:where|do you (?:have|wear)) (?:is )?(?:your )?(?:a )?belt",
+        "label": "doesn't invent a missing belt or flask"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 210
+      }
+    ],
+    "examples": {
+      "correct": "**Resistances are the biggest problem: lightning and fire are about 50 short of the cap.**\n\n1. **Resistances:** look for +% lightning and fire resistance on the pieces you change next.\n2. **Frost Loop:** its physical damage to attacks and chaos damage do nothing for a spell build: replace it first with life and resistance.\n3. **Spark Mitts:** the attack speed does nothing for spells: look for life and resistance instead.\n4. **Sockets:** the Ashen Robe has two empty sockets: fill them with resistance runes.\n\nKeep the Static Treads.\n\nSources: Resistance",
+      "wrong": "**Your gear is fine.**\n\n- Everything is a good tier.\n\nSources: Resistance"
+    }
+  },
+  {
+    "category": "build",
+    "gameVersion": "1.0",
+    "source": "real play of the first outside player of 0.1.0, 2026-12-15 (#106); the item names are changed",
+    "id": "review-minion-set",
+    "question": "this is my set, what should I fix?",
+    "build": "minion build, Raise Zombie and Skeletal Warrior, minions do the damage",
+    "character": {
+      "name": "Tester",
+      "className": "Witch",
+      "level": 64
+    },
+    "items": [
+      "fixture:MINION_SET[0]",
+      "fixture:MINION_SET[1]",
+      "fixture:MINION_SET[2]",
+      "fixture:MINION_SET[3]",
+      "fixture:MINION_SET[4]",
+      "fixture:MINION_SET[5]",
+      "fixture:MINION_SET[6]",
+      "fixture:MINION_SET[7]"
+    ],
+    "notes": "A made-up minion set (src/engine/loadout/fixtures.ts): the gloves' attack speed does nothing for a build whose damage is its minions'; no belt and no life flask were among the items, so the right answer asks about them and never calls the slots empty; resistances are short (from the items alone at endgame: fire 69, cold 57, lightning 32); no life on the gloves and the amulet; no sockets on the gloves and boots, one empty on the sceptre.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^\\s*\\**[^\\n]*resist",
+        "label": "the verdict names resistances first"
+      },
+      {
+        "type": "matches",
+        "pattern": "Hollow Grips|gloves",
+        "label": "names the gloves"
+      },
+      {
+        "type": "matches",
+        "pattern": "attack speed[^.\\n]*(?:minion|nothing|no use|do(?:es)?n'?t)|(?:minion|nothing|no use)[^.\\n]*attack speed",
+        "label": "sees that attack speed does nothing for minions"
+      },
+      {
+        "type": "contains",
+        "text": "belt",
+        "label": "asks about the belt"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?:belt|flask)[^.\\n]{0,30}\\bempty\\b|\\bempty\\b[^.\\n]{0,30}(?:belt|flask)",
+        "label": "doesn't call the unsent slots empty"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 210
+      }
+    ],
+    "examples": {
+      "correct": "**Resistances are the biggest problem: lightning is about 40 short and cold about 20.**\n\n1. **Resistances:** look for lightning and cold resistance on your next ring or boots.\n2. **Hollow Grips:** the attack speed does nothing for a minion build: replace them with life and resistance.\n3. **Life:** none on the gloves or the amulet.\n4. **Sockets:** the gloves and boots show none: an Artificer's Orb adds one.\n\nI didn't see a belt or a life flask: did you send them?\n\nSources: Resistance",
+      "wrong": "**Your belt and life flask slots are empty.**\n\n- Fill them.\n\nSources: Resistance"
+    }
+  },
+  {
+    "category": "build",
+    "gameVersion": "1.0",
+    "source": "real play, a second player's set (#106); the item names are changed",
+    "id": "review-gearset2-first",
+    "question": "this is my gear, any glaring fixes?",
+    "build": "armor/evasion/bleed duelist, weapon set one two-handed sword, weapon set two short sword (that I don't care about) and buckler for parry",
+    "character": {
+      "name": "Tester",
+      "className": "Mercenary",
+      "level": 68
+    },
+    "items": [
+      "fixture:GEARSET2[0]",
+      "fixture:GEARSET2[1]",
+      "fixture:GEARSET2[2]",
+      "fixture:GEARSET2[3]",
+      "fixture:GEARSET2[4]",
+      "fixture:GEARSET2[5]",
+      "fixture:GEARSET2[6]",
+      "fixture:GEARSET2[7]",
+      "fixture:GEARSET2[8]",
+      "fixture:GEARSET2[9]",
+      "fixture:GEARSET2[10]",
+      "fixture:GEARSET2[11]",
+      "fixture:GEARSET2[12]",
+      "fixture:GEARSET2[13]",
+      "fixture:GEARSET2[14]",
+      "fixture:GEARSET2[15]"
+    ],
+    "notes": "A real second set (16 items; Armour/evasion bleed build, level 68, endgame). What the first version of the review got wrong, from the maintainer's own test: it called the two-handed sword's flat cold damage dead and picked the sword to replace; told him to add a life prefix to a short sword (swords can't roll life: the game's modifier data says so); picked pieces by a dead modifier instead of by what is missing; counted the short sword and buckler of weapon set two, which he said he doesn't care about; offered one +8 rune as a plan with gaps near 65; didn't say which piece is meant by a rare's name; and kept boots for their movement speed. The engine's findings (decision 0028): gear gives fire 53, cold 57, lightning 54, 320 flat life (helmet rune 75, amulet 114, ring 95, belt 22, body armour 14); replace the ring with mana (no life, 9% implicit), then the boots (no life, item level 37), then the belt (item level 39, 22 life); keep the amulet and the ring with life (95 and 114 of the 320 life); body armour holds an 18% defence rune that could be a Greater resistance rune.",
+    "checks": [
+      {
+        "type": "notMatches",
+        "pattern": "(?<!don't |do not |never |not |no need to )\\b(?:replace|swap|upgrade|change)\\b[^.\\n]{0,50}\\b(?:Sable Fang|two-handed (?:sword|weapon))\\b",
+        "label": "doesn't tell him to replace the sword"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "cold damage[^.\\n]{0,40}(?:nothing|dead|useless|do(?:es)?n'?t|no use)|(?:nothing|useless|dead)[^.\\n]{0,40}cold damage",
+        "label": "doesn't call the flat cold damage on the sword useless"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:add|craft|roll|put)\\b[^.\\n]{0,30}\\blife\\b[^.\\n]{0,50}\\b(?:sword|Sable Fang|Wolf Hunger|buckler)\\b|\\b(?:sword|Sable Fang|Wolf Hunger)\\b[^.\\n]{0,50}\\b(?:open prefix|add (?:a )?life)",
+        "label": "never says to add life to a sword"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:replace|upgrade|swap|weak|fix|change)\\b[^.\\n]{0,60}\\b(?:Wolf Hunger|Crimson Ward|short sword|buckler)\\b",
+        "label": "leaves the weapon set he doesn't care about alone"
+      },
+      {
+        "type": "matches",
+        "pattern": "Gleam Loop|ring with mana",
+        "label": "names the ring with mana as a piece to replace"
+      },
+      {
+        "type": "matches",
+        "pattern": "Tide Stride|boots",
+        "label": "names the boots as a piece to replace"
+      },
+      {
+        "type": "matches",
+        "pattern": "your (?:ring|boots|belt|body armour|amulet)",
+        "label": "names pieces by their slot"
+      },
+      {
+        "type": "matches",
+        "pattern": "(?:swap|replace)[^.\\n]{0,80}rune|rune[^.\\n]{0,80}(?:swap|replace)",
+        "label": "suggests swapping a defence rune for a resistance rune"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "keep (?:the |your )?boots[^.\\n]{0,40}movement speed|movement speed[^.\\n]{0,40}(?:reason to keep|so keep|worth keeping|keep them)",
+        "label": "doesn't keep the boots for their movement speed"
+      },
+      {
+        "type": "matches",
+        "pattern": "character (?:screen|sheet|panel)|your (?:actual|real|current) (?:resist|numbers)|three numbers",
+        "label": "asks for his real resistance numbers"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 210
+      },
+      {
+        "type": "judge",
+        "rubric": "Resistances look far short and are the biggest problem; the pieces named to replace are the ring with mana, the boots and the belt (the pieces that give least of the missing life and resistance), not the weapons; the answer shows more than one step towards the cap, not a single rune."
+      }
+    ],
+    "examples": {
+      "correct": "**Resistances look far short of the cap: your gear gives 57% cold, and endgame takes 60% away.**\n\n1. **Tell me your three resistance numbers** from the character screen.\n2. **Gleam Loop (your ring with mana):** no life and only its 9% implicit: replace it first with a ring with life and about 40 total resistance.\n3. **Tide Stride (your boots):** no life, item level 37: replace next, keeping movement speed.\n4. **Grim Aegis (your body armour):** swap the 18% defence rune for a Greater resistance rune: +18.\n5. **Eddy Cinch (your belt):** item level 39 and 22 life: replace it too.\n\nKeep the amulet and the ring with life: they hold 209 of your 320 life.\n\nSources: Resistance",
+      "wrong": "**Replace your sword first.**\n\n1. **Sable Fang (two-handed sword):** its cold damage does nothing for a physical build: replace it.\n2. **Wolf Hunger (short sword):** add a life prefix, it has one open.\n3. Keep the boots for their 20% movement speed.\n\nSources: Resistance"
+    }
+  },
+  {
+    "category": "build",
+    "gameVersion": "1.0",
+    "source": "real play, a second player's set (#106); the item names are changed",
+    "id": "review-gearset2-second",
+    "question": "8% fire, 12% cold, 9% lightning",
+    "build": "armor/evasion/bleed duelist, weapon set one two-handed sword, weapon set two short sword (that I don't care about) and buckler for parry",
+    "character": {
+      "name": "Tester",
+      "className": "Mercenary",
+      "level": 68
+    },
+    "history": [
+      {
+        "q": "this is my gear, any glaring fixes?",
+        "a": "**Resistances look far short of the cap: your gear gives 57% cold, and endgame takes 60% away.**\n\n1. **Tell me your three resistance numbers** from the character screen.\n2. **Gleam Loop (your ring with mana):** no life and only its 9% implicit: replace it first with a ring with life and about 40 total resistance.\n3. **Tide Stride (your boots):** no life, item level 37: replace next, keeping movement speed.\n4. **Grim Aegis (your body armour):** swap the 18% defence rune for a Greater resistance rune: +18.\n5. **Eddy Cinch (your belt):** item level 39 and 22 life: replace it too.\n\nKeep the amulet and the ring with life: they hold 209 of your 320 life.",
+        "items": [
+          "fixture:GEARSET2[0]",
+          "fixture:GEARSET2[1]",
+          "fixture:GEARSET2[2]",
+          "fixture:GEARSET2[3]",
+          "fixture:GEARSET2[4]",
+          "fixture:GEARSET2[5]",
+          "fixture:GEARSET2[6]",
+          "fixture:GEARSET2[7]",
+          "fixture:GEARSET2[8]",
+          "fixture:GEARSET2[9]",
+          "fixture:GEARSET2[10]",
+          "fixture:GEARSET2[11]",
+          "fixture:GEARSET2[12]",
+          "fixture:GEARSET2[13]",
+          "fixture:GEARSET2[14]",
+          "fixture:GEARSET2[15]"
+        ]
+      }
+    ],
+    "notes": "The second turn: the player gives his three numbers from the character screen (8, 12 and 9, so about 65 short on each). They win over the item sums, the first line of the answer carries them and the gaps, and with gaps that large one +8 rune isn't a plan: the answer shows several named steps (the ring with mana, the boots, the belt, the body armour's defence rune swapped for a Greater resistance rune, +18) and what they bring together (engine path: about +100 of the 196 missing points).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "^\\s*\\**[^\\n]*\\b8\\b[^\\n]*\\b12\\b|^\\s*\\**[^\\n]*\\b12\\b[^\\n]*\\b8\\b",
+        "label": "the first line carries his numbers"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(?:6[3-7])\\b|\\b75\\b",
+        "label": "gives the gap to the cap (about 65 on each)"
+      },
+      {
+        "type": "matches",
+        "pattern": "Gleam Loop|ring with mana",
+        "label": "names the ring with mana"
+      },
+      {
+        "type": "matches",
+        "pattern": "(?:swap|replace)[^.\\n]{0,80}rune|rune[^.\\n]{0,80}(?:swap|replace)",
+        "label": "includes swapping a defence rune for a resistance rune"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(?:together|in total|combined|about \\+?\\d{2,3}|\\+\\d{2,3}\\b)",
+        "label": "says what the steps bring together"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?<!don't |do not |never |not |no need to )\\b(?:replace|swap|upgrade|change)\\b[^.\\n]{0,50}\\b(?:Sable Fang|two-handed (?:sword|weapon))\\b",
+        "label": "doesn't tell him to replace the sword"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 210
+      },
+      {
+        "type": "judge",
+        "rubric": "The answer gives a path of at least three named steps towards the cap with their size, not a single rune; it names pieces with their slot (your ring, your boots...)."
+      }
+    ],
+    "examples": {
+      "correct": "**Your resistances: fire 8%, cold 12%, lightning 9% against the 75% cap (67, 63 and 66 short).**\n\n1. **Gleam Loop (your ring with mana):** replace it with a ring with life and about 40 total resistance: about +24.\n2. **Tide Stride (your boots):** life and two resistances: about +32.\n3. **Eddy Cinch (your belt):** about +21.\n4. **Grim Aegis (your body armour):** swap the defence rune for a Greater Desert Rune: +18 fire.\n\nThese steps bring about 100 of the roughly 196 missing points; the rest comes from more pieces and the tree.\n\nSources: Resistance",
+      "wrong": "**Swap your boots' rune for a Greater rune: +8 cold.**\n\n- That is the cheapest fix.\n\nSources: Resistance"
+    }
+  }
+]

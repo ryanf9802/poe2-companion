@@ -20,7 +20,7 @@ describe("the tools the model is offered", () => {
   it("adds query_game_data and drops the wiki tables it replaces, only when the game tables are there", () => {
     expect(TOOLS.map((t) => t.name)).not.toContain("query_game_data");
     const names = toolsFor(true).map((t) => t.name);
-    expect(names).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "query_game_data", "currency_rate", "search_patch_notes"]);
+    expect(names).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "query_game_data", "currency_rate", "market_movers", "search_patch_notes"]);
     const wikiTable = toolsFor(true).find((t) => t.name === "query_wiki_table")!;
     const offered = (wikiTable.parameters.properties.table as { enum: string[] }).enum;
     for (const gone of Object.keys(REPLACED_WIKI_TABLES)) expect(offered).not.toContain(gone);
@@ -32,7 +32,7 @@ describe("the tools the model is offered", () => {
     expect(GAME_DATA_TOOL.description).toContain("- areas:");
     expect(GAME_DATA_TOOL.description).toContain("recommendedSupports (list:");
     expect(GAME_DATA_TOOL.description).toContain("never count rows yourself");
-    expect(GAME_DATA_TOOL.description.length).toBeLessThan(9000);
+    expect(GAME_DATA_TOOL.description.length).toBeLessThan(13000);
   });
 });
 
@@ -143,4 +143,12 @@ describe("a game data source with a note", () => {
     expect(f.sources[0]).toEqual({ title: "Game data 1.0.0.4", url: "" });
     expect(f.sources.map((x) => x.title)).not.toContain("Player Stun Threshold (game data)");
   });
+});
+
+describe("a keyword search shows the definitions (the freeze case that failed on Sonnet)", () => {
+  it("a filter with no fields answers 'how long does Freeze last' from the one row it finds", () => {
+    const out = tables.query({ table: "keywords", where: [{ field: "name", op: "contains", value: "Freeze" }] });
+    expect(out).toMatch(/Freeze \| .*4 seconds on non-players and 2 seconds on players/);
+  });
+
 });

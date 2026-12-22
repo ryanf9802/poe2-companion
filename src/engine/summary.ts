@@ -31,6 +31,18 @@ export function summarizeReport(report: ItemReport): string {
     const d = report.defence.modeled;
     out.push(`Defences (engine): ${d.armour} armour, ${d.evasion} evasion, ${d.energyShield} energy shield`);
   }
+  const q = report.atMaxQuality;
+  if (q && !report.locked) {
+    const sign = q.changePercent >= 0 ? "+" : "";
+    if (q.defence && report.defence) {
+      const now = report.defence.modeled;
+      const parts = (["armour", "evasion", "energyShield"] as const).filter((k) => q.defence![k] || now[k]).map((k) => `${q.defence![k]} ${k === "energyShield" ? "energy shield" : k} (now ${now[k]})`);
+      out.push(`At ${q.quality}% quality (engine): ${parts.join(", ")}; ${sign}${q.changePercent}% on the item's total defence. Quality adds ${q.quality}% to the item's increased defences (the same sum as its % increased modifiers: it is not a separate multiplier), so don't work it out yourself.`);
+    } else if (q.weapon && report.weapon) {
+      const w = report.weapon.modeled;
+      out.push(`At ${q.quality}% quality (engine): ${round(q.weapon.totalDps)} DPS (now ${round(w.totalDps)}), physical ${q.weapon.physical.min}-${q.weapon.physical.max} (now ${w.physical.min}-${w.physical.max}); ${sign}${q.changePercent}%. Quality adds ${q.quality}% to the weapon's increased physical damage (the same sum as its % increased modifiers: it is not a separate multiplier), so don't work it out yourself.`);
+    }
+  }
   if (report.locked) out.push(report.locked);
   if (report.maxPrefixes !== undefined && !report.locked) {
     out.push(
@@ -63,9 +75,13 @@ export function summarizeReport(report: ItemReport): string {
     }
   }
   for (const n of report.notes) out.push(`Note: ${n}`);
+  if (/\bquest items?\b/i.test(item.itemClass)) out.push(`Note: ${QUEST_ITEM_NOTE}`);
   out.push(`Game data version: ${report.gameVersion}`);
   return out.join("\n");
 }
+
+/** From the wiki's "Quest item" page (read 2026-12-21); it says nothing of league quest items, and says items can be dropped, which players report isn't so for these. */
+export const QUEST_ITEM_NOTE = "Quest items can't be traded or put in a stash (wiki, Quest item). Whether this particular item can be dropped isn't known (players report that the current league's quest items can't be dropped), and nothing says what it is for: never offer the wiki's general line about dropping quest items as applying to it, say only what a source for this item says, and take the player's word on what the game lets them do.";
 
 const round = (n: number): number => Math.round(n * 10) / 10;
 

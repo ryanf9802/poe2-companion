@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { checkKey } from "../answer/providers";
+import { checkKey, forgetClients } from "../answer/providers";
 import type { ProviderId } from "../answer/types";
+import { requireAi } from "./aiGate";
 
 // API keys, one per provider, stored encrypted with the OS (never in plain text). No logging in this file:
 // the eval runner's Electron entry loads keys through it too.
@@ -35,6 +36,7 @@ export function keyFor(provider: ProviderId): string | undefined {
 
 /** Check a key with a free call, then store it encrypted. */
 export async function setApiKey(provider: ProviderId, key: string, baseUrl?: string): Promise<void> {
+  requireAi("Checking a key");
   const trimmed = key.trim();
   await checkKey(provider, trimmed, baseUrl);
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage isn't available on this system.");
@@ -43,6 +45,7 @@ export async function setApiKey(provider: ProviderId, key: string, baseUrl?: str
 }
 
 export async function clearApiKey(provider: ProviderId): Promise<void> {
+  forgetClients();
   await unlink(keyFile(provider)).catch(() => undefined);
   delete stored[provider];
 }

@@ -63,7 +63,16 @@ export function findAbout(threads: readonly unknown[], about: ReportAbout | unde
   if (!thread) return {};
   const turns = turnsOf(thread);
   let turn: number | undefined;
-  if (about.question !== undefined) for (let i = turns.length - 1; i >= 0; i--) if (turns[i]?.q === about.question) { turn = i; break; }
+  if (about.question !== undefined) {
+    // The question as the page sent it, which may have been cut (a long question with many item names), or differ in spacing.
+    const norm = (v: unknown): string => String(v ?? "").replace(/\s+/g, " ").trim();
+    const wanted = norm(about.question);
+    const matches = (q: unknown, how: (saved: string) => boolean): boolean => typeof q === "string" && how(norm(q));
+    for (const how of [(s: string) => s === wanted, (s: string) => wanted.length > 0 && s.startsWith(wanted)]) {
+      for (let i = turns.length - 1; i >= 0 && turn === undefined; i--) if (matches(turns[i]?.q, how)) turn = i;
+      if (turn !== undefined) break;
+    }
+  }
   return { thread, turn };
 }
 
@@ -116,6 +125,7 @@ export function buildSummary(input: ReportInput, notes: readonly string[] = []):
   L.push("Screens", ...(system.displays.length ? system.displays.map((d, i) => `  ${i + 1}: ${d.width} x ${d.height}, scaling ${Math.round(d.scale * 100)}%`) : ["  unknown"]), "");
   L.push("Game", line("Game log (Client.txt) found", game.clientLogFound ? "yes" : "no"), line("Game version", game.version), game.window ? line("Game window", `"${game.window.title}", ${game.window.width} x ${game.window.height}, ${game.window.mode}`) : line("Game window", "not seen yet"), "");
   L.push("Data", line("Game data", data.gameData), line("Game tables", data.tables), line("Wiki index", data.wiki), line("Patch notes", data.patchNotes), line("App targets game versions", data.targets.join(", ")), "");
+  L.push("AI", line("AI", input.settings.aiOff ? "OFF: the player turned AI off, so no request went to an AI provider" : "on"), "");
   L.push("AI keys (yes or no, never the key)", ...Object.entries(input.keys).map(([p, has]) => `  ${p}: ${has ? "yes" : "no"}`), "");
   L.push("Settings", ...Object.entries(input.settings).map(([k, v]) => line(k, typeof v === "object" ? JSON.stringify(v) : v)), line("build line", input.build ? input.build : "(none)"), "");
   const errors = recentErrors(input.logs);

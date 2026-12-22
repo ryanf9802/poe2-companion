@@ -18,7 +18,7 @@ const notListed = async (): Promise<string> => {
 const api = (listings: Listing[]): TradeApi => ({
   stats: async () => STATS,
   begin: () => ({
-    search: async (): Promise<SearchResponse> => ({ id: "q", total: listings.length, result: listings.map((l) => l.id) }),
+    search: async (): Promise<SearchResponse> => ({ id: "q", total: Math.max(listings.length, 12), result: listings.map((l) => l.id) }),
     fetch: async () => listings,
   }),
 });

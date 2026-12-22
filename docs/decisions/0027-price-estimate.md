@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-15
-- **Issue:** #76
+- **Issue:** #76, amended for magic items, thin markets and a price the player sees (below)
 - **Builds on:** [0005](0005-game-interaction-limits.md), [0018](0018-currency-rates.md), [0025](0025-market-filters.md), [0026](0026-price-check.md)
 - **Replaces:** the draft rules for the trade site in PR #37 (proposed decision 0010), which that PR can be closed for. Findings: [issue #34](https://github.com/ryanf9802/poe2-companion/issues/34).
 
@@ -26,7 +26,7 @@ The only source of listings is the trade site's search and fetch endpoints (`/ap
 
 ### Limits (all in code, with tests)
 
-- **Only after the player asked.** A request is made only from the Price check button, a price question typed in the box, or the model's `price_check` tool during such an answer. No timers, polling, prefetching or background retries.
+- **Only after the player asked.** A request is made only from a typed price request ([0026](0026-price-check.md)), a price question typed in the box, or the model's `price_check` tool during such an answer. No timers, polling, prefetching or background retries.
 - **At most 3 searches and 1 fetch of up to 10 listings per price check** (`TradeClient.begin()` throws past that). The stat list (mod text to stat id) is a separate request, made once per game version and kept on disk (`trade-stats.json` in the app's data folder).
 - **Rate limits are followed, not assumed.** `X-Rate-Limit-Rules`, `-<rule>` and `-<rule>-State` are read on every response, per kind of request (search, fetch, data), and the app stays one request below each limit. A wait of up to 3 seconds is sat out inside the check; a longer one stops the check and the player is told how long ("Too many price checks in a short time" when it is this app's own spacing, "The trade site is rate limiting this app" when the server said to wait). Hits the server counts in a longer window than ours (earlier sessions, a shared address) are placed just outside the next shorter window, so they can't fill it. On 429 the app honours `Retry-After`, sends nothing more of that kind until then, and says "Try again in N seconds". On 401 or 403 it stops sending trade requests until the app restarts. Nothing is retried.
 - **Cache:** the same item (same filters, league and game version) is answered from memory for 10 minutes.
@@ -59,7 +59,7 @@ A price that is only offered for gear is useless for a magic flask, a gem or a r
 
 | Item | Searched by | If there are too few results |
 |---|---|---|
-| **Magic item** (flask, charm, jewel, gear) | `query.type` = its base type, with the prefix and suffix names taken out (`splitMagicName`: the advanced copy's affix names, the game data's base, or the game's naming for flasks, charms and jewels); rarity `magic`; its own modifiers, each with a minimum a little under its roll (90%, rounded down) | the buyout-or-in-person search lowers the less important modifier to 70%; the third drops it. With one modifier: the same search twice, then lowered |
+| **Magic item** (flask, charm, jewel; gear only as the second opinion, see "Amended: magic gear") | `query.type` = its base type, with the prefix and suffix names taken out (`splitMagicName`: the advanced copy's affix names, the game data's base, or the game's naming for flasks, charms and jewels); rarity `magic`; its own modifiers, each with a minimum a little under its roll (90%, rounded down) | the buyout-or-in-person search lowers the less important modifier to 70%; the third drops it. With one modifier: the same search twice, then lowered |
 | **Rare of a kind the game data has no bases for** (jewel, tablet, waystone) | the same, with rarity `nonunique`; waystones by their tier or higher (`map_tier`) instead of a type | as above; tablets and waystones drop all modifiers last and keep the base type or tier |
 | **Normal item** | `query.type` = its base type, rarity `normal`, and at least its item level, quality and rune sockets (`rune_sockets`) where it has them | the third search asks for the base type alone |
 | **Gem** | `query.type` = its name, at least its level (`gem_level`), quality and support sockets (`gem_sockets`), its corrupted state | the third search keeps the name and level only |
@@ -73,7 +73,7 @@ With lookups off nothing is sent. A magic item still gets the card, not a senten
 
 ### The estimate (pure, `src/engine/trade/estimate.ts`)
 
-The fetch takes the 10 cheapest of the best search. Every listing is converted to Exalted with the exchange rates of [0018](0018-currency-rates.md); a listing with no price, or in a currency with no rate, is ignored (and counted). Then:
+The fetch takes the 10 cheapest of the best search. Every listing is converted to Exalted with the exchange rates of [0018](0018-currency-rates.md); a listing with no price, or in a currency with no rate, is ignored (and counted; see "Amended: listings in a currency with no rate"). Then:
 
 1. **Isolated bait only.** The cheapest listing is dropped only when it is far below the next one up (under 40% of it), and at most one listing in five (none under 5 listings) is dropped this way. Two or more cheap listings close together are the market, and being under the median is never a reason. This replaces an earlier rule (anything under 40% of the median) that threw away real cheap listings on the first live check.
 2. **Suggest the low end of the cheapest ten**: the 25th percentile of what remains. The searches ask for items at least as good as this one, so the cheapest results are the ceiling a buyer would pay, and asking prices run above sale prices. The range is the cheapest kept listing to the 75th percentile.
@@ -115,6 +115,16 @@ One bold line: "**List it for about 3 Exalted.**" Divine, Exalted and Regal Orb 
 
 Unit tests for the limiter, the client (User-Agent, no cookies, 3+1 request budget, 429, 403, off, stat cache on disk), the searches, the estimate and the service (cache, loosening). The hidden app test uses a fake trade client for: normal, glut (old listings at the floor), cheap (Regal Orbs), cheaper (Orbs of Alchemy), dust (less than 1 Orb of Alchemy), expensive (Divine), no listings, rate limited, a magic flask with lookups on and off, and the setting off, with no request leaving the test. Unit tests cover the scale in either order and with a rate missing, and the searches for every kind of item above. `scripts/trade-try.ts` takes one example item from `scripts/examples` (`--all` prints the searches for every one, with no request). Eval cases use recorded listings (`evals/trade/`), never live ones. `scripts/trade-try.ts` is a by-hand live check: it prints the requests, the rate-limit headers and the estimate.
 
+### Amended: magic gear is priced against the ceiling
+
+The rule above ("the cheapest results are the ceiling a buyer would pay") was broken for magic gear: a magic Warmonger Greathelm (item level 65, 325 armour, +131 maximum Life, +29% of Armour also applies to Elemental Damage) was searched by its base type and the magic rarity and priced at about 1 Divine (about 200 Exalted) from 7 listings (20 chaos, five at about 1 Divine, then 2 and 4 Divine): a handful of crafting bases at hopeful prices. Any helmet of any non-unique rarity with 260 armour (80%) or more and the same two minimums (life 117, 26%), not corrupted, had 10,000 and more results, the cheapest ten at 1 Regal Orb to 1 Exalted, several with better rolls. A buyer pays that.
+
+- **Equipped magic items with modifiers to search by** (armour, weapons, jewellery, quivers, foci, sceptres: any category under `armour.`, `weapon.` or `accessory.`) take the rare's searches: their category, non-unique, the same modifier minimums, the displayed defence or DPS at the same shares, their corrupted state. That price is the headline, with the glut rule as usual. A magic item whose modifiers the site's stat list can't all match keeps the same-base search (a ceiling that dropped a modifier would be looser than the item).
+- **The same-base search stays as a second opinion**, last, only for a base that may carry value (item level 65 or more and a modifier in its top three tiers), only when the ceiling already found enough and a search of the three is left, and it is never fetched: the limits are unchanged (3 searches, 1 fetch). If it finds listings, the detail adds one sentence, "Some sellers ask more for it as a crafting base.", and no number, since none was fetched.
+- **Left as they were:** flasks, charms, jewels, waystones and tablets (their base is what they are: a life flask's size, a jewel's type), gems (by name), stackables and unique items. **Normal items** stay on their own base and rarity: a normal base is what crafters buy, so the cheapest rare of the same base is not what a buyer would pay for it.
+- **A thin market is never a confident price.** When the site lists fewer than 10 similar items (`THIN_TOTAL`) the headline reads "Only 7 like it are listed, asking about X.", never "List it for about X", and the estimate is a rough guess.
+- **What the player sees in the Market wins.** When a player answers a price with a price they see ("I see a bunch similar in game for around 1 chaos", `isReportedPrice` in `src/answer/lookupKind.ts`, only after an answer that priced something), the answer accepts it and says to list near the cheapest similar one they see, defends no estimate, says nothing about listings it hasn't seen, and `price_check` isn't offered to it. A prompt line says the same; an eval case (`price-player-sees-lower`) checks it.
+
 ## Confirmed by the first live check, and still open
 
 The maintainer's first live check (a corrupted level 45 rare two-hand sword) confirmed the endpoints, the `poe2` realm segment, the response shapes, the league name, the category ids, the stat ids and the rate-limit headers. The Ip rule for search was `5:10:60,15:60:300,30:300:1800,600:21600:3600` and for fetch `12:4:10,16:12:300,50:300:300,1000:21600:1800`, which the limiter follows from the headers rather than from these numbers. That check also showed the first estimate rule was unusable, hence the changes above. Still to confirm:
@@ -130,6 +140,14 @@ With the searches and the estimate as above, the maintainer checked two items ag
 
 - The fetch response's `item.extended` holds `dps`, `pdps`, `edps`, `ar` and `ev` (and presumably `es`).
 - The item's own numbers had come from our model, not the item as displayed: the sword shows 125-260 physical at 1.45 attacks per second (279 pdps) but was compared at 250.9, and the helmet shows 190 armour and 170 evasion (the site's listings of it show 190-229 and 170-206) where the model said 110 and 98. They now come from the displayed lines (see above). Trimmed fetch shapes, with no seller, account or listing ids, are kept as test fixtures (`src/engine/trade/testdata/fetch-shapes.json`).
+
+### Amended: listings in a currency with no rate
+
+A unique (about 4,100 listed) came back "no similar listings with a price" although all ten fetched listings had one: one asked 3 Chaos Orbs and nine asked 3 Orbs of Chance, whose site id (`chance`) the service didn't know, so nine were ignored and one was too few to price from. The class names the game data uses for quarterstaves and targes (`Warstaff`, `Targe`) also had no site category, so those items were never searched (they now map to `weapon.warstaff` and `armour.shield`, and the Market card says Quarterstaff and Shield).
+
+- The currency ids come from the trade site's own list (`GET /api/trade2/data/static`, read 2026-12-16): 38 ids (the orbs and their greater and perfect forms, scrolls, shards, jeweller's orbs, Hinekora's Lock and so on), including `chance` (Orb of Chance). Others are not guessed, and an id that isn't known is never printed. Names the exchange has no rate for are simply not converted.
+- A currency with an exchange rate is converted like any other. A minority is not the market: the site lists cheapest first, so when more priced listings fail to convert than convert (listings with no price at all don't count), or fewer than 3 convert, the app does not estimate from the few. If at least 3 of the ones with no rate ask in one currency, the answer says what they ask in that currency, never a converted or estimated number: "Most similar ones ask 3 Orbs of Chance." (or "All", "Some", and "3 to 5" when they differ, but not when the highest is over 10 times the lowest). The detail line gives the count, the site's total and that the currency has no Exalted rate right now. A stackable held in an amount is scaled the same way as an estimate. It is kept in the cache like an estimate, and the model gets the same line and may state only those numbers.
+- When they can't be read, the reason says why (including "only 3 of the 10 similar listings with a price could be converted"): a currency this app doesn't know, or listings with a price and no rate. "No similar listings with a price" is only said when the listings really have none.
 
 ## Consequences
 

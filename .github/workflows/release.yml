@@ -55,7 +55,7 @@ jobs:
       - name: Build game data seeds
         run: npm run data
 
-      # Also builds data/patch-notes.json (decision 0024): the official notes, a few requests.
+      # Also builds data/patch-notes.json (decision 0024): the official notes, a few requests, and data/wiki-items.json (the PoE2 items list).
       - name: Build wiki index and patch notes seeds
         run: npm run wiki
 
@@ -63,7 +63,7 @@ jobs:
       - name: Seeds must all exist
         shell: bash
         run: |
-          for f in game-data.json game-tables.json wiki-index.json patch-notes.json; do
+          for f in game-data.json game-tables.json wiki-index.json patch-notes.json wiki-items.json; do
             test -s "data/$f" || { echo "::error::data/$f is missing or empty"; exit 1; }
           done
           test -s THIRD_PARTY_NOTICES.md || { echo "::error::THIRD_PARTY_NOTICES.md is missing"; exit 1; }

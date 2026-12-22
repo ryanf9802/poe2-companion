@@ -30,6 +30,8 @@ let copyMisses = 0;
 let scriptedAi = false;
 const replies: string[] = [];
 let lastPrompt = "";
+/** How long the scripted model waits before it answers: a slow model, for the panel's "Still working...". */
+let replyDelay = 0;
 let lastPromptAll: string[] = [];
 let panel: BrowserWindow | undefined;
 // The simulated clipboard's file: nothing real is touched. `seq` changes with every copy, as the real clipboard's change number does.
@@ -63,6 +65,7 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
   marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
   const text = call ? next.slice(call[0].length) : next;
+  if (replyDelay) await new Promise((r) => setTimeout(r, replyDelay));
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
     await new Promise((r) => setTimeout(r, 6));
@@ -149,6 +152,10 @@ export const testPlatform: Platform = {
   },
 };
 
+/** The visible panel's rectangle (the box inside the panel window), when the app says where it is: what a test means by the panel's bounds. */
+let visibleRect: (() => { x: number; y: number; width: number; height: number }) | undefined;
+export const setVisibleRectProvider = (fn: typeof visibleRect): void => void (visibleRect = fn);
+
 export type Command = { id: number; cmd: string; arg?: string; x?: number; y?: number };
 
 export function startTestControl(win: BrowserWindow, state: () => Record<string, unknown>): void {
@@ -182,14 +189,37 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "reply": // the next answer the scripted model gives
         replies.push(c.arg ?? "");
         return true;
+      case "replyClear": // drop scripted answers no question has used
+        replies.length = 0;
+        return true;
       case "prompt":
         return lastPrompt;
+      case "replyDelay": // the scripted model takes this many ms to start answering
+        replyDelay = Number(c.arg ?? 0);
+        return true;
       case "promptAll": // every message of the last prompt, earlier turns included
         return lastPromptAll;
       case "chord": // a shortcut typed into the focused panel, e.g. "ctrl+h"
         return js(`(() => { const parts = ${jsLiteral(c.arg)}.split("+"); const key = parts.pop();
           const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
           (document.activeElement ?? document).dispatchEvent(ev); return ev.defaultPrevented; })()`);
+      case "realKey": {
+        // A real key event through Chromium's own input path, into the panel's page only (never the operating system's keyboard): "ctrl+a", "shift+Enter", "Backspace", "ArrowUp", or a character.
+        const parts = (c.arg ?? "").split("+");
+        const key = parts.pop() || "+";
+        const modifiers = parts.map((m) => (m === "ctrl" ? "control" : m)) as ("shift" | "control" | "alt")[];
+        // Electron's names for the arrow keys.
+        const keyCode = key.length === 1 ? key.toUpperCase() : ({ ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" } as Record<string, string>)[key] ?? key;
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+        if (key.length === 1 && !modifiers.includes("control") && !modifiers.includes("alt")) win.webContents.sendInputEvent({ type: "char", keyCode: key, modifiers });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+        await new Promise((r) => setTimeout(r, 60));
+        return true;
+      }
+      case "mouseMove": // a mouse move at a point of the panel page, as the operating system forwards it (even while the window ignores the mouse)
+        win.webContents.sendInputEvent({ type: "mouseMove", x: c.x ?? 0, y: c.y ?? 0 });
+        await new Promise((r) => setTimeout(r, 80));
+        return true;
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
       case "scroll": // scroll the conversation to its top or bottom
@@ -247,16 +277,45 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           ...state(),
           active,
           text: await js(`document.body.innerText.replace(/\\s+/g, " ").trim()`),
-          contentHeight: await js("document.body.scrollHeight"),
+          // The visible panel's height and the box's place in it (the window is taller than the panel and the panel sits at one edge of it).
+          contentHeight: await js("Math.ceil(document.getElementById('root').getBoundingClientRect().height)"),
           ...((await js(`(() => { const r = document.getElementById("root"); const t = document.getElementById("thread"); const q = document.getElementById("question");
-            const qb = q && q.getBoundingClientRect(); const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
+            const qb = q && q.getBoundingClientRect(); const rt = r.getBoundingClientRect().top; const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
             return { rootOpen: r.classList.contains("open"), rootOpacity: Number(cs.opacity), rootTransform: cs.transform,
               thread: t ? { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight, scrollTop: t.scrollTop } : null,
-              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
+              inputTop: qb ? qb.top - rt : null, inputBottom: qb ? qb.bottom - rt : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
               sourceLinks: [...document.querySelectorAll(".sources button")].map((b) => b.textContent), sourceText: [...document.querySelectorAll(".sources")].map((s) => s.textContent).join(" | ") }; })()`)) as object),
-          bounds: win.getBounds(),
+          bounds: visibleRect?.() ?? win.getBounds(),
+          windowBounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,
         };
+      case "layout": // where everything is, for the checks that nothing runs off the panel
+        return js(`(() => {
+          const root = document.getElementById("root"); const rr = root.getBoundingClientRect();
+          const rect = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, right: b.right, bottom: b.bottom, w: b.width, h: b.height }; };
+          const name = (el) => (el.id ? "#" + el.id : "") + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\\s+/).join(".") : "") || el.tagName;
+          const over = [];
+          for (const el of root.querySelectorAll("*")) {
+            if (el.closest(".tok") || el.closest(".qa.collapsed .q")) continue;
+            const b = el.getBoundingClientRect();
+            if (!b.width && !b.height) continue;
+            if (b.right > rr.right + 1 || b.left < rr.left - 1) over.push({ el: name(el), left: Math.round(b.left), right: Math.round(b.right), text: (el.textContent || "").slice(0, 40) });
+          }
+          const scrolls = [];
+          for (const el of [document.body, root, ...root.querySelectorAll("*")]) {
+            if (el.closest(".tok") || el.tagName === "BUTTON" || getComputedStyle(el).textOverflow === "ellipsis") continue;
+            if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) scrolls.push({ el: name(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+          }
+          const thread = document.getElementById("thread");
+          const qas = [...document.querySelectorAll("#thread .qa")];
+          const last = qas.at(-1);
+          const lastA = last && last.querySelector(".a");
+          let lastReach = null;
+          if (thread && lastA) { const keep = thread.scrollTop; thread.scrollTop = thread.scrollHeight; const t = thread.getBoundingClientRect(); const a = lastA.getBoundingClientRect(); lastReach = { top: a.top, bottom: a.bottom, threadTop: t.top, threadBottom: t.bottom, ok: a.bottom <= t.bottom + 1 && thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 2 }; thread.scrollTop = keep; }
+          return { root: rect(root), body: { sw: document.body.scrollWidth, cw: document.body.clientWidth, sh: document.body.scrollHeight, ch: document.body.clientHeight }, anchor: document.body.dataset.anchor || "top", over, scrolls,
+            askbar: rect(document.querySelector(".askbar")), box: rect(document.getElementById("question")), quick: [...document.querySelectorAll(".quick .qbtn")].filter((b) => !b.hidden).map(rect),
+            about: rect(document.getElementById("about")), thread: thread ? { ...rect(thread), scrollHeight: thread.scrollHeight, clientHeight: thread.clientHeight } : null, lastReach, tokens: document.querySelectorAll("#question .tok").length, win: { w: innerWidth, h: innerHeight } };
+        })()`);
       case "screenshot":
         writeFileSync(c.arg!, (await win.webContents.capturePage()).toPNG());
         return true;

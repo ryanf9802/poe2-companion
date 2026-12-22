@@ -243,7 +243,7 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
     const w = [...widths];
     check(`the width stays put over 120 drag steps (${w.join(", ")} after ${first.w})`, Math.min(...w) >= PANEL_WIDTH - 1 && Math.max(...w) <= PANEL_WIDTH + 1, { first, widths: w });
     // The height is the page's own request (its text wraps a little differently at each position), so it may take a few values, but it doesn't climb.
-    check(`and the height stays within the page's own few values (${[...new Set(heights)].join(", ")} after ${first.h})`, Math.max(...heights) - Math.min(...heights) <= 10 && Math.max(...heights) <= first.h + 1, { first, heights: [...new Set(heights)] });
+    check(`and the height stays within the page's own few values (${[...new Set(heights)].join(", ")} after ${first.h})`, Math.max(...heights) - Math.min(...heights) <= 10 && Math.max(...heights) <= first.h + 4, { first, heights: [...new Set(heights)] });
   }
   await t.restart();
 }

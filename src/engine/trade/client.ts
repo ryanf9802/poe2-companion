@@ -10,10 +10,15 @@ export const MAX_FETCHES = 1;
 export const MAX_LISTINGS = 10;
 /** A wait this short is sat out inside a price check the player asked for; a longer one is reported instead. */
 export const MAX_WAIT_MS = 3000;
+/** A batch (a ranking of several items) sits out a longer wait per request, as its progress line says; the search and fetch limits per item stay. */
+export const PATIENT_WAIT_MS = 20_000;
 
 export const tradeUserAgent = (version: string): string => `poe2-companion/${version} (+https://github.com/ryanf9802/poe2-companion)`;
 
-export type TradeFailure = "rate_limited" | "blocked" | "offline" | "failed" | "off" | "limit";
+/** The longest the app leaves an endpoint alone after the trade site failed to answer (a 405 or 5xx, or a page that isn't JSON). */
+export const DOWN_WAIT_MS = 5 * 60_000;
+
+export type TradeFailure = "rate_limited" | "blocked" | "offline" | "failed" | "off" | "limit" | "down";
 
 export class TradeError extends Error {
   constructor(
@@ -70,8 +75,8 @@ export interface TradeCheck {
 export interface TradeApi {
   /** The stat list (mod text to stat id), from disk when it is for this game version. */
   stats(gameVersion: string): Promise<StatEntry[]>;
-  /** Start one price check. */
-  begin(): TradeCheck;
+  /** Start one price check. A patient one (one of a batch) waits longer for the site's limits before giving up. */
+  begin(opts?: { patient?: boolean }): TradeCheck;
 }
 
 export interface TradeClientOptions {
@@ -83,7 +88,7 @@ export interface TradeClientOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   /** Called with a line for every request made, for the log and the hand-run check. */
-  onRequest?: (info: { method: string; url: string; status?: number; limits?: Record<string, string> }) => void;
+  onRequest?: (info: { method: string; url: string; status?: number; limits?: Record<string, string>; html?: boolean }) => void;
   /** Called with each search's query and the site's total, for the hand-run check. */
   onSearch?: (query: unknown, total: number) => void;
   /** Called with the fetched listings (no seller details are ever read), for the hand-run check. */
@@ -96,6 +101,8 @@ export class TradeClient implements TradeApi {
   private readonly sleep: (ms: number) => Promise<void>;
   /** After a 401 or 403 nothing more is sent until the app restarts. */
   private halted?: string;
+  /** Endpoints (by kind) the trade site failed to answer, and until when they are left alone. */
+  private readonly downUntil = new Map<string, { until: number; since: number }>();
   private statsMemory?: StatsCache;
 
   constructor(private readonly o: TradeClientOptions) {
@@ -120,13 +127,14 @@ export class TradeClient implements TradeApi {
     return entries;
   }
 
-  begin(): TradeCheck {
+  begin(opts?: { patient?: boolean }): TradeCheck {
+    const maxWait = opts?.patient ? PATIENT_WAIT_MS : MAX_WAIT_MS;
     let searches = 0;
     let fetches = 0;
     return {
       search: async (league, query) => {
         if (++searches > MAX_SEARCHES) throw new TradeError("limit", "A price check makes at most 3 searches.");
-        const body = (await this.request("search", "POST", `${TRADE_BASE}/search/${REALM}/${encodeURIComponent(league)}`, query)) as { id?: string; total?: number; result?: string[] };
+        const body = (await this.request("search", "POST", `${TRADE_BASE}/search/${REALM}/${encodeURIComponent(league)}`, query, maxWait)) as { id?: string; total?: number; result?: string[] };
         this.o.onSearch?.(query, Number(body.total ?? body.result?.length ?? 0));
         return { id: String(body.id ?? ""), total: Number(body.total ?? body.result?.length ?? 0), result: body.result ?? [] };
       },
@@ -136,7 +144,7 @@ export class TradeClient implements TradeApi {
         if (!wanted.length) return [];
         void league;
         const url = `${TRADE_BASE}/fetch/${wanted.map(encodeURIComponent).join(",")}?query=${encodeURIComponent(queryId)}&realm=${REALM}`;
-        const body = (await this.request("fetch", "GET", url)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; explicitMods?: string[]; stackSize?: number } } | null> };
+        const body = (await this.request("fetch", "GET", url, undefined, maxWait)) as { result?: Array<{ id?: string; listing?: { indexed?: string; price?: { amount?: number; currency?: string } }; item?: { extended?: Record<string, unknown>; implicitMods?: string[]; explicitMods?: string[]; desecratedMods?: string[]; fracturedMods?: string[]; stackSize?: number } } | null> };
         const listings = (body.result ?? [])
           .filter((r): r is NonNullable<typeof r> => !!r)
           .map((r) => {
@@ -147,7 +155,9 @@ export class TradeClient implements TradeApi {
               const v = r.item?.extended?.[k];
               if (typeof v === "number") numbers[k] = v;
             }
-            const mods = (r.item?.explicitMods ?? []).filter((m): m is string => typeof m === "string");
+            // Every kind of modifier the listing shows, each tagged with its kind (the site keeps them apart: implicitMods, explicitMods, desecratedMods, fracturedMods).
+            const kinds: Array<[string, string[] | undefined]> = [["implicit", r.item?.implicitMods], ["explicit", r.item?.explicitMods], ["desecrated", r.item?.desecratedMods], ["fractured", r.item?.fracturedMods]];
+            const mods = kinds.flatMap(([kind, list]) => (list ?? []).filter((m): m is string => typeof m === "string").map((m) => `(${kind}) ${m}`));
             const stackSize = typeof r.item?.stackSize === "number" && r.item.stackSize > 0 ? r.item.stackSize : undefined;
             return { id: String(r.id ?? ""), ...(price ? { price } : {}), ...(stackSize ? { stackSize } : {}), ...(r.listing?.indexed ? { indexed: r.listing.indexed } : {}), ...(Object.keys(numbers).length || mods.length ? { details: { numbers, mods } } : {}) };
           });
@@ -157,11 +167,16 @@ export class TradeClient implements TradeApi {
     };
   }
 
-  private async request(kind: string, method: "GET" | "POST", url: string, body?: unknown): Promise<unknown> {
+  private async request(kind: string, method: "GET" | "POST", url: string, body?: unknown, maxWait = MAX_WAIT_MS): Promise<unknown> {
     if (!this.o.enabled()) throw new TradeError("off", "Trade lookups are turned off.");
     if (this.halted) throw new TradeError("blocked", this.halted);
+    const down = this.downUntil.get(kind);
+    if (down && this.now() < down.until) {
+      const minutes = Math.max(1, Math.ceil((down.until - this.now()) / 60_000));
+      throw new TradeError("down", `the trade site isn't answering (it failed a few minutes ago; trying again in about ${minutes} minute${minutes === 1 ? "" : "s"})`);
+    }
     const wait = this.limiter.wait(kind);
-    if (wait > MAX_WAIT_MS) {
+    if (wait > maxWait) {
       const seconds = Math.ceil(wait / 1000);
       // The server said to wait, or it is this app's own spacing of requests that does.
       const server = this.limiter.serverWait(kind) >= wait;
@@ -191,7 +206,21 @@ export class TradeClient implements TradeApi {
     res.headers.forEach((v, k) => {
       if (k.startsWith("x-rate-limit") || k === "retry-after") limits[k] = v;
     });
-    this.o.onRequest?.({ method, url, status: res.status, limits });
+    const text = await res.text().catch(() => "");
+    const html = /html/i.test(res.headers.get("content-type") ?? "") || /^\s*<(!doctype|html)/i.test(text);
+    this.o.onRequest?.({ method, url, status: res.status, limits, html });
+    // The site is down when it answers 405 or 5xx, or answers with a page instead of data: say so, and leave that endpoint alone for a while.
+    const json = (): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+    };
+    const notAnswering = (): TradeError => {
+      this.downUntil.set(kind, { until: this.now() + DOWN_WAIT_MS, since: this.now() });
+      return new TradeError("down", "the trade site seems to be down right now");
+    };
     if (res.status === 429) {
       const seconds = Math.max(1, Math.ceil(parseRetryAfter(res.headers.get("retry-after"), this.now()) ?? 60));
       this.limiter.block(kind, seconds);
@@ -201,10 +230,14 @@ export class TradeClient implements TradeApi {
       this.halted = `The trade site refused the request (${res.status}), so price lookups are paused until the app restarts.`;
       throw new TradeError("blocked", this.halted);
     }
+    if (res.status === 405 || res.status >= 500 || html) throw notAnswering();
+    const parsed = json();
     if (!res.ok) {
-      const detail = await res.json().then((j: { error?: { message?: string } }) => j.error?.message, () => undefined);
+      const detail = (parsed as { error?: { message?: string } } | undefined)?.error?.message;
+      if (parsed === undefined) throw notAnswering();
       throw new TradeError("failed", `The trade site answered ${res.status}${detail ? `: ${detail}` : ""}.`);
     }
-    return res.json();
+    if (parsed === undefined) throw notAnswering();
+    return parsed;
   }
 }

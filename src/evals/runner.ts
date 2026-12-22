@@ -1,6 +1,9 @@
 import { costOf } from "../answer/cost";
+import { ModelTimeoutError, TIMEOUT_MESSAGE, type StallInfo } from "../answer/providers/watchdog";
 import { itemTerms } from "../answer/context";
 import { followUpHints } from "../answer/followUp";
+import { reviewFor } from "../answer/review";
+import { forgemarkFacts } from "../answer/forgemark";
 import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -11,7 +14,7 @@ import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } 
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
 import type { PriceService } from "../engine/trade/service";
-import { isPriceQuestion, priceAnswer, type MarketCardData } from "../engine/market";
+import { isPriceQuestion, nameContext, priceAnswer, type MarketCardData } from "../engine/market";
 import type { GameTables } from "../engine/data/tablesQuery";
 import type { ModelInfo, Provider, Usage, WebResult, WebSearchRequest } from "../answer/types";
 import { webSearchRequest } from "../answer/webSearchConfig";
@@ -75,6 +78,10 @@ export interface LookupSummary {
 }
 
 export interface Attempt {
+  /** Model calls of this answer that stalled and were asked again, or 1 when the answer ended with a time-out (providers/watchdog.ts). */
+  stalls?: number;
+  /** Each stall: how long it ran, in which model call, which try, and why (the first try is 0). */
+  stallInfo?: Array<{ ms: number; round: number; attempt: number; retried: boolean; reason: string }>;
   caseId: string;
   category: EvalCase["category"];
   model: string;
@@ -193,7 +200,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
         : call.name === "price_check"
-          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card) }, (name, amount) => rateText(name, amount), call.input?.item)
+          ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card), names: () => nameContext(cfg.env.index, cfg.env.tables) }, (name, amount) => rateText(name, amount), call.input?.item, call.input?.name)
           : wikiTools(call);
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
@@ -267,15 +274,25 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const ctx = contextOf(c);
       const player = c.playerVersion ?? cfg.env.gameVersion;
       const hist = caseHistory(c, ctx);
-      const hints = followUpHints({ question: ctx.question, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: ctx.latest.map((i) => i.name).slice(0, 3) });
-      const wiki = wikiContextFor(cfg.env.search, ctx.question, [...ctx.latest.flatMap((i) => itemTerms(i.text)), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
-      const gameData = gameDataContextFor(cfg.env.tables, c.question, hints.prior);
+      // As in the app (src/app/main.ts): a gear review searches on what it found short, several items on the question's own words.
+      const typed = c.question.replace(/\{\d+\}/g, "").replace(/\s+/g, " ").trim();
+      const asReview = (i: (typeof ctx.items)[number]) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) });
+      const review = reviewFor({ held: ctx.own.map(asReview), thread: ctx.items.map(asReview), question: typed, previous: (c.history ?? []).map((t) => t.q), build: c.build, level: c.character?.level, place: ctx.placeView && { act: ctx.placeView.act, level: ctx.placeView.level }, index: cfg.env.index, tables: cfg.env.tables });
+      const crowded = ctx.own.length >= 4;
+      const searchText = review ? `${typed} ${review.searchTerms.join(" ")}`.trim() : crowded ? typed || ctx.question : ctx.question;
+      const hints = followUpHints({ question: searchText, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: review || crowded ? [] : ctx.latest.map((i) => i.name).slice(0, 3) });
+      const wiki = wikiContextFor(cfg.env.search, searchText, [...(review || crowded ? [] : ctx.latest.flatMap((i) => itemTerms(i.text))), ...(review?.searchTerms ?? []), ...hints.terms, ...placeHint(c.question, ctx.placeView)], patchCorrections(cfg.env.notes, player), hints.followUp);
+      const heldTexts = review || crowded ? [] : ctx.latest.map((i) => i.text).slice(0, 3);
+      let gameData = gameDataContextFor(cfg.env.tables, review || crowded ? searchText : c.question, hints.prior, heldTexts);
+      const forged = forgemarkFacts({ question: searchText, prior: hints.prior, itemTexts: heldTexts, tables: cfg.env.tables, index: cfg.env.index });
+      if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? cfg.env.tables?.gameVersion ?? "" };
       const marketCards = new Map<string, MarketCardData>();
       const tools = runnerFor(c, ctx, marketCards);
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
       let error: string | undefined;
+      let timeoutInfo: StallInfo[] = [];
       let spent: Usage = NO_USAGE;
       try {
         result = await withTimeout(
@@ -285,10 +302,15 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             tools: toolsFor(!!cfg.env.tables, true),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
+            ...(cfg.env.tables ? { knownName: (n: string) => cfg.env.tables!.hasName(n) } : {}),
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
             refNames: ctx.items.map((i) => ({ ref: i.ref, name: i.name })),
             ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
+            review: review?.facts,
+            reviewCard: review?.card,
+            reviewLead: review?.lead,
+            reviewNames: review?.names,
             alias: ctx.alias,
             now: ctx.now,
             question: ctx.question,
@@ -305,6 +327,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         spent = result.usage;
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
+        const original = (err as { original?: unknown }).original;
+        if (original instanceof ModelTimeoutError) timeoutInfo = original.stalls;
         const partial = (err as { partial?: { usage: Usage } }).partial;
         if (partial) spent = addUsage(spent, partial.usage);
       }
@@ -312,7 +336,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
       if (!result) {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
-        return { ...base, status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
+        return { ...base, ...(error === TIMEOUT_MESSAGE ? { stalls: 1, stallInfo: timeoutInfo } : {}), status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
       }
       const subject: Subject = {
         text: result.text,
@@ -343,6 +367,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       return {
         ...base,
         status: "done",
+        ...(result.stalls ? { stalls: result.stalls, stallInfo: result.stallInfo } : {}),
         answer: result.text,
         sources: result.sources.map((s) => s.title),
         components: Object.keys(result.components),

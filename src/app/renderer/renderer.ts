@@ -6,20 +6,19 @@ import { KEY_PAGES } from "../links";
 import { aboutFromClick, renderReportView, reportLinkHtml, type ReportAbout } from "./report";
 import {
   filterThreads,
-  freshRecall,
   moveHighlight,
-  recallNewer,
-  recallOlder,
   relativeTime,
+  stepThread,
   threadArea,
   threadLabel,
+  threadPosition,
   type HistoryTurn,
-  type Recall,
   type Thread,
   type ThreadItem,
 } from "../history";
-import { addItemAt as addItemAtPure, arrowTakenByRecall, hasText, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
-import { caretLine, hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, setSegs, staticTokenHtml, writeSel } from "./questionBox";
+import { addItemAt as addItemAtPure, hasText, isEmpty, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
+import { hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, sanitizeSelection, selectAll, setSegs, staticTokenHtml, writeSel } from "./questionBox";
+import { WATCHDOG } from "../../answer/providers/watchdog";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import { updateBar, versionLine } from "./updateText";
@@ -46,7 +45,7 @@ let aiReady = false;
 let wikiReady = false;
 let view: "ask" | "settings" | "history" | "report" | undefined;
 /**
- * What the page knows of each item it has shown: in the box, in the conversation, in a recalled question. An item is its id (main's registry);
+ * What the page knows of each item it has shown: in the box, in the conversation, in a resumed thread. An item is its id (main's registry);
  * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
  */
 const infos = new Map<string, ItemInfo>();
@@ -68,6 +67,9 @@ type LiveTurn = HistoryTurn & { qid?: number; attribution?: string; held?: Recor
  */
 let answering = false;
 let streamingEl: HTMLElement | undefined;
+/** No text after this long (providers/watchdog.ts: stillWorkingMs): "Still working..." replaces the dots. */
+let stillWorking = false;
+let stillTimer: ReturnType<typeof setTimeout> | undefined;
 /** Questions are numbered as they are asked; an answer's events carry the number, so one that arrives late (after the next question began) is told apart. */
 let nextQid = 0;
 let streamQid = 0;
@@ -78,9 +80,10 @@ let streamingComponents: HistoryTurn["components"];
 let returnTo: PanelState | undefined;
 // Question history (see "history" section below).
 let convo: LiveTurn[] = [];
-/** Questions to bring back with Up and Down, newest first. */
-let recent: Seg[][] = [];
-let recall: Recall<Seg[]> = freshRecall();
+/** Where this thread stands among the saved ones, for "2 of 14" and for what Up and Down do (see refreshNav). */
+let navPos = -1;
+let navTotal = 0;
+let navBusy = false;
 let histView: "list" | undefined;
 let histFrom: PanelState | undefined;
 let histThreads: Thread[] = [];
@@ -145,7 +148,13 @@ function compareHtml(d: CompareData): string {
 }
 
 /** What the row says about the baseline item, and where the minimum came from. */
+/** The row's note, with the kind of modifier it is when that is worth saying (a desecrated or fractured one, or a total over several). */
 function marketNote(r: MarketRow, baseline = "yours"): string {
+  const kind = r.pseudo ? "total of every line" : r.kind ?? "";
+  return [marketNoteOf(r, baseline), kind].filter(Boolean).join(" \u00b7 ");
+}
+
+function marketNoteOf(r: MarketRow, baseline: string): string {
   const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
   if (r.basis === "item") {
     // A price check: the item's own roll, and the range or tier it came from.
@@ -229,7 +238,7 @@ function formatAnswer(text: string, components: HistoryTurn["components"], final
 
 // ---------- the question box ----------
 
-const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", price: "Ctrl+P", newThread: "Ctrl+N" };
+const SHORTCUTS = { history: "Ctrl+H", settings: "Ctrl+,", newThread: "Ctrl+N" };
 
 // The box is a contenteditable with text and item tokens. While it is on screen the DOM is its content; `boxSegs` and `boxSel` hold it when it is not
 // (Settings or History is up) and its caret between visits. The caret is kept as a position (a token counts one), so it survives the box being
@@ -258,21 +267,34 @@ function latestHeld(): { turn: LiveTurn; keys: string[] } | undefined {
   return undefined;
 }
 
-/** Something an item action (price check, Enter on an empty box) can act on: an item in the box, or one in the conversation. */
+/** Something Enter on an empty box can act on: an item in the box, or one in the conversation. */
 const hasItemTarget = (): boolean => itemIds(currentSegs()).length > 0 || !!latestHeld();
 
 /** The placeholder, and the controls that need an item, follow the box. */
+/** Does the box hold an unsent draft (text, or items the player put there)? Main is told when that changes: with a draft, the next hotkey press reopens this thread. */
+let draftReported = false;
+function noteDraft(): void {
+  const has = !isEmpty(currentSegs());
+  if (has === draftReported) return;
+  draftReported = has;
+  window.panel.boxDraft(has);
+}
+
 function refreshBox(): void {
+  noteDraft();
   const el = liveBox();
   if (!el) return;
   const segs = readSegs(el);
-  el.classList.toggle("empty", !hasContent(el));
+  el.classList.toggle("blank", !hasContent(el));
   el.dataset.placeholder = hasItemTarget() ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
-  const price = document.getElementById("qPrice");
-  if (price) price.hidden = !hasItemTarget();
   refreshAbout(segs);
   markSelected(el);
 }
+
+/** More items than this in a question or the follow-up line: the first SHOWN_ITEMS, then "+N more". */
+const MANY_ITEMS = 6;
+const SHOWN_ITEMS = 3;
+let aboutOpen = false;
 
 /** Under the box, when it holds no item: which items a follow-up is about, if the conversation doesn't already show it right above. */
 function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
@@ -286,10 +308,16 @@ function refreshAbout(segs: readonly Seg[] = currentSegs()): void {
     return;
   }
   host.hidden = false;
-  host.innerHTML = `Follow-ups are about ${latest.keys.map((k) => staticTokenHtml(latest.turn.held![k]!)).join(" ")}`;
+  // A long list is the first few and "+N more", which opens the whole list (it then scrolls inside its own box).
+  const shown = aboutOpen || latest.keys.length <= MANY_ITEMS ? latest.keys : latest.keys.slice(0, SHOWN_ITEMS);
+  const more = latest.keys.length - shown.length;
+  host.classList.toggle("open", aboutOpen && latest.keys.length > MANY_ITEMS);
+  host.innerHTML = `Follow-ups are about ${shown.map((k) => staticTokenHtml(latest.turn.held![k]!)).join(" ")}${more > 0 ? ` <button class="linkbtn" id="aboutMore">+${more} more</button>` : aboutOpen && latest.keys.length > MANY_ITEMS ? ` <button class="linkbtn" id="aboutLess">fewer</button>` : ""}`;
+  document.getElementById("aboutMore")?.addEventListener("click", () => ((aboutOpen = true), refreshAbout()));
+  document.getElementById("aboutLess")?.addEventListener("click", () => ((aboutOpen = false), refreshAbout()));
 }
 
-/** Put content in the box (loading a recalled question, a new thread): no undo step, the caret at the end unless told. */
+/** Put content in the box (a new thread, a sent question): no undo step, the caret at the end unless told. */
 function setBox(segs: Seg[], sel: Sel = { start: units(segs), end: units(segs) }): void {
   boxSegs = normalize(segs);
   boxSel = sel;
@@ -362,7 +390,6 @@ function focusBox(): void {
 function wireBox(el: HTMLElement): void {
   el.addEventListener("input", () => {
     if (!programmatic) window.panel.typing();
-    recall = freshRecall();
     syncBox();
   });
   el.addEventListener("keydown", (e) => {
@@ -371,18 +398,27 @@ function wireBox(el: HTMLElement): void {
       e.preventDefault();
       return;
     }
-    if (e.key === "Enter") {
+    // Editing keys act on a selection inside the box. If it was left elsewhere (or inside a token), put it back first: otherwise Ctrl+A would
+    // select the page and Backspace would delete nothing.
+    if (sanitizeSelection(el, boxSel)) syncBox();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
       e.preventDefault();
-      sendBox();
+      selectAll(el);
+      syncBox();
       return;
     }
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    const at = caretLine(el);
-    if (!arrowTakenByRecall(e.key, at.line, at.lines, at.collapsed)) return;
-    e.preventDefault();
-    const res = e.key === "ArrowUp" ? recallOlder(recall, recent, currentSegs()) : recallNewer(recall, recent);
-    recall = res.recall;
-    if (res.value !== undefined) setBox(res.value);
+    if (e.key === "Enter") {
+      e.preventDefault();
+      // Shift+Enter is a new line in the question; Enter sends it.
+      if (e.shiftKey) newLine(el);
+      else sendBox();
+      return;
+    }
+    // Up and Down move between threads, in place, while the box is empty; with anything in it they move the caret as in any text box.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !hasContent(el) && !answering) {
+      e.preventDefault();
+      void stepToThread(e.key);
+    }
   });
   // Pasted and dropped text is plain, on one line.
   const plain = (text: string): void => {
@@ -431,10 +467,10 @@ function renderAsk(): void {
   header.hidden = true;
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
-  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox empty" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
-    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button><button class="qbtn" id="qPrice" hidden title="Which of the item's modifiers to search for in the Market (the item added last)">Price check${keyHint(SHORTCUTS.price)}</button></div>
+  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox blank" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
+    <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button></div>
     <div class="about" id="about" hidden></div>
-    ${!aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
+    ${settings.aiOff ? `<div class="hint" style="margin-top:6px">AI is off. <button class="linkbtn" id="aiOn">Turn AI on</button> to ask questions in your own words.</div>` : !aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
@@ -442,8 +478,8 @@ function renderAsk(): void {
   $("qHist").onclick = () => void openHistoryView();
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
-  $("qPrice").onclick = () => void priceCheck();
   document.getElementById("toSettings")?.addEventListener("click", () => void openSettingsView());
+  document.getElementById("aiOn")?.addEventListener("click", () => void turnAiOn());
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
   const box = $("question");
@@ -455,6 +491,12 @@ function renderAsk(): void {
   // Not typeable until the main process has handed the panel focus (a few tenths of a second after the key press).
   if (root.dataset.ready !== "1") root.dataset.ready = "0";
   else focusBox();
+}
+
+/** Shift+Enter: one line break at the caret (a typed character, so Ctrl+Z takes it back). */
+function newLine(el: HTMLElement): void {
+  if (!document.execCommand("insertLineBreak")) insertText(el, "\n");
+  revealCaret(el);
 }
 
 /** Enter in the box: a question with text is sent; only items (or nothing) shows the card of the item added last. */
@@ -540,28 +582,17 @@ function offerBuild(question: string): void {
 /** The items a question holds, as the conversation keeps them. */
 const heldOf = (ids: readonly string[]): NonNullable<LiveTurn["held"]> => Object.fromEntries(ids.map((id) => [id, { name: nameOf(id), rarity: infos.get(id)?.rarity ?? "", at: infos.get(id)?.at ?? 0 }]));
 
-/** Price check of the item added last (in the box, else in the conversation): the main process answers with a Market card, no model involved. */
-async function priceCheck(): Promise<void> {
-  if (!thread || !hasItemTarget()) return;
-  const qid = ++nextQid;
-  const started = await window.panel.priceCheck(itemIds(currentSegs()), qid);
-  if (!started || !thread) return;
-  infos.set(started.info.id, started.info);
-  document.getElementById("peek")?.remove();
-  const turn = noteQuestion(started.segs, heldOf(itemIds(started.segs)));
-  turn.qid = qid;
-  const block = document.createElement("div");
-  block.className = "qa";
-  block.dataset.q = String(qid);
-  block.innerHTML = `<div class="q">${questionHtml(turn)}</div><div class="a">\u2026</div>`;
-  thread.appendChild(block);
-  beginAnswer(block, qid);
-  thread.scrollTop = thread.scrollHeight;
-}
-
 /** An answer is on its way to this question's block. */
 function beginAnswer(block: HTMLElement, qid: number): void {
   answering = true;
+  stillWorking = false;
+  if (stillTimer) clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => {
+    if (answering && qid === streamQid && !streamingText && !streamingFinal) {
+      stillWorking = true;
+      paintStreaming();
+    }
+  }, WATCHDOG.stillWorkingMs);
   streamQid = qid;
   streamingEl = block.querySelector(".a") as HTMLElement;
   streamingText = "";
@@ -597,6 +628,10 @@ function updateScrollHint(): void {
   if (thread && performance.now() < restoreUntil) thread.scrollTop = askAtBottom ? thread.scrollHeight : askScroll;
   const hint = document.getElementById("moreHint");
   if (hint && thread) hint.hidden = thread.scrollHeight - thread.clientHeight < 4 || nearBottom();
+  // A line cut by the top edge of a long answer looks broken: the top fades a little once it has scrolled.
+  thread?.classList.toggle("scrolled", thread.scrollTop > 4);
+  // A hair of overflow (a fractional layout) shows no scrollbar; a real one, from a capped window or any other cause, always scrolls.
+  thread?.classList.toggle("fits", !!thread && thread.scrollHeight - thread.clientHeight < 4);
 }
 
 function setupScrollHint(): void {
@@ -638,6 +673,26 @@ function askState(): PanelState | undefined {
   return state ? ({ ...state, kind: "ask" } as PanelState) : undefined;
 }
 
+const AI_OFF = "__ai_off";
+
+/** New AI settings, also in the states the box comes back to (they carry the settings they were sent with). */
+function adoptAi(res: { settings: PanelSettings; aiReady: boolean }): void {
+  settings = res.settings;
+  aiReady = res.aiReady;
+  if (state) state = { ...state, settings, aiReady };
+  if (returnTo) returnTo = { ...returnTo, settings, aiReady };
+}
+
+/** The link in the box when AI is off: back to AI with the model used before. */
+async function turnAiOn(): Promise<void> {
+  adoptAi(await window.panel.saveSettings({ aiOff: false }));
+  if (view === "ask") {
+    thread = undefined;
+    syncBox();
+    renderAsk();
+  }
+}
+
 async function openSettingsView(): Promise<void> {
   if (view === "settings") return;
   returnTo = view === "history" ? histFrom : state;
@@ -669,7 +724,7 @@ function renderSettings(message = ""): void {
   content.innerHTML = `<div class="settings">
     <h2>Hotkey</h2>
     <div class="row"><div class="key" id="key">${esc(settings.hotkey)}</div><button class="btn" id="record">Change</button></div>
-    <div class="hint">The app's only hotkey. It opens the question box; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
+    <div class="hint">The app's only hotkey. It opens the question box on a new thread (press it, then Up, to be back in your last one), unless you left a question unsent: then it reopens that one; over an item it adds the item to your question, at the caret. Press it with the cursor over the panel to close it.
       It only works while the game or this panel is active, and the key keeps working normally in other apps.
       The game still sees it, so pick a key your game doesn't use.</div>
     <h2>Your build</h2>
@@ -679,9 +734,9 @@ function renderSettings(message = ""): void {
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
     <h2>AI answers (optional)</h2>
-    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></div>` : ""}
-    <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
-    ${aiReady
+    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${!settings.aiOff && m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}<option value="${AI_OFF}"${settings.aiOff ? " selected" : ""}>Off (no AI)</option></select></div>` : ""}
+    ${settings.aiOff ? `<div class="hint">Nothing is sent to an AI provider. Item cards, price checks, wiki and game data lookups and history still work. Your key stays saved.</div>` : `<label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>`}
+    ${settings.aiOff ? "" : aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
       : `<div class="hint" style="margin-bottom:6px">Item cards, the best upgrade and price checks work without a key. To ask questions in your own words, paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
            <button class="linkbtn" id="getKey" style="text-decoration:underline">Get a key</button> from your account there; the account needs some credit, and an answer costs about a cent or less. The key is checked, then stored encrypted on this PC.</div>
@@ -706,9 +761,10 @@ function renderSettings(message = ""): void {
     if (el) el.textContent = line;
   });
   document.getElementById("model")?.addEventListener("change", async (e) => {
-    const res = await window.panel.saveSettings({ model: (e.target as HTMLSelectElement).value });
-    settings = res.settings;
-    aiReady = res.aiReady;
+    const value = (e.target as HTMLSelectElement).value;
+    // "Off (no AI)" keeps the model chosen before, so choosing a model again goes back to it.
+    const res = await window.panel.saveSettings(value === AI_OFF ? { aiOff: true } : { model: value, aiOff: false });
+    adoptAi(res);
     renderSettings();
   });
   const keyEl = $("key");
@@ -753,9 +809,9 @@ function renderSettings(message = ""): void {
   $<HTMLInputElement>("companionIcon").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ showCompanionIcon: (e.target as HTMLInputElement).checked })).settings;
   };
-  $<HTMLInputElement>("webSearch").onchange = async (e) => {
+  document.getElementById("webSearch")?.addEventListener("change", async (e) => {
     settings = (await window.panel.saveSettings({ webSearch: (e.target as HTMLInputElement).checked })).settings;
-  };
+  });
   $<HTMLInputElement>("tradeLookups").onchange = async (e) => {
     settings = (await window.panel.saveSettings({ tradeLookups: (e.target as HTMLInputElement).checked })).settings;
   };
@@ -776,16 +832,33 @@ function renderSettings(message = ""): void {
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
 }
 
-// ---------- history: arrow-key recall, thread display, history view ----------
+// ---------- history: thread display, stepping between threads, history view ----------
 
 /** A question with its items in place, as small tokens; an older question, saved with one item and no place for it, is plain text. */
 function questionHtml(t: LiveTurn): string {
   if (!t.segs) return esc(t.q);
-  return t.segs.map((s) => ("item" in s ? (t.held?.[s.item] ? staticTokenHtml(t.held[s.item]!) : esc(`[${s.item}]`)) : esc(s.t))).join("");
+  // With many items, the collapsed line (an earlier question) keeps the first few and says "+N more"; opened, it shows them all.
+  const total = t.segs.filter((s) => "item" in s).length;
+  const many = total > MANY_ITEMS;
+  let n = 0;
+  return t.segs
+    .map((s) => {
+      if (!("item" in s)) return esc(s.t);
+      const info = t.held?.[s.item];
+      if (!info) return esc(`[${s.item}]`);
+      n++;
+      return staticTokenHtml(info, many && n > SHOWN_ITEMS ? "extra" : "") + (many && n === SHOWN_ITEMS ? `<span class="moretoks">+${total - SHOWN_ITEMS} more</span>` : "");
+    })
+    .join("");
 }
 
 /** Under an older question that was about an item with no place in its text. */
-const heldLabelHtml = (t: LiveTurn): string => (t.held && !t.segs && Object.keys(t.held).length ? `<div class="qitem">About ${Object.values(t.held).map(staticTokenHtml).join(" ")}</div>` : "");
+const heldLabelHtml = (t: LiveTurn): string => {
+  const items = t.held && !t.segs ? Object.values(t.held) : [];
+  if (!items.length) return "";
+  const shown = items.length > MANY_ITEMS ? items.slice(0, SHOWN_ITEMS) : items;
+  return `<div class="qitem">About ${shown.map((i) => staticTokenHtml(i)).join(" ")}${shown.length < items.length ? ` <span class="moretoks" style="display:inline">+${items.length - shown.length} more</span>` : ""}</div>`;
+};
 
 function turnHtml(t: LiveTurn, collapsed: boolean): string {
   const sources = t.sources?.length ? `<div class="sources">${sourcesInner(t.sources, t.attribution)}</div>` : "";
@@ -801,17 +874,15 @@ function paintStreaming(): void {
       ? formatAnswer(streamingText, streamingComponents, true)
       : streamingText
         ? formatAnswer(streamingText, undefined, false)
-        : "\u2026";
+        : stillWorking
+          ? `<span class="hint">Still working\u2026</span>`
+          : "\u2026";
 }
 
-/** Wire up the conversation under the box: recall's questions, the earlier turns, and the "New" control. */
+/** Wire up the conversation under the box: the earlier turns, where this thread stands among the saved ones, and the "New" control. */
 function initThreadUI(): void {
   if (!thread) return;
-  recall = freshRecall();
-  void window.panel.historyRecall().then((list) => {
-    for (const e of list) for (const i of e.items) infos.set(i.id, i);
-    recent = list.map((e) => e.segs);
-  });
+  void refreshNav();
 
   const bar = document.getElementById("threadbar");
   if (bar) bar.className = "threadbar";
@@ -832,12 +903,59 @@ function initThreadUI(): void {
   refreshThreadBar();
 }
 
+/** Where the thread on screen stands among the saved ones (the main process knows which it is), for the line under the box. */
+async function refreshNav(): Promise<void> {
+  const n = await window.panel.historyNav();
+  navTotal = n.ids.length;
+  navPos = threadPosition(n.ids, n.current ?? undefined);
+  refreshThreadBar();
+}
+
+/**
+ * Up and Down in an empty box: the previous thread from history (most recent first) or the next newer one, and past the newest the fresh, empty thread. In
+ * place: the box stays where it is, and typing goes on in the thread shown (the main process holds it as the current one).
+ */
+async function stepToThread(key: "ArrowUp" | "ArrowDown"): Promise<void> {
+  if (navBusy || view !== "ask") return;
+  navBusy = true;
+  try {
+    const n = await window.panel.historyNav();
+    const step = stepThread(n.ids, n.current ?? undefined, key);
+    if (!step) return;
+    if (step.to === "fresh") {
+      await window.panel.newThread();
+      convo = [];
+    } else {
+      const resumed = await window.panel.historyResume(step.to);
+      if (!resumed) return;
+      convo = resumed.turns.map((x) => heldOfThread(x, resumed.items));
+    }
+    answering = false;
+    streamingEl = undefined;
+    askScroll = 0;
+    askAtBottom = true;
+    aboutOpen = false;
+    notice = "";
+    boxSegs = [];
+    boxSel = { start: 0, end: 0 };
+    thread = undefined;
+    renderAsk();
+    focusBox();
+    window.panel.log("threadStep", { key, to: step.to === "fresh" ? "fresh" : "saved" });
+  } finally {
+    navBusy = false;
+  }
+}
+
 function refreshThreadBar(): void {
   const bar = document.getElementById("threadbar");
   if (!bar) return;
+  // Which thread this is ("Thread 2 of 14", once it is saved); with nothing asked yet, a quiet pointer to the earlier ones (Up).
   bar.innerHTML = convo.length
-    ? `<span>Thread · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
-    : "";
+    ? `<span>${navPos >= 0 ? `Thread ${navPos + 1} of ${navTotal}` : "Thread"} · ${convo.length} question${convo.length === 1 ? "" : "s"}</span><button class="linkbtn" id="newThread" title="Start a fresh thread (${SHORTCUTS.newThread})">New</button>`
+    : navTotal
+      ? `<span id="navHint" title="Up and Down in an empty box move between your threads">\u2191 earlier threads</span>`
+      : "";
   refreshBox();
   document.getElementById("newThread")?.addEventListener("click", () => void newThread());
 }
@@ -853,7 +971,6 @@ async function newThread(): Promise<void> {
   streamingEl = undefined;
   askScroll = 0;
   askAtBottom = true;
-  recall = freshRecall();
   const fresh = await window.panel.newThread();
   const kept = keptOnNewThread(before, new Set(fresh));
   notice = "";
@@ -876,10 +993,10 @@ function noteQuestion(segs: Seg[], held: NonNullable<LiveTurn["held"]>): LiveTur
   thread?.querySelectorAll(".qa").forEach((el) => el.classList.add("collapsed"));
   const hasItems = Object.keys(held).length > 0;
   const q = plainText(segs, nameOf);
+  aboutOpen = false;
   const turn: LiveTurn = { q, a: "", at: Date.now(), ...(hasItems ? { segs, held } : {}) };
   convo.push(turn);
-  recent = [segs, ...recent.filter((r) => plainText(r, nameOf) !== q)];
-  recall = freshRecall();
+  navPos = -1;
   refreshThreadBar();
   return turn;
 }
@@ -979,7 +1096,6 @@ async function resumeThread(id: string): Promise<void> {
   answering = false;
   streamingEl = undefined;
   askAtBottom = true;
-  recall = freshRecall();
   histFrom = undefined;
   histView = undefined;
   notice = "";
@@ -1058,8 +1174,31 @@ function setNotice(text: string): void {
   if (text) document.querySelector(".quick")?.insertAdjacentHTML("afterend", `<div class="note" id="notice">${esc(text)}</div>`);
 }
 
+/** The hotkey opened the panel on a new thread: whatever the page held of the last one (its turns, an unsent question, a view) is let go. The saved threads are one Up away. */
+function letGoOfThread(): void {
+  if (view === "ask") syncBox();
+  convo = [];
+  answering = false;
+  streamingEl = undefined;
+  askScroll = 0;
+  askAtBottom = true;
+  aboutOpen = false;
+  notice = "";
+  navPos = -1;
+  boxSegs = [];
+  boxSel = { start: 0, end: 0 };
+  histView = undefined;
+  histFrom = undefined;
+  // Not "ask" any more, so the next state draws the box from scratch.
+  if (view === "ask") {
+    view = undefined;
+    thread = undefined;
+  }
+}
+
 window.panel.onState((s) => {
-  // The panel opening on the box brings back what the player left (the conversation, its item, unsent text); only Ctrl+N or a restart empties it.
+  // The panel opening on the box by the icon brings back what the player left; by the hotkey it starts a new thread (the saved ones are an Up away).
+  if (s.kind === "ask" && s.fresh) letGoOfThread();
   if (s.kind === "ask") {
     notice = "";
     document.getElementById("notice")?.remove();
@@ -1148,6 +1287,7 @@ window.panel.onAnswer((e) => {
     streamingFinal = true;
     paintStreaming();
   } else if (e.type === "delta" && e.text) {
+    stillWorking = false;
     streamingText += e.text;
     streamingNote = "";
     paintStreaming();
@@ -1188,10 +1328,23 @@ window.addEventListener("unhandledrejection", (e) => window.panel.log("rejection
 
 document.addEventListener("keydown", (e) => {
   const recordingKey = !!document.querySelector(".key.recording");
+  // With the focus nowhere (not in the box or any field), Ctrl+A, Backspace and Delete are for the question: the box takes focus and they act on it.
+  const box = liveBox();
+  const idle = !!box && (document.activeElement === document.body || !document.activeElement) && !recordingKey;
+  if (idle && ((e.ctrlKey && e.key.toLowerCase() === "a") || e.key === "Backspace" || e.key === "Delete")) {
+    e.preventDefault();
+    focusBox();
+    if (e.key === "Backspace" || e.key === "Delete") sanitizeSelection(box, boxSel);
+    if (e.key === "Backspace") document.execCommand("delete");
+    else if (e.key === "Delete") document.execCommand("forwardDelete");
+    else selectAll(box);
+    syncBox();
+    return;
+  }
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
   if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
     const k = e.key.toLowerCase();
-    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : k === "p" && view === "ask" && hasItemTarget() ? () => void priceCheck() : undefined;
+    const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : undefined;
     if (run) {
       e.preventDefault();
       run();
@@ -1207,15 +1360,33 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !recordingKey) window.panel.hide();
 });
 
-// Keep the window as tall as its content, so empty space never blocks clicks on the game. Main caps the height
-// (about 80% of the screen); past that only the conversation scrolls. Batched, so streaming words don't resize it each time.
+// The window is as tall as the room allows and ignores the mouse outside the visible panel: a mouse move (forwarded to the page even while the window ignores
+// the mouse) says whether the cursor is over the panel, and only then does the window take the mouse. A button held (a drag that selects text) keeps it.
+let overPanel = false;
+const setCapture = (on: boolean): void => {
+  if (on === overPanel) return;
+  overPanel = on;
+  window.panel.capture(on);
+};
+document.addEventListener("mousemove", (e) => setCapture(!!(e.target as Element | null)?.closest?.("#root") || e.buttons !== 0), { passive: true });
+document.documentElement.addEventListener("mouseleave", () => setCapture(false));
+
+// Tell the main process how tall the visible panel is (it keeps its own idea of where the box is). The window never resizes for it: it is as tall as the room allows,
+// and the box is sized by this page's CSS, pinned to the edge nearest the icon; past the window's height only the conversation scrolls. Batched, so streaming words don't send one each time.
 let fitTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFit = 0;
+/**
+ * What the panel needs: its parts at their natural size, rounded up. The conversation always has its scrollbar's width reserved
+ * (scrollbar-gutter), so its text never rewraps when a scrollbar appears: a rewrap grew the content by a line the window was never asked for
+ * (a sub-pixel shortfall in a fractional layout was enough to bring a scrollbar up and keep it). The page doesn't know the height cap (main
+ * does): whenever the content is taller than its box it scrolls (updateScrollHint), whoever capped the window.
+ */
 function measure(): void {
   const bar = content.querySelector<HTMLElement>(".askbar");
-  const natural = bar ? bar.offsetHeight + (thread?.scrollHeight ?? 0) : content.scrollHeight;
-  const desired = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + natural + 4;
-  window.panel.resize(Math.ceil(desired));
+  const natural = bar ? Math.ceil(bar.getBoundingClientRect().height) + (thread?.scrollHeight ?? 0) : content.scrollHeight;
+  const chrome = (header.hidden ? 0 : header.offsetHeight) + compat.offsetHeight + (updateEl.hidden ? 0 : updateEl.offsetHeight);
+  const desired = Math.ceil(chrome + natural + 4);
+  window.panel.resize(desired);
   updateScrollHint();
 }
 function fit(): void {
@@ -1230,7 +1401,11 @@ function fit(): void {
   );
 }
 new MutationObserver(fit).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
-new ResizeObserver(updateScrollHint).observe(root);
+// When the window has really changed size, look again: if the content still doesn't fit, say so (main ignores a height it already holds, so this settles).
+new ResizeObserver(() => {
+  updateScrollHint();
+  fit();
+}).observe(root);
 window.addEventListener("load", fit);
 
 // The app test's way into the box: it reads and edits through the same commands the keyboard would trigger (a synthetic key event never edits).

@@ -1,4 +1,7 @@
 import { DEFAULT_SOCKET_ORBS, socketLineForSkill } from "../gem/sockets";
+import type { TableExtras } from "./sources";
+import { rollRanges } from "./pobUniques";
+import { asksAboutAtlasTree, TreeRoutes, type TreeNode } from "./trees";
 import { TABLE_DEFS, TABLE_NAMES, type Cell, type FieldDef, type GameTablesFile, type Row, type TableName } from "./tables";
 
 // Asking the game tables questions in code (decision 0022): counting, listing, filtering and looking up by name, so the model
@@ -62,6 +65,12 @@ export interface QueryInput {
   count?: boolean;
   /** Count the rows per value of this field. */
   group_by?: string;
+  /** The shortest route between two passives (or from a class start, or an atlas start): how many points and which passives on the way. */
+  route?: { from?: string; to: string };
+  /** The notables and keystones nearest to this passive, with the distance in passives. */
+  near?: string;
+  /** Which tree route and near mean: "passive" (the default) or "atlas". Worked out from the names when left out. */
+  tree?: string;
 }
 
 export interface QueryContext {
@@ -73,6 +82,8 @@ export interface QueryContext {
 
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
+/** Up to this many rows, a result shows long text (a definition) in full: it is what was asked for. */
+const FEW_ROWS = 5;
 export const MAX_CHARS = 6000;
 
 const CELL_CAP = 220;
@@ -95,17 +106,25 @@ const ACCESS_TEXT: Record<string, string> = {
 const ACCESS_SHORT: Record<string, string> = { "oracle only": "ORACLE ONLY (hidden, Oracle's Unseen Path)", "off the tree": "NOT ON THE TREE (instil-exclusive)" };
 
 function show(table: TableName, field: string, v: Cell | undefined, cap: number): string {
+  // A definition is shown whole (the game's wording is the answer), whatever the cap for other text.
+  if (table === "keywords" && field === "definition") return cellText(v, Math.max(cap, 2000));
   if (table === "passives" && field === "access" && typeof v === "string" && ACCESS_SHORT[v]) return ACCESS_SHORT[v]!;
   return cellText(v, cap);
 }
 
+/** What a removed row says about itself, plainly and first (decision 0022): it is not an option, and the answer must say so. */
+export function removedLine(row: Row): string {
+  return row.removed ? `REMOVED FROM THE GAME: Removed from the game in ${row.removed}, can't be obtained. Say so first, and don't offer it as an option.${row.removedNote ? ` (${row.removedNote})` : ""}` : "";
+}
+
 /** Every filled field of a row, one per line. */
 export function fullEntry(table: TableName, row: Row, skip: string[] = []): string {
-  const out: string[] = [`${row.name} (${table})`];
+  const out: string[] = [`${row.name} (${table}${row.parent ? `, option of ${String(row.parent)}` : ""})`];
+  if (row.removed) out.push(removedLine(row));
   for (const key of Object.keys(TABLE_DEFS[table].fields)) {
-    if (key === "name" || skip.includes(key) || isEmpty(row[key])) continue;
+    if (key === "name" || key === "removed" || key === "removedNote" || skip.includes(key) || isEmpty(row[key])) continue;
     const v = row[key]!;
-    out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
+    out.push(`${key}: ${table === "passives" && key === "access" && ACCESS_TEXT[String(v)] ? ACCESS_TEXT[String(v)] : Array.isArray(v) ? (key === "mods" || key === "implicits" ? `\n${v.map((x) => `  - ${x}`).join("\n")}` : v.join(", ")) : typeof v === "boolean" ? (v ? "yes" : "no") : v}`);
   }
   return out.join("\n");
 }
@@ -144,14 +163,33 @@ export class GameTables {
   private readonly tables: Record<TableName, Row[]>;
   private readonly byName = new Map<string, Entry[]>();
   private readonly byBase = new Map<string, Entry[]>();
+  /** The same for removed tiers: found only when nothing live has the name, so "Bleed" answers "all four tiers were removed" and not "no such thing". */
+  private readonly byBaseRemoved = new Map<string, Entry[]>();
   /** First word of a name -> the names (as words) that start with it, longest first. For finding names in a sentence. */
   private readonly starts = new Map<string, Array<{ words: string[]; entries: Entry[]; alias: boolean; qualified?: boolean }>>();
 
-  constructor(file: GameTablesFile) {
+  private readonly trees: { passive?: TreeRoutes; atlas?: TreeRoutes } = {};
+
+  constructor(
+    file: GameTablesFile,
+    private readonly extras?: TableExtras,
+  ) {
     this.gameVersion = file.gameVersion;
     this.builtAt = file.builtAt;
     this.socketOrbs = file.socketOrbs?.length ? file.socketOrbs : undefined;
     this.tables = Object.fromEntries(TABLE_NAMES.map((t) => [t, file.tables[t] ?? []])) as Record<TableName, Row[]>;
+    // A removed gem is never recommended, whatever the export says (it still lists them): leave them out of every skill's list.
+    // The export also lists "Coming Soon" placeholders and a developer-marked old name ("[DNT] Surprise Attack", a renamed gem): neither is a gem a player can pick.
+    const gone = new Set(this.tables.skills.filter((r) => r.removed).map((r) => nameKey(String(r.name))));
+    const tidy = (n: string): string => n.replace(/^\s*\[DNT\]\s*/i, "");
+    this.tables.skills = this.tables.skills.map((r) => {
+      if (!Array.isArray(r.recommendedSupports)) return r;
+      const kept = r.recommendedSupports.map(tidy).filter((n) => !/^coming soon$/i.test(n) && !gone.has(nameKey(n)));
+      return kept.length === r.recommendedSupports.length && kept.every((n, i) => n === (r.recommendedSupports as string[])[i]) ? r : { ...r, recommendedSupports: kept };
+    });
+    this.markDeadKeywords();
+    if (file.trees?.passive) this.trees.passive = new TreeRoutes(file.trees.passive, nameKey);
+    if (file.trees?.atlas) this.trees.atlas = new TreeRoutes(file.trees.atlas, nameKey, true);
     for (const table of TABLE_NAMES) {
       for (const row of this.tables[table]) {
         const key = nameKey(String(row.name));
@@ -159,7 +197,11 @@ export class GameTables {
         const entry: Entry = { table, row };
         this.byName.set(key, [...(this.byName.get(key) ?? []), entry]);
         const base = untiered(key);
-        if (base) this.byBase.set(base, [...(this.byBase.get(base) ?? []), entry]);
+        // "Bleed" is not the player naming Bleed III: tierless names never reach a removed tier.
+        if (base) {
+          const map = row.removed ? this.byBaseRemoved : this.byBase;
+          map.set(base, [...(map.get(base) ?? []), entry]);
+        }
       }
     }
     const add = (key: string, entries: Entry[], alias: boolean): void => {
@@ -170,6 +212,12 @@ export class GameTables {
     };
     for (const [key, entries] of this.byName) add(key, entries, false);
     for (const [key, entries] of this.byBase) if (!this.byName.has(key)) add(key, entries, true);
+    // "bleed" is how players say the keyword "Bleeding": a one-word keyword ending in -ing is also found by what is left without it.
+    for (const [key, entries] of [...this.byName]) {
+      const kws = entries.filter((e) => e.table === "keywords");
+      const short = key.endsWith("ing") ? key.slice(0, -3) : "";
+      if (kws.length && !key.includes(" ") && short.length >= 4 && !this.byName.has(short) && !this.byBase.has(short)) add(short, kws, true);
+    }
     // A keyword with a leading qualifier ("Player Stun Threshold", "Enemy Stun Threshold") is also found by the term alone, which is how
     // players say it ("my stun threshold"). Only two or more words remain, so a single everyday word never triggers it.
     const qualified = new Map<string, Entry[]>();
@@ -188,12 +236,53 @@ export class GameTables {
     for (const list of this.starts.values()) list.sort((a, b) => b.words.length - a.words.length);
   }
 
+  /**
+   * A keyword whose every source was removed (Incision: its gems went in 1.0.0 and no passive, skill or item in the tables gives it) is marked
+   * removed too, with what removed it, so a lookup, the first search and the wiki page of the mechanic say so and nobody offers it as a source.
+   * Worked out from the rows: a keyword counts when a removed row's text names it and no row that can still be had does.
+   */
+  private markDeadKeywords(): void {
+    const mentions = (r: Row): string => [r.name, r.description, r.stats, r.text, r.effects, r.definition].filter((x) => typeof x === "string").join(" ");
+    const pools: TableName[] = ["skills", "uniques", "augments", "passives", "ascendancies"];
+    // The removed side counts only a gem's own effect text, with the keyword spelled as the game spells it ("inflict Incision"): a word in a
+    // description ("accurate") or the name of a removed rune is not a source of anything.
+    const gone = this.tables.skills.filter((r) => r.removed);
+    if (!gone.length) return;
+    const live = pools.flatMap((t) => this.tables[t].filter((r) => !r.removed)).map(mentions);
+    this.tables.keywords = this.tables.keywords.map((kw) => {
+      if (kw.removed) return kw;
+      const word = String(kw.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(^|[^\\w])${word}([^\\w]|$)`, "i");
+      const exact = new RegExp(`(^|[^\\w])${word}([^\\w]|$)`);
+      const by = gone.filter((r) => exact.test(String(r.stats ?? "")));
+      if (!by.length || live.some((t) => re.test(t))) return kw;
+      const version = by.map((r) => String(r.removed)).reduce((a, b) => (a > b ? a : b));
+      return { ...kw, removed: version, removedNote: `Every source of it was removed (${by.slice(0, 4).map((r) => `${r.name}, removed in ${r.removed}`).join("; ")}) and nothing in the game data that can still be had gives it` };
+    });
+  }
+
   count(table: TableName): number {
     return this.tables[table]?.length ?? 0;
   }
 
   rows(table: TableName): readonly Row[] {
     return this.tables[table] ?? [];
+  }
+
+  /**
+   * A unique's modifiers with their roll ranges, for pricing an unidentified unique by roll: each line as a template ("#% increased Armour") and the
+   * [min, max] of each range in it. Undefined for a name that isn't a unique or has no modifier text.
+   */
+  uniqueRolls(name: string): Array<{ text: string; template: string; ranges: Array<[number, number]>; implicit: boolean }> | undefined {
+    const row = this.find(name, "uniques")[0]?.row;
+    if (!row) return undefined;
+    const lines = [...((row.implicits as string[]) ?? []).map((text) => ({ text, implicit: true })), ...((row.mods as string[]) ?? []).map((text) => ({ text, implicit: false }))];
+    return lines.length ? lines.map((l) => ({ ...l, ...rollRanges(l.text) })) : undefined;
+  }
+
+  /** The rows that can't be obtained any more, for the wiki search to hide the pages of (decision 0022). */
+  removedEntries(): Array<{ table: TableName; name: string; version: string; note: string }> {
+    return TABLE_NAMES.flatMap((t) => this.tables[t].filter((r) => r.removed).map((r) => ({ table: t, name: String(r.name), version: String(r.removed), note: String(r.removedNote ?? "") })));
   }
 
   /** Row counts, for the log. */
@@ -214,6 +303,13 @@ export class GameTables {
     return (this.byBase.get(nameKey(name)) ?? []).filter((e) => !table || e.table === table);
   }
 
+  /** The removed tiers of a gem when the name has none and nothing live has that name. */
+  findRemovedTiers(name: string, table?: TableName): Entry[] {
+    const key = nameKey(name);
+    if (this.byBase.has(key) || this.byName.has(key)) return [];
+    return (this.byBaseRemoved.get(key) ?? []).filter((e) => !table || e.table === table);
+  }
+
   /** Names close to what was asked, for an error message. */
   suggest(name: string, table?: TableName, limit = 6): string[] {
     const want = nameTokens(name);
@@ -221,6 +317,7 @@ export class GameTables {
     const scored: Array<{ name: string; score: number }> = [];
     for (const t of table ? [table] : TABLE_NAMES) {
       for (const row of this.tables[t] ?? []) {
+        if (row.removed) continue;
         const have = nameTokens(String(row.name));
         const shared = want.filter((w) => have.some((h) => h === w || (w.length > 3 && (h.startsWith(w) || w.startsWith(h))))).length;
         if (shared) scored.push({ name: String(row.name), score: shared / Math.max(have.length, want.length) });
@@ -232,7 +329,9 @@ export class GameTables {
   /** How many rows match. For the evals, which compute their expected numbers from the data instead of writing them down. */
   countWhere(table: TableName, where: Condition[]): number {
     const conditions = where.map((c) => this.checkCondition(table, c));
-    return this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))).length;
+    // Rows the game can't give any more aren't counted (the same as in a query), unless the condition asks for them.
+    const rows = this.removedScope(this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))), conditions).rows;
+    return table === "passives" ? this.mainPassives(rows, conditions).length : rows.length;
   }
 
   /** One field of the entry with this name. */
@@ -249,14 +348,17 @@ export class GameTables {
 
   /** Run a query and say the result in text. Throws a message the model can act on when the input is wrong. */
   query(input: QueryInput, ctx: QueryContext = {}): string {
+    if (input.route || input.near) return this.routeQuery(input, ctx);
     // A name with no table is looked up in every table (a model rarely knows which one holds a thing).
     if (!String(input.table ?? "").trim() && input.name !== undefined && String(input.name).trim()) return this.lookupAnywhere(String(input.name), ctx);
     const table = this.checkTable(input.table ?? "");
     if (input.name !== undefined && String(input.name).trim()) return this.lookup(table, String(input.name), ctx);
     const def = TABLE_DEFS[table];
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
-    const all = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
-    const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx) : { matched: all, notes: [] as string[] };
+    const everything = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const { rows: all, note: goneNote } = this.removedScope(everything, conditions);
+    const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx, !!input.count || !!input.group_by) : { matched: all, notes: [] as string[] };
+    if (goneNote) notes.push(goneNote);
     const filterText = conditions.length ? ` where ${conditions.map(describeCondition).join(" and ")}` : "";
     const head = `${this.header()} - ${table}${filterText}`;
 
@@ -275,7 +377,17 @@ export class GameTables {
     }
     if (input.count) return `${head}: ${matched.length} rows (of ${this.tables[table].length} in the table)${notes.map((n) => `\n${n}`).join("")}`;
 
-    const fields = input.fields?.length ? input.fields.map((f) => this.checkField(table, f)) : ["name", ...def.summary];
+    const fields = input.fields?.length
+      ? input.fields.map((f) => this.checkField(table, f))
+      : [
+          "name",
+          ...(table === "passives" && conditions.some((c) => c.field === "ascendancy" && c.op === "equals")
+            ? ["kind", "parent", "text"]
+            : // A choice option always shows its choice: "which one is it part of" must never be left to guess.
+              table === "passives" && matched.some((r) => r.parent)
+              ? [...def.summary, "parent"]
+              : def.summary),
+        ];
     const explicit = !!input.fields?.length;
     let sorted = matched;
     if (input.sort) {
@@ -291,25 +403,56 @@ export class GameTables {
         return desc ? -c : c;
       });
     }
-    const limit = Math.min(Math.max(1, Math.round(Number(input.limit ?? DEFAULT_LIMIT)) || DEFAULT_LIMIT), MAX_LIMIT);
+    // All of an ascendancy's passives, never cut at the usual 25: a list that stops short made a model say a real passive didn't exist.
+    const wholeAscendancy = table === "passives" && conditions.some((c) => c.field === "ascendancy" && c.op === "equals");
+    const limit = Math.min(Math.max(1, Math.round(Number(input.limit ?? (wholeAscendancy ? MAX_LIMIT : DEFAULT_LIMIT))) || DEFAULT_LIMIT), MAX_LIMIT);
+    const charCap = wholeAscendancy ? 16000 : MAX_CHARS;
     const lines: string[] = [];
     let used = 0;
     let shown = 0;
     for (const row of sorted.slice(0, limit)) {
-      const line = fields.map((f) => show(table, f, row[f], explicit ? 600 : 120)).join(" | ");
-      if (used + line.length > MAX_CHARS && shown > 0) break;
+      const line = `${row.removed ? `[REMOVED in ${row.removed}, can't be obtained] ` : ""}${fields.map((f) => `${show(table, f, row[f], explicit || sorted.slice(0, limit).length <= FEW_ROWS ? 600 : 120)}${f === "name" && row.parent && !fields.includes("parent") ? ` (option of ${String(row.parent)})` : ""}`).join(" | ")}`;
+      if (used + line.length > charCap && shown > 0) break;
       lines.push(line);
       used += line.length + 1;
       shown++;
     }
     const why = shown < Math.min(limit, sorted.length) ? "output size" : shown < sorted.length ? `limit ${limit}` : "";
+    // Nothing matched in this table: a row with exactly that name may be in another one (a passive asked for in the atlas table, an item in skills).
+    const asked = conditions.filter((c) => c.field === "name" && (c.op === "equals" || c.op === "contains") && String(c.value ?? "").trim());
+    const elsewhere = !matched.length && asked.length ? asked.flatMap((c) => TABLE_NAMES.filter((t) => t !== table).flatMap((t) => this.find(String(c.value), t).slice(0, 2).map((e) => `${e.row.name} (in ${t})`))) : [];
     return [
       `${head}: ${matched.length} rows${shown < matched.length ? `, showing the first ${shown} (cut by ${why})` : ""}`,
       fields.join(" | "),
       ...lines,
-      ...(shown < matched.length ? ["(There are more rows. Add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.)"] : []),
+      ...(shown < matched.length
+        ? [`INCOMPLETE LIST: ${shown} of ${matched.length} rows are shown and ${matched.length - shown} more exist that you have not seen. Do NOT conclude that something is missing or doesn't exist because it isn't in these rows: look it up by exact name (name), add a filter, choose fewer fields, or raise limit up to 100. Don't count the rows shown: use count or group_by for totals.`]
+        : []),
       ...notes,
+      ...(elsewhere.length ? [`No row in ${table} has that name, but exactly that name exists elsewhere: ${[...new Set(elsewhere)].join("; ")}. Look it up with name (and no table) before saying it can't be found.`] : []),
+      ...(!matched.length && !elsewhere.length && asked.length ? [this.oldNodeNote(table, String(asked[0]!.value)).trim()].filter(Boolean) : []),
     ].join("\n");
+  }
+
+  /**
+   * Removed rows (gems, uniques, runes the game can't give any more) are left out of a list unless the question is about them: a filter on
+   * `removed`, or a name given in full. The result says how many were left out, and when nothing else matched it says so, so the answer is
+   * "that was removed" and not "there is no such thing" or a list of options the player can't have.
+   */
+  private removedScope(rows: Row[], conditions: Condition[]): { rows: Row[]; note: string } {
+    const asked = conditions.some((c) => c.field === "removed" || c.field === "removedNote");
+    const named = new Set(conditions.filter((c) => c.field === "name" && (c.op === "equals" || c.op === "contains")).map((c) => nameKey(String(c.value))));
+    if (asked) return { rows, note: "" };
+    const gone = rows.filter((r) => r.removed && !named.has(nameKey(String(r.name))));
+    if (!gone.length) return { rows, note: "" };
+    const kept = rows.filter((r) => !gone.includes(r));
+    const list = `${gone.slice(0, 8).map((r) => `${r.name} (removed in ${r.removed})`).join(", ")}${gone.length > 8 ? `, and ${gone.length - 8} more` : ""}`;
+    return {
+      rows: kept,
+      note: kept.length
+        ? `Left out: ${gone.length} that match${gone.length === 1 ? "es" : ""} but ${gone.length === 1 ? "was" : "were"} removed from the game and can't be obtained: ${list}. Don't suggest them. To see them, filter removed hasValue.`
+        : `Nothing that can be obtained matches. ${gone.length === 1 ? "The one match was" : `All ${gone.length} matches were`} removed from the game and can't be obtained: ${list}. Tell the player that, first; don't list them as options. To see them, filter removed hasValue.`,
+    };
   }
 
   /**
@@ -317,8 +460,22 @@ export class GameTables {
    * the player is an Oracle, and the result says how many were left out and why. A filter on `text` can't see passives that have
    * no effect text, and the result says how many those are.
    */
-  private passiveScope(all: Row[], conditions: Condition[], ctx: QueryContext): { matched: Row[]; notes: string[] } {
+  /** Keystones and notables, unless the filter asks for something else by naming a kind, a name, a choice or an ascendancy. */
+  private mainPassives(rows: Row[], conditions: Condition[]): Row[] {
+    const everyKind = conditions.some((c) => ["kind", "name", "options", "parent", "ascendancy", "copies"].includes(c.field));
+    return everyKind ? rows : rows.filter((r) => r.kind === "notable" || r.kind === "keystone");
+  }
+
+  private passiveScope(everything: Row[], conditions: Condition[], ctx: QueryContext, quiet = false): { matched: Row[]; notes: string[] } {
     const notes: string[] = [];
+    let all = everything;
+    // Lists, counts and searches mean keystones and notables unless the filter names a kind, a name or an ascendancy (which has all of its passives, small ones too).
+    {
+      const main = this.mainPassives(all, conditions);
+      const left = all.length - main.length;
+      if (left > 0 && !quiet) notes.push(`Left out: ${left} small passive${left === 1 ? "" : "s"}, choice option${left === 1 ? "" : "s"} or jewel socket${left === 1 ? "" : "s"} that also match (lists and counts mean keystones and notables). To see them, filter kind equals "small", "choice option" or "jewel socket", or filter by ascendancy or name.`);
+      all = main;
+    }
     const asked = conditions.some((c) => c.field === "access");
     const isOracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
     let matched = all;
@@ -337,7 +494,8 @@ export class GameTables {
       );
     }
     if (conditions.some((c) => c.field === "text")) {
-      const scope = this.tables.passives.filter((row) => conditions.filter((c) => c.field !== "text").every((c) => this.matches("passives", row, c)) && (asked || isOracle || row.access !== "oracle only"));
+      // Jewel sockets have no effect text by nature: only the kinds that should have some are counted as missing it.
+      const scope = this.mainPassives(this.tables.passives, conditions).filter((row) => row.kind !== "jewel socket" && conditions.filter((c) => c.field !== "text").every((c) => this.matches("passives", row, c)) && (asked || isOracle || row.access !== "oracle only"));
       const blank = scope.filter((r) => isEmpty(r.text)).length;
       if (blank > 0) {
         notes.push(`Incomplete: ${blank} of the ${scope.length} passives in scope have no effect text in the game data, so this text search couldn't match them. The list may be missing passives; the wiki's passive_skills table has their text.`);
@@ -358,7 +516,8 @@ export class GameTables {
       }
       const more = exact.length > 1 ? `\n(${exact.length - 1} more ${table} rows share this name.)` : "";
       const extra = isSkill ? `\n${this.recommendedBlock(entry.row, ctx)}\n${socketLineForSkill(this.socketOrbs ?? DEFAULT_SOCKET_ORBS)}` : "";
-      return `${this.header()}\n${fullEntry(table, entry.row, isSkill ? ["recommendedSupports"] : [])}${extra}${note}${more}`;
+      const sources = table === "keywords" ? this.sourcesBlock(entry.row) : this.costLine(table, entry.row, ctx);
+      return `${this.header()}\n${fullEntry(table, entry.row, isSkill ? ["recommendedSupports"] : [])}${extra}${sources ? `\n${sources}` : ""}${note}${more}`;
     }
     const tiers = this.findTiers(name, table);
     if (tiers.length) {
@@ -368,8 +527,16 @@ export class GameTables {
         .map((e) => fullEntry(table, e.row))
         .join("\n\n")}`;
     }
+    const gone = this.findRemovedTiers(name, table);
+    if (gone.length) {
+      const live = this.suggest(name, table, 4);
+      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them${live.length ? `. Things that can still be had with a similar name: ${live.join("; ")}` : ""}:\n\n${gone
+        .slice(0, 5)
+        .map((e) => fullEntry(table, e.row))
+        .join("\n\n")}`;
+    }
     const near = this.suggest(name, table);
-    throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.`);
+    throw new Error(`No ${table} entry is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} The name must match one entry; to search, use where with contains on name.${this.oldNodeNote(table, name)}`);
   }
 
   /**
@@ -389,11 +556,102 @@ export class GameTables {
     return `Recommended supports: the game's own list for this skill, in the game's order. The order is not a ranking for this player's build; pick by what each does and costs. ${shown.length} of ${names.length} shown:\n${lines.join("\n")}`;
   }
 
+  /** What a name that is no passive or atlas node of the current tree means: the wiki and guides still describe the tree before 1.0.0. */
+  private oldNodeNote(table: TableName, name: string): string {
+    if (table !== "atlas_passives" && table !== "passives") return "";
+    const tree = table === "atlas_passives" ? "atlas tree" : "passive tree";
+    return ` The current ${tree} has no node named "${name}" (this table holds every one of them). A wiki page or guide that names it describes an older version of the tree: say so, don't invent where it is or what it does. To find a current node with the effect it had, search the text with contains on text.`;
+  }
+
+  /**
+   * What taking a passive costs from its own start, in a name lookup: from the ascendancy's start for an ascendancy passive, from the player's class
+   * for a notable or keystone of the main tree (when the class is known), from the subtree's start for an atlas node. Counted by the routes.
+   */
+  private costLine(table: TableName, row: Row, ctx: QueryContext): string {
+    if (table !== "passives" && table !== "atlas_passives") return "";
+    if (row.kind === "small" || row.kind === "jewel socket") return "";
+    const name = String(row.name);
+    const caveat = "a fresh route: the player's own allocated passives aren't known";
+    const steps = (r: NonNullable<ReturnType<TreeRoutes["route"]>["route"]>): string => r.steps.map((n) => `${n.name}${n.free ? " (free)" : ""}`).join(", ");
+    if (table === "atlas_passives") {
+      const routes = this.trees.atlas;
+      const from = String(row.subtree) === "main" ? "Main" : String(row.subtree);
+      const r = routes?.route(from, name).route;
+      return r ? `Cost: ${r.points} atlas point${r.points === 1 ? "" : "s"} from the ${from} start (${caveat}), via ${steps(r)}.` : "";
+    }
+    const routes = this.trees.passive;
+    if (!routes) return "";
+    const oracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
+    if (row.ascendancy) {
+      const r = routes.route(String(row.ascendancy), name, { oracle }).route;
+      return r ? `Cost: ${r.points} ascendancy point${r.points === 1 ? "" : "s"} from the ${row.ascendancy} start (${caveat}), via ${steps(r)}.${r.steps.some((n) => n.free) ? " Free passives cost no point." : ""}` : "";
+    }
+    const cls = (ctx.playerClasses ?? []).find((c) => routes.rootNamed(c));
+    if (!cls) return "";
+    const r = routes.route(cls, name, { oracle }).route;
+    return r ? `Cost: ${r.points} passive point${r.points === 1 ? "" : "s"} from the ${r.from} start (${caveat}).` : "";
+  }
+
+  /** Routes and distances over the passive tree or the atlas, counted in code (src/engine/data/trees.ts). */
+  private routeQuery(input: QueryInput, ctx: QueryContext): string {
+    const asked = [input.route?.from, input.route?.to, input.near].filter((x): x is string => !!x);
+    const known = (r: TreeRoutes | undefined): boolean => !!r && asked.every((n) => r.find(n).length > 0 || r.rootNamed(n));
+    const wanted = String(input.tree ?? "").toLowerCase();
+    const tree: "passive" | "atlas" = wanted === "atlas" || wanted === "passive" ? wanted : known(this.trees.passive) || !known(this.trees.atlas) ? "passive" : "atlas";
+    const routes = this.trees[tree];
+    const label = tree === "atlas" ? "atlas tree" : "passive tree";
+    if (!routes) throw new Error(`The ${label} isn't in the game data on this PC.`);
+    const oracle = (ctx.playerClasses ?? []).some((c) => nameKey(c) === "oracle");
+    const caveat = `This counts a fresh route from the start: the player's own allocated passives aren't known, so passives they already have would shorten it.${tree === "passive" ? ` Ascendancy passives can't be walked through from the main tree${oracle ? "" : ", and Oracle-only passives are left out for a player who isn't an Oracle"}.` : ""}`;
+    const describe = (n: TreeNode): string => {
+      const row = this.tables[tree === "atlas" ? "atlas_passives" : "passives"].find((r) => nameKey(String(r.name)) === nameKey(n.name) && (tree === "atlas" || String(r.ascendancy ?? "") === n.area || (!r.ascendancy && !n.area)));
+      const text = row?.text ? `: ${clip(String(row.text), 90)}` : "";
+      return `${n.name || "(connecting passive)"} (${n.kind}${n.area ? `, ${n.area}` : ""}${n.free ? ", free: costs no point" : ""})${n.kind === "notable" || n.kind === "keystone" ? text : ""}`;
+    };
+    if (input.route) {
+      const to = input.route.to;
+      // Each atlas subtree has its own start: a route to one of its passives begins there unless the player says otherwise.
+      const target = routes.find(to)[0];
+      // An ascendancy passive is reached from its ascendancy's start, whatever the class; an atlas node from its subtree's start.
+      const from = input.route.from?.trim() || (tree === "atlas" ? target?.area || "Main" : target?.area || (ctx.playerClasses ?? []).find((c) => routes.rootNamed(c)) || "");
+      if (!from) throw new Error('route needs "from": a class (Witch, Duelist...), a passive the player has, or for the atlas "Main" or a subtree such as "Breach".');
+      const { route, why, instances } = routes.route(from, to, { oracle });
+      if (!route) return `${this.header()} - ${label} route
+No route: ${why}${/is named/.test(why ?? "") ? this.oldNodeNote(tree === "atlas" ? "atlas_passives" : "passives", to) : ""}
+${caveat}`;
+      const asc = route.ascendancy;
+      return [
+        `${this.header()} - ${label} route from ${route.from} to ${route.to}`,
+        `${asc ? `Ascendancy points to spend in ${asc}` : tree === "atlas" ? "Atlas passive points to spend" : "Passive points to spend"}, counting the target: ${route.points}${route.points !== route.steps.length ? ` (${route.steps.length} passives, ${route.steps.length - route.points} of them free)` : ""}${asc ? ` (from ${route.from}, the ascendancy's start)` : ""}`,
+        `Along the way, in order:`,
+        ...route.steps.map((n, i) => `${i + 1}. ${describe(n)}`),
+        ...(instances > 1 ? [`"${to}" exists in ${instances} places; this is the nearest one.`] : []),
+        caveat,
+      ].join("\n");
+    }
+    const { from, found, why, instances } = routes.nearest(input.near!, 10, { oracle });
+    if (!from) return `${this.header()} - ${label}\n${why}`;
+    return [
+      `${this.header()} - ${label}: notables and keystones nearest to ${from.name}`,
+      ...found.map((f) => `${f.distance} point${f.distance === 1 ? "" : "s"}: ${describe(f.node)}`),
+      ...(instances > 1 ? [`"${input.near}" exists in ${instances} places; distances are from the first.`] : []),
+      caveat,
+    ].join("\n");
+  }
+
   /** A name with no table: every table's exact entries, each saying which table it came from. */
   private lookupAnywhere(name: string, ctx: QueryContext): string {
     const hits = TABLE_NAMES.flatMap((t) => this.find(name, t).slice(0, 2).map((e) => ({ table: t, row: e.row })));
     const tiers = hits.length ? [] : TABLE_NAMES.flatMap((t) => this.findTiers(name, t).slice(0, 4).map((e) => ({ table: t, row: e.row })));
     const found = hits.length ? hits : tiers;
+    const gone = found.length ? [] : TABLE_NAMES.flatMap((t) => this.findRemovedTiers(name, t).slice(0, 4).map((e) => ({ table: t, row: e.row })));
+    if (gone.length) {
+      const live = this.suggest(name, undefined, 4);
+      return `${this.header()}\n"${name}" has tiers, and every one was removed from the game and can't be obtained. Say so first; don't offer any of them${live.length ? `. Things that can still be had with a similar name (look them up too): ${live.join("; ")}` : ""}:\n\n${gone
+        .slice(0, 5)
+        .map((h) => `[table: ${h.table}]\n${fullEntry(h.table, h.row)}`)
+        .join("\n\n")}`;
+    }
     if (!found.length) {
       const near = this.suggest(name);
       throw new Error(`Nothing in any table is named "${name}".${near.length ? ` Close names: ${near.join("; ")}.` : ""} To search, use a table with where and contains on name.`);
@@ -405,6 +663,50 @@ export class GameTables {
   }
 
   /**
+   * Where Bleeding can come from today, worked out from the rows that can still be had, so an answer doesn't name a source that is gone or
+   * hint at one that never existed (a support that "adds" bleed). Only for the Bleeding keyword. `compact` is the short form for the first search.
+   */
+  private sourcesBlock(row: Row, compact = false): string {
+    if (row.removed || nameKey(String(row.name)) !== "bleeding") return "";
+    const segments = (r: Row): string[] => String(r.stats ?? r.text ?? "").split(/;|\||\n/);
+    const gives = (r: Row): boolean => !/cannot inflict Bleeding/i.test(String(r.stats ?? "")) && segments(r).some((s) => /\b(inflicts? Bleeding|Aggravate Bleeding on Hit\b|chance to (inflict )?Bleed)/i.test(s) && !/cannot|increased chance|more chance|calculated/i.test(s) && (r.kind !== "support" || !/\bwhen\b|\bif\b/i.test(s)));
+    const scales = (r: Row): boolean => !gives(r) && segments(r).some((s) => /bleed/i.test(s) && !/immune|cannot inflict/i.test(s));
+    const live = (t: TableName): Row[] => this.tables[t].filter((r) => !r.removed);
+    const list = (names: string[], n: number): string => `${names.slice(0, n).join(", ")}${names.length > n ? ` and ${names.length - n} more` : ""}`;
+    // A skill whose stats give Bleeding in one part ("Blood Wave: ...; Inflicts Bleeding"): say which part, and the stance the description names for it.
+    const where = (r: Row): string => {
+      const group = String(r.stats ?? "").split(" | ").find((g) => gives({ ...r, stats: g, kind: "skill" }));
+      const part = group && /^([^:;]+):/.exec(group)?.[1]?.trim();
+      if (!part || part === "Base") return String(r.name);
+      const stance = new RegExp(`${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} from (?:the |your )?([A-Z][a-z]+ Stance)`, "i").exec(String(r.description ?? ""))?.[1];
+      return `${r.name} (${part}${stance ? `, from ${stance}` : ""})`;
+    };
+    const active = live("skills").filter((r) => r.kind !== "support" && gives(r));
+    const byGem = active.filter((r) => r.source === "gem").map((r) => String(r.name));
+    const other = active.filter((r) => r.source !== "gem").map((r) => `${where(r)}, ${r.source === "weapon" ? "granted by the weapon" : r.source === "ascendancy" ? "an ascendancy skill" : `a ${r.source} skill`}`);
+    const supports = live("skills").filter((r) => r.kind === "support");
+    const giving = supports.filter(gives).map((r) => String(r.name));
+    const passives = live("passives").filter((r) => r.access !== "oracle only");
+    const passGiving = passives.filter(gives).map((r) => String(r.name));
+    const n = compact ? 6 : 10;
+    const removedGems = this.tables.skills.filter((r) => r.removed && r.kind === "support" && /bleed|incision/i.test(String(r.stats ?? ""))).map((r) => String(r.name));
+    const lines = [`Where Bleeding can come from today (from the game data's rows that can still be had${removedGems.length ? `; these removed gems can't be obtained: ${list(removedGems, 6)}` : ""}):`];
+    lines.push(`- Skill gems that inflict it: ${byGem.length ? list(byGem, n) : "none"}. Granted by something else: ${other.length ? other.join("; ") : "none"}.`);
+    lines.push(
+      giving.length
+        ? `- Support gems that give it: ${list(giving, n)}.`
+        : `- Support gems: none that can still be obtained gives Bleeding or a chance to inflict it. Don't suggest a support to "add" bleed${compact ? "" : `. Ones that only scale bleed that is already there: ${list(supports.filter(scales).map((r) => String(r.name)), n)}`}.`,
+    );
+    lines.push(passGiving.length ? `- Passives that give it: ${list(passGiving, n)}.` : `- Passives: none gives it${compact ? "" : `. Ones that only scale it: ${list(passives.filter(scales).map((r) => String(r.name)), n)}`}.`);
+    if (this.extras) {
+      const impl = this.extras.implicits.filter((x) => /chance to inflict bleed|inflict bleeding/i.test(x.text)).map((i) => `${i.classes.join("/")} (${i.text})`);
+      lines.push(`- Weapon implicits: ${impl.length ? impl.join("; ") : "none"}.`);
+      lines.push(this.extras.bleedChanceMods ? `- Random item modifiers with a chance to inflict it: ${this.extras.bleedChanceMods}.` : "- Random item modifiers (prefixes, suffixes, desecrated): none gives a chance to inflict it.");
+    }
+    return lines.join("\n");
+  }
+
+  /**
    * For a persistent buff the game recommends nothing for (most ascendancy buffs): the supports made for such skills. Each adds
    * an effect of its own while the buff is on and reserves Spirit, which is easy to miss when looking for "more damage".
    */
@@ -412,7 +714,7 @@ export class GameTables {
     const has = (r: Row, field: string): string[] => (Array.isArray(r[field]) ? (r[field] as string[]) : []);
     const tags = has(row, "tags");
     if (row.kind === "support" || has(row, "recommendedSupports").length || !tags.includes("Buff") || !tags.includes("Persistent")) return "";
-    const fits = this.rows("skills").filter((s) => s.kind === "support" && typeof s.spirit === "number" && has(s, "appliesTo").join() === "Persistent,Buff,AND");
+    const fits = this.rows("skills").filter((s) => !s.removed && s.kind === "support" && typeof s.spirit === "number" && has(s, "appliesTo").join() === "Persistent,Buff,AND");
     if (!fits.length) return "";
     const what = (s: Row): string => String(s.description ?? "").replace(/^Supports Persistent Buff Skills, /i, "").replace(/\s+while the (Supported )?Skill is active\.?/i, "").split(/(?<=\.)\s/)[0]!.slice(0, 120);
     return `\nThe game recommends no supports for it, but these are made for Persistent Buff Skills like this one, and each reserves extra Spirit. Suggest from these what fits the player's build and spare Spirit:\n${fits.map((s) => `- ${s.name} (${s.spirit} Spirit): ${what(s)}`).join("\n")}`;
@@ -499,7 +801,17 @@ export class GameTables {
     for (let i = 0; i < words.length; i++) {
       for (const cand of this.starts.get(words[i]!) ?? []) {
         if (!cand.words.every((w, k) => words[i + k] === w)) continue;
-        let entries = cand.entries;
+        // Affix names ("Runner's", "of the Brute") are everyday words: they are looked up by name or searched, never found in a question.
+        let entries = cand.entries.filter((e) => e.table !== "mods");
+        if (!entries.length) continue;
+        // A removed gem that shares its name with something live is not the thing the player means; one that stands alone is named.
+        if (entries.some((e) => e.row.removed)) {
+          const live = entries.filter((e) => !e.row.removed);
+          if (live.length) entries = live;
+          else if (cand.words.length === 1 && !asksWhat && !/\b(gem|gems|support|supports|socket|sockets)\b/i.test(question)) continue;
+        }
+        // Small passives ("Attack Speed", "Armour and Evasion") are named in passing far more than asked about.
+        if (entries.every((e) => e.table === "passives" && (e.row.kind === "small" || e.row.kind === "jewel socket")) && !asksWhat) continue;
         if (cand.qualified && (mine || theirs)) {
           // Enemy words win over "I": "how do I lower a boss's stun threshold" is about the boss.
           const wanted = entries.filter((e) => QUALIFIERS_PLAYER.has(nameTokens(String(e.row.name))[0]!) === !theirs);
@@ -524,31 +836,66 @@ export class GameTables {
    * Entries whose names appear in the question, as short text for the model's first message (decision 0022).
    * A name made only of everyday words ("Pin", "Deep Cuts", "Spirit") counts only when the question asks what it is.
    */
-  contextFor(question: string, o: { maxEntries?: number; maxChars?: number; prior?: string[] } = {}): GameContext | undefined {
+  contextFor(question: string, o: { maxEntries?: number; maxChars?: number; prior?: string[]; itemTexts?: string[] } = {}): GameContext | undefined {
     const words = nameTokens(question);
     const taken = this.hitsIn(question);
     const maxEntries = o.maxEntries ?? 4;
     const maxChars = o.maxChars ?? 1800;
     const parts: string[] = [];
     const names: Array<{ table: TableName; name: string }> = [];
+    /** Keyword definitions already in the context (an item brings the ones its description links to). */
+    const shown = new Set<string>();
     let used = 0;
     for (const h of taken) {
       for (const e of h.entries.slice(0, h.alias ? 3 : 2)) {
         if (names.length >= maxEntries) break;
-        const text = `${compactEntry(e.table, e.row)}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
-        if (used + text.length > maxChars && parts.length) continue;
+        const sources = e.table === "keywords" ? this.sourcesBlock(e.row, true) : "";
+        if (e.table === "keywords") shown.add(String(e.row.name));
+        const text = `${compactEntry(e.table, e.row)}${sources ? `\n${sources}` : ""}${e.table === "items" ? this.itemTerms(e.row, shown) : ""}${e.table === "skills" && /support/i.test(question) ? this.buffSupports(e.row) : ""}`;
+        // A keyword's definition is what the answer stands on: it is never left out for room, and never cut.
+        if (used + text.length > maxChars && parts.length && e.table !== "keywords") continue;
         parts.push(text);
         names.push({ table: e.table, name: String(e.row.name) });
         used += text.length;
+      }
+    }
+    // Items the player holds (an attached currency item, say): the item itself with the definitions of the terms it links to, and the keywords its own text names.
+    // These come from what is held, not from the question: a follow-up keeps them because the held items stay in the conversation.
+    let fromItems = 0;
+    for (const raw of o.itemTexts ?? []) {
+      // The header lines ("Rarity: Currency", "Stack Size: 1/20") name keywords of their own that say nothing about this item.
+      const text = raw
+        .split(/\r?\n/)
+        .filter((l) => !/^\s*(Item Class|Rarity|Stack Size|Requires?|Item Level|Quality|Sockets?|Level|Limited to|Area Level|Waystone Tier):/i.test(l))
+        .join("\n");
+      for (const h of this.hitsIn(text, true)) {
+        const e = h.entries.find((x) => x.table === "items" || x.table === "keywords");
+        if (!e || fromItems >= 4 || shown.has(String(e.row.name)) || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
+        const entry = `${compactEntry(e.table, e.row)}${e.table === "items" ? this.itemTerms(e.row, shown) : ""}`;
+        if (e.table === "keywords") shown.add(String(e.row.name));
+        parts.push(entry);
+        names.push({ table: e.table, name: String(e.row.name) });
+        used += entry.length;
+        fromItems++;
+      }
+    }
+    // "What's the best route on the atlas tree": the whole tree in short, so the answer starts from what is there.
+    if (asksAboutAtlasTree(question)) {
+      const overview = this.atlasOverview(o.maxChars && o.maxChars > 3500 ? o.maxChars : 3500);
+      if (overview) {
+        parts.push(overview);
+        names.push({ table: "atlas_passives", name: "Atlas tree overview" });
+        used += overview.length;
       }
     }
     // A follow-up that leans on the conversation: the names of the earlier questions come after the question's own, one entry each.
     for (const text of o.prior ?? []) {
       for (const h of this.hitsIn(text, true)) {
         const e = h.entries[0];
-        if (!e || names.length >= maxEntries || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
-        const entry = compactEntry(e.table, e.row);
-        if (used + entry.length > maxChars && parts.length) continue;
+        if (!e || names.length >= maxEntries + fromItems || names.some((n) => n.table === e.table && n.name === String(e.row.name))) continue;
+        const entry = `${compactEntry(e.table, e.row)}${e.table === "items" ? this.itemTerms(e.row, shown) : ""}`;
+        if (e.table === "keywords") shown.add(String(e.row.name));
+        if (used + entry.length > maxChars && parts.length && e.table !== "keywords") continue;
         parts.push(entry);
         names.push({ table: e.table, name: String(e.row.name) });
         used += entry.length;
@@ -564,6 +911,55 @@ export class GameTables {
       used += text.length;
     }
     return parts.length ? { text: parts.join("\n"), entries: names, version: this.gameVersion } : undefined;
+  }
+
+  /**
+   * The atlas tree in short: the notables and keystones of the main tree with what each does and what it costs to reach from the main start, and the
+   * subtrees by name. Costs are counted from the start (the player's own nodes aren't known). Capped, with a count of what was left out.
+   */
+  atlasOverview(cap: number): string {
+    const routes = this.trees.atlas;
+    if (!routes) return "";
+    const rows = new Map(this.tables.atlas_passives.map((r) => [nameKey(String(r.name)), r]));
+    const reach = routes.reachFrom("Main");
+    const main = reach
+      .filter((r) => r.node.kind !== "small" && (r.node.area === "" || r.node.area === "main"))
+      .sort((a, b) => Number(b.node.kind === "keystone") - Number(a.node.kind === "keystone") || a.cost - b.cost);
+    const lines = [
+      `Atlas tree overview (game data ${this.gameVersion}; the points are what it costs to reach each from the main start, counted by the tables: the player's own allocated nodes aren't known, so use route and near for exact routes between two nodes). Main tree: ${reach.filter((r) => !r.node.area).length + 1} nodes in all. Keystones first, then notables, nearest first:`,
+    ];
+    let used = lines[0]!.length;
+    let shown = 0;
+    for (const { node, cost } of main) {
+      const text = String(rows.get(nameKey(node.name))?.text ?? "");
+      const line = `- ${node.name} (${node.kind}, ${cost}): ${clip(text, 70)}`;
+      if (used + line.length > cap - 600) break;
+      lines.push(line);
+      used += line.length + 1;
+      shown++;
+    }
+    if (shown < main.length) lines.push(`(${main.length - shown} more notables and keystones in the main tree: query atlas_passives with subtree = main)`);
+    const subtrees = [...new Set(this.tables.atlas_passives.map((r) => String(r.subtree)))].filter((s) => s !== "main");
+    lines.push(`Subtrees, each with its own start: ${subtrees.map((s) => `${s} (${this.tables.atlas_passives.filter((r) => r.subtree === s).length} nodes)`).join(", ")}. Ask for one with atlas_passives where subtree equals its name, or route to a node in it.`);
+    return lines.join("\n");
+  }
+
+  /** Whether a name is a row (or a choice option) of any table: for checking the names an answer used. */
+  hasName(name: string): boolean {
+    const key = nameKey(name);
+    if (!key) return false;
+    if (this.byName.has(key)) return true;
+    return this.tables.atlas_passives.some((r) => Array.isArray(r.options) && (r.options as string[]).some((o) => nameKey(o) === key)) || this.tables.passives.some((r) => Array.isArray(r.options) && (r.options as string[]).some((o) => nameKey(o) === key));
+  }
+
+  /** The definitions of the game terms an item's description links to, whole (a definition is what the answer stands on), for those not shown yet. */
+  private itemTerms(row: Row, shown: Set<string>): string {
+    const terms = (Array.isArray(row.keywords) ? (row.keywords as string[]) : []).filter((k) => !shown.has(k));
+    const defs = terms.map((k) => this.find(k, "keywords")[0]?.row).filter((r): r is Row => !!r);
+    for (const r of defs) shown.add(String(r.name));
+    return defs.length
+      ? `\nThe game's own definitions of the terms it uses (the game's text is right where a wiki page differs):\n${defs.map((r) => `- ${r.name}: ${String(r.definition)}`).join("\n")}`
+      : "";
   }
 
   /** Keywords of three or more words, most of them in the question and at least one of those not an everyday word. Best two. */
@@ -626,7 +1022,7 @@ export function compactEntry(table: TableName, row: Row): string {
   switch (table) {
     case "skills": {
       const kind = row.kind === "support" ? "support gem" : row.kind === "spirit" ? "spirit gem" : "skill gem";
-      const head = `- ${name} (${kind}, ${row.color}, needs ${String(row.attribute)}${list(row.tags) ? `; ${list(row.tags)}` : ""}): ${clip(String(row.description ?? ""), 200)}`;
+      const head = `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first, don't offer it]` : ""} (${kind}, ${row.color}, needs ${String(row.attribute)}${list(row.tags) ? `; ${list(row.tags)}` : ""}): ${clip(String(row.description ?? ""), 200)}`;
       const facts = [
         row.stats ? `Effect: ${clip(String(row.stats), 260)}` : "",
         row.cost ? `Cost: ${row.cost}` : "",
@@ -640,19 +1036,25 @@ export function compactEntry(table: TableName, row: Row): string {
     case "areas":
       return `- ${name} (${row.kind} area${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
     case "keywords":
-      return `- ${name} (game keyword): ${clip(String(row.definition), 420)}`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 2000)}`;
     case "uniques":
-      return `- ${name} (unique ${String(row.class)}; the game data has no mods for uniques)`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (unique ${String(row.class)}${row.base ? `, ${String(row.base)}` : ""}${row.source ? `; ${String(row.source)}` : ""})${list(row.implicits) || list(row.mods) ? `: ${[...((row.implicits as string[]) ?? []), ...((row.mods as string[]) ?? [])].join("; ")}` : "; the game data has no modifiers for it"}`;
     case "emotions":
       return `- ${name} (liquid emotion, ${row.tier} tier, drops from level ${row.dropLevel ?? "?"}${row.ancientName ? `; Time-Lost version: ${row.ancientName}` : ""}): ${clip(String(row.effect ?? ""), 200)}`;
     case "passives":
-      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "off the tree" ? ", NOT ON THE TREE: an instil-exclusive notable (ordinary tree notables can be instilled too)" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
+      return `- ${name} (${row.ascendancy ? `${row.ascendancy} ascendancy ` : ""}${row.kind}${row.parent ? ` of ${String(row.parent)}` : ""}${row.access === "oracle only" ? ", ORACLE ONLY: a hidden passive only an Oracle with The Unseen Path can take" : row.access === "off the tree" ? ", NOT ON THE TREE: an instil-exclusive notable (ordinary tree notables can be instilled too)" : ""})${row.text ? `: ${clip(String(row.text), 220)}` : ": effect text not in the game data"}`;
     case "ascendancies":
-      return `- ${name} (${row.class} ascendancy; notables: ${clip(list(row.notables), 260)})`;
+      return `- ${name} (${row.class} ascendancy; ${row.passiveCount ?? row.notableCount} passives: ${clip(list(row.passives ?? row.notables), 900)}. Look up its passives by filtering passives on ascendancy = ${name}: the list there is complete)`;
+    case "atlas_passives":
+      return `- ${name} (atlas ${row.kind}, ${row.subtree === "main" ? "main tree" : `${row.subtree} subtree`})${row.text ? `: ${clip(String(row.text), 400)}` : ": no effect text in the game data"}${list(row.options) ? `. Options: ${list(row.options)}` : ""}`;
+    case "items":
+      return `- ${name} (item, ${row.class}; the game's own text, which is right where a wiki page differs): ${clip(String(row.description ?? ""), 500)}${row.directions ? ` How to use it: ${row.directions}` : ""}`;
+    case "mods":
+      return `- ${name} (${row.kind === "desecrated" ? "desecrated " : ""}${row.generation}, modifier level ${row.level}): ${row.text}. Rolls on ${list(row.classes)}`;
     case "classes":
       return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;
     case "augments":
-      return `- ${name} (${String(row.type)}${row.requiredLevel ? `, level ${row.requiredLevel}` : ""}): ${clip(String(row.effects ?? ""), 260)}`;
+      return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: say so first]` : ""} (${String(row.type)}${row.requiredLevel ? `, level ${row.requiredLevel}` : ""}): ${clip(String(row.effects ?? ""), 260)}`;
   }
 }
 

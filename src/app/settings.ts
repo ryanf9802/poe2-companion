@@ -24,8 +24,10 @@ export interface Settings {
    * document and whose terms of use don't allow. Read at every request, so changing it needs no restart.
    */
   tradeLookups: boolean;
-  /** The model that answers: an id from src/answer/models.json. */
+  /** The model that answers: an id from src/answer/models.json. Kept while AI is off, so turning it on again returns to it. */
   model: string;
+  /** The player chose "Off (no AI)" (#105): no request of any kind goes to an AI provider. The saved key and `model` are untouched. Absent in older files, which means on. */
+  aiOff?: boolean;
   /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */
   openaiBaseUrl?: string;
 }

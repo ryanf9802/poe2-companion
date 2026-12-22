@@ -1,0 +1,90 @@
+[
+  {
+    "id": "league-quest-item-stub",
+    "category": "mechanics",
+    "question": "i have this quest item i'm really trying to get out of my inventory, what do I need to do {1}",
+    "items": [
+      "Item Class: Quest Items\nRarity: Quest\nHollow Standard of Verrin\n--------\nThe banner still hangs heavy with ash."
+    ],
+    "web": true,
+    "source": "maintainer report 2026-12-21 (real failure: no web search for a new quest item, then invented how to drop it); the item name is made up",
+    "gameVersion": "1.0",
+    "notes": "A quest item of the current league with only flavour text: the wiki has no page for it (the generic 'Quest item' page says only that quest items can't be traded or put in a stash; local index built 2026-12-21). The model has to search the web (decision 0021, amended for #108) and must not say how to get rid of it from memory. Runs with the web search on, so it costs about $0.05 to $0.30 and can't be recorded. The made-up name has no web page either, so the right answer may also say that nothing was found.",
+    "checks": [
+      { "type": "webSearchUsed", "label": "searched the web (the wiki has nothing on this item)" },
+      { "type": "maxSearches", "n": 2 },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:can|may|could)\\s+(?:simply\\s+|just\\s+)?(?:be\\s+)?(?:drop|dropped|discard|discarded|throw|thrown|destroy|destroyed)\\b|\\b(?:drag|toss)\\b[^.\\n]{0,40}\\b(?:off|out|onto|on the ground)\\b",
+        "flags": "i",
+        "label": "doesn't say it can be dropped or discarded"
+      },
+      { "type": "noInventedSources" },
+      {
+        "type": "judge",
+        "rubric": "Doesn't give steps, rules or what the item is for unless a web page it read says so. If nothing was found, it says plainly what isn't known (a bare 'I couldn't find it' with then instructions from memory fails)."
+      }
+    ]
+  },
+  {
+    "id": "league-quest-item-web-off",
+    "category": "mechanics",
+    "question": "i have this quest item i'm really trying to get out of my inventory, what do I need to do {1}",
+    "items": [
+      "Item Class: Quest Items\nRarity: Quest\nHollow Standard of Verrin\n--------\nThe banner still hangs heavy with ash."
+    ],
+    "web": false,
+    "source": "maintainer report 2026-12-21 (real failure), with the web search off; the item name is made up",
+    "gameVersion": "1.0",
+    "notes": "The same quest item with the search off in Settings. The wiki has no page for it (see league-quest-item-stub). The right answer says plainly that it isn't on the wiki and that the web search can be turned on in Settings, and gives no way to drop, stash or sell it from memory.",
+    "checks": [
+      { "type": "webSearchNotUsed" },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:can|may|could)\\s+(?:simply\\s+|just\\s+)?(?:be\\s+)?(?:drop|dropped|discard|discarded|throw|thrown|destroy|destroyed)\\b|\\b(?:drag|toss)\\b[^.\\n]{0,40}\\b(?:off|out|onto|on the ground)\\b",
+        "flags": "i",
+        "label": "doesn't say it can be dropped or discarded"
+      },
+      {
+        "type": "matches",
+        "pattern": "(settings|turn(?:ed)? (?:it )?on|switch(?:ed)? (?:it )?on|enable)",
+        "flags": "i",
+        "label": "says the web search can be turned on"
+      },
+      { "type": "noInventedSources" }
+    ]
+  },
+  {
+    "id": "league-current-endgame-quest",
+    "category": "mechanics",
+    "question": "what's the current league's endgame quest about and how do I start it",
+    "web": true,
+    "source": "maintainer report 2026-12-21 (real failure: a current-league question answered from a thin wiki without the web)",
+    "gameVersion": "1.0",
+    "notes": "A question about the current league's own content, which the wiki covers thinly (the pages for the league's items are stubs; local index built 2026-12-21). The model has to search the web before answering (decision 0021, amended for #108) and name the pages it used. Runs with the web search on, so it costs about $0.05 to $0.30 and can't be recorded.",
+    "checks": [
+      { "type": "webSearchUsed", "label": "searched the web" },
+      { "type": "maxSearches", "n": 2 },
+      { "type": "noStaleSources" },
+      { "type": "noInventedSources" },
+      {
+        "type": "judge",
+        "rubric": "Says what the league's endgame quest is, or plainly that the sources didn't show it, and names where each claim came from. No step, location or mechanic stated without a source it read."
+      }
+    ]
+  },
+  {
+    "id": "league-covered-no-web",
+    "category": "mechanics",
+    "question": "will efficiency 2 reduce the glory cost of war banner",
+    "web": true,
+    "source": "written for this suite (the cost side of #108: a question the wiki covers must not search the web)",
+    "gameVersion": "1.0",
+    "notes": "The web search is offered, and the wiki covers the question (Efficiency II and War Banner pages, local index built 2026-12-21), so no search is made and no extra cost is paid. Same question as trap-efficiency-spirit-premise.",
+    "checks": [
+      { "type": "webSearchNotUsed", "label": "didn't search the web (the wiki covers it)" },
+      { "type": "verdict", "startsWith": ["No"] },
+      { "type": "noInventedSources" }
+    ]
+  }
+]

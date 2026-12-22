@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BOW_CARD, HELM_CARD, STATS, UNIQUE_CARD } from "./fixtures";
-import { categoryFor, planSearches, StatIndex, type SearchStep } from "./query";
+import { categoryFor, planSearches, playerClass, StatIndex, type SearchStep } from "./query";
 
 const stats = new StatIndex(STATS);
 const steps = (r: ReturnType<typeof planSearches>): SearchStep[] => {
@@ -90,5 +90,26 @@ describe("categoryFor", () => {
     expect(categoryFor("Helmet")).toBe("armour.helmet");
     expect(categoryFor("Quarterstaves")).toBe("weapon.warstaff");
     expect(categoryFor("Nothing")).toBeUndefined();
+  });
+});
+
+describe("categoryFor every player-usable item class", () => {
+  // The game data's classes (HiddenItem is not an item a player holds). The data may be absent in CI, so the list is explicit.
+  const CLASSES = [
+    "One Hand Sword", "FishingRod", "Two Hand Sword", "One Hand Axe", "Two Hand Axe", "One Hand Mace", "Two Hand Mace", "Spear", "Claw", "Dagger",
+    "Warstaff", "Flail", "Wand", "Staff", "Bow", "Crossbow", "Sceptre", "TrapTool", "Talisman", "Body Armour", "Helmet", "Gloves", "Boots",
+    "TowerShield", "Targe", "CrestShield", "Buckler", "Focus", "Quiver", "Amulet", "Ring", "Belt",
+  ];
+  it.each(CLASSES)("%s has a category on the trade site", (c) => {
+    expect(categoryFor(c)).toBeDefined();
+  });
+  it("maps the quarterstaff and the targe", () => {
+    expect(categoryFor("Warstaff")).toBe("weapon.warstaff");
+    expect(categoryFor("Targe")).toBe("armour.shield");
+  });
+  it("says Quarterstaff and Shield to the player", () => {
+    expect(playerClass("Warstaff")).toBe("Quarterstaff");
+    expect(playerClass("Targe")).toBe("Shield");
+    expect(playerClass("Bow")).toBe("Bow");
   });
 });

@@ -3,10 +3,12 @@
  * classes), built from the repoe-fork/poe2 export next to the mods and bases (decision 0022). Held in `data/game-tables.json`.
  */
 
+import type { StoredTree } from "./trees";
+
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 3;
+export const TABLE_SCHEMA = 6;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -74,15 +76,20 @@ export const TABLE_DEFS = {
       level10: s("Key numbers at gem level 10"),
       level20: s("Key numbers at gem level 20"),
       quality: s("What 20% quality adds, when the gem has it"),
-      recommendedSupports: l("The supports the game itself recommends for this skill, in the game's order (a suggestion, not a measured best)"),
+      recommendedSupports: l("The supports the game itself recommends for this skill, in the game's order (a suggestion, not a measured best). Removed gems are left out"),
+      removed: s("Version it was removed in; empty if obtainable"),
+      removedNote: s("The line that says so"),
     },
   },
   keywords: {
     about: "The game's own definitions of terms (ailments, mechanics, resources, limits). The exact wording the game shows on hover.",
-    summary: [],
+    // A search by name returns the definitions themselves: a list of bare names made a model go to the wiki for "how long does Freeze last".
+    summary: ["definition"],
     fields: {
       name: s("The term"),
       definition: s("The game's definition"),
+      removed: s("Version its last source was removed in; empty otherwise"),
+      removedNote: s("What removed it"),
     },
   },
   augments: {
@@ -95,14 +102,22 @@ export const TABLE_DEFS = {
       limit: s("Limit on how many can be used, when there is one"),
       appliesTo: l("Item categories it can go in (Body Armour, Martial Weapon, ...)"),
       effects: s("What it does for each category, and the bonded effect where it has one"),
+      removed: s("Version it was removed in; empty if obtainable"),
+      removedNote: s("The line that says so"),
     },
   },
   uniques: {
-    about: "Unique items: names and item classes only (the game data holds no mods or base types for them; use the wiki for those).",
-    summary: ["class"],
+    about: "Unique items: base type, source and the current version's modifiers with ranges, as (120-160)% (from Path of Building's item data). Variant lines end [Variant].",
+    summary: ["class", "base", "mods"],
     fields: {
       name: s("Name"),
       class: s("Item class, such as Body Armour or Ring"),
+      base: s("Base type, such as Iron Cuirass"),
+      source: s('League or drop source, such as "League: Dawn of the Hunt"'),
+      implicits: l("Implicit modifiers"),
+      mods: l("Explicit modifiers, with ranges"),
+      removed: s("Version it was removed in; empty if obtainable"),
+      removedNote: s("The patch notes line that says so"),
     },
   },
   ascendancies: {
@@ -113,15 +128,20 @@ export const TABLE_DEFS = {
       class: s("The class it belongs to"),
       notables: l("Names of its notable passives"),
       notableCount: n("How many notable passives it has"),
+      passives: l("Every passive it has: notables, choice options and small passives"),
+      passiveCount: n("How many passives it has in all"),
     },
   },
   passives: {
     about:
-      "Keystones and notable passives of the passive tree, and the notables of each ascendancy. `access` says who can take one: some notables are hidden passives only an Oracle with The Unseen Path can take, and some exist only by instilling an amulet; lists leave the Oracle-only ones out unless asked. The effect text comes from Path of Building's tree data where it has the passive, else is rebuilt from item modifier wording, so a few effects have none (text is empty); a search of the text can't see those.",
+      "Every named passive of the passive tree and of each ascendancy: keystones, notables, small passives, the options of a choice (a choice names its options, an option its choice) and jewel sockets. Lists, counts and text searches mean keystones and notables unless the filter names another kind. `access` says who can take one: some notables are hidden passives only an Oracle with The Unseen Path can take, and some exist only by instilling an amulet; lists leave the Oracle-only ones out unless asked. The effect text comes from Path of Building's tree data where it has the passive, else is rebuilt from item modifier wording, so a few effects have none (text is empty); a search of the text can't see those.",
     summary: ["kind", "access", "ascendancy", "text"],
     fields: {
       name: s("Passive name"),
-      kind: s('"keystone" or "notable"'),
+      kind: s('"keystone", "notable", "small", "choice option" (one of the passives a choice such as Traditions of Combat offers) or "jewel socket"'),
+      options: l("For a choice: the names of the passives it offers"),
+      parent: s("For a choice option: the choice it belongs to"),
+      copies: n("How many places in the tree have this same passive (small ones repeat; 67 are jewel sockets)"),
       access: s('"normal" (on the passive tree for anyone who can reach it), "oracle only" (a hidden passive that only an Oracle with the Oracle\'s The Unseen Path can take; no other class can) or "off the tree" (one of the notables that are not on the passive tree at all and can be had only by instilling an amulet. Ordinary tree notables can be instilled too, so this is NOT the list of notables that can be instilled)'),
       ascendancy: s("The ascendancy it belongs to, empty for the main tree"),
       class: s("The class of that ascendancy"),
@@ -139,6 +159,51 @@ export const TABLE_DEFS = {
       dropLevel: n("Level it first drops at"),
       ancientName: s("Name of its Time-Lost version"),
       effect: s("What it does"),
+    },
+  },
+  atlas_passives: {
+    about:
+      "The atlas passive tree: every named passive of the atlas (the main tree and the Expedition, Delirium, Abyss, Incursion, Breach and Ritual subtrees), with what it does and the passives it is connected to. A choice node says which options it offers when its text names them. Routes and distances over the atlas come from the `route` and `near` inputs, not from counting rows.",
+    summary: ["kind", "subtree", "text"],
+    fields: {
+      name: s("Passive name"),
+      kind: s('"keystone", "notable" or "small"'),
+      subtree: s('"main" or the subtree it is in: Expedition, Delirium, Abyss, Incursion, Breach or Ritual'),
+      text: s("What it does"),
+      options: l("For a choice node: the options its text names"),
+      choice: b("A node that asks the player to choose a bonus"),
+      connections: l("Names of the passives it is directly connected to"),
+    },
+  },
+  items: {
+    about:
+      "Currency, omens, fragments, breachstones, incubators, uncut gems and other items that have a description in the game files, with their description and directions exactly as the game words them. `keywords` names the game terms the description links to (look them up in keywords: Forgemarks, Fractured Modifiers). Released items only; soul cores are in augments.",
+    summary: ["class", "description"],
+    fields: {
+      name: s("Item name, such as Incurable Hide"),
+      class: s("Item class, such as Stackable Currency or Omen"),
+      description: s("What it does, as the game words it"),
+      directions: s("How to use it"),
+      dropLevel: n("Level it first drops at"),
+      keywords: l("Game terms its description links to (names of keywords rows)"),
+      removed: s("Version it was removed in; empty if obtainable"),
+      removedNote: s("The line that says so"),
+    },
+  },
+  mods: {
+    about:
+      "Every modifier an item can roll (prefixes, suffixes, desecrated), one row per tier: prefix or suffix, the item classes it rolls on, its tier on each (T1 best), the level it needs, its value range. All spawn weights are equal (no odds); no essence or corrupted modifiers. For \"prefix or suffix\", \"which slots\", \"highest tier\", \"what rolls on X\": filter classes with contains.",
+    summary: ["generation", "level", "text", "tiers"],
+    fields: {
+      name: s("The affix's name, such as Runner's"),
+      id: s("The game's id for it"),
+      text: s("What it does, with the range of its values, such as 10% increased Movement Speed"),
+      generation: s('"prefix" or "suffix"'),
+      kind: s('"normal" or "desecrated" (a desecrated modifier from the Abyss)'),
+      level: n("Modifier level the item level must reach for it to roll"),
+      classes: l("Item classes it can roll on (Boots, Gloves, Amulet, Body Armour, One Hand Sword...)"),
+      tiers: l('Its tier on each class, such as "Boots T2 of 6"'),
+      groups: l("Its modifier groups: an item can't have two modifiers of one group"),
     },
   },
   classes: {
@@ -170,8 +235,21 @@ export interface GameTablesFile {
   tables: Record<TableName, Row[]>;
   /** How many raw entries each cleaning rule removed, by table and rule. For the build log and the tests. */
   dropped: Record<string, Record<string, number>>;
+  /** The passive tree and atlas tree as graphs, for routes (src/engine/data/trees.ts). */
+  trees?: { passive?: StoredTree; atlas?: StoredTree };
+  /** Where the uniques' modifier text came from (decision 0022): for the build log and the tests. */
+  uniqueText?: UniqueTextReport;
   /** Where the passives' effect text came from (decision 0022), for the build log and the tests. Absent in files built before. */
   passiveText?: PassiveTextReport;
+}
+
+export interface UniqueTextReport {
+  /** Uniques Path of Building's files hold, and how many of them the export has too. */
+  pob: number;
+  matched: number;
+  /** Path of Building uniques the export doesn't list (not added: the export decides which exist). */
+  notInExport: string[];
+  note?: string;
 }
 
 export interface PassiveTextReport {
