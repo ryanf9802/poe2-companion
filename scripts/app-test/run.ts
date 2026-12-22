@@ -948,7 +948,6 @@ async function leftOffChecks(): Promise<void> {
   await send("hover", { x: 300, y: 800 });
   await press();
   await send("fill", { arg: "unsent" });
-  l = await look();
   await newThread();
   l = await look();
   check("from the box: the conversation and the unsent text are gone, the cursor is in the box", !hasConversation(l) && !/ring please|and again/.test(l.text) && l.inputFocused && (await send("key", { arg: "x" })) === "x", l.text.slice(0, 250));
