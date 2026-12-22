@@ -44,7 +44,7 @@
         "basis": "NeverSink gives no endgame level. Two third-party guides (community opinion) put endgame at Strict, and Very Strict to Uber Strict for later or juiced maps."
       }
     ],
-    "stageNote": "NeverSink's filter changes from levelling to endgame rules at area level 65, which is where maps begin. The character's level is only a stand-in for that: the app doesn't know which maps the player runs.",
+    "stageNote": "Every strictness of NeverSink's filter covers both levelling and endgame (no strictness is only for levelling): its rules change from levelling to endgame at area level 65, which is where maps begin. The character's level is only a stand-in for that: the app doesn't know which maps the player runs.",
     "rule": "Semi-Strict is NeverSink's pick for beginners. Don't use Very Strict or above while levelling. For endgame he gives no level; guides put it at Strict or stricter.",
     "scaleOf": "NeverSink's filter. Other authors' filters may name their levels differently."
   },
