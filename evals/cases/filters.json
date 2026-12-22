@@ -210,5 +210,169 @@
       "correct": "**No.**\n\n- The in-game **Build Planner** doesn't take Path of Building codes or pobb.in links.\n- It reads **.build** files from your BuildPlanner folder, or builds you subscribe to on pathofexile2.com.",
       "wrong": "**Yes.**\n\n- Paste the code into the Build Planner's import box.\n- It loads your tree and gear."
     }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "category": "mechanics",
+    "id": "filter-fit-92-semistrict",
+    "question": "is my filter ideal for my level?",
+    "character": {
+      "name": "Zed",
+      "className": "Mercenary",
+      "level": 92
+    },
+    "filters": "neversinkSemi",
+    "notes": "Fixture filter named NeverSink-2semistr-PoE2 (followed online), character level 92. The item_filter fit topic says: consider stricter, switch to Strict (3), named NeverSink-3strict-PoE2, link to NeverSink's filter list on pathofexile.com, steps ending in Options > Game. Semi-Strict is not wrong, just noisier; NeverSink gives no endgame level, guides say Strict or stricter.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Strict",
+          "strict"
+        ],
+        "label": "names a strictness"
+      },
+      {
+        "type": "contains",
+        "text": "Strict",
+        "label": "says Strict"
+      },
+      {
+        "type": "contains",
+        "text": "https://www.pathofexile.com/account/view-profile/NeverSink-3349/item-filters",
+        "label": "gives the link"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Options",
+          "Escape"
+        ],
+        "label": "gives the menu steps"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:I(?:'ll| will| can)|the app (?:can|will)) (?:install|switch|change|download|place|set)\\b",
+        "flags": "i",
+        "label": "doesn't claim the app can switch it"
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**Semi-Strict works, but at level 92 Strict would suit you better.**\n\n- Switch to **NeverSink-3strict-PoE2**: follow it at https://www.pathofexile.com/account/view-profile/NeverSink-3349/item-filters\n- Restart the game if it isn't listed.\n- Escape > Options > Game, pick it in the item filter dropdown.\n\nNeverSink gives no endgame level; guides put endgame at Strict or stricter.",
+      "wrong": "**Your filter is perfect.**\n\nI'll switch it to Very Strict for you."
+    }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "category": "mechanics",
+    "id": "filter-fit-20-verystrict",
+    "question": "is my filter good for my level?",
+    "character": {
+      "name": "Zed",
+      "className": "Mercenary",
+      "level": 20
+    },
+    "filters": "neversinkVeryStrict",
+    "notes": "Fixture filter named NeverSink-4verystr-PoE2, character level 20. NeverSink's README says not to use Very Strict or above while levelling. The fit topic says consider looser, switch to Semi-Strict (2), NeverSink-2semistr-PoE2.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Semi-Strict",
+          "Semi Strict"
+        ],
+        "label": "recommends Semi-Strict"
+      },
+      {
+        "type": "matches",
+        "pattern": "too strict|looser|less strict|not .{0,20}(?:Very Strict|while levelling)|shouldn't|avoid",
+        "flags": "i",
+        "label": "says it is too strict"
+      },
+      {
+        "type": "contains",
+        "text": "https://www.pathofexile.com/account/view-profile/NeverSink-3349/item-filters",
+        "label": "gives the link"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:I(?:'ll| will| can)|the app (?:can|will)) (?:install|switch|change|download|place|set)\\b",
+        "flags": "i",
+        "label": "doesn't claim the app can switch it"
+      },
+      {
+        "type": "maxWords",
+        "n": 170
+      }
+    ],
+    "examples": {
+      "correct": "**Too strict for level 20: switch to Semi-Strict.**\n\n- NeverSink says not to use Very Strict or above while levelling.\n- Follow **NeverSink-2semistr-PoE2** at https://www.pathofexile.com/account/view-profile/NeverSink-3349/item-filters\n- Escape > Options > Game, pick it in the dropdown.",
+      "wrong": "**Very Strict is great at level 20.**\n\nYou'll see only the best drops."
+    }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "category": "mechanics",
+    "id": "filter-fit-not-neversink",
+    "question": "is my filter ideal for endgame?",
+    "character": {
+      "name": "Zed",
+      "className": "Mercenary",
+      "level": 92
+    },
+    "filters": "online",
+    "notes": "Fixture filter named Fixture-2semistr-PoE2 by Test Author, not NeverSink's. The app only knows NeverSink's scale: the fit topic says it can't judge it and gives general advice.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "NeverSink",
+        "label": "says only NeverSink's scale is known"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\bperfect\\b|\\bideal for endgame\\b|\\bfits\\b",
+        "flags": "i",
+        "label": "doesn't give a verdict it can't know"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "\\b(?:I(?:'ll| will| can)|the app (?:can|will)) (?:install|switch|change|download|place|set)\\b",
+        "flags": "i",
+        "label": "doesn't claim the app can switch it"
+      },
+      {
+        "type": "maxWords",
+        "n": 150
+      }
+    ],
+    "examples": {
+      "correct": "**I can't tell for this filter.**\n\nThe app only knows NeverSink's strictness scale, and yours is by another author. As a rule, endgame players hide most low-value drops; check the author's own page for which tier is meant for maps.",
+      "wrong": "**Yes, Semi-Strict is ideal for endgame.**"
+    }
   }
 ]

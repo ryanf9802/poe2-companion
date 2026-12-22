@@ -4,13 +4,14 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAGIC_RING, RARE_HELM, RARE_SWORD_SIMPLE, UNIQUE_BOOTS } from "../item/fixtures";
 import { parseItem } from "../item/parse";
-import { FilterSource, configFilterKeys, readHeader, strictnessOf } from "./active";
+import { FilterSource, configFilterKeys, readHeader, strictnessFromName, strictnessOf } from "./active";
 import { adviceFacts, strictnessFor } from "./advice";
+import { describeFit, renamedFor, reviewFit } from "./fit";
 import { describeEvaluation } from "./describe";
 import { evaluateItem } from "./evaluate";
 import { DIVINE_ORB, FIXTURE_FILTER, FIXTURE_FOLDERS, MAGIC_BELT, NORMAL_IRON_RING, writeFixtureFolder } from "./fixtures";
 import { parseFilter } from "./parse";
-import type { FilterItem } from "./types";
+import type { ActiveFilter, FilterItem } from "./types";
 
 const fi = (text: string, base?: FilterItem["base"]): FilterItem => ({ item: parseItem(text), ...(base ? { base } : {}) });
 const run = (filter: string, text: string, ctx = {}, base?: FilterItem["base"]) => evaluateItem(parseFilter(filter), fi(text, base), ctx);
@@ -336,12 +337,95 @@ describe("what the model is told", () => {
 describe("setup advice", () => {
   it("recommends Semi-Strict and never Very Strict while levelling", () => {
     for (const level of [10, 30, 60]) expect(strictnessFor(level).avoid).toMatch(/Very Strict/);
-    expect(strictnessFor(30).recommend).toMatch(/Semi-Strict/);
-    expect(adviceFacts("setup", 30)).toMatch(/level 30 character: recommend/);
+    expect(strictnessFor(30).recommendText).toMatch(/Semi-Strict/);
+    expect(adviceFacts("setup", 30)).toMatch(/level 30 character \(levelling\): recommend/);
   });
 
   it("says Path of Building codes don't work in game", () => {
     expect(adviceFacts("build_guides")).toMatch(/does NOT take Path of Building codes or pobb\.in links/);
     expect(adviceFacts("build_guides")).toMatch(/BuildPlanner/);
+  });
+});
+
+const neversink = (level: number, source: "online" | "local" = "online", extra: Partial<ActiveFilter> = {}): ActiveFilter => {
+  const tags = ["0soft", "1regular", "2semistr", "3strict", "4verystr", "5uberstr", "6uberplu"];
+  return { status: "ok", name: `NeverSink-${tags[level]}-PoE2`, source, author: "NeverSink", strictness: strictnessFromName(`NeverSink-${tags[level]}-PoE2`)!, notes: [], ...extra };
+};
+
+describe("filter strictness from the name", () => {
+  it("reads NeverSink's tag when the header has no TYPE line", () => {
+    expect(strictnessFromName("NeverSink-2semistr-PoE2")).toMatchObject({ level: 2, label: "Semi-Strict" });
+    expect(strictnessFromName("NeverSink-3strict-PoE2")).toMatchObject({ level: 3, label: "Strict" });
+    expect(strictnessFromName("NeverSink-4verystr-PoE2")).toMatchObject({ level: 4, label: "Very Strict" });
+    expect(strictnessFromName("NeverSink-6uberplu-PoE2")).toMatchObject({ level: 6, label: "Uber-Plus Strict" });
+    expect(strictnessFromName("My Filter")).toBeUndefined();
+    expect(strictnessFromName("Fixture-3semistr")).toBeUndefined();
+  });
+
+  it("gives the active filter that strictness", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "poe2c-fit-"));
+    dirs.push(dir);
+    writeFixtureFolder(dir, FIXTURE_FOLDERS.neversinkSemi!);
+    const a = await new FilterSource(() => dir).active();
+    expect(a).toMatchObject({ name: "NeverSink-2semistr-PoE2", strictness: { level: 2, label: "Semi-Strict" } });
+  });
+});
+
+describe("is the filter right for the level", () => {
+  it("fits while levelling on Regular, Semi-Strict or Strict, and wants looser at Very Strict and above", () => {
+    for (const have of [1, 2, 3]) expect(reviewFit(neversink(have), 30).verdict).toBe("fits");
+    const r = reviewFit(neversink(4), 20);
+    expect(r.verdict).toBe("consider-looser");
+    expect(r.target).toMatchObject({ level: 2, label: "Semi-Strict", filterName: "NeverSink-2semistr-PoE2" });
+    expect(reviewFit(neversink(6), 64).verdict).toBe("consider-looser");
+  });
+
+  it("fits in endgame on Strict to Uber Strict, and wants stricter below that", () => {
+    const edges = { 64: "fits", 65: "consider-stricter" } as const;
+    expect(reviewFit(neversink(3), 64).verdict).toBe(edges[64]);
+    expect(reviewFit(neversink(2), 65).verdict).toBe(edges[65]);
+    for (const have of [3, 4, 5]) expect(reviewFit(neversink(have), 92).verdict).toBe("fits");
+    expect(reviewFit(neversink(6), 92).verdict).toBe("consider-looser");
+  });
+
+  it("suggests Strict to a level 92 character on Semi-Strict, naming the filter and the link", () => {
+    const fit = reviewFit(neversink(2), 92);
+    expect(fit).toMatchObject({ verdict: "consider-stricter", target: { level: 3, label: "Strict", filterName: "NeverSink-3strict-PoE2" } });
+    const text = describeFit(fit);
+    expect(text).toMatch(/VERDICT: consider stricter/);
+    expect(text).toMatch(/Switch to: Strict \(3\), named "NeverSink-3strict-PoE2"/);
+    expect(text).toContain("https://www.pathofexile.com/account/view-profile/NeverSink-3349/item-filters");
+    expect(text).toMatch(/Options > Game/);
+    expect(text).toMatch(/Community opinion/);
+    expect(text).toMatch(/can't install, switch or change a filter/);
+  });
+
+  it("says it can't tell without a level, and gives both stages", () => {
+    const fit = reviewFit(neversink(2), undefined);
+    expect(fit.verdict).toBe("unknown-level");
+    expect(describeFit(fit)).toMatch(/not known to the app[\s\S]*levelling[\s\S]*endgame/);
+  });
+
+  it("only knows NeverSink's scale: another author's filter gets general advice", () => {
+    const other: ActiveFilter = { status: "ok", name: "Some-Filter", source: "local", author: "Someone", strictness: { raw: "2", level: 2, label: "Semi-Strict" }, notes: [] };
+    const fit = reviewFit(other, 92);
+    expect(fit.verdict).toBe("other-author");
+    expect(fit.target).toBeUndefined();
+    expect(describeFit(fit)).toMatch(/only knows NeverSink's strictness scale/);
+  });
+
+  it("can't tell when the strictness can't be read, or there is no filter", () => {
+    expect(reviewFit({ ...neversink(2), strictness: undefined }, 50).verdict).toBe("unknown-strictness");
+    expect(reviewFit({ status: "no-config", notes: ["none"] }, 50).verdict).toBe("no-filter");
+  });
+
+  it("says whether the filter is followed online or a local file, and gives both sets of steps", () => {
+    expect(describeFit(reviewFit(neversink(1, "local"), 92))).toMatch(/a local \.filter file[\s\S]*the app never does this for you/i);
+    expect(describeFit(reviewFit(neversink(1, "online"), 92))).toMatch(/online \(followed on pathofexile\.com\)/);
+  });
+
+  it("builds the other strictness's filter name only from a name that follows the pattern", () => {
+    expect(renamedFor("NeverSink-2semistr-PoE2", 4)).toBe("NeverSink-4verystr-PoE2");
+    expect(renamedFor("My Filter", 4)).toBeUndefined();
   });
 });

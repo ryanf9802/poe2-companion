@@ -67,10 +67,22 @@ describe("the item_filter tool", () => {
   it("gives the setup and build guide facts, with the level's strictness", async () => {
     const run = runner("online");
     const setup = await run({ topic: "setup" });
-    expect(setup).toMatch(/For a level 30 character: recommend Regular \(1\) or Semi-Strict \(2\)/);
-    expect(setup).toMatch(/Options > Game > General > Item Filter/);
+    expect(setup).toMatch(/For a level 30 character \(levelling\): recommend Semi-Strict \(2\)/);
+    expect(setup).toMatch(/Options > Game, then pick the filter/);
     expect(setup).toMatch(/Active filter: "Fixture/);
     expect(await run({ topic: "build_guides" })).toMatch(/does NOT take Path of Building codes/);
+  });
+
+  it("reviews the filter against the character's level", async () => {
+    const at92 = await runner("neversinkSemi", { level: () => 92 })({ topic: "fit" });
+    expect(at92).toMatch(/VERDICT: consider stricter/);
+    expect(at92).toMatch(/NeverSink-3strict-PoE2/);
+    const at20 = await runner("neversinkVeryStrict", { level: () => 20 })({ topic: "fit" });
+    expect(at20).toMatch(/VERDICT: consider looser/);
+    expect(at20).toMatch(/Semi-Strict/);
+    expect(await runner("neversinkSemi", { level: () => undefined })({ topic: "fit" })).toMatch(/can't tell without the level/);
+    expect(await runner("online", { level: () => 92 })({ topic: "fit" })).toMatch(/can't judge this filter/);
+    expect(await runner("none")({ topic: "fit" })).toMatch(/No filter to review/);
   });
 
   it("says why there is no filter, and refuses an item it doesn't have", async () => {

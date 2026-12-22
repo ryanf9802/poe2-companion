@@ -3,6 +3,8 @@
   "gameVersion": "1.0",
   "sources": [
     "Issue #144 spike findings and the maintainer's decision (2026-12-22)",
+    "NeverSink's PoE2 filter README, https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2 (checked 2026-12-22)",
+    "NeverSink's PoE2 filter thread, https://www.pathofexile.com/forum/view-thread/3693141 (checked 2026-12-22)",
     "poe2wiki.net, Item filter (revision 2025-12-22)",
     "NeverSink's PoE2 filter header (version 1.0.2, strictness 0 Soft to 6 Uber-Plus Strict)"
   ],
@@ -14,23 +16,88 @@
       { "level": 3, "label": "Strict", "shows": "only what is worth a pickup at the current stage" },
       { "level": 4, "label": "Very Strict", "shows": "far less: for players who know what they need" },
       { "level": 5, "label": "Uber Strict", "shows": "very little" },
-      { "level": 6, "label": "Uber-Plus Strict", "shows": "almost nothing but high value" }
+      { "level": 6, "label": "Uber-Plus Strict", "shows": "almost nothing but high value (boss drops are hidden: check them by hand)" }
     ],
-    "byLevel": [
-      { "from": 1, "to": 40, "recommend": "Regular (1) or Semi-Strict (2)", "avoid": "Very Strict (4) and above: you would miss gear you still need while levelling" },
-      { "from": 41, "to": 65, "recommend": "Semi-Strict (2)", "avoid": "Very Strict (4) and above while levelling" },
-      { "from": 66, "to": 100, "recommend": "Semi-Strict (2), or Strict (3) once you know what you can ignore", "avoid": "Very Strict (4) and above until you are sure what you would no longer see" }
+    "stages": [
+      {
+        "id": "leveling",
+        "label": "levelling",
+        "from": 1,
+        "to": 64,
+        "fitsFrom": 0,
+        "fitsTo": 3,
+        "recommend": 2,
+        "recommendText": "Semi-Strict (2), the level NeverSink recommends for beginners; Regular (1) if you want to see more",
+        "avoid": "Very Strict (4) and above: NeverSink says not to use them while levelling unless you are twinked out in levelling gear",
+        "basis": "NeverSink's README: semi-strict is recommended for beginners, and Very Strict or above should not be used while levelling unless twinked out."
+      },
+      {
+        "id": "endgame",
+        "label": "endgame",
+        "from": 65,
+        "to": 100,
+        "fitsFrom": 3,
+        "fitsTo": 5,
+        "recommend": 3,
+        "recommendText": "Strict (3), moving to Very Strict (4) once normal and magic items stop being upgrades; Uber Strict (5) for juiced maps",
+        "avoid": "Uber-Plus Strict (6) unless you check boss drops by hand; and Semi-Strict (2) or below shows a lot of clutter in maps",
+        "basis": "NeverSink gives no endgame level. Two third-party guides (community opinion) put endgame at Strict, and Very Strict to Uber Strict for later or juiced maps."
+      }
     ],
-    "rule": "Semi-Strict suits most players. Don't use Very Strict or above while levelling.",
+    "stageNote": "NeverSink's filter changes from levelling to endgame rules at area level 65, which is where maps begin. The character's level is only a stand-in for that: the app doesn't know which maps the player runs.",
+    "rule": "Semi-Strict is NeverSink's pick for beginners. Don't use Very Strict or above while levelling. For endgame he gives no level; guides put it at Strict or stricter.",
     "scaleOf": "NeverSink's filter. Other authors' filters may name their levels differently."
   },
+  "fit": {
+    "nameTags": { "0": "0soft", "1": "1regular", "2": "2semistr", "3": "3strict", "4": "4verystr", "5": "5uberstr", "6": "6uberplu" },
+    "nameSuffix": "PoE2",
+    "nameNote": "The recommended name is built from the pattern of the filter the player is on (NeverSink-<number><tag>-PoE2). The exact names on the ladder weren't confirmed: check the name on his profile page.",
+    "links": [
+      { "what": "NeverSink's filters on pathofexile.com: follow the one you want", "url": "https://www.pathofexile.com/account/view-profile/NeverSink-3349/item-filters", "source": "NeverSink's README and PoE2 filter thread", "checked": "2026-12-22" },
+      { "what": "FilterBlade (customise a filter and sync it to your account)", "url": "https://www.filterblade.xyz/?game=Poe2", "source": "NeverSink's README", "checked": "2026-12-22" }
+    ],
+    "steps": {
+      "online": [
+        "Open NeverSink's filter page on pathofexile.com, log in, and follow the filter at the strictness you want (a followed filter can't be edited and keeps itself up to date).",
+        "Restart the game if the new filter isn't in the list: followed filters are loaded when the game starts.",
+        "In the game: Escape > Options > Game tab, then pick the filter in the item filter dropdown."
+      ],
+      "local": [
+        "Get the filter at the strictness you want from FilterBlade or NeverSink's GitHub releases.",
+        "Put the .filter file straight into %USERPROFILE%\\Documents\\My Games\\Path of Exile 2 (not a subfolder). The app never does this for you.",
+        "In the game: Escape > Options > Game tab, then pick the filter in the item filter dropdown. The sources don't say whether the game must restart to see a new file: if it isn't listed, use the reload button next to the list or restart."
+      ]
+    },
+    "official": [
+      { "claim": "NeverSink's filter has 7 levels of strictness; semi-strict is recommended for beginners.", "source": "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2", "checked": "2026-12-22" },
+      { "claim": "Very Strict or above should not be used while levelling, unless twinked out in levelling gear.", "source": "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2", "checked": "2026-12-22" },
+      { "claim": "One filter supports levelling and endgame; the rules change at area level 65. NeverSink does not name a strictness for endgame.", "source": "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2 and https://www.pathofexile.com/forum/view-thread/3693141", "checked": "2026-12-22" },
+      { "claim": "At Uber-Plus Strict, boss drops are hidden, so check them by hand.", "source": "https://www.pathofexile.com/forum/view-thread/3693141", "checked": "2026-12-22" },
+      { "claim": "Following his filters on pathofexile.com keeps them up to date; you lose modifications, styles and custom sounds. FilterBlade is for customising.", "source": "https://www.pathofexile.com/forum/view-thread/3693141", "checked": "2026-12-22" }
+    ],
+    "community": [
+      { "claim": "Community opinion (a guide, not NeverSink): Semi-Strict for the campaign, Strict for early maps, Very Strict for mid and late maps, Uber Strict or Uber-Plus Strict for juiced maps.", "source": "https://outputlag.com/guides/path-of-exile-2-loot-filter-filterblade-setup/", "checked": "2026-12-22" },
+      { "claim": "Community opinion (a guide, not NeverSink): Regular for the campaign, Semi-Strict for early maps, Strict for endgame.", "source": "https://poe-filters.org/poe2/neversink/", "checked": "2026-12-22" }
+    ],
+    "communityNote": "The two guides differ by about one step. No Reddit or forum thread with PoE2 1.0 player opinion was found, so this is two guides, not a survey of players.",
+    "unconfirmed": [
+      "The exact names and links of NeverSink's PoE2 filters on the pathofexile.com ladder: the public ladder page showed only Path of Exile 1 entries. The link above is his profile's filter list.",
+      "Whether a filter file placed by hand needs a game restart to appear.",
+      "The exact label of the dropdown's heading: sources say Options > Game and then 'General' or 'Filters'."
+    ],
+    "general": [
+      "The app only knows NeverSink's strictness scale, so it can't say whether another author's filter suits the level.",
+      "As a general rule: while levelling, show most things; in endgame it is common to hide most low-value drops.",
+      "If the filter has tiers (Regular, Strict and so on), the author's own page says which one is meant for which stage."
+    ]
+  },
   "install": [
-    "Download a filter, or subscribe to one on pathofexile.com (a subscribed filter is kept up to date by the game).",
+    "Download a filter, or follow one on pathofexile.com (a followed filter is kept up to date by the game; a restart loads a new version).",
     "A filter file (.filter) goes in %USERPROFILE%\\Documents\\My Games\\Path of Exile 2 (the Documents folder, wherever it is on this PC). The game only loads files that end in .filter.",
-    "In the game: Escape > Options > Game > General > Item Filter, pick the filter. There is a reload button next to the list for after changing the file.",
+    "In the game: Escape > Options > Game, then pick the filter in the item filter dropdown. There is a reload button next to the list for after changing the file.",
     "The app never places or changes files: the player puts the file there themselves."
   ],
-  "menuNote": "NeverSink's older header says Options > UI; the wiki says Options > Game > General > Item Filter.",
+  "menuNote": "Three current sources put the dropdown under Options > Game (the wiki says Options > Game > General > Item Filter; NeverSink's README says Options > Game > Filters). His thread uses Options > UI only for key pickup, and his old filter header's Options > UI is likely stale.",
   "buildGuides": [
     "The game's Build Planner reads .build files from %USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\BuildPlanner, or builds subscribed to on pathofexile2.com. The .build format is marked experimental.",
     "It does NOT take Path of Building codes or pobb.in links. Those only work in Path of Building.",

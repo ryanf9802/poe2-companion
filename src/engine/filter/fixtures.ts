@@ -119,6 +119,9 @@ Item Level: 72
 --------
 +30 to maximum Life`;
 
+/** The fixture filter as a followed filter of a NeverSink-style name: the strictness only in the name, as on a filter whose header has no TYPE line. */
+const asNamed = (name: string): string => FIXTURE_FILTER.replace("#name:Fixture-2semistr-PoE2", `#name:${name}`).replace(/^# (TYPE|AUTHOR):.*\n/gm, "");
+
 export interface FixtureFolder {
   config?: string;
   /** File name to text, relative to the folder. */
@@ -130,6 +133,10 @@ export const FIXTURE_FOLDERS: Record<string, FixtureFolder> = {
   online: { config: FIXTURE_CONFIG, files: { [`OnlineFilters/${FIXTURE_ONLINE_ID}`]: FIXTURE_FILTER } },
   /** A local filter file picked in the game. */
   local: { config: "item_filter=My Filter.filter\nitem_filter_loaded_successfully=My Filter.filter\n", files: { "My Filter.filter": FIXTURE_FILTER.replace(/^#.*\n/gm, (l) => (/^#(name|version|realm|filterVersion|filterType|lastUpdate|Online)/.test(l) ? "" : l)) } },
+  /** A followed filter whose name carries NeverSink's tag for Semi-Strict. */
+  neversinkSemi: { config: FIXTURE_CONFIG, files: { [`OnlineFilters/${FIXTURE_ONLINE_ID}`]: asNamed("NeverSink-2semistr-PoE2") } },
+  /** The same at Very Strict. */
+  neversinkVeryStrict: { config: FIXTURE_CONFIG, files: { [`OnlineFilters/${FIXTURE_ONLINE_ID}`]: asNamed("NeverSink-4verystr-PoE2") } },
   /** The game has not been run: no config at all. */
   missing: { files: {} },
   /** No filter selected. */

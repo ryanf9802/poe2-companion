@@ -12,7 +12,7 @@ import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
-import { adviceFacts, describeActive, describeEvaluation, type FilterItem, type FilterSource } from "../engine/filter";
+import { adviceFacts, describeActive, describeEvaluation, describeFit, reviewFit, type FilterItem, type FilterSource } from "../engine/filter";
 import { MEMORY_TOOL_DEFS, runMemoryTool, type MemoryBackend, type RememberedBaseline } from "./memoryTools";
 import type { ToolCall, ToolDef } from "./types";
 
@@ -208,13 +208,14 @@ export const FILTER_TOOL: ToolDef = {
     "With `item` (a ref): what the filter does to that item, the block that decides it and the conditions that matched, or that it can't be told and why. Use it for \"why didn't this show\", \"is my filter hiding this\", \"will my filter show this\". " +
     "With nothing: which filter the player is on, its strictness, version and last update. Use it for \"which filter am I on\" and \"what strictness\". " +
     "With `topic` \"setup\" or \"build_guides\": the facts for choosing a strictness, getting a filter into the game, and what the in-game Build Planner accepts (for \"which strictness at my level\", \"where do filters go\", \"can I import this Path of Building code\"). " +
+    "With `topic` \"fit\": whether the player's filter suits their level and endgame, with a verdict, what to switch to, the link and the steps (for \"is my filter good for my level\", \"is my filter ideal for endgame\", \"should I change my filter\"). " +
     "It never changes a file.",
   parameters: {
     type: "object",
     properties: {
       item: ITEM_PARAM,
       area_level: { type: "number", description: "The area level where the item dropped, only if the player said it. Otherwise the app uses the area the game log shows." },
-      topic: { type: "string", enum: ["active", "setup", "build_guides"], description: "active (default): the filter in use, or the item's result. setup: choosing and installing a filter. build_guides: what the game's Build Planner takes." },
+      topic: { type: "string", enum: ["active", "setup", "fit", "build_guides"], description: "active (default): the filter in use, or the item's result. setup: choosing and installing a filter. fit: whether the filter suits the character's level, and how to switch. build_guides: what the game's Build Planner takes." },
     },
   },
 };
@@ -461,9 +462,10 @@ function filterItemOf(report: ItemReport): FilterItem {
 
 /** One item_filter call: the setup facts, the filter the player is on, or what it does to one item. */
 export async function runFilterTool(backend: FilterBackend, input: Record<string, unknown>): Promise<string> {
-  const topic = input.topic === "setup" || input.topic === "build_guides" ? input.topic : "active";
+  const topic = input.topic === "setup" || input.topic === "build_guides" || input.topic === "fit" ? input.topic : "active";
   const level = backend.level?.();
   if (topic === "build_guides") return adviceFacts("build_guides");
+  if (topic === "fit") return describeFit(reviewFit(await backend.source.active(), level));
   if (topic === "setup") return `${adviceFacts("setup", level)}\n\n${describeActive(await backend.source.active())}`;
   const wanted = typeof input.item === "string" && input.item.trim() ? input.item.trim() : undefined;
   if (!wanted) return describeActive(await backend.source.active());
