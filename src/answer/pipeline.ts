@@ -204,7 +204,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   try {
     const loop = await runLoop({
       provider: o.provider,
-      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review, !!o.tools?.some((t) => t.name === "forget")),
+      system: systemPromptFor(!!o.tools?.some((t) => t.name === "query_game_data"), !!o.tools?.some((t) => t.name === "market_filters"), !!o.review, !!o.tools?.some((t) => t.name === "forget"), !!o.tools?.some((t) => t.name === "item_filter")),
       messages: buildMessages({ ...o, lookup }),
       requireLookup: lookup === "screen" || lookup === "pushback" || lookup === "place",
       checkDirections: true,

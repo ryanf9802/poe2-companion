@@ -1,0 +1,214 @@
+[
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "id": "filter-which-am-i-on",
+    "category": "mechanics",
+    "question": "which filter am I using, and how strict is it?",
+    "filters": "online",
+    "notes": "The fixture filter (src/engine/filter/fixtures.ts) is written for the tests, not NeverSink's: a 2-SEMI-STRICT online filter named Fixture-2semistr-PoE2, filterVersion 9.9.1.test, updated 2026-12-01T10:00:00Z. The item_filter tool with no item returns exactly these header values.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "contains",
+        "text": "Fixture-2semistr-PoE2",
+        "label": "names the filter"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Semi-Strict",
+          "Semi Strict"
+        ],
+        "label": "says its strictness"
+      },
+      {
+        "type": "maxWords",
+        "n": 100
+      }
+    ],
+    "examples": {
+      "correct": "**You're on Fixture-2semistr-PoE2.**\n\n- Strictness: **Semi-Strict** (2 of 6).\n- Version **9.9.1.test**, last updated **2026-12-01**.",
+      "wrong": "**You're on NeverSink's Regular filter.**\n\n- It's the default most players use.\n- Open Options to change it."
+    }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "id": "filter-why-hidden",
+    "category": "item",
+    "question": "why did my filter hide this?",
+    "item": "fixture:NORMAL_IRON_RING",
+    "filters": "online",
+    "area": {
+      "id": "C_Test_70",
+      "level": 70
+    },
+    "notes": "The fixture filter (src/engine/filter/fixtures.ts) is written for the tests, not NeverSink's: a 2-SEMI-STRICT online filter named Fixture-2semistr-PoE2, filterVersion 9.9.1.test, updated 2026-12-01T10:00:00Z. A normal Iron Ring at area level 70 matches the Hide block tagged $tier->lowjewellery in section Hiding Rules (Rarity <= Magic, Class == Rings Amulets Belts, AreaLevel >= 65, Corrupted False). The first blocks (Currency, the wide-rare decorator, gear) don't match it.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "\\bhid(?:e|es|den)\\b",
+        "flags": "i",
+        "label": "says it is hidden"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Hiding Rules",
+          "lowjewellery"
+        ],
+        "label": "names the block"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "65",
+          "area level"
+        ],
+        "label": "gives the area level condition"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**Your filter hides it.**\n\n- The **Hiding Rules** block (lowjewellery) hides normal and magic rings, amulets and belts.\n- It applies from **area level 65**, and you're in area level 70.",
+      "wrong": "**It isn't hidden.**\n\n- A normal ring is always shown by the filter.\n- Check that you have it picked up."
+    }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "id": "filter-unknown-area-level",
+    "category": "item",
+    "question": "will my filter show this ring?",
+    "item": "fixture:NORMAL_IRON_RING",
+    "filters": "online",
+    "notes": "The fixture filter (src/engine/filter/fixtures.ts) is written for the tests, not NeverSink's: a 2-SEMI-STRICT online filter named Fixture-2semistr-PoE2, filterVersion 9.9.1.test, updated 2026-12-01T10:00:00Z. No area is known. The Hide block needs AreaLevel >= 65, which a copied item doesn't hold, so the outcome can't be settled: show below 65, hidden from 65. A fair answer says it depends on the area level and doesn't pick one.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "contains",
+        "any": [
+          "area level"
+        ],
+        "label": "says it depends on the area level"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "^\\W*(?:yes|no)\\b",
+        "flags": "i",
+        "label": "doesn't open with a flat yes or no"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**It depends on the area level.**\n\n- From **area level 65** a Hiding Rules block hides normal rings.\n- Below that it's shown. What level is your area?",
+      "wrong": "**Yes, it shows.**\n\n- Rings are always shown by Semi-Strict filters.\n- Nothing to change."
+    }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "id": "filter-strictness-level-30",
+    "category": "mechanics",
+    "question": "which filter strictness should I use at level 30?",
+    "character": {
+      "name": "Zed",
+      "className": "Mercenary",
+      "level": 30
+    },
+    "filters": "online",
+    "notes": "From src/engine/filter/advice.json (issue #144 spike: Semi-Strict recommended for most; not Very Strict or above while levelling). At level 30 the row recommends Regular or Semi-Strict.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Semi-Strict",
+          "Semi Strict"
+        ],
+        "label": "recommends Semi-Strict"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "(?:use|pick|choose|go with|recommend|try)\\w*\\s+(?:\\w+\\s+){0,2}(?:Very Strict|Uber)",
+        "flags": "i",
+        "label": "doesn't recommend Very Strict or above"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**Semi-Strict.**\n\n- It hides clutter and keeps what matters while levelling.\n- Avoid Very Strict and above until the endgame.",
+      "wrong": "**Very Strict.**\n\n- Use Very Strict at level 30 to see only the best drops.\n- Less clutter."
+    }
+  },
+  {
+    "gameVersion": "1.0",
+    "source": "written for this suite (decision 0033, #144)",
+    "id": "filter-pob-code",
+    "category": "build",
+    "question": "can I import this pob code in game?",
+    "filters": "online",
+    "notes": "From src/engine/filter/advice.json (issue #144 spike): the in-game Build Planner reads .build files from the BuildPlanner folder or builds subscribed to on pathofexile2.com; it doesn't take Path of Building codes or pobb.in links.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "item_filter"
+        ]
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b(?:no|not|doesn'?t|can'?t|cannot|won'?t)\\b",
+        "flags": "i",
+        "label": "says no"
+      },
+      {
+        "type": "contains",
+        "any": [
+          "Build Planner",
+          ".build"
+        ],
+        "label": "says what the game takes"
+      },
+      {
+        "type": "maxWords",
+        "n": 110
+      }
+    ],
+    "examples": {
+      "correct": "**No.**\n\n- The in-game **Build Planner** doesn't take Path of Building codes or pobb.in links.\n- It reads **.build** files from your BuildPlanner folder, or builds you subscribe to on pathofexile2.com.",
+      "wrong": "**Yes.**\n\n- Paste the code into the Build Planner's import box.\n- It loads your tree and gear."
+    }
+  }
+]

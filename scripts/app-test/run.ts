@@ -4,11 +4,12 @@
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { GEM_HERALD_OF_BLOOD, GEM_SUPPORT_EFFICIENCY_II } from "../../src/engine/gem/fixtures";
+import { DIVINE_ORB, FIXTURE_FOLDERS, NORMAL_IRON_RING, writeFixtureFolder } from "../../src/engine/filter/fixtures";
 import { createProfile, serialize } from "../../src/engine/profile";
 import { MAGIC_RING, RARE_HELM, RARE_SWORD_ADVANCED, RARE_SWORD_SIMPLE, RARE_VEST, UNIQUE_BOOTS } from "../../src/engine/item/fixtures";
 import { readZip } from "../../src/app/report/zip";
@@ -3007,6 +3008,60 @@ async function main(): Promise<void> {
   rmSync(path.join(userData, "memory.json"), { force: true });
   await start();
   await send("ai", { arg: "on" });
+
+  console.log("\nItem filter");
+  // The game's settings folder is a throwaway copy of a fixture (decision 0033). The app reads it and never changes it.
+  const gameDir = mkdtempSync(path.join(os.tmpdir(), "poe2c-test-game-"));
+  writeFixtureFolder(gameDir, FIXTURE_FOLDERS.online!);
+  const folderState = (): string => {
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [`${path.join(dir, e.name)}:${readFileSync(path.join(dir, e.name), "utf8").length}`]));
+    return walk(gameDir).sort().join("|");
+  };
+  const folderBefore = folderState();
+  await send("gameFolder", { arg: gameDir });
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: NORMAL_IRON_RING });
+  await press();
+  await send("box", { arg: "type:why did my filter hide this?" });
+  await askScripted("", `@filter ${JSON.stringify({ item: "item1", area_level: 70 })}\n**Your filter hides it.**\n\n- The **Hiding Rules** block hides normal rings from area level 65.`, 600);
+  const hidden = (await send<string | null>("filterFacts")) ?? "";
+  check("the filter tool says which block hides the ring", /HIDES it/.test(hidden) && /Hiding Rules/.test(hidden) && /lowjewellery/.test(hidden), hidden.slice(0, 400));
+  check("the answer card shows the verdict", /Your filter hides it/.test((await look()).text), (await look()).text.slice(0, 300));
+  await shot("item-filter-hidden");
+  // No area level known: it says so rather than guessing.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: NORMAL_IRON_RING });
+  await press();
+  await send("box", { arg: "type:will my filter show this?" });
+  await askScripted("", `@filter ${JSON.stringify({ item: "item1" })}\n**It depends on the area level.**\n\n- Hidden from area level 65, shown below.`, 600);
+  const open = (await send<string | null>("filterFacts")) ?? "";
+  check("without an area level the tool can't tell, and says what it depends on", /CAN'T TELL/.test(open) && /AreaLevel >= 65/.test(open), open.slice(0, 400));
+  // Which filter, with no item.
+  await newThread();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("box", { arg: "type:which filter am I on?" });
+  await askScripted("", `@filter ${JSON.stringify({})}\n**Fixture-2semistr-PoE2, Semi-Strict.**\n\n- Version 9.9.1.test.`, 600);
+  const which = (await send<string | null>("filterFacts")) ?? "";
+  check("the filter tool names the filter, its strictness and its update", /Fixture-2semistr-PoE2/.test(which) && /Semi-Strict/.test(which) && /2026-12-01/.test(which) && /loaded it successfully/.test(which), which);
+  await shot("item-filter-active");
+  // A currency item the filter shows.
+  await newThread();
+  await send("hover", { x: 300, y: 300, arg: DIVINE_ORB });
+  await press();
+  await send("box", { arg: "type:is this shown?" });
+  await askScripted("", `@filter ${JSON.stringify({ item: "item1" })}\n**Shown.**`, 600);
+  check("a Divine Orb is shown by the currency block", /SHOWS it/.test(((await send<string | null>("filterFacts")) ?? "")), await send("filterFacts"));
+  // No folder at all, as on a PC where the game never ran.
+  await send("gameFolder", { arg: "" });
+  await newThread();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("box", { arg: "type:which filter am I on?" });
+  await askScripted("", `@filter ${JSON.stringify({})}\n**I can't find your filter.**`, 600);
+  check("with no settings folder the tool says so", /no-folder/.test(((await send<string | null>("filterFacts")) ?? "")), await send("filterFacts"));
+  check("the game's folder is exactly as it was: the app only reads it", folderState() === folderBefore, folderState());
+  rmSync(gameDir, { recursive: true, force: true });
 
   console.log("\nWhere the player is");
   // The simulated log, with the real clock so "entered 4 min ago" can be checked. Decision 0023.

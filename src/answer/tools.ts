@@ -12,6 +12,7 @@ import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { NOTES_TOOL_LABEL, PATCH_NOTES_TOOL, runPatchNotesTool } from "./patchNotes";
+import { adviceFacts, describeActive, describeEvaluation, type FilterItem, type FilterSource } from "../engine/filter";
 import { MEMORY_TOOL_DEFS, runMemoryTool, type MemoryBackend, type RememberedBaseline } from "./memoryTools";
 import type { ToolCall, ToolDef } from "./types";
 
@@ -200,9 +201,27 @@ export const PRICE_TOOL: ToolDef = {
   },
 };
 
+export const FILTER_TOOL: ToolDef = {
+  name: "item_filter",
+  description:
+    "The player's own item filter, read from their game settings folder (read only). " +
+    "With `item` (a ref): what the filter does to that item, the block that decides it and the conditions that matched, or that it can't be told and why. Use it for \"why didn't this show\", \"is my filter hiding this\", \"will my filter show this\". " +
+    "With nothing: which filter the player is on, its strictness, version and last update. Use it for \"which filter am I on\" and \"what strictness\". " +
+    "With `topic` \"setup\" or \"build_guides\": the facts for choosing a strictness, getting a filter into the game, and what the in-game Build Planner accepts (for \"which strictness at my level\", \"where do filters go\", \"can I import this Path of Building code\"). " +
+    "It never changes a file.",
+  parameters: {
+    type: "object",
+    properties: {
+      item: ITEM_PARAM,
+      area_level: { type: "number", description: "The area level where the item dropped, only if the player said it. Otherwise the app uses the area the game log shows." },
+      topic: { type: "string", enum: ["active", "setup", "build_guides"], description: "active (default): the filter in use, or the item's result. setup: choosing and installing a filter. build_guides: what the game's Build Planner takes." },
+    },
+  },
+};
+
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
-export function toolsFor(withGameData: boolean, withMarket = false, withMemory = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, MOVERS_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withMemory ? MEMORY_TOOL_DEFS : [])];
+export function toolsFor(withGameData: boolean, withMarket = false, withMemory = false, withFilters = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, MOVERS_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withMemory ? MEMORY_TOOL_DEFS : []), ...(withFilters ? [FILTER_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -216,6 +235,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
+  if (name === "item_filter") return "Reading your item filter";
   if (name === "remember") return "Saving to memory";
   if (name === "forget") return "Updating memory";
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
@@ -240,6 +260,19 @@ export interface ToolBackends {
   memory?: MemoryBackend;
   /** What the player has said in this conversation, so a support they named is marked as already in use. */
   playerText?: () => string;
+  /** The player's item filter (decision 0033): the item_filter tool. */
+  filters?: FilterBackend;
+}
+
+/** The player's item filter (decision 0033). Reads files in the game's settings folder, never writes. */
+export interface FilterBackend {
+  source: FilterSource;
+  /** The conversation's items, as for the Market tools. */
+  item?: (ref?: string) => PickedItem | { error: string } | undefined;
+  /** The area level the game log shows, for the filter's AreaLevel condition. */
+  areaLevel?: () => number | undefined;
+  /** The character's level, for the strictness advice. */
+  level?: () => number | undefined;
 }
 
 export interface MarketBackend {
@@ -420,12 +453,37 @@ export function runMarketTool(backend: MarketBackend, input: Record<string, unkn
   return note + marketFacts(plan, id);
 }
 
+/** The item as the filter reads it: what was copied, and the base the game data found for it. */
+function filterItemOf(report: ItemReport): FilterItem {
+  const b = report.base;
+  return { item: report.item, ...(b ? { base: { name: b.name, dropLevel: b.dropLevel, props: { armour: b.props.armour, evasion: b.props.evasion, energyShield: b.props.energyShield } } } : {}) };
+}
+
+/** One item_filter call: the setup facts, the filter the player is on, or what it does to one item. */
+export async function runFilterTool(backend: FilterBackend, input: Record<string, unknown>): Promise<string> {
+  const topic = input.topic === "setup" || input.topic === "build_guides" ? input.topic : "active";
+  const level = backend.level?.();
+  if (topic === "build_guides") return adviceFacts("build_guides");
+  if (topic === "setup") return `${adviceFacts("setup", level)}\n\n${describeActive(await backend.source.active())}`;
+  const wanted = typeof input.item === "string" && input.item.trim() ? input.item.trim() : undefined;
+  if (!wanted) return describeActive(await backend.source.active());
+  const picked = backend.item?.(wanted);
+  if (!picked) throw new Error("The player hasn't added an item, so there is nothing to check against the filter.");
+  if ("error" in picked) throw new Error(picked.error);
+  if (!picked.report) throw new Error("That item can't be checked against a filter (it is a gem or couldn't be read).");
+  const areaLevel = typeof input.area_level === "number" && input.area_level > 0 ? input.area_level : backend.areaLevel?.();
+  const fi = filterItemOf(picked.report);
+  const { active, evaluation } = await backend.source.evaluate(fi, areaLevel !== undefined ? { areaLevel } : {});
+  if (!evaluation) return describeActive(active);
+  return `${picked.note ? `${picked.note}\n` : ""}${describeEvaluation(active, fi, evaluation, areaLevel)}`;
+}
+
 /** One query_game_data call. playerClasses: the class and ascendancy names the game log gave, for which passives are options. */
 export function runGameData(tables: GameTables, input: Record<string, unknown>, playerClasses: () => string[] = () => [], playerText: () => string = () => ""): string {
   return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText, memory }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText, memory, filters }: ToolBackends): ToolRunner {
   let priceQueue: Promise<unknown> = Promise.resolve();
   return async (call) => {
     const input = call.input ?? {};
@@ -487,6 +545,10 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");
         return runGameData(tables, input, playerClasses, playerText);
+      }
+      case "item_filter": {
+        if (!filters) throw new Error("The item filter can't be read on this PC.");
+        return runFilterTool(filters, input);
       }
       case "remember":
       case "forget": {

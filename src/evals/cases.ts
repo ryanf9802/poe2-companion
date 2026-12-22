@@ -2,7 +2,9 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import * as gemFixtures from "../engine/gem/fixtures";
 import * as loadoutFixtures from "../engine/loadout/fixtures";
+import * as filterFixtures from "../engine/filter/fixtures";
 import * as fixtures from "../engine/item/fixtures";
+import { FIXTURE_FOLDERS } from "../engine/filter/fixtures";
 import { CATEGORIES, type CheckSpec, type CheckType, type EvalCase } from "./types";
 
 // Cases live in evals/cases/*.json: each file is an array of cases.
@@ -52,7 +54,7 @@ function fail(where: string, message: string): never {
 export function resolveItem(text: string, where = "item"): string {
   if (!text.startsWith("fixture:")) return text;
   const name = text.slice("fixture:".length);
-  const all: Record<string, unknown> = { ...fixtures, ...gemFixtures, ...loadoutFixtures };
+  const all: Record<string, unknown> = { ...fixtures, ...gemFixtures, ...loadoutFixtures, ...filterFixtures };
   // "GEARSET[3]": one item of a set.
   const at = /^(\w+)\[(\d+)\]$/.exec(name);
   const value = at ? (all[at[1]!] as unknown[] | undefined)?.[Number(at[2])] : all[name];
@@ -91,6 +93,7 @@ export function validateCase(raw: unknown, file: string): EvalCase {
     if (!["preferences", "build", "equipment", "skills", "passives", "goals"].includes(seed?.section)) fail(where, `memory entry needs a section, got "${String(seed?.section)}"`);
     if (seed.item !== undefined) resolveItem(seed.item, where);
   }
+  if (c.filters !== undefined && !Object.hasOwn(FIXTURE_FOLDERS, c.filters)) fail(where, `"filters" must be one of ${Object.keys(FIXTURE_FOLDERS).join(", ")}`);
   if (c.now !== undefined && !Number.isFinite(Date.parse(c.now))) fail(where, '"now" must be a date and time');
   if (c.items && c.item) fail(where, 'use either "item" or "items"');
   for (const t of c.history ?? []) for (const i of t.items ?? []) resolveItem(i, where);

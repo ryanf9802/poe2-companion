@@ -45,8 +45,9 @@ import { autoSave, correctMemoryClaims, describeChanges, memoryRefs, mergedUndo,
 import { buildLine, undoRemember, type UndoRemember } from "../engine/memory";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, takeMemoryCall, testAiOn, testPlatform } from "./testPlatform";
-import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
+import { registerTestCommand, scriptedAnswer, setFilterFacts, setVisibleRectProvider, startTestControl, takeFilterCall, takeMarketCall, takeMemoryCall, testAiOn, testPlatform } from "./testPlatform";
+import { isComparison, runFilterTool, runMarketTool, runPriceCheck, runPriceCompare, type FilterBackend } from "../answer/tools";
+import { filterSource } from "./gameFolder";
 import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries, rankingRequest, rankingText, showRanking, withRanking, type RankEntry, type RankingShown, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
@@ -72,6 +73,8 @@ import { registerReport, reportFromTray, watchPanel } from "./report/flow";
 installCrashLogging();
 
 const platform = testMode() ? testPlatform : realPlatform;
+/** The player's item filter, read from the game's settings folder when a question asks (decision 0033). */
+const gameFilter = filterSource(platform.simulated);
 
 
 let win: BrowserWindow | undefined;
@@ -1267,6 +1270,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     const streamer = refStreamer(refNames);
     const refs = threadItems.items.length === 1 ? threadItems.items[0]!.ref : undefined;
     const pick = (ref?: string) => pickItem(items, threadItems.latest.map((l) => l.ref), addedLast(threadItems.latest), ref);
+    const filters: FilterBackend = { source: gameFilter, item: pick, areaLevel: () => (place && !place.town && !place.hideout ? place.level : undefined), level: () => getProfile()?.character?.level };
     const options = {
       items: asked.own,
       latest: asked.latest,
@@ -1302,6 +1306,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       index,
       item: pick,
       itemRefs: () => threadItems.latest.map((l) => l.ref),
+      filters,
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
@@ -1313,6 +1318,8 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
       const memCall = takeMemoryCall();
+      const filterCall = takeFilterCall();
+      if (filterCall) setFilterFacts(await runFilterTool(filters, filterCall).catch((err: unknown) => `ERROR: ${err instanceof Error ? err.message : String(err)}`));
       if (memCall && memory) {
         try {
           log("memoryTool", { name: memCall.name, result: runMemoryTool(memCall.name, memCall.input, memory).slice(0, 120) });

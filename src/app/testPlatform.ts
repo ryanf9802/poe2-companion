@@ -53,6 +53,19 @@ let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => vo
 
 export const testAiOn = (): boolean => scriptedAi;
 
+// The game's settings folder in the app test: a throwaway folder the test fills in, never the player's own.
+let gameFolder: string | undefined;
+export const testGameFolder = (): string | undefined => gameFolder;
+let filterFacts: string | undefined;
+let filterCall: Record<string, unknown> | undefined;
+/** The item_filter call the last scripted reply asked for, once. */
+export function takeFilterCall(): Record<string, unknown> | undefined {
+  const call = filterCall;
+  filterCall = undefined;
+  return call;
+}
+export const setFilterFacts = (facts: string | undefined): void => void (filterFacts = facts);
+
 /** Stand-in for the model call: streams the next scripted reply (or "**OK.**") and remembers what it was told. */
 export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; text?: string }>, onText: (delta: string) => void): Promise<string> {
   lastPrompt = messages[messages.length - 1]?.text ?? "";
@@ -62,12 +75,14 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   const fail = /^@fail (\d+)/.exec(next);
   if (fail) throw Object.assign(new Error(`${fail[1]} the provider refused the request`), { status: Number(fail[1]), name: "APIError", type: "invalid_request_error" });
   // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
-  const call = /^@(market|price) (\{.*\})\r?\n/.exec(next);
+  const filter = /^@filter (\{.*\})\r?\n/.exec(next);
+  filterCall = filter ? (JSON.parse(filter[1]!) as Record<string, unknown>) : undefined;
+  const call = filter ? null : /^@(market|price) (\{.*\})\r?\n/.exec(next);
   marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
   // `@remember {...}` or `@forget {...}`: the memory tool call the model would make, with the same input.
   const mem = call ? undefined : /^@(remember|forget) (\{.*\})\r?\n/.exec(next);
   memoryCall = mem ? { name: mem[1]!, input: JSON.parse(mem[2]!) as Record<string, unknown> } : undefined;
-  const text = call ? next.slice(call[0].length) : mem ? next.slice(mem[0].length) : next;
+  const text = filter ? next.slice(filter[0].length) : call ? next.slice(call[0].length) : mem ? next.slice(mem[0].length) : next;
   if (replyDelay) await new Promise((r) => setTimeout(r, replyDelay));
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
@@ -193,6 +208,11 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "copyDelay":
         copyDelay = Number(c.arg ?? 0);
         return true;
+      case "gameFolder": // the game's settings folder for the filter tool: a throwaway folder the test made ("" for none)
+        gameFolder = c.arg || undefined;
+        return true;
+      case "filterFacts": // what the item_filter tool returned to the last scripted question
+        return filterFacts ?? null;
       case "ai": // use the scripted model
         scriptedAi = c.arg !== "off";
         return true;

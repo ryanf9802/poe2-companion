@@ -16,7 +16,12 @@ import { cheapestModel } from "../answer/models";
 import { classInfoFrom } from "../answer/memoryPlaces";
 import { extractMemory, setupStatement, type ExtractDetail } from "../answer/memoryExtract";
 import { autoSave, memoryRefs, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
-import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
+import { runFilterTool, runGameData, runMarketTool, runPriceCheck, toolsFor, type FilterBackend, type ToolRunner } from "../answer/tools";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { FilterSource } from "../engine/filter";
+import { FIXTURE_FOLDERS, writeFixtureFolder } from "../engine/filter/fixtures";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
 import type { PriceService } from "../engine/trade/service";
@@ -215,10 +220,26 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!s) services.set(c.id, (s = recordedService(c.trade)));
     return s;
   };
+  // A case with `filters` reads a throwaway game settings folder made from a fixture (src/engine/filter/fixtures.ts), never the player's own.
+  const filterFolders = new Map<string, string>();
+  const filtersFor = (c: EvalCase, ctx: CaseContext): FilterBackend | undefined => {
+    if (!c.filters) return undefined;
+    let dir = filterFolders.get(c.id);
+    if (!dir) {
+      dir = mkdtempSync(path.join(os.tmpdir(), "poe2c-eval-filter-"));
+      writeFixtureFolder(dir, FIXTURE_FOLDERS[c.filters]!);
+      filterFolders.set(c.id, dir);
+    }
+    const folder = dir;
+    return { source: new FilterSource(() => folder), item: caseItemPicker(ctx), areaLevel: () => c.area?.level, level: () => ctx.profile?.character?.level };
+  };
   const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>, memory?: { backend: MemoryBackend; file: () => MemoryFile }): ToolRunner => {
+    const filters = filtersFor(c, ctx);
     const remembered = memory && ((kind: string | undefined) => rememberedBaseline(memory.file(), kind, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}), analyze: (raw) => analyzeText(raw, cfg.env.index) }));
     return (call) =>
-    (call.name === "remember" || call.name === "forget") && memory
+    call.name === "item_filter" && filters
+      ? runFilterTool(filters, call.input ?? {})
+      : (call.name === "remember" || call.name === "forget") && memory
       ? Promise.resolve().then(() => runMemoryTool(call.name, call.input ?? {}, memory.backend))
       : call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
@@ -336,7 +357,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: toolsFor(!!cfg.env.tables, true, !!backend),
+            tools: toolsFor(!!cfg.env.tables, true, !!backend, !!c.filters),
             ...(backend ? { memoryChanges: changes, ...(pending ? { memoryPending: pending } : {}), ...(memoryNote ? { memoryNote } : {}) } : {}),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
@@ -449,6 +470,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(cfg.parallel, queue.length)) }, worker));
 
+  for (const dir of filterFolders.values()) rmSync(dir, { recursive: true, force: true });
   const order = new Map(cfg.cases.map((c, i) => [c.id, i]));
   attempts.sort((a, b) => order.get(a.caseId)! - order.get(b.caseId)! || a.model.localeCompare(b.model) || a.run - b.run);
   return {
