@@ -1709,6 +1709,24 @@ async function panelFlowChecks(): Promise<void> {
   check("once it has been seen, the next press is a new thread again", l.open && !/flow late question/.test(l.text) && l.boxText === "", l.text.slice(0, 300));
   await closeAndWait();
 
+  // An answer still on its way counts like an unseen one (#144).
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await send("replyDelay", { arg: "2500" });
+  await send("reply", { arg: "**Slow answer.**" });
+  await send("ask", { arg: "pending question" });
+  await sleep(300);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  l = await look();
+  check("closed while answering, the press reopens the same thread with the question", l.open && /pending question/.test(await thread()) && !/Slow answer/.test(await thread()), (await thread()).slice(0, 200));
+  await sleep(2800);
+  await send("replyDelay", { arg: "0" });
+  check("and the answer arrives in that thread", /Slow answer\./.test(await thread()), (await thread()).slice(0, 200));
+  await waitRead();
+  await closeAndWait();
+
   // --- three threads, then Up and Down ---
   await send("hover", { x: 300, y: 800 });
   await press();
