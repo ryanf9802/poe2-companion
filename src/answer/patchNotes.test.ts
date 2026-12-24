@@ -5,7 +5,8 @@ import { parsePatchNotesPage } from "../engine/patchnotes/parse";
 import { buildWikiContext } from "../engine/wiki/context";
 import { splitSources } from "../engine/wiki/lookup";
 import type { WikiHit } from "../engine/wiki/search";
-import { isChangeQuestion, majorPatchDate, patchCorrections, patchNotesContext, runPatchNotesTool } from "./patchNotes";
+import { existsSync, readFileSync } from "node:fs";
+import { isChangeQuestion, latestKind, latestNotesText, majorPatchDate, patchCorrections, patchNotesContext, runPatchNotesTool } from "./patchNotes";
 import { buildMessages, freshnessText } from "./prompt";
 import { makeToolRunner, TOOLS } from "./tools";
 
@@ -152,5 +153,40 @@ describe("sources", () => {
       { title: "Gas Arrow", url: "https://www.poe2wiki.net/wiki/Gas_Arrow" },
     ]);
     expect(splitSources("x\n\nSources: Patch notes 0.5.5h").sources[0]!.url).toBe("https://www.poe2wiki.net/wiki/Version_0.5.5h");
+  });
+});
+
+describe("the latest hotfix or patch is answered by recency, not keywords", () => {
+  it("recognises the phrasing, and leaves topics and named versions to the search", () => {
+    for (const q of ["what did the latest hotfix change?", "newest patch notes", "what changed in the last patch", "what's in the most recent update"]) expect(latestKind(q), q).toBeDefined();
+    expect(latestKind("what did the latest hotfix change?")).toBe("hotfix");
+    expect(latestKind("what changed in the last update")).toBe("patch");
+    for (const q of ["was gas arrow nerfed in the latest patch", "what did hotfix 3 change", "latest hotfix in 1.0.0", "how does stun work"]) expect(latestKind(q), q).toBeUndefined();
+  });
+
+  it("gives the newest dated hotfix notes with version and date, and says how many the newest page has", () => {
+    const text = patchNotesContext(notes, "what did the latest hotfix change?")!;
+    expect(text).toMatch(/^Newest patch notes page: 1\.0\.0, 2026-12-11, \d+ hotfix sections?\./);
+    expect(text).toMatch(/\[Patch notes 1\.0\.0, 2026-12-13 > Hotfixes > Hotfix \d+\]/);
+    expect(text).not.toMatch(/Patch notes 0\./);
+  });
+
+  it("gives the newest version's summary for the latest patch", () => {
+    expect(patchNotesContext(notes, "what changed in the latest patch")).toMatch(/^Newest patch notes page: 1\.0\.0, 2026-12-11\.\n\nPatch notes 1\.0\.0, released 2026-12-11/);
+  });
+
+  it("is the same through search_patch_notes", () => {
+    expect(runPatchNotesTool(notes, { query: "latest hotfix" })).toContain("The newest hotfix notes are those of 1.0.0, 2026-12-13");
+    expect(runPatchNotesTool(notes, { query: "latest hotfix", from: "0.2.0" })).not.toContain("The newest hotfix notes");
+  });
+
+  const real = "data/patch-notes.json";
+  it.skipIf(!existsSync(real))("on the real notes, finds 1.0.0c's hotfixes, not 0.5.5 Hotfix 4", () => {
+    const all = new PatchNotes(JSON.parse(readFileSync(real, "utf8")));
+    if (!all.version("1.0.1")) return;
+    const text = latestNotesText(all, "what did the latest hotfix change?")!;
+    expect(text).toContain("Newest patch notes page: 1.0.1, 2026-12-23, no hotfixes written up yet.");
+    expect(text).toContain("those of 1.0.0c, 2026-12-17");
+    expect(text).not.toContain("Patch notes 0.5.5");
   });
 });

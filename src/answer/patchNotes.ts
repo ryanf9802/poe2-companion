@@ -135,6 +135,10 @@ export function runPatchNotesTool(notes: PatchNotes | undefined, input: Record<s
     if (!entries.length) return `${head}\nNo section of ${filter.version} matches "${section}". ${summaryText(notes, filter.version)}`;
     return `${head}\n${entries.length} entries in ${filter.version} under "${section}":\n\n${listing(entries, OUTPUT_BUDGET, typeof input.limit === "number" ? limit : 20)}`;
   }
+  if (query && !filter.version && !filter.from && !filter.to) {
+    const latest = latestNotesText(notes, query);
+    if (latest) return `${head}\n${latest}`;
+  }
   if (query || section) {
     const hits = notes.search(query ?? section!, filter, limit);
     if (!hits.length) return `${head}\nNothing in the notes matches "${query ?? section}". That doesn't show nothing changed: try other words or the name alone.`;
@@ -151,12 +155,47 @@ export const isChangeQuestion = (question: string): boolean => CHANGE_RE.test(qu
 
 const FIRST_BUDGET = 2400;
 
+const RECENT = "(?:latest|newest|most recent|last|recent|current)";
+const LATEST_HOTFIX_RE = new RegExp(`\\b${RECENT}\\s+(?:\\w+\\s+){0,2}hotfix(?:es)?\\b`, "i");
+const LATEST_PATCH_RE = new RegExp(`\\b${RECENT}\\s+(?:\\w+\\s+){0,2}(?:patch(?:es)?|updates?|patch notes)\\b`, "i");
+/** Words that only frame a "what's in the latest ..." question; whatever is left names a topic and wants a keyword search instead. */
+const FRAMING = /\b(?:latest|newest|most|recent|last|current|hotfix(?:es)?|patch(?:es)?|updates?|notes?|did|do|does|changed?|changes|changing|new|in|of|add(?:ed)?|fix(?:ed|es)?|include[ds]?|contain(?:ed|s)?|bring|brought|release[ds]?|the|a|what|whats|what's|is|was|were|tell|me|about|show|say|says)\b/gi;
+
+/** "latest hotfix" / "latest patch" with no version and no topic: the question is about recency, which keywords can't answer. */
+export function latestKind(question: string): "hotfix" | "patch" | undefined {
+  if (/\b\d+\.\d+\.\d+[a-z]?\b/.test(question)) return undefined;
+  const kind = LATEST_HOTFIX_RE.test(question) ? "hotfix" : LATEST_PATCH_RE.test(question) ? "patch" : undefined;
+  if (!kind) return undefined;
+  return phraseTokens(question.replace(/['’]s\b/g, "").replace(FRAMING, " ")).length ? undefined : kind;
+}
+
+const HOTFIX_SECTION = /^Hotfixes > Hotfix \d+$/;
+
+/** The newest patch's summary, or the newest dated hotfix notes, picked by recency, labelled with version and date. */
+export function latestNotesText(notes: PatchNotes, question: string): string | undefined {
+  const kind = latestKind(question);
+  const newest = notes.latest;
+  if (!kind || !newest) return undefined;
+  const stamp = (v: { date?: string }) => (v.date ? `, ${v.date}` : "");
+  const dated = (v: (typeof notes.versions)[number]) => v.sections.filter((s) => s.date && HOTFIX_SECTION.test(s.path));
+  if (kind === "patch") return `Newest patch notes page: ${newest.version}${stamp(newest)}.\n\n${summaryText(notes, newest.version)}`;
+  let best: { version: string; date: string } | undefined;
+  for (const v of notes.versions) for (const s of dated(v)) if (!best || s.date! >= best.date) best = { version: v.version, date: s.date! };
+  const own = dated(newest).length;
+  const head = `Newest patch notes page: ${newest.version}${stamp(newest)}, ${own ? `${own} hotfix section${own === 1 ? "" : "s"}` : "no hotfixes written up yet"}.`;
+  if (!best) return `${head} No hotfix notes are available.`;
+  const entries = notes.section(best.version, "Hotfixes").filter((e) => e.date === best!.date);
+  return `${head} The newest hotfix notes are those of ${best.version}, ${best.date}:\n\n${listing(entries, FIRST_BUDGET + 1000)}`;
+}
+
 /**
  * The first search for a question about changes (decision 0024), so a simple one needs no extra step: a summary when it names
  * a version, else the best entries. Undefined for other questions, or when there are no notes.
  */
 export function patchNotesContext(notes: PatchNotes | undefined, question: string): string | undefined {
   if (!notes || !isChangeQuestion(question)) return undefined;
+  const latest = latestNotesText(notes, question);
+  if (latest) return latest;
   const named = [...question.matchAll(/\b(\d+\.\d+\.\d+[a-z]?)\b/g)].map((m) => m[1]!).filter((v) => notes.version(v));
   // "What changed in 1.0.0" has nothing else to look for: summarise the patch.
   if (named.length === 1 && !phraseTokens(question).length) return summaryText(notes, named[0]!);
