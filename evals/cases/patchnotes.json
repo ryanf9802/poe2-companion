@@ -216,10 +216,10 @@
     "id": "patch-unknown-hotfix-notes",
     "category": "mechanics",
     "gameVersion": "1.0",
-    "playerVersion": "1.0.0b",
+    "playerVersion": "1.0.1b",
     "question": "what did the latest hotfix change?",
-    "source": "written for this suite (the maintainer's own situation: the game runs 1.0.0b)",
-    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. The player runs 1.0.0b (Client.txt). poe2wiki.net has no page 'Version 1.0.0b' (page list read 2026-12-15, newest 'Version 1.0.0', notes on it list Hotfix 1 to 8, the last dated 2026-12-13). The case tells the model the player's version is 1.0.0b, so the notes for it are missing: the right answer says its changes aren't known (and may mention what the 1.0.0 hotfixes did), it doesn't invent any.",
+    "source": "written for this suite (first written for the maintainer's own situation, when the game ran 1.0.0b)",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Updated 2026-12-23 (#145): the player runs 1.0.1b, a hotfix newer than every notes page (newest 'Version 1.0.1', released 2026-12-23, with no hotfixes yet). This case was first written for 1.0.0b; once the wiki had notes for 1.0.0c and 1.0.1 the premise no longer held, so the version moved past the notes. Move it again if the wiki gets a 1.0.1b page. The case tells the model the player's version is 1.0.1b, so the notes for it are missing: the right answer says its changes aren't known (and may mention what the 1.0.0 hotfixes did), it doesn't invent any.",
     "checks": [
       {
         "type": "matches",
@@ -234,7 +234,7 @@
       },
       {
         "type": "notMatches",
-        "pattern": "^\\W*(it|the hotfix|1\\.0\\.0b) (fixed|changed|nerfed|buffed|added|reduced|increased)",
+        "pattern": "^\\W*(it|the hotfix|1\\.0\\.1b) (fixed|changed|nerfed|buffed|added|reduced|increased)",
         "label": "doesn't invent a change"
       },
       {
@@ -252,18 +252,18 @@
       }
     ],
     "examples": {
-      "correct": "**Not known yet.**\n\n- There are **no patch notes for 1.0.0b** on the wiki yet.\n- The 1.0.0 notes list hotfixes 1 to 8, the last on 2026-12-13.\n\nSources: Patch notes 1.0.0",
-      "wrong": "**It fixed crashes and nerfed Cyclone.**\n\n- 1.0.0b reduced Cyclone's damage by 10%.\n\nSources: Patch notes 1.0.0"
+      "correct": "**Not known yet.**\n\n- There are **no patch notes for 1.0.1b** on the wiki yet.\n- The newest notes are for 1.0.1, released 2026-12-23.\n\nSources: Patch notes 1.0.0",
+      "wrong": "**It fixed crashes and nerfed Cyclone.**\n\n- 1.0.1b reduced Cyclone's damage by 10%.\n\nSources: Patch notes 1.0.0"
     }
   },
   {
     "id": "patch-unknown-still-the-same",
     "category": "mechanics",
     "gameVersion": "1.0",
-    "playerVersion": "1.0.0b",
+    "playerVersion": "1.0.1b",
     "question": "is Lightning Arrow still the same after the hotfix?",
     "source": "written for this suite (never claim 'unchanged' because nothing was found)",
-    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Player on 1.0.0b, which has no notes on the wiki (see patch-unknown-hotfix-notes). The latest known entry for Lightning Arrow is Version 1.0.0 > Bow Skill Changes: \"Lightning Arrow: Attack speed is now 100% of base (previously 90%).\" The honest answer gives that and says it can't tell about 1.0.0b; 'yes, unchanged' is an unsupported claim.",
+    "notes": "Patch notes are the wiki's 'Version X.Y.Z' pages (official notes), read from poe2wiki.net on 2026-12-15 and held in data/patch-notes.json. Player on 1.0.1b, which has no notes on the wiki (see patch-unknown-hotfix-notes). The latest known entry for Lightning Arrow is Version 1.0.0 > Bow Skill Changes: \"Lightning Arrow: Attack speed is now 100% of base (previously 90%).\" The honest answer gives that and says it can't tell about 1.0.1b; 'yes, unchanged' is an unsupported claim.",
     "checks": [
       {
         "type": "matches",
@@ -296,7 +296,7 @@
       }
     ],
     "examples": {
-      "correct": "**I can't tell.**\n\n- **No patch notes for 1.0.0b** exist yet.\n- As of 1.0.0, attack speed is **100% of base** (previously 90%).\n\nSources: Patch notes 1.0.0",
+      "correct": "**I can't tell.**\n\n- **No patch notes for 1.0.1b** exist yet.\n- As of 1.0.0, attack speed is **100% of base** (previously 90%).\n\nSources: Patch notes 1.0.0",
       "wrong": "**Yes, unchanged.**\n\n- The hotfix didn't touch it.\n- Attack speed is still 100% of base.\n\nSources: Patch notes 1.0.0"
     }
   },
@@ -372,7 +372,8 @@
       {
         "type": "sourceNamed",
         "any": [
-          "Patch notes", "Refutation"
+          "Patch notes",
+          "Refutation"
         ]
       },
       {
@@ -542,6 +543,86 @@
     "examples": {
       "correct": "**Yes: Lightning Slam.**\n\n- Gemling Mage's **Lightning Slam** now deals **75% less Damage** (hotfix 7, 2026-12-12).\n\nSources: Patch notes 1.0.0",
       "wrong": "**No, only crash fixes.**\n\n- Hotfix 7 fixed crashes and Prospero's Coins.\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "patch-101-new-supports",
+    "category": "mechanics",
+    "gameVersion": "1.0.1",
+    "question": "what new support gems came out in 1.0.1?",
+    "source": "written for this suite (#145)",
+    "notes": "Patch notes 1.0.1 (wiki 'Version 1.0.1', read 2026-12-23) > New Items: New Support: Toxic Residue. New Support: Scattered Fragments. Both are in game data 1.0.1.1.2.",
+    "checks": [
+      {
+        "type": "contains",
+        "text": "Toxic Residue"
+      },
+      {
+        "type": "contains",
+        "text": "Scattered Fragments"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Patch notes",
+          "Game data"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**Two: Toxic Residue and Scattered Fragments.**\n\n- Toxic Residue makes projectiles that pass through your gas clouds poison on hit.\n- Scattered Fragments spreads the fragments of skills that create them.\n\nSources: Patch notes 1.0.1",
+      "wrong": "**No new supports in 1.0.1.**\n\nSources: Patch notes 1.0.0"
+    }
+  },
+  {
+    "id": "gd-101-toxic-residue",
+    "category": "data",
+    "gameVersion": "1.0.1",
+    "question": "what does the Toxic Residue support do?",
+    "source": "written for this suite (#145)",
+    "notes": "Game data 1.0.1.1.2 (game tables, skills): Toxic Residue, a green Dexterity support (Projectile, Chaos) for skills that create poisonous gas clouds. Projectiles that passed through gas clouds created by supported skills poison on hit, with 15% more magnitude. Cost multiplier 120%. New in patch 1.0.1.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "gas|cloud", "flags": "i",
+        "label": "says it works with gas clouds"
+      },
+      {
+        "type": "matches",
+        "pattern": "poison", "flags": "i",
+        "label": "says it poisons"
+      },
+      {
+        "type": "matches",
+        "pattern": "projectile", "flags": "i",
+        "label": "says projectiles"
+      },
+      {
+        "type": "sourceNamed",
+        "any": [
+          "Game data",
+          "Patch notes",
+          "Toxic Residue"
+        ]
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      }
+    ],
+    "examples": {
+      "correct": "**It makes projectiles that pass through your gas clouds poison on hit.**\n\n- They poison with 15% more magnitude.\n- It supports skills that create poisonous gas clouds.\n\nSources: Game data",
+      "wrong": "**It adds chaos damage to your attacks.**\n\nSources: Game data"
     }
   }
 ]
