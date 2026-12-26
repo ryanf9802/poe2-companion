@@ -98,9 +98,9 @@ describe("a ring with resistances in several places", () => {
 
   it("matches a desecrated line on the site's desecrated stat, not the explicit one", () => {
     const stats = new StatIndex(STATS);
-    expect(stats.idFor("+#% to Lightning Resistance", "accessory.ring", "desecrated")).toBe("desecrated.stat_lightning");
-    expect(stats.idFor("+#% to Lightning Resistance", "accessory.ring")).toBeUndefined();
-    expect(stats.idFor("+#% to Lightning Resistance", "accessory.ring", "fractured")).toBeUndefined();
+    expect(stats.idsFor("+#% to Lightning Resistance", "accessory.ring", "desecrated")).toEqual(["desecrated.stat_lightning"]);
+    expect(stats.idsFor("+#% to Lightning Resistance", "accessory.ring")).toEqual([]);
+    expect(stats.idsFor("+#% to Lightning Resistance", "accessory.ring", "fractured")).toEqual([]);
   });
 
   it("says so, and which filters, when the search finds a glut at the floor", async () => {

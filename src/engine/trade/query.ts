@@ -110,19 +110,22 @@ export class StatIndex {
     return this.pseudo.find((p) => p.text === t || p.text.endsWith(` ${t}`))?.id;
   }
 
-  /** The stat id for a modifier text with #, or undefined. When the site has a local and a global form, the item's category decides. */
-  idFor(text: string, category: string, kind?: "desecrated" | "fractured"): string | undefined {
+  /**
+   * The stat ids for a modifier text with #, empty when the site's list has none. When the site has a local and a global form, the item's
+   * category decides. The list also has different stats under one text ("#% more Spell Damage" is three), and the text can't tell them
+   * apart: all of them are returned, and the search asks for any one.
+   */
+  idsFor(text: string, category: string, kind?: "desecrated" | "fractured"): string[] {
     // A desecrated or fractured modifier has a stat of its own on the site (desecrated.stat_..., fractured.stat_...): the explicit one would never match it.
-    if (kind) return this.extra.get(`${kind}:${norm(text)}`)?.[0]?.id;
     // Flask and charm stats that exist for both are told apart in the site's list by a suffix: "#% increased Duration (Charm)".
     const suffix = category === "flask.charm" ? " (charm)" : category.startsWith("flask.") ? " (flask)" : "";
-    const found = this.byText.get(norm(text)) ?? (suffix ? this.byText.get(norm(text) + suffix) : undefined);
-    if (!found?.length) return undefined;
-    if (found.length === 1) return found[0]!.id;
+    const found =
+      (kind ? this.extra.get(`${kind}:${norm(text)}`) : (this.byText.get(norm(text)) ?? (suffix ? this.byText.get(norm(text) + suffix) : undefined))) ?? [];
     const weapon = category.startsWith("weapon.");
     const armour = category.startsWith("armour.") && !/quiver/.test(category);
     const wantLocal = (weapon && WEAPON_LOCAL.test(text)) || (armour && ARMOUR_LOCAL.test(text));
-    return (found.find((e) => isLocalText(e.text) === wantLocal) ?? found[0]!).id;
+    const preferred = found.filter((e) => isLocalText(e.text) === wantLocal);
+    return (preferred.length ? preferred : found).map((e) => e.id);
   }
 }
 
@@ -153,7 +156,8 @@ export interface PlanFailure {
 }
 
 interface Filter {
-  id: string;
+  /** One stat, or several the line's text can't tell apart: then any one of them matches. */
+  ids: string[];
   /** The bound: a minimum, or with `negative` a maximum (the roll of a "reduced" line, sign flipped). */
   min: number;
   negative?: boolean;
@@ -161,7 +165,7 @@ interface Filter {
 
 interface Must {
   row: MarketRow;
-  id: string;
+  ids: string[];
   min: number;
   /** The looser bound, when it is looser than `min`. */
   lower?: number;
@@ -173,22 +177,22 @@ function match(row: MarketRow, stats: StatIndex, category: string): Must | undef
   // A total over several modifiers is the site's pseudo stat.
   if (row.pseudo) {
     const total = stats.pseudoFor(row.text);
-    return total ? { row, id: total, min: row.min, negative: false, ...(row.lowerMin !== undefined && row.lowerMin < row.min ? { lower: row.lowerMin } : {}) } : undefined;
+    return total ? { row, ids: [total], min: row.min, negative: false, ...(row.lowerMin !== undefined && row.lowerMin < row.min ? { lower: row.lowerMin } : {}) } : undefined;
   }
-  let id = stats.idFor(row.text, category, row.kind);
+  let ids = stats.idsFor(row.text, category, row.kind);
   let sign = 1;
-  if (!id && row.negative && row.copiedText) {
-    id = stats.idFor(row.copiedText, category);
+  if (!ids.length && row.negative && row.copiedText) {
+    ids = stats.idsFor(row.copiedText, category);
     sign = -1;
   }
-  if (!id) return undefined;
+  if (!ids.length) return undefined;
   const negative = !!row.negative && sign === 1;
   const min = sign * row.min;
   const lower = row.lowerMin === undefined ? undefined : sign * row.lowerMin;
-  return { row, id, min, negative, ...(lower !== undefined && (negative ? lower > min : lower < min) ? { lower } : {}) };
+  return { row, ids, min, negative, ...(lower !== undefined && (negative ? lower > min : lower < min) ? { lower } : {}) };
 }
 
-const asFilter = (m: Must, lower = false): Filter => ({ id: m.id, min: lower && m.lower !== undefined ? m.lower : m.min, ...(m.negative ? { negative: true } : {}) });
+const asFilter = (m: Must, lower = false): Filter => ({ ids: m.ids, min: lower && m.lower !== undefined ? m.lower : m.min, ...(m.negative ? { negative: true } : {}) });
 
 /** Share of the item's own DPS the first search asks for, and the looser one. Defences: see DEFENCE_SHARE. */
 export const DPS_SHARE = [0.9, 0.8];
@@ -235,6 +239,13 @@ interface Variant {
   spec?: TradeSpec;
 }
 
+/** The modifier filters: one "and" group, and for each line with several stats a group of its own asking for at least one. Groups are ANDed. */
+function statGroups(filters: Filter[]): unknown[] {
+  const value = (f: Filter) => (f.negative ? { max: f.min } : { min: f.min });
+  const anyOf = (f: Filter) => ({ type: "count", value: { min: 1 }, filters: f.ids.map((id) => ({ id, value: value(f) })) });
+  return [{ type: "and", filters: filters.filter((f) => f.ids.length === 1).map((f) => ({ id: f.ids[0]!, value: value(f) })) }, ...filters.filter((f) => f.ids.length > 1).map(anyOf)];
+}
+
 const atLeast = (n: number | undefined): { min: number } | undefined => (n === undefined ? undefined : { min: n });
 
 function body(card: MarketCardData, v: Variant, category: string | undefined, corrupted: boolean): unknown {
@@ -259,7 +270,7 @@ function body(card: MarketCardData, v: Variant, category: string | undefined, co
       ...(unique ? { name: card.searchName } : {}),
       ...(unique && card.searchType && !v.anyBase ? { type: card.searchType } : {}),
       ...(spec?.type ? { type: spec.type } : {}),
-      stats: [{ type: "and", filters: v.filters.map((f) => ({ id: f.id, value: f.negative ? { max: f.min } : { min: f.min } })) }],
+      stats: statGroups(v.filters),
       filters: {
         ...(Object.keys(typeFilters).length ? { type_filters: { filters: typeFilters } } : {}),
         ...(Object.keys(equipment).length ? { equipment_filters: { filters: equipment } } : {}),
@@ -298,7 +309,7 @@ function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, cat
     loosened: loose,
     ignoredCorruption: ignore,
     status,
-    searched: { rows: musts.filter((m) => filters.some((f) => f.id === m.id)).map((m) => m.row) },
+    searched: { rows: musts.filter((m) => filters.some((f) => f.ids === m.ids)).map((m) => m.row) },
   });
   const ignore = corrupted && card.corrupted !== undefined;
   const what = musts.length ? "the item's type and modifiers" : spec.gemLevel !== undefined ? "the gem's name, level, quality and sockets" : "the item's type and properties";
@@ -356,7 +367,7 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   }
   // No modifier of its own to start from: the total elemental resistance, if the site's list has it.
   const total = !unique && !hasEquipment && !musts.length && card.pseudo ? stats.pseudoFor(card.pseudo.text) : undefined;
-  if (total) musts.push({ row: { text: card.pseudo!.text, min: card.pseudo!.min, need: "must", basis: "item", top: card.pseudo!.min, tier: 0, tierCount: 0 }, id: total, min: card.pseudo!.min, negative: false });
+  if (total) musts.push({ row: { text: card.pseudo!.text, min: card.pseudo!.min, need: "must", basis: "item", top: card.pseudo!.min, tier: 0, tierCount: 0 }, ids: [total], min: card.pseudo!.min, negative: false });
   if (!unique && !hasEquipment && !musts.length) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier stands out to compare on" };
 
   const full: Filter[] = musts.map((m) => asFilter(m));
