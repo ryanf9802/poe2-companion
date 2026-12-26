@@ -153,9 +153,9 @@ describe("a reduced line and the flask and charm wording", () => {
   });
 
   it("finds the charm's duration under its (Charm) name and a flask's under (Flask)", () => {
-    expect(real.idFor("#% increased Duration", "flask.charm")).toBe("explicit.stat_2541588185");
-    expect(real.idFor("#% increased Duration", "flask.life")).toBe("explicit.stat_1256719186");
-    expect(real.idFor("#% increased Duration", "armour.helmet")).toBeUndefined();
+    expect(real.idsFor("#% increased Duration", "flask.charm")).toEqual(["explicit.stat_2541588185"]);
+    expect(real.idsFor("#% increased Duration", "flask.life")).toEqual(["explicit.stat_1256719186"]);
+    expect(real.idsFor("#% increased Duration", "armour.helmet")).toEqual([]);
   });
 
   it("falls back to the copied wording, with the bounds flipped back, when the site only has that", () => {
