@@ -547,6 +547,7 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
       rows,
       ...(leftOut.length ? { leftOut } : {}),
       ...(twoNumber.length ? { twoNumber } : {}),
+      ...(rolls.length && !good.length && !twoNumber.length ? { lowRolls: true } : {}),
       loosen,
     },
   };

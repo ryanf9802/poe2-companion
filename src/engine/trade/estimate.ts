@@ -9,13 +9,18 @@ export const SOLID_LISTINGS = 5;
 export const BAIT_SHARE = 0.4;
 /** At most one listing in this many is dropped as bait: two or more cheap listings close together are the market. */
 export const BAIT_ONE_IN = 5;
-/** Prices this scattered (upper quartile over the suggestion) give no price at all. */
+/**
+ * The suggested price is for selling fast: this listing of the kept ones, cheapest first (0 is the cheapest), so the second cheapest. One
+ * listing alone can be a mistake or a fixed price the bait rule didn't catch; two at or under a price mean a buyer can have it for that now.
+ * A lower quartile would not do: with two cheap listings under eight dearer ones it lands on the dearer ones.
+ */
+export const COMPETE_AT = 1;
+/** Prices this scattered (upper quartile over lower quartile) give no price at all. */
 export const SCATTERED = 10;
-/** The suggested price is this point of the sorted prices: the lower quartile, since asking prices run above what items sell for. */
-export const SUGGEST_AT = 0.25;
-/** The range runs from the cheapest kept listing to this point. */
-export const RANGE_TOP = 0.75;
-/** A spread (upper end over the suggestion) above this makes it a rough guess. */
+/** The quartiles the scatter is measured between. */
+export const LOWER_QUARTILE = 0.25;
+export const UPPER_QUARTILE = 0.75;
+/** A spread (upper quartile over lower) above this makes it a rough guess. */
 export const WIDE_SPREAD = 3;
 
 /** Fewer similar listings than this on the whole site: a thin market, never a confident price ("Only 7 like it are listed, asking about ..."). */
@@ -49,9 +54,11 @@ export interface Glut {
 }
 
 export interface Estimate {
-  /** Suggested listing price, Exalted, rounded to a sensible figure. */
+  /** Suggested listing price to sell fast, Exalted, never rounded up past the listing it competes with. */
   price: number;
-  /** The cheapest listing kept and the upper quartile, Exalted. */
+  /** The same before rounding, so it converts back to a listing's own currency exactly. */
+  ask?: number;
+  /** The cheapest and the dearest listing kept, Exalted. */
   low: number;
   high: number;
   /** Listings the estimate rests on (after dropping the unpriced and the bait). */
@@ -80,6 +87,8 @@ export interface EstimateContext {
   total?: number;
   loosened?: boolean;
   ignoredCorruption?: boolean;
+  /** A unique whose every variable roll is low: no better than the cheapest copies, so the bottom is suggested. */
+  lowRolls?: boolean;
 }
 
 export type EstimateResult = { ok: true; estimate: Estimate } | { ok: false; reason: string };
@@ -97,6 +106,15 @@ function at(sorted: number[], q: number): number {
 export function roundPrice(x: number): number {
   const step = x >= 1000 ? 100 : x >= 100 ? 10 : x >= 20 ? 5 : x >= 5 ? 1 : x >= 1 ? 0.5 : x >= 0.1 ? 0.1 : 0.01;
   return Number(Math.max(step, Math.round(x / step) * step).toFixed(2));
+}
+
+/**
+ * A price as a player would type it, never rounded up past what it was read from (half a percent of room for conversion noise): to the
+ * nearest 50 from 1000, 5 from 100, 1 from 10, 0.1 from 1, else 0.01.
+ */
+export function competitivePrice(x: number): number {
+  const step = x >= 1000 ? 50 : x >= 100 ? 5 : x >= 10 ? 1 : x >= 1 ? 0.1 : 0.01;
+  return Number(Math.max(step, Math.floor((x * 1.005) / step) * step).toFixed(2));
 }
 
 /** A glut at the floor, from what a price check already fetched. Pure. See the GLUT_ constants. */
@@ -121,23 +139,26 @@ export function estimatePrice(prices: Array<number | undefined>, ctx: EstimateCo
   if (priced.length < MIN_LISTINGS) {
     return { ok: false, reason: priced.length ? `only ${priced.length} similar listing${priced.length === 1 ? "" : "s"} with a price, too few to price from` : "no similar listings with a price" };
   }
-  // The searches ask for items at least as good as this one, cheapest first: the cheapest are the ceiling a buyer would pay.
+  // The searches ask for items at least as good as this one, cheapest first: the cheapest are what a buyer would take instead of this one.
   // Only an isolated listing far below the next one up is dropped, and at most one in five.
   let bait = 0;
   while (bait < Math.floor(priced.length / BAIT_ONE_IN) && priced[bait]! < priced[bait + 1]! * BAIT_SHARE) bait++;
   const kept = priced.slice(bait);
   if (kept.length < MIN_LISTINGS) return { ok: false, reason: `only ${kept.length} similar listing${kept.length === 1 ? "" : "s"} left once cheap bait was ignored, too few to price from` };
-  const suggested = at(kept, SUGGEST_AT);
   const low = kept[0]!;
-  const high = at(kept, RANGE_TOP);
-  if (high / suggested > SCATTERED) return { ok: false, reason: `the ${kept.length} listings are priced too far apart (${trim(low)} to ${trim(high)} Exalted) to price from` };
-  const wide = high / suggested > WIDE_SPREAD;
+  const high = kept[kept.length - 1]!;
+  // Low rolls: the cheapest itself, unless it sits far under the next (too few listings for it to have been dropped as bait).
+  const suggested = ctx.lowRolls && low >= kept[1]! * BAIT_SHARE ? low : kept[COMPETE_AT]!;
+  const [lower, upper] = [at(kept, LOWER_QUARTILE), at(kept, UPPER_QUARTILE)];
+  if (upper / lower > SCATTERED) return { ok: false, reason: `the ${kept.length} listings are priced too far apart (${trim(low)} to ${trim(upper)} Exalted) to price from` };
+  const wide = upper / lower > WIDE_SPREAD;
   const glut = findGlut(prices, ctx.ages, ctx.total);
   const thin = ctx.total !== undefined && ctx.total < THIN_TOTAL;
   return {
     ok: true,
     estimate: {
-      price: roundPrice(suggested),
+      price: competitivePrice(suggested),
+      ask: suggested,
       low,
       high,
       used: kept.length,
@@ -203,6 +224,32 @@ function unitsOf(u: Units): Unit[] {
 }
 
 const name = (unit: Unit, n: number): string => (n === 1 ? unit.one : unit.many);
+
+/** The currency most of the fetched listings ask in: prices are shown in it, as the market has them. */
+export interface Listed {
+  /** How many Exalted one of it is worth. */
+  per: number;
+  one: string;
+  many: string;
+}
+
+/** A listing currency by the site's name for it, as a price reads: "Chaos", "Exalted", "Divine", else its full name. */
+export function listedUnit(currency: string, per: number, many: string): Listed {
+  const short = /^(Chaos|Exalted|Divine) Orb$/.exec(currency)?.[1];
+  return short ? { per, one: short, many: short } : { per, one: currency, many };
+}
+
+/** The listings' own currency, when the price reaches one of it (the Divine from 0.8); else the usual unit. */
+function priceUnit(exalted: number, u: Units, listed: Listed | undefined): { unit: Unit; below: boolean } {
+  if (listed) {
+    const from = listed.one === "Divine" ? 0.8 : 1;
+    if ((exalted / listed.per) * 1.005 >= from) return { unit: { ...listed, from }, below: false };
+  }
+  return unitFor(exalted, u);
+}
+
+/** An amount in a unit, as competitivePrice writes it. */
+const amountIn = (exalted: number, unit: Unit): number => competitivePrice(exalted / unit.per);
 
 /** The largest unit the price reaches one of; below the smallest, that one with "less than 1" (Exalted alone shows decimals). */
 function unitFor(exalted: number, u: Units): { unit: Unit; below: boolean } {
@@ -288,8 +335,8 @@ export function spreadOf(prices: readonly number[]): Spread | undefined {
  * The spread as the player reads it, in one unit (the one the middle reads best in): the bottom, the lower quartile, the median and the top of the sample, and
  * how many are listed. Always "asking prices": nothing here says what an item sells for.
  */
-export function showSpread(s: Spread, total: number, u: Units, listedAcross: number): Shown {
-  const { unit, below } = unitFor(s.median, u);
+export function showSpread(s: Spread, total: number, u: Units, listedAcross: number, listed?: Listed): Shown {
+  const { unit, below } = priceUnit(s.median, u, listed);
   const numbers: string[] = [];
   const show = (x: number): string => {
     const n = below ? Math.round((x / unit.per) * 100) / 100 : inUnit(x, unit);
@@ -300,54 +347,66 @@ export function showSpread(s: Spread, total: number, u: Units, listedAcross: num
   const noun = unit.many;
   const count = total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : String(total);
   numbers.push(String(s.sampled), String(total), String(listedAcross));
-  const headline = s.sampled === 1 ? `The one listing asks ${low} ${noun}.` : low === high ? `Asking prices are all ${low} ${noun}.` : `Asking prices run from ${low} to ${high} ${noun}, about ${mid} in the middle.`;
+  const headline = s.sampled === 1 ? `The one listing asks ${low} ${noun}.` : low === high ? `Asking prices are all ${low} ${noun}.` : `Asking prices run from ${low} to ${high} ${noun}: to sell fast, price near the bottom.`;
   const across = total <= s.sampled ? `all ${s.sampled} listed` : s.sampled >= listedAcross ? `the cheapest ${s.sampled} of ${count} listed` : `${s.sampled} sampled across the cheapest ${listedAcross} of ${count} listed`;
   const detail = s.sampled === 1 ? `Only one is listed. It is an asking price, not what it sells for.` : `${across}: lowest ${low}, lower quartile ${q1}, median ${mid}, top of the sample ${high} ${noun}. These are asking prices, not what it sells for.`;
   return { headline, detail, numbers };
 }
 
-export function showEstimate(e: Estimate, u: Units, searched?: SearchedFor): Shown {
+export function showEstimate(e: Estimate, u: Units, searched?: SearchedFor, opts: { listed?: Listed; lowRolls?: boolean } = {}): Shown {
   if (e.glut) return showGlut(e.glut, u, searched);
-  const { unit, below } = unitFor(e.price, u);
+  const ask = e.ask ?? e.price;
+  const { unit, below } = priceUnit(ask, u, opts.listed);
   const numbers: string[] = [];
   let headline: string;
   const few = e.thin && e.total !== undefined ? `Only ${e.total} like it ${e.total === 1 ? "is" : "are"} listed, ` : "";
   if (few) numbers.push(String(e.total));
   if (below) {
-    headline = few ? `${few}all asking less than 1 ${unit.one}.` : `List it for less than 1 ${unit.one}.`;
+    headline = few ? `${few}all asking less than 1 ${unit.one}.` : `List it for less than 1 ${unit.one} to sell fast.`;
     numbers.push("1");
   } else {
-    const n = inUnit(e.price, unit);
-    headline = `${few ? `${few}asking about` : "List it for about"} ${trim(n)} ${name(unit, n)}`;
+    const n = amountIn(ask, unit);
+    headline = `${few ? `${few}the cheaper ones asking about` : "List it for about"} ${trim(n)} ${name(unit, n)}`;
     numbers.push(trim(n));
-    if (unit.one === "Divine") {
-      const ex = roundPrice(e.price);
+    // Exalted beside any other currency the listings use, and beside a Divine.
+    if (unit.per !== 1 && (unit.one === "Divine" || unit.one === opts.listed?.one)) {
+      const ex = roundPrice(ask);
       headline += ` (about ${trim(ex)} Exalted)`;
       numbers.push(trim(ex));
     }
-    headline += ".";
+    headline += few ? "." : " to sell fast.";
   }
   // The range in the same unit as the headline, so "2 to 6" reads at once.
   const lu = unitFor(e.low, u);
   const hu = unitFor(e.high, u);
-  const lo = inUnit(e.low, unit);
-  const hi = inUnit(e.high, unit);
+  const lo = amountIn(e.low, unit);
+  const hi = amountIn(e.high, unit);
   let range: string;
   if (below && e.high / unit.per < 1) {
-    range = `all under 1 ${unit.one}`;
+    range = `under 1 ${unit.one}`;
     numbers.push("1");
-  } else if (!below && !lu.below && !hu.below && (lu.unit.one !== unit.one || hu.unit.one !== unit.one)) {
+  } else if (!below && unit.one !== opts.listed?.one && !lu.below && !hu.below && (lu.unit.one !== unit.one || hu.unit.one !== unit.one)) {
     // The ends read best in different units: each in its own, "1 Regal Orb to 1 Exalted", never "0.48 to 1 Exalted".
-    const a = inUnit(e.low, lu.unit);
-    const b = inUnit(e.high, hu.unit);
+    const a = amountIn(e.low, lu.unit);
+    const b = amountIn(e.high, hu.unit);
     numbers.push(trim(a), trim(b));
     range = lu.unit.one === hu.unit.one ? `${trim(a)} to ${trim(b)} ${name(hu.unit, b)}` : `${trim(a)} ${name(lu.unit, a)} to ${trim(b)} ${name(hu.unit, b)}`;
   } else {
     numbers.push(trim(lo), trim(hi));
     range = lo === hi ? `${trim(lo)} ${name(unit, lo)}` : `${trim(lo)} to ${trim(hi)} ${name(unit, hi)}`;
   }
-  const sample = e.total !== undefined && e.total > e.seen ? `from the cheapest ${e.seen} of ${e.total} similar listings` : `across ${e.used} similar listing${e.used === 1 ? "" : "s"}`;
+  let sample: string;
+  if (e.total !== undefined && e.total > e.seen) {
+    sample = `The cheapest ${e.seen} of ${e.total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : e.total.toLocaleString("en-US")}`;
+    numbers.push(String(e.seen), String(Math.min(e.total, SITE_CAP)));
+  } else {
+    sample = `The ${e.used} similar listing${e.used === 1 ? "" : "s"}`;
+    numbers.push(String(e.used));
+  }
   const extra = [e.loosened ? "including some worse items" : "", e.ignoredCorruption ? "including uncorrupted ones" : "", e.confidence === "low" ? "rough guess" : ""].filter(Boolean);
-  const detail = `${range} ${sample}${extra.length ? `, ${extra.join(", ")}` : ""}.`;
+  const detail = `${sample} ask ${range}${extra.length ? `, ${extra.join(", ")}` : ""}.${opts.lowRolls ? ` ${LOW_ROLLS}` : ""}`;
   return { headline, detail, numbers };
 }
+
+/** Said of a unique whose every variable roll is low. */
+export const LOW_ROLLS = "Its rolls are low, so price it with the cheapest.";

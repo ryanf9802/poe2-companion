@@ -56,8 +56,8 @@ describe("PriceService", () => {
     const o = await service(api).check(card);
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
-    expect(o.headline).toBe("List it for about 3 Exalted.");
-    expect(o.detail).toMatch(/^2 to \d+(\.\d+)? Exalted from the cheapest 9 of 12 similar listings\.$/);
+    expect(o.headline).toBe("List it for about 2 Exalted to sell fast.");
+    expect(o.detail).toBe("The cheapest 9 of 12 ask 2 to 8 Exalted.");
     expect(api.searches).toHaveLength(1);
     expect(api.fetches).toHaveLength(1);
   });
@@ -148,7 +148,7 @@ describe("the answer", () => {
 
   it("with a price: one bold line, one detail line, and the filters behind a control", async () => {
     const { answer } = await withEstimate(priceAnswer(report), service(new FakeApi([12], listings)));
-    expect(answer.text).toBe("**List it for about 3 Exalted.**\n\n2 to 6 Exalted from the cheapest 9 of 12 similar listings.\n\n[[market:p1]]");
+    expect(answer.text).toBe("**List it for about 2 Exalted to sell fast.**\n\nThe cheapest 9 of 12 ask 2 to 8 Exalted.\n\n[[market:p1]]");
     expect(answer.components["market:p1"]).toMatchObject({ collapsed: true });
   });
 
@@ -169,8 +169,8 @@ describe("the answer", () => {
     const o = await service(new FakeApi([12], listings)).check(card());
     const facts = estimateFacts(o).join("\n");
     expect(facts).toMatch(/^Estimate from 9 similar listings/);
-    expect(estimateInResult(facts)).toMatchObject({ headline: "List it for about 3 Exalted." });
-    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["3", "2"]));
+    expect(estimateInResult(facts)).toMatchObject({ headline: "List it for about 2 Exalted to sell fast." });
+    expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["2", "8"]));
     expect(estimateInResult("no estimate here")).toBeUndefined();
   });
 });
@@ -188,21 +188,21 @@ describe("PriceService for items searched by type or name", () => {
     // Ten stacks of 10, each listed at 5 Exalted: 0.5 each, so 2 held are 1 Exalted.
     const listings = ex([5, 5, 5, 5, 5, 5, 5, 5, 5, 5]).map((l) => ({ ...l, stackSize: 10 }));
     const o = await withAlch(new FakeApi([10], listings), {}).check(runeCard);
-    expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 1 Exalted." });
+    expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 1 Exalted to sell fast." });
   });
 
   it("shows the Orb of Alchemy below a Regal Orb, at the live rate", async () => {
     const listings = ex([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
     const o = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25, "Orb of Alchemy": 0.05 }).check(HELM_CARD());
-    expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 2 Orbs of Alchemy." });
+    expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 2 Orbs of Alchemy to sell fast." });
   });
 
   it("says less than 1 Orb of Alchemy below that, and skips a unit with no rate", async () => {
     const listings = ex([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01]);
     const cheap = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25, "Orb of Alchemy": 0.05 }).check(HELM_CARD());
-    expect(cheap).toMatchObject({ headline: "List it for less than 1 Orb of Alchemy." });
+    expect(cheap).toMatchObject({ headline: "List it for less than 1 Orb of Alchemy to sell fast." });
     const noAlch = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25 }).check(HELM_CARD());
-    expect(noAlch).toMatchObject({ headline: "List it for less than 1 Regal Orb." });
+    expect(noAlch).toMatchObject({ headline: "List it for less than 1 Regal Orb to sell fast." });
   });
 
   it("passes listing ages through, and says so when the cheapest listings are an old pile at the floor", async () => {
@@ -218,6 +218,6 @@ describe("PriceService for items searched by type or name", () => {
     expect(estimateInResult(facts)?.numbers).toEqual(expect.arrayContaining(["1", "1162", "67", "35"]));
     // Under 1,000 listings and no age: priced as before.
     const plain = await service(new FakeApi([500], ex(Array(10).fill(1))), { now: () => now }).check(HELM_CARD());
-    expect(plain.kind === "estimate" && plain.headline).toBe("List it for about 1 Exalted.");
+    expect(plain.kind === "estimate" && plain.headline).toBe("List it for about 1 Exalted to sell fast.");
   });
 });

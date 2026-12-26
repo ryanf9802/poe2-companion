@@ -47,7 +47,7 @@ describe("the spread of a named item's listings", () => {
     if (o.kind !== "asking") return;
     expect(api.fetched).toHaveLength(1);
     expect(api.fetched[0]).toEqual(sampleIds(ids100, 10));
-    expect(o.headline).toBe("Asking prices run from 2 to 100 Exalted, about 50 in the middle.");
+    expect(o.headline).toBe("Asking prices run from 2 to 100 Exalted: to sell fast, price near the bottom.");
     expect(o.detail).toBe("10 sampled across the cheapest 100 of 214 listed: lowest 2, lower quartile 25, median 50, top of the sample 100 Exalted. These are asking prices, not what it sells for.");
     expect(o.numbers).toEqual(expect.arrayContaining(["2", "25", "50", "100", "214", "10"]));
   });
@@ -67,9 +67,9 @@ describe("the spread of a named item's listings", () => {
     expect(await service(new Api(0, [])).check(card())).toMatchObject({ kind: "none", reason: "no similar listings found" });
   });
 
-  it("reads the spread in Divine when the middle is that high", async () => {
+  it("keeps the listings' own currency, however high", async () => {
     const o = await service(new Api(300, ids100), { "Divine Orb": 20 }).check(card());
-    expect(o.kind === "asking" && o.headline).toMatch(/^Asking prices run from 0\.\d+ to \d+(\.\d+)? Divine/);
+    expect(o.kind === "asking" && o.headline).toMatch(/^Asking prices run from 2 to 100 Exalted/);
   });
 
   it("gives the model the spread as facts it may state, only as asking prices, and the stated-price check allows those numbers", async () => {
@@ -78,8 +78,8 @@ describe("the spread of a named item's listings", () => {
     expect(facts).toMatch(/^Asking prices of listings on the trade site/);
     expect(facts).toMatch(/only as asking prices of listings, never as what it sells for/);
     const seen = estimateInResult(`${facts}\n`);
-    expect(seen?.headline).toBe("Asking prices run from 2 to 100 Exalted, about 50 in the middle.");
-    const text = "**Asking prices run from 2 to 100 Exalted, about 50 in the middle.**\n\nSome ask 400 Exalted.";
+    expect(seen?.headline).toBe("Asking prices run from 2 to 100 Exalted: to sell fast, price near the bottom.");
+    const text = "**Asking prices run from 2 to 100 Exalted: to sell fast, price near the bottom.**\n\nSome ask 400 Exalted.";
     expect(withoutValueJudgements(text, seen!.headline, seen)).not.toContain("400");
     expect(priceFacts(card(), "p1", o)).toContain("Asking prices of listings");
   });

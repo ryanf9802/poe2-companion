@@ -88,6 +88,8 @@ export interface MarketCardData {
   collapsed?: boolean;
   /** A check by name with no item in hand: the answer is the spread of what listings ask (cheapest, quartiles, the top of a sample across the cheapest hundred), not one estimate. */
   spread?: boolean;
+  /** A unique whose every variable roll was left out as too low to matter: it is priced with the cheapest copies (decision 0027). */
+  lowRolls?: boolean;
   /** A price check of anything that isn't searched by a category and the card's own rows alone (decision 0027): how the trade site is asked. */
   trade?: TradeSpec;
 }
