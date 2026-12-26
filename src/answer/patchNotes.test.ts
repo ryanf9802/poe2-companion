@@ -181,12 +181,13 @@ describe("the latest hotfix or patch is answered by recency, not keywords", () =
   });
 
   const real = "data/patch-notes.json";
-  it.skipIf(!existsSync(real))("on the real notes, finds 1.0.0c's hotfixes, not 0.5.5 Hotfix 4", () => {
+  // The notes file grows (1.0.1 had no hotfixes on 2026-12-23 and two a day later), so this only checks that the newest hotfix is from 1.0.0c or later.
+  it.skipIf(!existsSync(real))("on the real notes, finds a 1.0 hotfix, not 0.5.5 Hotfix 4", () => {
     const all = new PatchNotes(JSON.parse(readFileSync(real, "utf8")));
     if (!all.version("1.0.1")) return;
     const text = latestNotesText(all, "what did the latest hotfix change?")!;
-    expect(text).toContain("Newest patch notes page: 1.0.1, 2026-12-23, no hotfixes written up yet.");
-    expect(text).toContain("those of 1.0.0c, 2026-12-17");
+    expect(text).toContain("Newest patch notes page: 1.0.1, 2026-12-23");
+    expect(text).toMatch(/newest hotfix notes are those of 1\.0\.(0c|[1-9])/i);
     expect(text).not.toContain("Patch notes 0.5.5");
   });
 });
