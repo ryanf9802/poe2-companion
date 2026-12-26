@@ -416,8 +416,8 @@ async function priceCheckChecks(): Promise<void> {
   await send("ask", { arg: "price check" });
   await sleep(400);
   l = await look();
-  check("the card shows straight away, from the engine", /Doom Crown price check/.test(l.text) && /\+# to maximum Life/.test(l.text) && /\+#% to Fire Resistance/.test(l.text), l.text.slice(0, 500));
-  check("each row has the item's own roll and the tier, and a minimum at or below it", /rolled 78 of 60\u201379/.test(l.text) && /\u2265 60/.test(l.text) && /rolled 22 of 21\u201325/.test(l.text), l.text.slice(0, 600));
+  check("the card shows straight away, from the engine", /Doom Crown price check/.test(l.text) && /total maximum Life/.test(l.text) && /\+#% to Fire Resistance/.test(l.text), l.text.slice(0, 500));
+  check("each row has the item's own roll and the tier, and a minimum at or below it", /this item: 78/.test(l.text) && /\u2265 70/.test(l.text) && /rolled 22 of 21\u201325/.test(l.text), l.text.slice(0, 600));
   check("low tiers are named as left out, with the reason", /Left out:.*Cold Resistance.*low tier/.test(l.text), l.text);
   check("it says what to do with no results, and states no price", /No results\? Lower/.test(l.text) && !/\b\d+\s*(Divine|Exalted|Chaos)/.test(l.text), l.text);
   check("it shows the item's defences", /169 armour/.test(l.text), l.text.slice(0, 300));
@@ -429,7 +429,7 @@ async function priceCheckChecks(): Promise<void> {
   check("the panel stays up while the player uses the Market, like any Market card", settled(await look(), true), await look());
   await click(".mcopy");
   await sleep(200);
-  check("Copy works on it too", (await send<string>("copiedText")) === "+# to maximum Life");
+  check("Copy works on it too", (await send<string>("copiedText")) === "total maximum Life");
   await send("escape");
   await sleep(300);
   check("Esc closes it", settled(await look(), false), await look());
@@ -468,7 +468,7 @@ async function priceCheckChecks(): Promise<void> {
   await send("ask", { arg: "what's this worth?" });
   await sleep(600);
   l = await look();
-  check("a question that is only a price question gets the card, and the model is never called", /rolled 78 of 60\u201379/.test(l.text) && (await send<string>("prompt")) === promptBefore, l.text.slice(0, 400));
+  check("a question that is only a price question gets the card, and the model is never called", /this item: 78/.test(l.text) && (await send<string>("prompt")) === promptBefore, l.text.slice(0, 400));
   await send("clickGame");
   await sleep(300);
   check("and it is pinned as well", settled(await look(), true), await look());
@@ -476,7 +476,7 @@ async function priceCheckChecks(): Promise<void> {
   await sleep(300);
   await only(RARE_HELM);
   l = await askScripted("what's this worth for my build", `@price {}\n**Low-value helm. Not worth much.** Life raises its price.\n\n[[market:p1]]`, 600);
-  check("any other question goes to the model, and its card comes with the model's line", /rolled 78 of 60\u201379/.test(l.text), l.text.slice(0, 400));
+  check("any other question goes to the model, and its card comes with the model's line", /this item: 78/.test(l.text), l.text.slice(0, 400));
   check("but its judgements of worth are left out, with the engine's headline instead", !/Low-value|worth much|raises its price/.test(l.text) && /Start with maximum Life and Fire Resistance/.test(l.text), l.text.slice(0, 400));
   await send("escape");
   await sleep(300);
@@ -505,7 +505,7 @@ async function tradeChecks(): Promise<void> {
 
   // Off by default: price check is the filter card, and nothing is sent.
   let l = await priceNow();
-  check("off by default: the filter card shows as before, with no hint of the setting", /Doom Crown price check/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/List it for|Show filters|trade site|Experimental/.test(l.text), l.text.slice(0, 400));
+  check("off by default: the filter card shows as before, with no hint of the setting", /Doom Crown price check/.test(l.text) && /total maximum Life/.test(l.text) && !/List it for|Show filters|trade site|Experimental/.test(l.text), l.text.slice(0, 400));
   check("and the trade client was never called", await none(), await calls());
   await send("escape");
   await sleep(300);
@@ -539,12 +539,12 @@ async function tradeChecks(): Promise<void> {
 
   l = await scenario("normal", "price-estimate-normal");
   check("a normal price: one bold line in Exalted and the range under it", /List it for about 3 Exalted\./.test(l.text) && /2 to 6 Exalted from the cheapest 9 of 30 similar listings/.test(l.text), l.text.slice(0, 400));
-  check("the filters are behind Show filters, not shown", /Show filters/.test(l.text) && !/\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
+  check("the filters are behind Show filters, not shown", /Show filters/.test(l.text) && !/total maximum Life/.test(l.text), l.text.slice(0, 400));
   check("it made at most 3 searches and 1 fetch", (await calls()).searches <= 3 && (await calls()).fetches === 1, await calls());
   await click(".mkt-fold summary");
   await sleep(200);
   l = await look();
-  check("Show filters opens the card", /\+# to maximum Life/.test(l.text) && /Copy/.test(l.text));
+  check("Show filters opens the card", /total maximum Life/.test(l.text) && /Copy/.test(l.text));
   await shot("price-estimate-filters");
   const before = await calls();
   await send("escape");
@@ -565,7 +565,10 @@ async function tradeChecks(): Promise<void> {
   check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("glut", "price-estimate-glut");
-  check("a pile of old listings at the floor says it may not sell, and which filters found them", /Similar ones are listed from 1 Exalted, and it may not sell\./.test(l.text) && /1162 similar helmets with 60\+ maximum life and 21%\+ fire resistance are listed, the cheapest at 1 Exalted, many for over a day\./.test(l.text) && /Rolls and modifiers these filters don't cover can be worth more/.test(l.text) && !/List it for|Worth 1 Exalted/.test(l.text), l.text.slice(0, 400));
+  check("a broad search on two modifiers says it couldn't narrow the price down, and what it searched", /No price: couldn't narrow the price down: 1,162 similar helmets match a search on 70\+ total maximum life, 21%\+ fire resistance, 135\+ armour and 122\+ evasion/.test(l.text) && !/may not sell|List it for/.test(l.text), l.text.slice(0, 400));
+  // With no price the filters stay open and cover the spot the ring is hovered at: close first.
+  await send("escape");
+  await sleep(300);
   // A ring priced on its resistance total and its flat damage, not on separate resistance lines.
   await send("hover", { x: 300, y: 300, arg: RING_FIXTURE });
   await press();
@@ -573,7 +576,7 @@ async function tradeChecks(): Promise<void> {
   await send("ask", { arg: "pc" });
   await sleep(700);
   l = await look();
-  check("a ring with resistances in several places is searched on their total, and a glut says which filters", /similar rings with \d+%\+ total elemental resistance and \d+\+ average added cold damage to attacks are listed/.test(l.text) && !/maximum mana/.test(l.text.split("Show filters")[0]!), l.text.slice(0, 500));
+  check("a ring with resistances in several places is searched on their total, and a glut says which filters", /similar rings with \d+%\+ total elemental resistance, \d+\+ average added cold damage to attacks and 80\+ maximum mana are listed/.test(l.text), l.text.slice(0, 500));
   await click(".mkt-fold summary");
   l = await look();
   check("its card names the total (97%) and the flat cold damage, not the single resistance lines", /total Elemental Resistance/.test(l.text) && /\u2265 87/.test(l.text) && /total of every line/.test(l.text) && /rolled Adds \d+ to \d+, average \d/.test(l.text) && !/\+#% to all Elemental Resistances/.test(l.text) && !/Lightning Resistance/.test(l.text), l.text.slice(0, 700));
@@ -613,13 +616,13 @@ async function tradeChecks(): Promise<void> {
   check("listings in a currency with no rate say what they ask, not that there is no price", /All similar ones ask 3 Orbs of Chance\./.test(l.text) && /All 9 listings checked, out of 30 on the site\. Orbs of Chance have no Exalted rate right now\./.test(l.text) && !/No price/.test(l.text), l.text.slice(0, 400));
 
   l = await scenario("none", "price-estimate-none");
-  check("with no listings it says why and shows the filters straight away", /No price: no similar listings found/.test(l.text) && /\+# to maximum Life/.test(l.text) && !/Show filters/.test(l.text), l.text.slice(0, 400));
+  check("with no listings it says why and shows the filters straight away", /No price: no similar listings found/.test(l.text) && /total maximum Life/.test(l.text) && !/Show filters/.test(l.text), l.text.slice(0, 400));
 
   l = await scenario("limited", "price-estimate-limited");
-  check("rate limited: it says how long to wait and shows the filters", /No price: .*Try again in 42 seconds/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
+  check("rate limited: it says how long to wait and shows the filters", /No price: .*Try again in 42 seconds/.test(l.text) && /total maximum Life/.test(l.text), l.text.slice(0, 400));
 
   l = await scenario("down", "price-estimate-down");
-  check("the trade site not answering: it says so with no status code, and still shows the filters", /No price: the trade site seems to be down right now/.test(l.text) && !/\b(405|5\d\d)\b/.test(l.text) && /\+# to maximum Life/.test(l.text), l.text.slice(0, 400));
+  check("the trade site not answering: it says so with no status code, and still shows the filters", /No price: the trade site seems to be down right now/.test(l.text) && !/\b(405|5\d\d)\b/.test(l.text) && /total maximum Life/.test(l.text), l.text.slice(0, 400));
 
   // The question and the model's tool give the same estimate.
   // A magic flask: with lookups on it is priced from its base type and modifiers (matched on the site's own stat list).
@@ -672,7 +675,7 @@ async function tradeChecks(): Promise<void> {
   await send("tradeReset");
   await send("tradeScenario", { arg: "normal" });
   l = await priceNow();
-  check("turned off again: the filter card, and nothing is sent", /\+# to maximum Life/.test(l.text) && !/List it for|No price/.test(l.text) && (await none()), [l.text.slice(0, 200), await calls()]);
+  check("turned off again: the filter card, and nothing is sent", /total maximum Life/.test(l.text) && !/List it for|No price/.test(l.text) && (await none()), [l.text.slice(0, 200), await calls()]);
   await send("escape");
   await sleep(300);
   // With lookups off a magic flask still gets the card: its base type and modifiers as Copy rows, not a sentence about too few modifiers.
@@ -1045,7 +1048,7 @@ async function leftOffChecks(): Promise<void> {
   await send("ask", { arg: "how much is this worth" });
   await sleep(500);
   l = await look();
-  check("a typed price request is a turn of the conversation, about the item added last", /Doom Crown how much is this worth/.test(l.text) && /rolled 78 of 60–79/.test(l.text) && /is this any good/.test(l.text), l.text.slice(-300));
+  check("a typed price request is a turn of the conversation, about the item added last", /Doom Crown how much is this worth/.test(l.text) && /this item: 78/.test(l.text) && /is this any good/.test(l.text), l.text.slice(-300));
   await askScripted("is it worth equipping", "**Maybe.**");
   check("and a question after that is about that latest item", /latest items of the conversation: item3/.test(await send<string>("prompt")), await send("prompt"));
   const savedNow = savedHistory().threads.find((t) => t.turns.some((x) => x.q === "[Glinting Iron Ring of the Lynx] is this any good"));
@@ -1892,7 +1895,7 @@ async function priceRequestChecks(): Promise<void> {
   await send("ask", { arg: "pc" });
   await sleep(600);
   l = await look();
-  check("with AI off, an item and \"pc\" give the card in the thread, from the engine", /Doom Crown pc/.test(l.text) && /\+# to maximum Life/.test(l.text) && /rolled 78 of 60–79/.test(l.text), l.text.slice(0, 400));
+  check("with AI off, an item and \"pc\" give the card in the thread, from the engine", /Doom Crown pc/.test(l.text) && /total maximum Life/.test(l.text) && /this item: 78/.test(l.text), l.text.slice(0, 400));
   check("the question is the player's own words, not \"Price check: [item]\"", !/Price check: /.test(l.text), l.text.slice(0, 200));
   await shot("price-request-ai-off");
   await sleep(300);
@@ -1933,7 +1936,7 @@ async function priceRequestChecks(): Promise<void> {
   await send("ask", { arg: "price check this and tell me if I should use it" });
   await sleep(800);
   l = await look();
-  check("a mixed question goes to the model, which still gets a price from its tool", /Fine to use\./.test(l.text) && /rolled 78 of 60–79/.test(l.text), l.text.slice(-300));
+  check("a mixed question goes to the model, which still gets a price from its tool", /Fine to use\./.test(l.text) && /this item: 78/.test(l.text), l.text.slice(-300));
 
   // Several items: each is checked, in order.
   await newThread();
@@ -1948,7 +1951,7 @@ async function priceRequestChecks(): Promise<void> {
   await sleep(800);
   l = await look();
   const order = [l.text.indexOf("Doom Crown"), l.text.indexOf("Morbid Saw")];
-  const cards = (await thread()).match(/rolled \d+ of/g)?.length ?? 0;
+  const cards = (await thread()).match(/rolled \d+ of|this item: \d+/g)?.length ?? 0;
   check("with two items, \"pc\" checks both, each under its name, in order", order[0]! >= 0 && order[1]! > order[0]! && cards >= 2 && /Gallant Helm/.test(l.text), [order, cards]);
   await shot("price-request-two-items");
 

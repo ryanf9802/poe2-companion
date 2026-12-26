@@ -142,6 +142,8 @@ export interface SearchStep {
   ignoredCorruption: boolean;
   /** Instant buyout only ("securable") or also in-person listings ("available"). */
   status: Status;
+  /** A search on modifiers (not a unique's): the filters as sent (rows with the bounds asked for) and its DPS or defence minimums. */
+  searched?: { rows: MarketRow[]; equipment?: Record<string, number> };
 }
 
 export type Status = "securable" | "available";
@@ -296,6 +298,7 @@ function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, cat
     loosened: loose,
     ignoredCorruption: ignore,
     status,
+    searched: { rows: musts.filter((m) => filters.some((f) => f.id === m.id)).map((m) => m.row) },
   });
   const ignore = corrupted && card.corrupted !== undefined;
   const what = musts.length ? "the item's type and modifiers" : spec.gemLevel !== undefined ? "the gem's name, level, quality and sockets" : "the item's type and properties";
@@ -321,11 +324,10 @@ function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, cat
 
 /**
  * The searches for a card, at most three, each asking for items at least as good as this one:
- * 1. instant buyout only ("securable"), the item's own stats;
- * 2. instant buyout or in person ("available"), the same stats, when there are too few;
- * 3. "available" with the stats relaxed: weapons ask for 80% of the DPS instead of 90%, armour 70% of the defence instead of 80%
- *    (a minimum is lowered, never dropped); other items lower the last starting filter, or drop it if another remains.
- *    For a corrupted item this last search also ignores corruption.
+ * 1. instant buyout only ("securable"), every starting filter at once (up to START_FILTERS) at the item's own stats;
+ * 2. instant buyout or in person ("available"), every minimum lowered, when there are too few;
+ * 3. "available", lowered, without the weakest filter; weapons ask for 80% of the DPS instead of 90%, armour 70% of the defence
+ *    instead of 80% (a minimum is lowered, never dropped). For a corrupted item this last search also ignores corruption.
  * A weapon is compared on DPS and only the modifiers DPS doesn't capture; armour on its main defence plus the card's filters.
  * Uniques: by name and base type with the important rolls, then without them; with nothing on that base, by name alone. A search with the rolls
  * that found nothing is not repeated in person: the base is tested first. Items searched by type or name: see planSpec.
@@ -358,40 +360,40 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   if (!unique && !hasEquipment && !musts.length) return { reason: unmatched ? "the trade site has no matching stat for the item's modifiers" : "no modifier stands out to compare on" };
 
   const full: Filter[] = musts.map((m) => asFilter(m));
-  // The looser stats: for items with DPS or defence the minimum drops; others lower the last filter or drop it.
-  let looserFilters = full;
+  // Loosening, a step at a time: first every minimum is lowered, then the weakest filter goes too (and the DPS or defence minimum drops).
+  const canLower = !unique && musts.some((m) => m.lower !== undefined);
+  const lowered: Filter[] = canLower ? musts.map((m) => asFilter(m, true)) : full;
+  const dropped = !unique && musts.length > 1 ? musts.slice(0, -1) : musts;
   const looserEquipment = hasEquipment ? equipmentFor(card, category, 1) : undefined;
-  let looserLabel = looserEquipment?.label ?? "";
-  if (unique) {
-    looserFilters = [];
-    looserLabel = "by name alone";
-  } else if (!hasEquipment && musts.length) {
-    const last = musts[musts.length - 1]!;
-    if (last.lower !== undefined) {
-      looserFilters = musts.map((m) => asFilter(m, m === last));
-      looserLabel = `${last.row.text} lowered to the next tier`;
-    } else if (musts.length > 1) {
-      looserFilters = full.slice(0, -1);
-      looserLabel = `without ${last.row.text}`;
-    }
-  }
-  const looser = looserLabel !== "" && (hasEquipment || unique || looserFilters !== full);
   const first = hasEquipment ? equipmentFor(card, category, 0) : undefined;
-  const make = (status: Status, loose: boolean, ignoreCorruption: boolean, label: string): SearchStep => {
-    const v: Variant = {
-      status,
-      filters: loose ? looserFilters : full,
-      ...(loose ? (looserEquipment ? { equipment: looserEquipment.filters } : {}) : first ? { equipment: first.filters } : {}),
-      ignoreCorruption,
-    };
-    return { label, query: body(card, v, category, corrupted), loosened: loose, ignoredCorruption: ignoreCorruption, status };
-  };
+  const searched = (used: Must[], lower: boolean, equipment: Equipment | undefined): NonNullable<SearchStep["searched"]> => ({
+    rows: used.map((m) => ({ ...m.row, min: lower && m.row.lowerMin !== undefined && m.lower !== undefined ? m.row.lowerMin : m.row.min })),
+    ...(equipment ? { equipment: Object.fromEntries(Object.entries(equipment).map(([k, v]) => [k, v.min])) } : {}),
+  });
+  const make = (status: Status, used: Must[], lower: boolean, equipment: Equipment | undefined, loosened: boolean, ignoreCorruption: boolean, label: string): SearchStep => ({
+    label,
+    query: body(card, { status, filters: used.map((m) => asFilter(m, lower)), ...(equipment ? { equipment } : {}), ignoreCorruption }, category, corrupted),
+    loosened,
+    ignoredCorruption: ignoreCorruption,
+    status,
+    ...(unique ? {} : { searched: searched(used, lower, equipment) }),
+  });
   const what = unique ? "by name and its best rolls" : first ? first.label : total ? "the total elemental resistance" : "the starting filters";
-  const steps: SearchStep[] = [make("securable", false, false, `instant buyout, ${what}`), make("available", false, false, `buyout or in person, ${what}`)];
   const ignore = corrupted;
-  // Without rolls, "by name alone" is the second search again.
-  if (looser && !(unique && card.searchType && !full.length && !ignore)) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));
-  else if (!looser && ignore) steps.push(make("available", false, true, "buyout or in person, corruption ignored"));
+  const steps: SearchStep[] = [make("securable", musts, false, first?.filters, false, false, `instant buyout, ${what}`)];
+  if (unique) {
+    steps.push(make("available", musts, false, undefined, false, false, `buyout or in person, ${what}`));
+    // Without rolls, "by name alone" is the second search again.
+    if (!(card.searchType && !full.length && !ignore)) steps.push(make("available", [], false, undefined, true, ignore, `buyout or in person, by name alone${ignore ? ", corruption ignored" : ""}`));
+  } else {
+    const second = lowered !== full;
+    steps.push(make("available", musts, canLower, first?.filters, second, false, second ? "buyout or in person, every minimum lowered" : `buyout or in person, ${what}`));
+    const shorter = dropped.length < musts.length;
+    const gone = shorter ? `without ${musts[musts.length - 1]!.row.text}` : "";
+    const parts = [gone, looserEquipment?.label ?? ""].filter(Boolean);
+    if (parts.length) steps.push(make("available", dropped, canLower, looserEquipment?.filters, true, ignore, `buyout or in person, ${parts.join(", ")}${ignore ? ", corruption ignored" : ""}`));
+    else if (ignore) steps.push(make("available", musts, canLower, first?.filters, second, true, "buyout or in person, corruption ignored"));
+  }
   if (!unique || !card.searchType) return steps;
   const typed = steps.map((s, i): SearchStep => ({ ...s, base: true, ...(i === 1 && steps.length > 2 ? { when: "found" as const } : {}) }));
   const query = body(card, { status: "available", filters: [], ignoreCorruption: ignore, anyBase: true }, category, corrupted);

@@ -6,7 +6,7 @@ import type { ParsedItem } from "../item/types";
 import { categoryFor, playerClass } from "../trade/query";
 import { displayText } from "./catalog";
 import type { MarketCardData, MarketRow, TradeSpec } from "./types";
-import { ATTACK_FLAT, average, FLAT_CATEGORY, MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
+import { ATTACK_FLAT, average, FLAT_CATEGORY, MAX_FILTERS, TEXT_START_FILTERS, weightOf } from "./weights";
 
 // Decision 0027, "every item a player can list". The price check of what has no tiers in the game data: magic items,
 // rares of kinds the data has no bases for (jewels, tablets, waystones), normal items, gems and stackables.
@@ -63,7 +63,7 @@ export function textRows(mods: ParsedItem["mods"], advanced = false, category = 
       const far = below(value, LOWER);
       const sign = negative ? -1 : 1;
       found.push({
-        weight: weightOf(text) || 1,
+        weight: weightOf(text, category) || 1,
         row: {
           text,
           min: sign * near,
@@ -83,7 +83,7 @@ export function textRows(mods: ParsedItem["mods"], advanced = false, category = 
   }
   // The most important first (stable, so equal weights keep the item's order); the first ones start the search.
   found.sort((a, b) => b.weight - a.weight);
-  const rows = found.slice(0, MAX_FILTERS).map((f, i) => ({ ...f.row, need: i < START_FILTERS ? ("must" as const) : ("nice" as const) }));
+  const rows = found.slice(0, MAX_FILTERS).map((f, i) => ({ ...f.row, need: i < TEXT_START_FILTERS ? ("must" as const) : ("nice" as const) }));
   for (const f of found.slice(MAX_FILTERS)) leftOut.push(`${f.row.text} (fewer filters work better)`);
   return { rows, leftOut, twoNumber };
 }

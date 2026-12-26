@@ -1,8 +1,8 @@
 import type { MarketCardData } from "../market/types";
 import { MAX_LISTINGS, MAX_SEARCHES, TradeError, type Listing, type TradeApi } from "./client";
-import { estimatePrice, MIN_LISTINGS, SCATTERED, showEstimate, showSpread, spreadOf, type Estimate, type SearchedFor, type Units } from "./estimate";
+import { estimatePrice, MIN_LISTINGS, SCATTERED, SITE_CAP, showEstimate, showSpread, spreadOf, type Estimate, type SearchedFor, type Units } from "./estimate";
 import type { MarketRow } from "../market/types";
-import { planSearches, StatIndex } from "./query";
+import { planSearches, StatIndex, type SearchStep } from "./query";
 
 // Decision 0027. One price check: up to 3 searches and 1 fetch, converted to Exalted and estimated.
 // Called only after the player pressed Price check or asked a price question, and only with the setting on.
@@ -15,6 +15,10 @@ export const CRAFTING_BASE = "Some sellers ask more for it as a crafting base.";
 export const ANY_BASE = "None were found on this base, so other bases are included.";
 /** Fewest results that make a search good enough to stop loosening. */
 export const ENOUGH = 5;
+/** More results than this from FEW_FILTERS filters or fewer says nothing about this item: it is the floor of a broad search. */
+export const BROAD_TOTAL = 1000;
+/** Modifier filters this few can't tell items apart when the results are that many. */
+export const FEW_FILTERS = 2;
 
 /**
  * The site's currency ids and the names it gives them, from its own list (GET /api/trade2/data/static, read 2026-12-16). Names the
@@ -135,7 +139,17 @@ export class PriceService {
     const steps = planSearches(card, !!card.corrupted, stats);
     if (!Array.isArray(steps)) return { kind: "none", reason: steps.reason };
     const check = this.d.api.begin(patient ? { patient } : undefined);
-    let best: { id: string; total: number; result: string[]; loosened: boolean; ignoredCorruption: boolean } | undefined;
+    interface Found {
+      id: string;
+      total: number;
+      result: string[];
+      loosened: boolean;
+      ignoredCorruption: boolean;
+      searched?: SearchStep["searched"];
+    }
+    let best: Found | undefined;
+    /** The last search that found enough listings to price from and was not broad. */
+    let narrow: Found | undefined;
     let searches = 0;
     let anyBase = false;
     for (const step of steps.filter((s) => s.role !== "opinion")) {
@@ -147,8 +161,10 @@ export class PriceService {
         if (step.base && err instanceof TradeError && err.kind === "failed") return { id: "", total: 0, result: [] };
         throw err;
       });
+      const found: Found = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption, ...(step.searched ? { searched: step.searched } : {}) };
+      if (r.total >= MIN_LISTINGS && !broad(card, found)) narrow = found;
       if (!best || r.total > best.total) {
-        best = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption };
+        best = found;
         anyBase = step.when === "nothing";
       }
       if (r.total >= ENOUGH) break;
@@ -162,6 +178,11 @@ export class PriceService {
       baseNote = r.total > 0;
     }
     if (!best || best.total === 0 || !best.result.length) return { kind: "none", reason: "no similar listings found", settled: true };
+    // A looser search that turned up everything gives way to the tighter one; with no tighter one there is no price to give.
+    if (broad(card, best)) {
+      if (!narrow) return { kind: "none", reason: couldNotNarrow(card, best), settled: true };
+      best = narrow;
+    }
     // A check by name shows the spread of the listings, so the ten fetched are spread across the result list (cheapest first) and not the ten cheapest.
     const listings = await check.fetch(league, best.id, card.spread ? sampleIds(best.result, MAX_LISTINGS) : best.result);
     const rates = new Map<string, number | undefined>();
@@ -197,7 +218,7 @@ export class PriceService {
     }
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
     const units = await this.units();
-    const shown = showEstimate(r.estimate, units, searchedFor(card));
+    const shown = showEstimate(r.estimate, units, searchedFor(card, best.searched));
     return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, detail: noted(shown.detail) };
   }
 }
@@ -212,20 +233,46 @@ const trimNum = (n: number): string => String(Math.round(n * 100) / 100);
 
 /** One filter in words: "87%+ total elemental resistance", "14+ added cold damage to attacks", "80+ maximum mana". */
 export function describeFilter(r: MarketRow): { text: string; numbers: string[] } {
-  const pct = r.pseudo || /%/.test(r.text);
+  const pct = /%/.test(r.text) || (!!r.pseudo && /resistance/i.test(r.text));
   const added = /^adds # to # (?:(\w+) )?damage to attacks$/i.exec(r.text.trim());
   const what = added ? `average added ${added[1] ? `${added[1].toLowerCase()} ` : ""}damage to attacks` : r.text.toLowerCase().replace(/^\+?#%?\s*(?:to |increased )?/, "").replace(/#%?\s*/g, "").replace(/\s+/g, " ").trim();
   const min = trimNum(Math.abs(r.min));
   return { text: `${r.negative ? "at most " : ""}${min}${pct ? "%" : ""}${r.negative ? "" : "+"} ${what}`, numbers: [min] };
 }
 
-/** What the first search asked for, so a glut can say it: only the starting (must) filters of a card with modifier rows. */
-function searchedFor(card: MarketCardData): SearchedFor | undefined {
-  const rows = card.rows.filter((r) => r.need === "must");
-  if (!rows.length || card.searchName || card.trade) return undefined;
-  const parts = rows.map(describeFilter);
-  const filters = parts.length > 1 ? `${parts.slice(0, -1).map((p) => p.text).join(", ")} and ${parts.at(-1)!.text}` : parts[0]!.text;
-  return { noun: `${card.slot.toLowerCase()}s`, filters, numbers: parts.flatMap((p) => p.numbers) };
+const EQUIPMENT_WORDS: Record<string, string> = { dps: "DPS", pdps: "physical DPS", edps: "elemental DPS", ar: "armour", ev: "evasion", es: "energy shield" };
+
+/** A rare searched by its modifiers (from the game data's tiers, or read from the copy), not by a name or a base type alone. */
+const byRolls = (card: MarketCardData): boolean => !card.searchName && !card.spread && (!card.trade || (!!card.trade.fromText && card.trade.rarity !== "magic" && card.trade.tier === undefined));
+
+/** A search that found so many with so few filters that its cheapest listings are not this item's price. */
+function broad(card: MarketCardData, found: { total: number; searched?: SearchStep["searched"] }): boolean {
+  if (!byRolls(card) || found.total <= BROAD_TOTAL) return false;
+  // A weapon's DPS sums up its damage rolls. A defence minimum is mostly the base, so it does not count.
+  if (Object.keys(found.searched?.equipment ?? {}).some((k) => k.endsWith("dps"))) return false;
+  return (found.searched?.rows.length ?? card.rows.filter((r) => r.need === "must").length) <= FEW_FILTERS;
+}
+
+/** What a search asked for, in words, or undefined for one that asked for nothing to say. */
+function searchedFor(card: MarketCardData, searched: SearchStep["searched"]): SearchedFor | undefined {
+  return !searched || card.searchName || card.trade ? undefined : inWords(card, searched);
+}
+
+function inWords(card: MarketCardData, searched: NonNullable<SearchStep["searched"]>): SearchedFor | undefined {
+  const parts = [...searched.rows.map(describeFilter), ...Object.entries(searched.equipment ?? {}).map(([k, v]) => ({ text: `${trimNum(v)}+ ${EQUIPMENT_WORDS[k] ?? k}`, numbers: [trimNum(v)] }))];
+  if (!parts.length) return undefined;
+  const slot = card.slot.toLowerCase();
+  return { noun: slot.endsWith("s") ? slot : `${slot}s`, filters: listed(parts.map((p) => p.text)), numbers: parts.flatMap((p) => p.numbers) };
+}
+
+const listed = (words: string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]!);
+
+/** Why there is no price: what was searched, and that it found too much to say anything. */
+function couldNotNarrow(card: MarketCardData, found: { total: number; searched?: SearchStep["searched"] }): string {
+  const count = found.total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : found.total.toLocaleString("en-US");
+  const searched = found.searched && inWords(card, found.searched);
+  const what = searched ? `${count} similar ${searched.noun} match a search on ${searched.filters}` : `the search matched ${count} items`;
+  return `couldn't narrow the price down: ${what}, too many to say what this one is worth`;
 }
 
 /** Several fetched listings ask in one currency that has no rate: say what they ask, in it. Or, with no name or no agreement, why there is no price. */

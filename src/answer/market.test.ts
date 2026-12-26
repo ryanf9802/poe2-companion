@@ -157,7 +157,7 @@ describe("the price_check tool", () => {
     const text = await runPriceCheck(b);
     expect(text).toContain("[[market:p1]]");
     expect(text).toMatch(/knows no price: never state, estimate or compare one/);
-    expect(text).toContain("search at least 70");
+    expect(text).toContain("search at least 67");
     expect(b.cards.get("p1")).toMatchObject({ type: "market", name: "Doom Crown" });
   });
 
@@ -213,7 +213,7 @@ describe("the price_check tool", () => {
       return answer({ provider, run: rate ? async () => "3 Divine Orb = 420 Exalted Orb" : run, tools: toolsFor(false, true), marketCards: b.cards, history: [], question: "q" });
     };
     const r = await say("**Low-value helm. Not worth much.**\n\n[[market:p1]]", PRICE_HELM);
-    expect(r.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
+    expect(r.text).toBe("**Start with maximum Life, Fire Resistance and Cold Resistance.**\n\n[[market:p1]]");
     const m = await say("**Cheap.**", PRICE_MAGIC);
     expect(m.text).toMatch(/^\*\*Search "Iron Hat" with maximum Life/);
     const c = await say("**3 Divine is worth about 420 Exalted.**", PRICE_CURRENCY, true);
