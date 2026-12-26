@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { latestPobVersion, parseUniqueBlock, parseUniquesFile, rollRanges } from "./pobUniques";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { downloadPobUniques, latestPobVersion, parseUniqueBlock, parseUniquesFile, POB_UNIQUE_FILES, rollRanges } from "./pobUniques";
 import type { GameTablesFile } from "./tables";
 import { GameTables } from "./tablesQuery";
 
@@ -116,5 +116,41 @@ if (real) describe("the real data", () => {
   });
   it("marks a removed unique", () => {
     expect(t.query({ table: "uniques", name: "The Road Warrior" })).toContain("Removed from the game");
+  });
+});
+
+describe("downloading Path of Building's uniques", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  // Each file holds 20 copies of one unique under its own name, so the 300-unique floor is met only with most files present.
+  const fileText = (f: string) => Array.from({ length: 20 }, (_, i) => `[[\n${EDYRN.replace("Edyrn's Tusks", `${f} unique ${i}`)}\n]],`).join("\n");
+  const serve = (gone: string[], failing: string[] = []) =>
+    vi.stubGlobal("fetch", async (url: string) => {
+      const f = /\/([a-z]+)\.lua$/.exec(url)?.[1] ?? "";
+      if (url.endsWith("GameVersions.lua")) return new Response('treeVersionList = { "0_1", "1_0" }');
+      if (gone.includes(f)) return new Response("", { status: 404 });
+      if (failing.includes(f)) return new Response("", { status: 500 });
+      return new Response(`return {\n${fileText(f)}\n}`);
+    });
+
+  it("skips a file Path of Building renamed (shield.lua, split on 2026-12-24) and keeps every other unique", async () => {
+    serve(["shield"]);
+    const r = await downloadPobUniques("1.0.1.2.2", {});
+    expect(r.uniques.length).toBeGreaterThanOrEqual(300);
+    expect(r.uniques.some((u) => u.name.startsWith("targe "))).toBe(true);
+    expect(r.note).toContain("not found and skipped: shield.lua");
+  });
+
+  it("still gives up on a server error, which may affect any file", async () => {
+    serve([], ["ring"]);
+    const r = await downloadPobUniques("1.0.1.2.2", {});
+    expect(r.uniques).toEqual([]);
+    expect(r.note).toContain("ring.lua 500");
+  });
+
+  it("gives up when too few files are left to trust", async () => {
+    serve(POB_UNIQUE_FILES.slice(0, 20));
+    const r = await downloadPobUniques("1.0.1.2.2", {});
+    expect(r.uniques).toEqual([]);
+    expect(r.note).toContain("not found");
   });
 });
