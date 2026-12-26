@@ -156,6 +156,8 @@ function marketNote(r: MarketRow, baseline = "yours"): string {
 
 function marketNoteOf(r: MarketRow, baseline: string): string {
   const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
+  // A total has no roll of its own: what the item has, added up.
+  if (r.basis === "item" && r.pseudo) return `this item: ${r.current}`;
   if (r.basis === "item") {
     // A price check: the item's own roll, and the range or tier it came from.
     const rolled = r.roll ? `rolled ${r.roll}, average ${r.current}` : `rolled ${r.current}`;

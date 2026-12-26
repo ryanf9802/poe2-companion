@@ -16,7 +16,7 @@ describe("planSearches", () => {
 
   it("starts from the starting filters, in the item's category, non-unique, matching corrupted state, one listing per seller", () => {
     const [first] = steps(planSearches(card, false, stats));
-    expect(filters(first!)).toEqual([["explicit.stat_life", 70], ["explicit.stat_fire", 35]]);
+    expect(filters(first!)).toEqual([["pseudo.pseudo_total_life", 67], ["explicit.stat_fire", 35], ["explicit.stat_cold", 25]]);
     const f = q(first!).filters;
     expect(f.type_filters!.filters.category!.option).toBe("armour.helmet");
     expect(f.type_filters!.filters.rarity!.option).toBe("nonunique");
@@ -28,10 +28,10 @@ describe("planSearches", () => {
 
   it("asks for instant buyouts first, then in person too, then a looser match, in at most three searches", () => {
     const s = steps(planSearches(card, false, stats));
-    expect(s.map((x) => [q(x).status.option, x.loosened])).toEqual([["securable", false], ["available", false], ["available", true]]);
-    expect(filters(s[1]!)).toEqual(filters(s[0]!));
-    // the last starting filter is lowered to the next tier, never dropped while it can be lowered
-    expect(filters(s[2]!)).toEqual([["explicit.stat_life", 70], ["explicit.stat_fire", 25]]);
+    expect(s.map((x) => [q(x).status.option, x.loosened])).toEqual([["securable", false], ["available", true], ["available", true]]);
+    // first every minimum is lowered, then the weakest filter goes too
+    expect(filters(s[1]!)).toEqual([["pseudo.pseudo_total_life", 60], ["explicit.stat_fire", 25], ["explicit.stat_cold", 15]]);
+    expect(filters(s[2]!)).toEqual([["pseudo.pseudo_total_life", 60], ["explicit.stat_fire", 25]]);
     for (const c of [card, BOW_CARD(), UNIQUE_CARD()]) expect(steps(planSearches(c, false, stats)).length).toBeLessThanOrEqual(3);
   });
 
@@ -40,7 +40,7 @@ describe("planSearches", () => {
     const s = steps(planSearches(hybrid, false, stats));
     expect(q(s[0]!).filters.equipment_filters!.filters).toEqual({ ar: { min: 160 }, ev: { min: 152 } });
     expect(q(s[2]!).filters.equipment_filters!.filters).toEqual({ ar: { min: 140 }, ev: { min: 133 } });
-    expect(filters(s[2]!)).toEqual(filters(s[0]!));
+    expect(filters(s[2]!)).toEqual(filters(s[1]!).slice(0, -1));
     for (const x of s) expect(q(x).filters.equipment_filters).toBeDefined();
   });
 

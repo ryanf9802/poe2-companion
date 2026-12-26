@@ -15,19 +15,19 @@ const card = (text: string): MarketCardData => {
 describe("price check of a rare", () => {
   const c = card(PRICE_HELM);
 
-  it("starts with two filters, then lists the rest under 'add', five at most", () => {
+  it("starts with as much of the item as can be searched at once, up to four filters", () => {
     expect(c.rows.map((r) => [r.text, r.need])).toEqual([
-      ["+# to maximum Life", "must"],
+      ["total maximum Life", "must"],
       ["+#% to Fire Resistance", "must"],
-      ["+#% to Cold Resistance", "nice"],
+      ["+#% to Cold Resistance", "must"],
     ]);
   });
 
   it("asks for the lower bound of the tier the item rolled in, never above its own roll", () => {
     // life 75 is in 70-79; fire 37 in 35-39; cold 27 in 25-29
-    expect(c.rows.map((r) => [r.min, r.current])).toEqual([[70, 75], [35, 37], [25, 27]]);
+    expect(c.rows.map((r) => [r.min, r.current])).toEqual([[67, 75], [35, 37], [25, 27]]);
     for (const r of c.rows) expect(r.min).toBeLessThanOrEqual(r.current!);
-    expect(c.rows[0]).toMatchObject({ basis: "item", tier: 2, tierCount: 5, range: [70, 79] });
+    expect(c.rows[0]).toMatchObject({ basis: "item", pseudo: true, range: [67, 75] });
   });
 
   it("leaves out low tiers and filler, and says so", () => {
@@ -40,7 +40,7 @@ describe("price check of a rare", () => {
   });
 
   it("says what to loosen first, without going below the next tier", () => {
-    expect(c.loosen).toEqual(['Lower "+#% to Fire Resistance" to 25', 'Drop "+#% to Fire Resistance"']);
+    expect(c.loosen).toEqual(['Lower "+#% to Cold Resistance" to 15', 'Drop "+#% to Cold Resistance"']);
   });
 
   it("shows the item's defences and names the base", () => {
@@ -49,7 +49,7 @@ describe("price check of a rare", () => {
 
   it("puts everything on the card and stays small", () => {
     expect(JSON.stringify(c).length).toBeLessThan(2500);
-    expect(priceHeadline(c)).toBe("Start with maximum Life and Fire Resistance.");
+    expect(priceHeadline(c)).toBe("Start with maximum Life, Fire Resistance and Cold Resistance.");
   });
 
   it("notes a corrupted item, and offers to include uncorrupted ones when nothing is found", () => {
@@ -165,7 +165,7 @@ describe("priceTargets: which items a price request checks", () => {
 describe("priceAnswer", () => {
   it("is the headline and the card's marker, or a plain sentence, or the currency to look up", () => {
     const rare = priceAnswer(analyzeItem(parseItem(PRICE_HELM), priceIndex));
-    expect(rare.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
+    expect(rare.text).toBe("**Start with maximum Life, Fire Resistance and Cold Resistance.**\n\n[[market:p1]]");
     expect(Object.keys(rare.components)).toEqual(["market:p1"]);
     expect(priceAnswer(analyzeItem(parseItem(PRICE_MAGIC), priceIndex)).text).toBe('**Search "Iron Hat" with maximum Life.**\n\n[[market:p1]]');
     expect(priceAnswer(analyzeItem(parseItem(PRICE_CURRENCY), priceIndex)).currency).toEqual({ name: "Divine Orb", amount: 3 });

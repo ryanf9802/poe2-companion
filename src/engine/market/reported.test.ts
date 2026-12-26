@@ -5,6 +5,7 @@ import type { GameData } from "../data/types";
 import { parseItem } from "../item/parse";
 import { STATS } from "../trade/fixtures";
 import { planSearches, StatIndex, type SearchStep } from "../trade/query";
+import { BROAD_TOTAL, PriceService } from "../trade/service";
 import { base, ladder } from "./fixtures";
 import { priceCheck, priceFacts } from "./pricecheck";
 import type { MarketCardData } from "./types";
@@ -29,14 +30,40 @@ const data: GameData = {
     ...ladder("FireRes", "suffix", (lo) => `+(${lo}-${lo + 4})% to Fire Resistance`, [[1, 36]], [["ring", 1]]),
     ...ladder("ColdRes", "suffix", (lo) => `+(${lo}-${lo + 4})% to Cold Resistance`, [[1, 36]], [["ring", 1]]),
     ...ladder("LightRes", "suffix", (lo) => `+(${lo}-${lo + 4})% to Lightning Resistance`, [[1, 36]], [["ring", 1]]),
+    ...ladder("Life", "prefix", (lo) => `+(${lo}-${lo + 9}) to maximum Life`, [[1, 20], [20, 70]], [["ring", 1], ["gloves", 1]]),
+    ...ladder("Leech", "suffix", (lo) => `Leech (${lo}-${lo + 1})% of Physical Attack Damage as Life`, [[1, 5]], [["gloves", 1]]),
+    ...ladder("Str", "suffix", (lo) => `+(${lo}-${lo + 3}) to Strength`, [[1, 5], [20, 30]], [["ring", 1], ["gloves", 1]]),
+    ...ladder("Int", "suffix", (lo) => `+(${lo}-${lo + 3}) to Intelligence`, [[1, 5], [20, 30]], [["ring", 1], ["gloves", 1]]),
   ],
 };
 const index = new GameDataIndex(data);
-const stats = new StatIndex([
+const listings = Array.from({ length: 10 }, (_, i) => ({ id: `l${i}`, price: { amount: 1, currency: "exalted" } }));
+/** A trade site that answers every search with the next total in the list (the last one again after that). */
+const site = (totals: number[]) => {
+  const asked: unknown[] = [];
+  let fetched = 0;
+  const api = {
+    stats: async () => entries,
+    begin: () => ({
+      search: async (_league: string, query: unknown) => {
+        const total = totals[Math.min(asked.push(query), totals.length) - 1]!;
+        return { id: `q${asked.length}`, total, result: listings.slice(0, total).map((l) => l.id) };
+      },
+      fetch: async () => (fetched++, listings),
+    }),
+  };
+  const service = new PriceService({ api, enabled: () => true, league: async () => "Test", exaltedPer: async () => undefined });
+  return { service, asked, fetched: () => fetched };
+};
+const entries = [
   ...STATS,
+  { id: "explicit.stat_accuracy", text: "+# to Accuracy Rating", type: "explicit" },
+  { id: "explicit.stat_leech", text: "Leech #% of Physical Attack Damage as Life", type: "explicit" },
+  { id: "pseudo.pseudo_total_attributes", text: "+# total to Attributes", type: "pseudo" },
   { id: "explicit.stat_light_attacks", text: "Adds # to # Lightning damage to Attacks", type: "explicit" },
   { id: "explicit.stat_phys_attacks", text: "Adds # to # Physical Damage to Attacks", type: "explicit" },
-]);
+];
+const stats = new StatIndex(entries);
 
 const GLOVES = `Item Class: Gloves
 Rarity: Rare
@@ -90,6 +117,7 @@ describe("rare gloves with flat damage to attacks", () => {
     expect(plan(card(GLOVES))[0]!.q.stats[0]!.filters).toEqual([
       { id: "explicit.stat_light_attacks", value: { min: 24.5 } },
       { id: "explicit.stat_phys_attacks", value: { min: 6 } },
+      { id: "explicit.stat_accuracy", value: { min: 90 } },
     ]);
   });
 
@@ -149,5 +177,90 @@ describe("a unique on an upgraded or a normal base", () => {
       ["available", "Leather Boots", undefined],
       ["available", undefined, "nothing"],
     ]);
+  });
+});
+
+const LIFE_RING = `Item Class: Rings
+Rarity: Rare
+Test Loop
+Iron Band
+--------
+Item Level: 75
+--------
++75 to maximum Life
++38% to Fire Resistance
++37% to Cold Resistance
++39% to Lightning Resistance`;
+
+const filtersOf = (c: MarketCardData) => plan(c).map((s) => s.q.stats[0]!.filters.map((f) => [f.id.replace(/^(explicit|pseudo)\.(stat|pseudo)_/, ""), f.value.min]));
+
+describe("the order of the searches", () => {
+  it("starts the gloves with lightning, physical and accuracy, then lowers, then drops the weakest", () => {
+    expect(filtersOf(card(GLOVES))).toEqual([
+      [["light_attacks", 24.5], ["phys_attacks", 6], ["accuracy", 90]],
+      // the only tiers there are, so there is nothing to lower
+      [["light_attacks", 24.5], ["phys_attacks", 6], ["accuracy", 90]],
+      [["light_attacks", 24.5], ["phys_attacks", 6]],
+    ]);
+  });
+
+  it("searches a life and resistance ring on the site's two totals", () => {
+    expect(filtersOf(card(LIFE_RING))).toEqual([
+      [["total_elemental_resistance", 102], ["total_life", 67]],
+      [["total_elemental_resistance", 91], ["total_life", 60]],
+      [["total_elemental_resistance", 91]],
+    ]);
+  });
+
+  it("adds attributes into one total, and keeps a low life roll and leech when there is room", () => {
+    const c = card(`Item Class: Gloves
+Rarity: Rare
+Test Grasp
+Hide Gloves
+--------
+Item Level: 70
+--------
++15 to maximum Life
+Leech 6% of Physical Attack Damage as Life
++31 to Strength
++6 to Intelligence`);
+    expect(c.rows.map((r) => [r.text, r.need])).toEqual([
+      ["total maximum Life", "must"],
+      ["total to Attributes", "must"],
+      ["Leech #% of Physical Attack Damage as Life", "must"],
+    ]);
+    expect(c.rows[1]).toMatchObject({ current: 37, min: 33, pseudo: true });
+  });
+});
+
+describe("a search too broad to say anything about the item", () => {
+  it("says it couldn't narrow the price down and what it searched, never that it may not sell", async () => {
+    const t = site([10000]);
+    // two filters only
+    const c = card(GLOVES.replace("\n+110 to Accuracy Rating", ""));
+    const o = await t.service.check(c);
+    expect(o).toMatchObject({ kind: "none", reason: "couldn't narrow the price down: over 10,000 similar gloves match a search on 24.5+ average added lightning damage to attacks and 6+ average added physical damage to attacks, too many to say what this one is worth" });
+    expect(JSON.stringify(o)).not.toMatch(/may not sell|at most|glovess/);
+    expect(t.fetched()).toBe(0);
+  });
+
+  it("does not count an armour piece's defence minimum as telling items apart, but does a weapon's DPS", async () => {
+    const two = card(GLOVES.replace("\n+110 to Accuracy Rating", ""));
+    expect(await site([10000]).service.check({ ...two, metrics: { ar: 100 } })).toMatchObject({ kind: "none", reason: expect.stringContaining("80+ armour") });
+    const weapon = { ...two, category: "Two Hand Sword", metrics: { dps: 300, pdps: 300, edps: 0 } };
+    expect((await site([10000]).service.check(weapon)).kind).toBe("estimate");
+  });
+
+  it("prices from an earlier, narrow search when the looser one is broad", async () => {
+    const t = site([4, 4, BROAD_TOTAL + 1]);
+    const o = await t.service.check(card(GLOVES));
+    expect(o.kind).toBe("estimate");
+    expect(t.asked).toHaveLength(3);
+  });
+
+  it("still prices a broad search on three filters", async () => {
+    const o = await site([10000]).service.check(card(GLOVES));
+    expect(o).toMatchObject({ kind: "estimate", headline: "Similar ones are listed from 1 Exalted, and it may not sell." });
+    expect(o.kind === "estimate" && o.detail).toContain("similar gloves with");
   });
 });
