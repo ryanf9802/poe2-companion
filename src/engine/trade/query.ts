@@ -127,6 +127,10 @@ export class StatIndex {
 }
 
 export interface SearchStep {
+  /** A unique searched with its base type: the site refusing that type counts as finding nothing. */
+  base?: boolean;
+  /** "found": skipped when the searches before found nothing. "nothing": only when they all found nothing and a search is left. */
+  when?: "found" | "nothing";
   /** "opinion": the same base and rarity as the item, asked after the ceiling is known (magic items). It never sets the price. */
   role?: "opinion";
   /** What this search is, for the log and the hand-run check. */
@@ -223,6 +227,8 @@ interface Variant {
   filters: Filter[];
   equipment?: Equipment;
   ignoreCorruption: boolean;
+  /** A unique without its base type: the fallback when nothing is listed on the base. */
+  anyBase?: boolean;
   /** The plain properties of an item searched by type (item level, quality, gem level, tier...), possibly relaxed. */
   spec?: TradeSpec;
 }
@@ -249,6 +255,7 @@ function body(card: MarketCardData, v: Variant, category: string | undefined, co
     query: {
       status: { option: v.status },
       ...(unique ? { name: card.searchName } : {}),
+      ...(unique && card.searchType && !v.anyBase ? { type: card.searchType } : {}),
       ...(spec?.type ? { type: spec.type } : {}),
       stats: [{ type: "and", filters: v.filters.map((f) => ({ id: f.id, value: f.negative ? { max: f.min } : { min: f.min } })) }],
       filters: {
@@ -320,7 +327,8 @@ function planSpec(card: MarketCardData, spec: TradeSpec, corrupted: boolean, cat
  *    (a minimum is lowered, never dropped); other items lower the last starting filter, or drop it if another remains.
  *    For a corrupted item this last search also ignores corruption.
  * A weapon is compared on DPS and only the modifiers DPS doesn't capture; armour on its main defence plus the card's filters.
- * Uniques: by name with the important rolls, then by name alone. Items searched by type or name: see planSpec.
+ * Uniques: by name and base type with the important rolls, then without them; with nothing on that base, by name alone. A search with the rolls
+ * that found nothing is not repeated in person: the base is tested first. Items searched by type or name: see planSpec.
  * A rare with no starting filter the site can match falls back to the total elemental resistance, when the site's list has one.
  */
 export function planSearches(card: MarketCardData, corrupted: boolean, stats: StatIndex): SearchStep[] | PlanFailure {
@@ -381,9 +389,13 @@ export function planSearches(card: MarketCardData, corrupted: boolean, stats: St
   const what = unique ? "by name and its best rolls" : first ? first.label : total ? "the total elemental resistance" : "the starting filters";
   const steps: SearchStep[] = [make("securable", false, false, `instant buyout, ${what}`), make("available", false, false, `buyout or in person, ${what}`)];
   const ignore = corrupted;
-  if (looser) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));
-  else if (ignore) steps.push(make("available", false, true, "buyout or in person, corruption ignored"));
-  return steps;
+  // Without rolls, "by name alone" is the second search again.
+  if (looser && !(unique && card.searchType && !full.length && !ignore)) steps.push(make("available", true, ignore, `buyout or in person, ${looserLabel}${ignore ? ", corruption ignored" : ""}`));
+  else if (!looser && ignore) steps.push(make("available", false, true, "buyout or in person, corruption ignored"));
+  if (!unique || !card.searchType) return steps;
+  const typed = steps.map((s, i): SearchStep => ({ ...s, base: true, ...(i === 1 && steps.length > 2 ? { when: "found" as const } : {}) }));
+  const query = body(card, { status: "available", filters: [], ignoreCorruption: ignore, anyBase: true }, category, corrupted);
+  return [...typed, { label: `buyout or in person, by name alone on any base${ignore ? ", corruption ignored" : ""}`, query, loosened: true, ignoredCorruption: ignore, status: "available", when: "nothing" }];
 }
 
 /**

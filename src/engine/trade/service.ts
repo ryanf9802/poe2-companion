@@ -11,6 +11,8 @@ import { planSearches, StatIndex } from "./query";
 export const CACHE_MS = 10 * 60 * 1000;
 /** Said when a magic item's own base has listings of its own (a high item level and top tiers): sellers may ask more for it as a crafting base. No number: none was fetched. */
 export const CRAFTING_BASE = "Some sellers ask more for it as a crafting base.";
+/** Said when a unique had no listing on its own base (or the site doesn't know the base's name) and was searched by name alone. */
+export const ANY_BASE = "None were found on this base, so other bases are included.";
 /** Fewest results that make a search good enough to stop loosening. */
 export const ENOUGH = 5;
 
@@ -82,7 +84,7 @@ export type PriceOutcome =
 
 /** The same item and the same filters: a key for the cache. */
 export function cacheKey(card: MarketCardData, league: string): string {
-  return JSON.stringify([league, card.gameVersion, card.name, card.searchName ?? "", card.category, card.corrupted ?? false, card.trade ?? null, card.rows.map((r) => [r.text, r.min, r.need, r.lowerMin ?? null])]);
+  return JSON.stringify([league, card.gameVersion, card.name, card.searchName ?? "", card.searchType ?? "", card.category, card.corrupted ?? false, card.trade ?? null, card.rows.map((r) => [r.text, r.min, r.need, r.lowerMin ?? null])]);
 }
 
 export class PriceService {
@@ -135,10 +137,20 @@ export class PriceService {
     const check = this.d.api.begin(patient ? { patient } : undefined);
     let best: { id: string; total: number; result: string[]; loosened: boolean; ignoredCorruption: boolean } | undefined;
     let searches = 0;
+    let anyBase = false;
     for (const step of steps.filter((s) => s.role !== "opinion")) {
-      const r = await check.search(league, step.query);
+      const nothing = !!best && best.total === 0;
+      if ((step.when === "found" && nothing) || (step.when === "nothing" && (!nothing || searches >= MAX_SEARCHES))) continue;
       searches++;
-      if (!best || r.total > best.total) best = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption };
+      // The site may refuse a base type it names differently from the copy: that is "nothing on this base", and the name alone is still to try.
+      const r = await check.search(league, step.query).catch((err: unknown) => {
+        if (step.base && err instanceof TradeError && err.kind === "failed") return { id: "", total: 0, result: [] };
+        throw err;
+      });
+      if (!best || r.total > best.total) {
+        best = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption };
+        anyBase = step.when === "nothing";
+      }
       if (r.total >= ENOUGH) break;
     }
     // A second opinion (a magic item's own base and rarity) only after the ceiling is known and while the budget allows: it never sets the price.
@@ -172,6 +184,7 @@ export class PriceService {
       return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
     });
     if (card.spread) return this.spread(prices, best, searches, league);
+    const noted = (detail: string): string => [detail, baseNote ? CRAFTING_BASE : "", anyBase ? ANY_BASE : ""].filter(Boolean).join(" ");
     const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
     // Prices that couldn't be converted are not "no price", and a minority that could is not the market: the listings come cheapest first,
     // so the ones with no rate may be the cheap ones. Then say what they ask, or why they can't be read. Listings with no price don't count.
@@ -179,12 +192,13 @@ export class PriceService {
     const asked = listings.filter((l) => l.price).length;
     if (asked > converted && (!r.ok ? converted < MIN_LISTINGS : converted < asked - converted)) {
       const rest = listings.filter((l, i) => l.price && prices[i] === undefined);
-      return sameCurrency(rest, asked, converted, held, { league, searches, loosened: best.loosened, total: best.total });
+      const asking = sameCurrency(rest, asked, converted, held, { league, searches, loosened: best.loosened, total: best.total });
+      return asking.kind === "asking" ? { ...asking, detail: noted(asking.detail) } : asking;
     }
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
     const units = await this.units();
     const shown = showEstimate(r.estimate, units, searchedFor(card));
-    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, ...(baseNote ? { detail: `${shown.detail} ${CRAFTING_BASE}` } : {}) };
+    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, detail: noted(shown.detail) };
   }
 }
 
@@ -200,7 +214,7 @@ const trimNum = (n: number): string => String(Math.round(n * 100) / 100);
 export function describeFilter(r: MarketRow): { text: string; numbers: string[] } {
   const pct = r.pseudo || /%/.test(r.text);
   const added = /^adds # to # (?:(\w+) )?damage to attacks$/i.exec(r.text.trim());
-  const what = added ? `added ${added[1] ? `${added[1].toLowerCase()} ` : ""}damage to attacks` : r.text.toLowerCase().replace(/^\+?#%?\s*(?:to |increased )?/, "").replace(/#%?\s*/g, "").replace(/\s+/g, " ").trim();
+  const what = added ? `average added ${added[1] ? `${added[1].toLowerCase()} ` : ""}damage to attacks` : r.text.toLowerCase().replace(/^\+?#%?\s*(?:to |increased )?/, "").replace(/#%?\s*/g, "").replace(/\s+/g, " ").trim();
   const min = trimNum(Math.abs(r.min));
   return { text: `${r.negative ? "at most " : ""}${min}${pct ? "%" : ""}${r.negative ? "" : "+"} ${what}`, numbers: [min] };
 }

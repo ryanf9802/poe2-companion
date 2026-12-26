@@ -48,7 +48,7 @@ What is compared:
 - **Weapons:** DPS (`equipment_filters.dps`, or `pdps`/`edps` when that kind is at least 80% of the item's DPS), at 90% of the item's own, plus only the card's starting modifiers that DPS doesn't capture (skill levels, critical chance...), never physical or elemental damage, attack speed or added damage. 
 - **Armour pieces:** the card's starting filters, plus each defence that is at least half of the item's best one (`ar`, `ev`, `es`) at 80% of the item's own.
 - **Jewellery, belts:** the card's starting filters.
-- **Uniques:** by name plus the important rolls, then by name alone.
+- **Uniques:** by name and base type (amended below).
 - Every other kind of item (normal, magic, gems, waystones, stackables...) is searched as in "Every item a player can list" below. The player's own listing can't be excluded without logging in, so it isn't. A modifier whose text isn't in the site's stat list is left out; if no starting filter can be matched and there is no DPS or defence, there is no price.
 
 How the site normalises quality in its `dps`, `pdps` and `ar` figures is unverified; the second check suggests it uses the displayed values, which is what is compared now.
@@ -67,7 +67,7 @@ A price that is only offered for gear is useless for a magic flask, a gem or a r
 | **Rare with no modifier in the top half of its tiers** (ring, amulet, belt) | its best one or two modifiers anyway; if the site's stat list has no match for them, the pseudo total elemental resistance | as for a rare |
 | **Unidentified, quest, bound to a character or account** | not searched: one plain sentence about that item | |
 
-Modifiers of items the game data has no tiers for (flasks, charms, jewels, tablets, waystones) are matched directly on the copied text against the site's stat list (`StatIndex`, the same matching as for rares), never from game numbers in code. Only real modifiers count: lines under a Prefix or Suffix header (or crafted, fractured, desecrated), never implicits or what the base prints above its requirements (a charm's built-in "+25% to Fire Resistance", "Cannot be Stunned") or about its own use ("Recovers...", "Consumes...", "Currently has..."); in a copy without headers, what sits above the requirements or item level is a property. Lines with two numbers (named on the card) and lines with none are left out. A flask's or charm's stat may carry a suffix in the site's list ("#% increased Duration (Charm)"), which is tried for those categories. A "reduced" or "less" line is searched in the site's "increased" or "more" wording with the sign flipped ("16% reduced Charges per use" is a maximum of -14 on "#% increased Charges per use"), looser as a higher maximum; if the site only has the copied wording, that is used with the bounds flipped back. The example flasks and charms are real copies from the live check; `trade-try.ts --all --stats=<saved stat list>` shows which modifiers the site's list matches.
+Modifiers of items the game data has no tiers for (flasks, charms, jewels, tablets, waystones) are matched directly on the copied text against the site's stat list (`StatIndex`, the same matching as for rares), never from game numbers in code. Only real modifiers count: lines under a Prefix or Suffix header (or crafted, fractured, desecrated), never implicits or what the base prints above its requirements (a charm's built-in "+25% to Fire Resistance", "Cannot be Stunned") or about its own use ("Recovers...", "Consumes...", "Currently has..."); in a copy without headers, what sits above the requirements or item level is a property. Lines with two numbers (named on the card; flat damage to attacks is the exception, see "Amended: two-number modifiers") and lines with none are left out. A flask's or charm's stat may carry a suffix in the site's list ("#% increased Duration (Charm)"), which is tried for those categories. A "reduced" or "less" line is searched in the site's "increased" or "more" wording with the sign flipped ("16% reduced Charges per use" is a maximum of -14 on "#% increased Charges per use"), looser as a higher maximum; if the site only has the copied wording, that is used with the bounds flipped back. The example flasks and charms are real copies from the live check; `trade-try.ts --all --stats=<saved stat list>` shows which modifiers the site's list matches.
 
 With lookups off nothing is sent. A magic item still gets the card, not a sentence: its base type as a Copy line and its modifiers as Copy rows. The same card is what the player sees when no listing is found.
 
@@ -125,6 +125,21 @@ The rule above ("the cheapest results are the ceiling a buyer would pay") was br
 - **A thin market is never a confident price.** When the site lists fewer than 10 similar items (`THIN_TOTAL`) the headline reads "Only 7 like it are listed, asking about X.", never "List it for about X", and the estimate is a rough guess.
 - **What the player sees in the Market wins.** When a player answers a price with a price they see ("I see a bunch similar in game for around 1 chaos", `isReportedPrice` in `src/answer/lookupKind.ts`, only after an answer that priced something), the answer accepts it and says to list near the cheapest similar one they see, defends no estimate, says nothing about listings it hasn't seen, and `price_check` isn't offered to it. A prompt line says the same; an eval case (`price-player-sees-lower`) checks it.
 
+### Amended: two-number modifiers are compared on the average
+
+The site's minimum for a "# to #" stat applies to the average of the two numbers, so searching on the first one ("Adds 3 to 56" as at least 1) filtered nothing. Every value compared is now an average: the roll (29.5), the tier's range (its two low ends averaged, to its two high ends averaged), and the lower minimum for the looser search (the next tier's low ends averaged). The minimum is the lower end of that range, never above the roll's average, as for any line; magic gear takes 90% and 70% of the average. This covers flat damage added to attacks on rings, amulets, gloves and quivers, weighed and tiered like any other line (so a low tier is left out). Other two-number lines are still only named: flat damage on a weapon is in its DPS, and the game data has no flat spell damage modifier. The card shows the roll as the item does ("rolled Adds 3 to 56, average 29.5").
+
+### Amended: uniques are searched on their base type
+
+The same unique is listed at very different prices by base (poe.ninja shows about 10 and about 352 Exalted for one). A unique in hand is searched by name and `query.type`, the base line of the copy, still in at most 3 searches:
+
+1. instant buyout, with the rolls;
+2. buyout or in person, with the rolls; skipped when the first found nothing;
+3. buyout or in person, without the rolls;
+4. only if all of those found nothing and a search is left: by name alone, on any base. The copy may name the base differently from the site, so a search the site refuses counts as nothing found. The answer says "None were found on this base, so other bases are included." and is a rough guess.
+
+A check by name alone, with no item in hand, sends no base type. Modifiers on unique jewels that vary in more than their number are still not searched.
+
 ## Confirmed by the first live check, and still open
 
 The maintainer's first live check (a corrupted level 45 rare two-hand sword) confirmed the endpoints, the `poe2` realm segment, the response shapes, the league name, the category ids, the stat ids and the rate-limit headers. The Ip rule for search was `5:10:60,15:60:300,30:300:1800,600:21600:3600` and for fetch `12:4:10,16:12:300,50:300:300,1000:21600:1800`, which the limiter follows from the headers rather than from these numbers. That check also showed the first estimate rule was unusable, hence the changes above. Still to confirm:
@@ -132,6 +147,7 @@ The maintainer's first live check (a corrupted level 45 rare two-hand sword) con
 - The category ids, option values and filter ids for the items above (`flask.life`, `flask.mana`, `flask.charm`, `jewel`, `map.waystone`, `map.tablet`, `sanctum.relic`, `gem.activegem`, `gem.supportgem`, `currency.rune`, `currency.soulcore`, `currency.omen`; `type`; `ilvl`, `quality`, `rarity` options `magic` and `normal`; `rune_sockets`, `map_tier`, `gem_level`, `gem_sockets`) come from the site's filter list. Whether `query.type` takes a gem's name, a rune's name and a waystone's or tablet's base, and whether a magic item's type is the base alone, is the first thing the live checks must show; so is whether `item.stackSize` is on a fetched stackable (the price is then divided by it) and whether the exchange lists runes, soul cores, essences and omens.
 - The item class names of the kinds that have no sample copy (Life Flasks, Charms, Jewels, Waystones, Tablets, Runes, Soul Cores) and the layout of their copies: the example items in `scripts/examples` are constructed except where `index.json` says otherwise.
 - The filter ids and values added since (`equipment_filters` `dps`/`pdps`/`edps`/`ar`/`ev`/`es`, `status` `securable`/`available`, `trade_filters.collapse`, `rarity` `nonunique`) come from the site's own filter list (`/data/filters`, read once by the maintainer), not from a response to our queries.
+- Whether `query.type` takes the base of an upgraded unique ("Runemastered ...") as the copy writes it, and how the site answers one it doesn't know.
 - Whether the 90%/80% shares find comparable items in practice, and whether the cheapest ten is a fair sample.
 
 ### Second live check

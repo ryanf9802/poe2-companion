@@ -573,10 +573,10 @@ async function tradeChecks(): Promise<void> {
   await send("ask", { arg: "pc" });
   await sleep(700);
   l = await look();
-  check("a ring with resistances in several places is searched on their total, and a glut says which filters", /similar rings with \d+%\+ total elemental resistance and \d+\+ added cold damage to attacks are listed/.test(l.text) && !/maximum mana/.test(l.text.split("Show filters")[0]!), l.text.slice(0, 500));
+  check("a ring with resistances in several places is searched on their total, and a glut says which filters", /similar rings with \d+%\+ total elemental resistance and \d+\+ average added cold damage to attacks are listed/.test(l.text) && !/maximum mana/.test(l.text.split("Show filters")[0]!), l.text.slice(0, 500));
   await click(".mkt-fold summary");
   l = await look();
-  check("its card names the total (97%) and the flat cold damage, not the single resistance lines", /total Elemental Resistance/.test(l.text) && /\u2265 87/.test(l.text) && /total of every line/.test(l.text) && !/\+#% to all Elemental Resistances/.test(l.text) && !/Lightning Resistance/.test(l.text), l.text.slice(0, 700));
+  check("its card names the total (97%) and the flat cold damage, not the single resistance lines", /total Elemental Resistance/.test(l.text) && /\u2265 87/.test(l.text) && /total of every line/.test(l.text) && /rolled Adds \d+ to \d+, average \d/.test(l.text) && !/\+#% to all Elemental Resistances/.test(l.text) && !/Lightning Resistance/.test(l.text), l.text.slice(0, 700));
   await shot("price-ring-total");
   // A price request that names something, with no item.
   await send("clickGame");

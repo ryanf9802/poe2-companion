@@ -74,7 +74,7 @@ describe("a ring with resistances in several places", () => {
     const c = card();
     expect(c.rows.map((r) => [r.text, r.min, r.need, r.pseudo === true])).toEqual([
       ["total Elemental Resistance", 87, "must", true],
-      ["Adds # to # Cold damage to Attacks", 13, "must", false],
+      ["Adds # to # Cold damage to Attacks", 17, "must", false],
       ["#% increased Cold Damage", 8, "nice", false],
       ["+# to maximum Mana", 80, "nice", false],
     ]);
@@ -90,7 +90,7 @@ describe("a ring with resistances in several places", () => {
     const q = steps[0]!.query as { query: { stats: Array<{ filters: Array<{ id: string; value: { min: number } }> }>; filters: { type_filters: { filters: { category: { option: string }; rarity: { option: string } } } } } };
     expect(q.query.stats[0]!.filters).toEqual([
       { id: "pseudo.pseudo_total_elemental_resistance", value: { min: 87 } },
-      { id: "explicit.stat_cold_attacks", value: { min: 13 } },
+      { id: "explicit.stat_cold_attacks", value: { min: 17 } },
     ]);
     expect(q.query.filters.type_filters.filters).toEqual({ category: { option: "accessory.ring" }, rarity: { option: "nonunique" } });
   });
@@ -114,7 +114,7 @@ describe("a ring with resistances in several places", () => {
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
     expect(o.headline).toBe("Similar ones are listed from 0.5 Exalted, and it may not sell.");
-    expect(o.detail).toBe("over 10,000 similar rings with 87%+ total elemental resistance and 13+ added cold damage to attacks are listed, the cheapest at 0.5 Exalted. Rolls and modifiers these filters don't cover can be worth more.");
+    expect(o.detail).toBe("over 10,000 similar rings with 87%+ total elemental resistance and 17+ average added cold damage to attacks are listed, the cheapest at 0.5 Exalted. Rolls and modifiers these filters don't cover can be worth more.");
   });
 
 });

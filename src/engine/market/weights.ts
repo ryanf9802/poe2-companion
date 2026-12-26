@@ -21,6 +21,13 @@ const WEIGHTS: Array<[RegExp, number]> = [
 ];
 const DEFAULT_WEIGHT = 2;
 
+/** Flat damage added to attacks, and the slots that are priced on it (the trade site's category ids). */
+export const ATTACK_FLAT = /^Adds # to # (?:\w+ )?damage to Attacks$/i;
+export const FLAT_CATEGORY = /^(accessory\.(ring|amulet)|armour\.(gloves|quiver))$/;
+
+/** A "# to #" stat's minimum on the trade site applies to the average of its two numbers, so that is what is compared. */
+export const average = (low: number, high: number): number => Math.round(((low + high) / 2) * 100) / 100;
+
 export function weightOf(text: string): number {
   return WEIGHTS.find(([re]) => re.test(text))?.[1] ?? DEFAULT_WEIGHT;
 }
