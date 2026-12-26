@@ -538,7 +538,7 @@ async function tradeChecks(): Promise<void> {
   };
 
   l = await scenario("normal", "price-estimate-normal");
-  check("a normal price: one bold line in Exalted and the range under it", /List it for about 3 Exalted\./.test(l.text) && /2 to 6 Exalted from the cheapest 9 of 30 similar listings/.test(l.text), l.text.slice(0, 400));
+  check("a normal price: one bold line in Exalted, competitive to sell fast, and the range under it", /List it for about 2 Exalted to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask 2 to 8 Exalted\./.test(l.text), l.text.slice(0, 400));
   check("the filters are behind Show filters, not shown", /Show filters/.test(l.text) && !/total maximum Life/.test(l.text), l.text.slice(0, 400));
   check("it made at most 3 searches and 1 fetch", (await calls()).searches <= 3 && (await calls()).fetches === 1, await calls());
   await click(".mkt-fold summary");
@@ -553,16 +553,16 @@ async function tradeChecks(): Promise<void> {
   check("the same item again within 10 minutes is answered from the cache", (await calls()).searches === before.searches && (await calls()).fetches === before.fetches, [before, await calls()]);
 
   l = await scenario("cheap", "price-estimate-cheap");
-  check("a cheap item is priced in Regal Orbs", /List it for about \d+(\.\d+)? Regal Orbs?\./.test(l.text) && !/Exalted\./.test(l.text.split("similar")[0]!.split("across")[0]!.slice(0, 40)), l.text.slice(0, 300));
+  check("a cheap item is priced in Regal Orbs", /List it for about \d+(\.\d+)? Regal Orbs? \(about [\d.]+ Exalted\) to sell fast\./.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("cheaper", "price-estimate-cheaper");
-  check("below a Regal Orb it is priced in Orbs of Alchemy, the range in the same unit", /List it for about \d+(\.\d+)? Orbs of Alchemy\./.test(l.text) && /\d+ to \d+ Orbs of Alchemy from the cheapest 9 of 30/.test(l.text) && !/Regal/.test(l.text.slice(0, 200)), l.text.slice(0, 300));
+  check("below a Regal Orb it is priced in Orbs of Alchemy, the range in the same unit", /List it for about \d+(\.\d+)? Orbs of Alchemy \(about [\d.]+ Exalted\) to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask \d+ to \d+ Orbs of Alchemy/.test(l.text) && !/Regal/.test(l.text.slice(0, 200)), l.text.slice(0, 300));
 
   l = await scenario("dust", "price-estimate-dust");
-  check("below an Orb of Alchemy it says less than 1 Orb of Alchemy", /List it for less than 1 Orb of Alchemy\./.test(l.text) && /all under 1 Orb of Alchemy from the cheapest 9 of 30/.test(l.text), l.text.slice(0, 300));
+  check("below an Orb of Alchemy it says less than 1 Orb of Alchemy", /List it for less than 1 Orb of Alchemy to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask under 1 Orb of Alchemy/.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("expensive", "price-estimate-expensive");
-  check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\)\./.test(l.text), l.text.slice(0, 300));
+  check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\) to sell fast\./.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("glut", "price-estimate-glut");
   check("a broad search on two modifiers says it couldn't narrow the price down, and what it searched", /No price: couldn't narrow the price down: 1,162 similar helmets match a search on 70\+ total maximum life, 21%\+ fire resistance, 135\+ armour and 122\+ evasion/.test(l.text) && !/may not sell|List it for/.test(l.text), l.text.slice(0, 400));
@@ -591,13 +591,13 @@ async function tradeChecks(): Promise<void> {
   await send("ask", { arg: "price check on irradiated tablets?" });
   await sleep(900);
   l = await look();
-  check("price check on irradiated tablets, with no item, is answered from the name: the spread of asking prices", /price check on irradiated tablets/.test(l.text) && /Asking prices run from 2 to 8 Exalted/.test(l.text) && /asking prices, not what it sells for/.test(l.text) && !/I can't price/.test(l.text), l.text.slice(0, 500));
+  check("price check on irradiated tablets, with no item, is answered from the name: the spread of asking prices", /price check on irradiated tablets/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /asking prices, not what it sells for/.test(l.text) && !/I can't price/.test(l.text), l.text.slice(0, 500));
   await click(".mkt-fold summary");
   check("and the card is the search by its type", /Irradiated Tablet/.test((await look()).text), (await look()).text.slice(0, 500));
   await send("ask", { arg: "how much is Bramblejack worth" });
   await sleep(900);
   l = await look();
-  check("a unique by name gets the same: a spread, with the count listed", /Bramblejack/.test(l.text) && /Asking prices run from 2 to 8 Exalted/.test(l.text) && /of 30 listed|all \d+ listed/.test(l.text), l.text.slice(-400));
+  check("a unique by name gets the same: a spread, with the count listed", /Bramblejack/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /of 30 listed|all \d+ listed/.test(l.text), l.text.slice(-400));
   await send("ai", { arg: "on" });
   await send("reply", { arg: "**Not a thing I know.**" });
   await send("ask", { arg: "price check on blorpgrab" });
@@ -634,7 +634,7 @@ async function tradeChecks(): Promise<void> {
   await send("ask", { arg: "price check" });
   await sleep(500);
   l = await look();
-  check("a magic flask gets a price, not 'too few modifiers'", /List it for about 3 Exalted\./.test(l.text) && !/too few modifiers/.test(l.text), l.text.slice(0, 300));
+  check("a magic flask gets a price, not 'too few modifiers'", /List it for about 2 Exalted to sell fast\./.test(l.text) && !/too few modifiers/.test(l.text), l.text.slice(0, 300));
   await click(".mkt-fold summary");
   await sleep(200);
   l = await look();
@@ -652,13 +652,13 @@ async function tradeChecks(): Promise<void> {
   await send("ask", { arg: "what's this worth?" });
   await sleep(600);
   l = await look();
-  check("a price question gets the estimate too, with no model call", /List it for about 3 Exalted\./.test(l.text), l.text.slice(0, 300));
+  check("a price question gets the estimate too, with no model call", /List it for about 2 Exalted to sell fast\./.test(l.text), l.text.slice(0, 300));
   await send("escape");
   await sleep(300);
   await only(RARE_HELM);
   await newThread();
-  l = await askScripted("is this worth selling or keeping", "@price {}\n**Sell it: it is cheap to craft but List it for about 3 Exalted.** These sell for 40 Divine. Life is the key stat.\n\n[[market:p1]]", 800);
-  check("the model's tool returns the estimate: its statement of the real price stays, an invented price goes", /about 3 Exalted/.test(l.text) && !/40 Divine/.test(l.text) && /Life is the key stat/.test(l.text), l.text.slice(0, 500));
+  l = await askScripted("is this worth selling or keeping", "@price {}\n**Sell it: it is cheap to craft but List it for about 2 Exalted.** These sell for 40 Divine. Life is the key stat.\n\n[[market:p1]]", 800);
+  check("the model's tool returns the estimate: its statement of the real price stays, an invented price goes", /about 2 Exalted/.test(l.text) && !/40 Divine/.test(l.text) && /Life is the key stat/.test(l.text), l.text.slice(0, 500));
   await send("escape");
   await sleep(300);
 

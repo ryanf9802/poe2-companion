@@ -89,6 +89,12 @@ describe("price check of a unique", () => {
     expect(c.twoNumber).toEqual(["Adds 3 to 5 Fire Damage"]);
   });
 
+  it("marks a unique whose every variable roll is low, and no other", () => {
+    const low = PRICE_UNIQUE.replace("+20(15-25)", "+16(15-25)").replace("10(5-15)%", "6(5-15)%").replace("{ Unique Modifier }\nAdds 3 to 5 Fire Damage\n", "");
+    expect(card(low)).toMatchObject({ rows: [], lowRolls: true });
+    expect(c.lowRolls).toBeUndefined();
+  });
+
   it("without ranges (a plain copy) it is the name alone, and says how to get more", () => {
     const plain = card(PRICE_UNIQUE.replace(/\(\d+-\d+\)/g, "").replace(/\{ Unique Modifier \}\n/g, ""));
     expect(plain.rows).toEqual([]);
