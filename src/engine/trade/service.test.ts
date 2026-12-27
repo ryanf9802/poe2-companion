@@ -191,18 +191,10 @@ describe("PriceService for items searched by type or name", () => {
     expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 1 Exalted to sell fast." });
   });
 
-  it("shows the Orb of Alchemy below a Regal Orb, at the live rate", async () => {
+  it("shows an amount under one as listed, not in a smaller orb", async () => {
     const listings = ex([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
     const o = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25, "Orb of Alchemy": 0.05 }).check(HELM_CARD());
-    expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 2 Orbs of Alchemy to sell fast." });
-  });
-
-  it("says less than 1 Orb of Alchemy below that, and skips a unit with no rate", async () => {
-    const listings = ex([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01]);
-    const cheap = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25, "Orb of Alchemy": 0.05 }).check(HELM_CARD());
-    expect(cheap).toMatchObject({ headline: "List it for less than 1 Orb of Alchemy to sell fast." });
-    const noAlch = await withAlch(new FakeApi([10], listings), { "Regal Orb": 0.25 }).check(HELM_CARD());
-    expect(noAlch).toMatchObject({ headline: "List it for less than 1 Regal Orb to sell fast." });
+    expect(o).toMatchObject({ kind: "estimate", headline: "List it for about 0.1 Exalted to sell fast." });
   });
 
   it("passes listing ages through, and says so when the cheapest listings are an old pile at the floor", async () => {
