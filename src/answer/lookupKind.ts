@@ -93,7 +93,7 @@ const SEE_PRICE = [
   new RegExp(String.raw`\b(?:i|we)(?:'m| am| can| just)? (?:see|seeing|saw|find|found|get|getting|noticed?)\b[^.?!]{0,100}\b${PRICE}`),
   new RegExp(String.raw`\b(?:similar|same|others?|ones|they|those|these|listed|listings?|selling|sell|sold|cost|costs|go(?:ing)? for|asking)\b[^.?!]{0,80}\b(?:for|at|around|about|under|only|from)\s+(?:like |just )?(?:around |about |roughly )?${PRICE}`),
 ];
-const PRICE_WORDS = /\b(?:list it for|worth|asking|only \d+ like it|exalted|divine|regal|chaos)\b/i;
+const PRICE_WORDS = /\b(?:list it for|worth|asking|only \d+ like it|listed from|exalted|divine|regal|chaos|vaal)\b/i;
 
 /** "I see a bunch similar in game for around 1 chaos": the player reports a price they see, after an answer that priced something. */
 export function isReportedPrice(question: string, history: readonly (Pick<Turn, "role"> & { content?: string })[]): boolean {

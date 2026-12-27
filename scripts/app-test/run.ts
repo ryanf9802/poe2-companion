@@ -553,16 +553,19 @@ async function tradeChecks(): Promise<void> {
   check("the same item again within 10 minutes is answered from the cache", (await calls()).searches === before.searches && (await calls()).fetches === before.fetches, [before, await calls()]);
 
   l = await scenario("cheap", "price-estimate-cheap");
-  check("a cheap item is priced in Regal Orbs", /List it for about \d+(\.\d+)? Regal Orbs? \(about [\d.]+ Exalted\) to sell fast\./.test(l.text), l.text.slice(0, 300));
+  check("listings in Regal Orbs are priced in Regal Orbs, with no other currency beside it", /List it for about 2 Regal Orbs to sell fast\./.test(l.text) && !/Exalted/.test(l.text.slice(l.text.lastIndexOf("List it for"))), l.text.slice(0, 300));
 
   l = await scenario("cheaper", "price-estimate-cheaper");
-  check("below a Regal Orb it is priced in Orbs of Alchemy, the range in the same unit", /List it for about \d+(\.\d+)? Orbs of Alchemy \(about [\d.]+ Exalted\) to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask \d+ to \d+ Orbs of Alchemy/.test(l.text) && !/Regal/.test(l.text.slice(0, 200)), l.text.slice(0, 300));
+  check("listings in Orbs of Alchemy are priced in them, the range in the same currency", /List it for about 2 Orbs of Alchemy to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask 2 to 4 Orbs of Alchemy/.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("dust", "price-estimate-dust");
-  check("below an Orb of Alchemy it says less than 1 Orb of Alchemy", /List it for less than 1 Orb of Alchemy to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask under 1 Orb of Alchemy/.test(l.text), l.text.slice(0, 300));
+  check("an amount under one is shown as listed", /List it for about 0\.\d+ Orbs of Alchemy to sell fast\./.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("expensive", "price-estimate-expensive");
-  check("an expensive item is priced in Divine, with the Exalted amount", /List it for about [\d.]+ Divine \(about \d+ Exalted\) to sell fast\./.test(l.text), l.text.slice(0, 300));
+  check("an expensive item is priced in Divine alone", /List it for about [\d.]+ Divine to sell fast\./.test(l.text), l.text.slice(0, 300));
+
+  l = await scenario("vaal", "price-estimate-vaal");
+  check("an item selling for Vaal Orbs is priced in Vaal Orbs", /List it for about 3 Vaal Orbs to sell fast\./.test(l.text) && /The cheapest 9 of 30 ask 2 to 6 Vaal Orbs/.test(l.text), l.text.slice(0, 300));
 
   l = await scenario("glut", "price-estimate-glut");
   check("a broad search on two modifiers says it couldn't narrow the price down, and what it searched", /No price: couldn't narrow the price down: 1,162 similar helmets match a search on 70\+ total maximum life, 21%\+ fire resistance, 135\+ armour and 122\+ evasion/.test(l.text) && !/may not sell|List it for/.test(l.text), l.text.slice(0, 400));

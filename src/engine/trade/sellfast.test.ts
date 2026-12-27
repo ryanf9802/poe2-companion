@@ -11,7 +11,7 @@ import { estimateFacts, estimateInResult, PriceService } from "./service";
 type Ask = [number, string?];
 const listed = (asks: Ask[]): Listing[] => asks.map(([amount, currency = "chaos"], i) => ({ id: `l${i}`, price: { amount, currency } }));
 const floor: Ask[] = [[5], [5], [10], [10], [10], [10], [10], [10], [10], [10]];
-const RATES: Record<string, number> = { "Chaos Orb": 16.7, "Divine Orb": 200, "Regal Orb": 0.5 };
+const RATES: Record<string, number> = { "Chaos Orb": 16.7, "Divine Orb": 200, "Regal Orb": 0.5, "Vaal Orb": 4 };
 
 async function check(asks: Ask[], over: Partial<MarketCardData> = {}, total = 10000) {
   const listings = listed(asks);
@@ -39,22 +39,22 @@ async function check(asks: Ask[], over: Partial<MarketCardData> = {}, total = 10
 describe("a price to sell fast", () => {
   it("competes with the cheapest listings, not the typical one, in the currency they use", async () => {
     const { o } = await check(floor);
-    expect(o.headline).toBe("List it for about 5 Chaos (about 85 Exalted) to sell fast.");
+    expect(o.headline).toBe("List it for about 5 Chaos to sell fast.");
     expect(o.detail).toBe("The cheapest 10 of over 10,000 ask 5 to 10 Chaos.");
-    expect(o.numbers).toEqual(expect.arrayContaining(["5", "85", "10"]));
+    expect(o.numbers).toEqual(expect.arrayContaining(["5", "10"]));
   });
 
   it("is the second cheapest usable listing: one alone does not set it, and bait is still dropped", async () => {
     expect((await check([[2], [5], [10], [10], [10], [10]])).o.headline).toMatch(/about 5 Chaos/);
     const troll = await check([[1, "alch"], [5], [5], [10], [10], [10]]);
     expect(troll.o.headline).toMatch(/about 5 Chaos/);
-    expect(troll.o.estimate.ask).toBeCloseTo(5 * 16.7);
+    expect(troll.o.estimate.asks.price).toEqual({ amount: 5, currency: "Chaos Orb" });
   });
 
   it("takes the cheapest itself for a unique whose rolls are all low, and says why", async () => {
     const asks: Ask[] = [[2], [5], [10], [10], [10], [10]];
     const { o } = await check(asks, { lowRolls: true });
-    expect(o.headline).toBe("List it for about 2 Chaos (about 35 Exalted) to sell fast.");
+    expect(o.headline).toBe("List it for about 2 Chaos to sell fast.");
     expect(o.detail).toContain(LOW_ROLLS);
     expect((await check(asks)).o.detail).not.toContain(LOW_ROLLS);
   });
@@ -64,13 +64,22 @@ describe("a price to sell fast", () => {
     expect(r.ok && r.estimate.price).toBe(5);
   });
 
-  it("shows Exalted when no currency has most of the listings", async () => {
-    const { o } = await check([[1], [1], [16.7, "exalted"], [20, "exalted"], [1, "divine"], [1, "divine"]]);
-    expect(o.headline).toBe("List it for about 16 Exalted to sell fast.");
+  it("shows a Vaal-priced market in Vaal Orbs", async () => {
+    const { o } = await check([[2, "vaal"], [3, "vaal"], [3, "vaal"], [4, "vaal"], [5, "vaal"]]);
+    expect(o.headline).toBe("List it for about 3 Vaal Orbs to sell fast.");
+    expect(o.detail).toBe("The cheapest 5 of over 10,000 ask 2 to 5 Vaal Orbs.");
+    expect(o.numbers).toEqual(expect.arrayContaining(["2", "3", "5"]));
   });
 
-  it("shows Divine listings in Divine with the Exalted amount, and Exalted listings in Exalted even when dear", async () => {
-    expect((await check([[1, "divine"], [1.5, "divine"], [2, "divine"], [2, "divine"]])).o.headline).toBe("List it for about 1.5 Divine (about 300 Exalted) to sell fast.");
+  it("takes the competing listing's currency in a mixed market, and gives each end of the range its own", async () => {
+    const { o } = await check([[2], [3], [60, "exalted"], [80, "exalted"], [1, "divine"], [1, "divine"]]);
+    expect(o.headline).toBe("List it for about 3 Chaos to sell fast.");
+    expect(o.detail).toBe("The cheapest 6 of over 10,000 ask 2 Chaos to 1 Divine, rough guess.");
+    expect(o.numbers).toEqual(expect.arrayContaining(["3", "2", "1"]));
+  });
+
+  it("shows Divine and dear Exalted listings as they are", async () => {
+    expect((await check([[1, "divine"], [1.5, "divine"], [2, "divine"], [2, "divine"]])).o.headline).toBe("List it for about 1.5 Divine to sell fast.");
     expect((await check([[300, "exalted"], [320, "exalted"], [400, "exalted"]])).o.headline).toBe("List it for about 320 Exalted to sell fast.");
   });
 
@@ -88,13 +97,14 @@ describe("a price to sell fast", () => {
     expect(r.fetches).toBe(1);
   });
 
-  it("lets the model repeat the price in the listing currency and in Exalted, and no other", async () => {
+  it("lets the model repeat the price in the listing currency, with no conversion", async () => {
     const { o } = await check(floor);
     const facts = estimateFacts(o).join("\n");
     expect(facts).toContain("competitive price to sell fast");
+    expect(facts).toContain("never convert it");
     const seen = estimateInResult(facts)!;
     expect(seen.headline).toBe(o.headline);
-    const text = `**${o.headline}**\n\nThat is 5 Chaos, about 85 Exalted. Some would try 20 Chaos.`;
-    expect(withoutValueJudgements(text, seen.headline, seen)).toBe(`**${o.headline}**\n\nThat is 5 Chaos, about 85 Exalted.`);
+    const text = `**${o.headline}**\n\nThat is 5 Chaos. Some would try 20 Chaos.\nThat is about 85 Exalted.`;
+    expect(withoutValueJudgements(text, seen.headline, seen)).toBe(`**${o.headline}**\n\nThat is 5 Chaos.`);
   });
 });

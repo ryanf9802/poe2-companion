@@ -114,8 +114,8 @@ describe("a ring with resistances in several places", () => {
     const o = await svc.check(card());
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
-    expect(o.headline).toBe("Similar ones are listed from 0.5 Exalted, and it may not sell.");
-    expect(o.detail).toBe("over 10,000 similar rings with 87%+ total elemental resistance, 17+ average added cold damage to attacks and 80+ maximum mana are listed, the cheapest at 0.5 Exalted. Rolls and modifiers these filters don't cover can be worth more.");
+    expect(o.headline).toBe("Similar ones are listed from 1 Chaos, and it may not sell.");
+    expect(o.detail).toBe("over 10,000 similar rings with 87%+ total elemental resistance, 17+ average added cold damage to attacks and 80+ maximum mana are listed, the cheapest at 1 Chaos. Rolls and modifiers these filters don't cover can be worth more.");
   });
 
 });

@@ -1,6 +1,6 @@
 import type { MarketCardData } from "../market/types";
 import { MAX_LISTINGS, MAX_SEARCHES, TradeError, type Listing, type TradeApi } from "./client";
-import { estimatePrice, listedUnit, MIN_LISTINGS, SCATTERED, SITE_CAP, showEstimate, showSpread, spreadOf, type Estimate, type Listed, type SearchedFor, type Units } from "./estimate";
+import { askText, currencyName, estimatePrice, MIN_LISTINGS, plural, SCATTERED, SITE_CAP, showEstimate, showSpread, spreadOf, type Ask, type Estimate, type SearchedFor, competitivePrice } from "./estimate";
 import type { MarketRow } from "../market/types";
 import { planSearches, StatIndex, type SearchStep } from "./query";
 
@@ -65,8 +65,7 @@ export const CURRENCY_NAMES: Record<string, string> = {
   "artificers-shard": "Artificer's Shard",
 };
 
-/** "Orb of Chance" is "Orbs of Chance", "Scroll of Wisdom" "Scrolls of Wisdom", "Chaos Orb" "Chaos Orbs": the word before " of ", else the last. */
-export const plural = (name: string): string => (/ of /.test(name) ? name.replace(/^(.*?) of /, "$1s of ") : `${name}s`);
+export { plural };
 
 export interface PriceDeps {
   api: TradeApi;
@@ -83,8 +82,8 @@ export type PriceOutcome =
   | { kind: "off" }
   | { kind: "none"; reason: string; retryAfter?: number; /** The site answered and there is nothing to compare: kept like an estimate. */ settled?: boolean }
   /** Too few listings could be converted to Exalted, but several ask in one currency: what they ask, in that currency. Never a converted or estimated number. */
-  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; /** With a spread: the middle of the sampled asking prices, in Exalted (for ranking). */ median?: number; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
-  | { kind: "estimate"; estimate: Estimate; units: Units; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
+  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; /** With a spread: the middle of the sampled asking prices, in Exalted (for ranking) and as that listing asks it. */ median?: number; medianAsk?: Ask; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
+  | { kind: "estimate"; estimate: Estimate; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
 
 /** The same item and the same filters: a key for the cache. */
 export function cacheKey(card: MarketCardData, league: string): string {
@@ -92,22 +91,15 @@ export function cacheKey(card: MarketCardData, league: string): string {
 }
 
 export class PriceService {
-  private async units(): Promise<Units> {
-    return {
-      regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
-      divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
-      alchInExalted: await this.d.exaltedPer("Orb of Alchemy").catch(() => undefined),
-      augInExalted: await this.d.exaltedPer("Orb of Augmentation").catch(() => undefined),
-      transmuteInExalted: await this.d.exaltedPer("Orb of Transmutation").catch(() => undefined),
-    };
-  }
-
-  /** A check by name: the spread of what the sampled listings ask, converted to Exalted. Never one price and never a claim of what it sells for. */
-  private async spread(prices: Array<number | undefined>, best: { total: number; result: string[]; loosened: boolean }, searches: number, league: string, listed: Listed | undefined): Promise<PriceOutcome> {
-    const s = spreadOf(prices.filter((p): p is number => p !== undefined));
+  /** A check by name: the spread of what the sampled listings ask. Never one price and never a claim of what it sells for. */
+  private spread(prices: Array<number | undefined>, asks: Array<Ask | undefined>, best: { total: number; result: string[]; loosened: boolean }, searches: number, league: string): PriceOutcome {
+    // With no rate for any of them, listings that all ask in one currency can still be ordered by their own amounts (but not ranked against others).
+    const given = asks.filter((a): a is Ask => !!a);
+    const unrated = !prices.some((p) => p !== undefined) && given.length > 0 && given.every((a) => a.currency === given[0]!.currency);
+    const s = spreadOf(unrated ? asks.map((a) => a?.amount) : prices, asks);
     if (!s) return { kind: "none", reason: prices.length ? "none of the listings could be converted to Exalted" : "no similar listings with a price", settled: true };
-    const shown = showSpread(s, best.total, await this.units(), best.result.length, listed);
-    return { kind: "asking", spread: true, median: s.median, league, searches, loosened: best.loosened, ...shown };
+    const shown = showSpread(s, best.total, best.result.length);
+    return { kind: "asking", spread: true, ...(unrated ? {} : { median: s.median, medianAsk: s.asks.median }), league, searches, loosened: best.loosened, ...shown };
   }
 
   private readonly cache = new Map<string, { at: number; outcome: PriceOutcome }>();
@@ -198,16 +190,21 @@ export class PriceService {
       if (!l.price || per === undefined) return undefined;
       return held ? (l.price.amount * per * held) / (l.stackSize ?? 1) : l.price.amount * per;
     });
+    // What is shown: each listing's own amount, in its own currency (a stack's, for the amount held).
+    const asks = listings.map((l): Ask | undefined => {
+      const currency = l.price && CURRENCY_NAMES[l.price.currency];
+      if (!l.price || !currency) return undefined;
+      return { amount: held ? competitivePrice((l.price.amount * held) / (l.stackSize ?? 1)) : l.price.amount, currency };
+    });
     // Ages in hours, from the listing time only: nothing about the seller is read or kept.
     const at = this.now();
     const ages = listings.map((l) => {
       const t = l.indexed ? Date.parse(l.indexed) : NaN;
       return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
     });
-    const listed = mostAsked(listings, prices, rates);
-    if (card.spread) return this.spread(prices, best, searches, league, listed);
+    if (card.spread) return this.spread(prices, asks, best, searches, league);
     const noted = (detail: string): string => [detail, baseNote ? CRAFTING_BASE : "", anyBase ? ANY_BASE : ""].filter(Boolean).join(" ");
-    const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption, lowRolls: card.lowRolls });
+    const r = estimatePrice(prices, { asks, ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption, lowRolls: card.lowRolls });
     // Prices that couldn't be converted are not "no price", and a minority that could is not the market: the listings come cheapest first,
     // so the ones with no rate may be the cheap ones. Then say what they ask, or why they can't be read. Listings with no price don't count.
     const converted = prices.filter((p) => p !== undefined).length;
@@ -218,25 +215,9 @@ export class PriceService {
       return asking.kind === "asking" ? { ...asking, detail: noted(asking.detail) } : asking;
     }
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
-    const units = await this.units();
-    const shown = showEstimate(r.estimate, units, searchedFor(card, best.searched), { listed, lowRolls: card.lowRolls });
-    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, detail: noted(shown.detail) };
+    const shown = showEstimate(r.estimate, searchedFor(card, best.searched), { lowRolls: card.lowRolls });
+    return { kind: "estimate", estimate: r.estimate, league, searches, loosened: best.loosened, ...shown, detail: noted(shown.detail) };
   }
-}
-
-/** The currency more than half of the listings with a converted price ask in, or undefined when none does. */
-function mostAsked(listings: Listing[], prices: Array<number | undefined>, rates: Map<string, number | undefined>): Listed | undefined {
-  const counts = new Map<string, number>();
-  let priced = 0;
-  listings.forEach((l, i) => {
-    if (!l.price || prices[i] === undefined) return;
-    priced++;
-    counts.set(l.price.currency, (counts.get(l.price.currency) ?? 0) + 1);
-  });
-  const top = [...counts.entries()].find(([, n]) => n * 2 > priced);
-  const name = top && CURRENCY_NAMES[top[0]];
-  const per = name ? rates.get(name) : undefined;
-  return name && per ? listedUnit(name, per, plural(name)) : undefined;
 }
 
 /** The listing ids to fetch: `n` of them spread evenly across the list (cheapest first), the first and the last included. */
@@ -309,8 +290,7 @@ function sameCurrency(listings: Listing[], asked: number, converted: number, hel
   const high = sorted[sorted.length - 1]!;
   if (low <= 0 || high / low > SCATTERED) return { kind: "none", settled: true, reason: `the ${amounts.length} listings asking in ${plural(name)} are priced too far apart to price from` };
   const num = (n: number): string => String(Math.round(n * 100) / 100);
-  const unit = (n: number): string => (n === 1 ? name : plural(name));
-  const ask = num(low) === num(high) ? `${num(low)} ${unit(low)}` : `${num(low)} to ${num(high)} ${plural(name)}`;
+  const ask = num(low) === num(high) ? askText({ amount: low, currency: name }) : `${num(low)} to ${num(high)} ${currencyName(name, high)}`;
   const who = amounts.length === asked ? "All" : amounts.length * 2 > asked ? "Most" : "Some";
   return {
     kind: "asking",
@@ -338,6 +318,9 @@ export function priceText(o: PriceOutcome): string | undefined {
   return undefined;
 }
 
+/** The listings' currency is the answer's: the model converts nothing by itself (decision 0027). */
+export const KEEP_CURRENCY = "State each price in the currency given here: never convert it or add an equivalent in another, unless the player asks for one.";
+
 /** What the model's price_check result says about a price, so it can state it and nothing else. */
 export function estimateFacts(outcome: PriceOutcome): string[] {
   if (outcome.kind === "estimate") {
@@ -345,14 +328,14 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
     return [
       `Estimate from ${e.used} similar listings on the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}${outcome.estimate.ignoredCorruption ? ", ignoring corruption" : ""}): ${outcome.headline}`,
       `${outcome.detail}${e.bait ? ` ${e.bait} suspiciously cheap listing${e.bait === 1 ? " was" : "s were"} ignored.` : ""}`,
-      `This is the only price you may state: it is the app's, from real listings, a competitive price to sell fast (at or near the cheapest comparable listings), not what most of them ask.${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
+      `This is the only price you may state: it is the app's, from real listings, a competitive price to sell fast (at or near the cheapest comparable listings), not what most of them ask. ${KEEP_CURRENCY}${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];
   }
   if (outcome.kind === "asking" && outcome.spread) {
     return [
-      `Asking prices of listings on the trade site (${outcome.league}), a sample spread across the cheapest ones, in Exalted: ${outcome.headline}`,
+      `Asking prices of listings on the trade site (${outcome.league}), a sample spread across the cheapest ones: ${outcome.headline}`,
       outcome.detail,
-      "These are the only prices you may state, and only as asking prices of listings, never as what it sells for or is worth. To sell fast means pricing near the bottom, not the middle. Say where they come from (a sample across the cheapest listings, not all of them) when asked.",
+      "These are the only prices you may state, and only as asking prices of listings, never as what it sells for or is worth. To sell fast means pricing near the bottom, not the middle. " + KEEP_CURRENCY + " Say where they come from (a sample across the cheapest listings, not all of them) when asked.",
     ];
   }
   if (outcome.kind === "asking") {
