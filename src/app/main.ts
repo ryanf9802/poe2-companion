@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from "electron";
 import { onSecondStart } from "./singleInstance"; // first: a second copy exits before it starts anything
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -60,6 +60,8 @@ import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEng
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { testMode } from "./testMode";
+import type { PressKind } from "./press";
+import { registerVoice } from "./voice/ipc";
 import { installCrashLogging, log, logDir } from "./log";
 import { errorInfo } from "./report/errorInfo";
 import { friendlyAiError } from "./aiErrors";
@@ -381,7 +383,7 @@ function aiOn(): boolean {
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -528,6 +530,21 @@ function focusAsk(): void {
 }
 
 let pressId = 0;
+/** The latest press opened (or kept) the question box, so holding it on records. */
+let pressCanTalk = false;
+/** A hold is recording: the release stops it. */
+let talking = false;
+function startTalking(): void {
+  if (!pressCanTalk || !panelOpen() || !win) return;
+  talking = true;
+  log("voiceHold");
+  win.webContents.send("voice", "start");
+}
+function stopTalking(): void {
+  if (!talking) return;
+  talking = false;
+  win?.webContents.send("voice", "stop");
+}
 /** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
 let handingBack = false;
 /** After focus goes to the game, the hotkey press waits this long before the copy keypress, so the game is the window that receives it. */
@@ -556,8 +573,10 @@ const cursorOverPanel = (): boolean => !!win && distanceTo(panelVisibleRect(pane
  *   focus again with its caret as it was. An item is added; nothing under the cursor closes the panel. The blur of handing focus over isn't the player leaving.
  * - over a Market card: the panel is up already; over nothing the press closes it, over an item it adds the item.
  * A press during a copy is ignored, never queued. One copy keypress per press (decision 0005).
+ * Holding the key on records a spoken question into the box (decision 0034); `kind` says which the press was. A tap does all of the above unchanged.
  */
-async function onHotkey(): Promise<void> {
+async function onHotkey(kind: Promise<PressKind>): Promise<void> {
+  pressCanTalk = false;
   const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), busy };
   if (!win || busy) {
     log("hotkeyIgnored", ctx);
@@ -577,6 +596,7 @@ async function onHotkey(): Promise<void> {
   const fresh = !panelOpen() && answerState !== "unread" && !boxHasDraft;
   if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread", draft: boxHasDraft });
   busy = true;
+  pressCanTalk = true;
   try {
     const started = Date.now();
     const press = ++pressId;
@@ -593,7 +613,8 @@ async function onHotkey(): Promise<void> {
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
     if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
-    if (!text && (pinned || focused)) {
+    // Nothing under the cursor closes a panel that was already up, unless the key is being held: the player is about to talk to it.
+    if (!text && (pinned || focused) && (await kind) === "tap") {
       hidePanel(false);
       return;
     }
@@ -1316,6 +1337,22 @@ app.whenReady().then(async () => {
   await refreshGameVersion();
   win = createWindow();
   watchPanel(win);
+  // The microphone is for our own panel only, and only to record a spoken question. The app test never gets the real one.
+  const micAllowed = (contents: Electron.WebContents | null, types: readonly string[]): boolean => !platform.simulated && contents === win?.webContents && types.every((t) => t === "audio");
+  session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => done(permission !== "media" || micAllowed(contents, (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? [])));
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission !== "media" || micAllowed(contents, details.mediaType ? [details.mediaType] : []));
+  const voice = registerVoice({
+    panel: () => win,
+    transcriber: platform.transcriber(),
+    names: () => ({ index, tables: gameTables() }),
+    item: (id) => {
+      const c = captured.get(id);
+      const read = c && readCached(c.text);
+      return c && { name: c.name, base: read?.report?.item.baseType };
+    },
+  });
+  // The engine never outlives the app.
+  app.on("will-quit", () => voice.stop());
   registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
@@ -1323,7 +1360,7 @@ app.whenReady().then(async () => {
   const inUse = () => platform.gameIsForeground() || platform.panelFocused(win);
   platform.startInput(
     inUse,
-    () => void onHotkey(),
+    { press: (kind) => void onHotkey(kind), holdStart: startTalking, holdEnd: stopTalking },
     // The game still receives the key.
     () => {
       // Esc in the game usually closes the Market: the card has done its job.

@@ -2,6 +2,10 @@ import { app, screen, shell, type BrowserWindow } from "electron";
 import { copyHoveredItem } from "./capture";
 import { focusGame, gameIsForeground, gameIsRunning, gameWindowInfo, rememberGameWindow } from "./foreground";
 import { startHotkey, stopHotkey, watchEscape } from "./hotkey";
+import type { PressHandlers } from "./press";
+import { MODEL, ENGINE, ENGINE_FILES } from "./voice/pins";
+import { whisperTranscriber, type Transcriber } from "./voice/transcriber";
+import path from "node:path";
 import { reportClipboard } from "./report/realClipboard";
 
 /**
@@ -25,8 +29,8 @@ export interface Platform {
   present(win: BrowserWindow): void;
   /** Copy the item under the cursor. `onLate` gets it when the game answers after we stopped waiting. */
   copyItem(onLate?: (text: string) => void): Promise<string | undefined>;
-  /** Start listening for the hotkey (only when `shouldFire`) and Esc. */
-  startInput(shouldFire: () => boolean, onHotkey: () => void, onEscape: () => void): void;
+  /** Start listening for the hotkey (a press only when `shouldFire`; tap and hold) and Esc. */
+  startInput(shouldFire: () => boolean, hotkey: PressHandlers, onEscape: () => void): void;
   stopInput(): void;
   /** The game window's title, size and mode, once it has been seen. */
   gameWindow(): { title: string; width: number; height: number; mode: string } | undefined;
@@ -36,6 +40,8 @@ export interface Platform {
   copyFileToClipboard(file: string): Promise<boolean>;
   /** Show the file selected in its folder. */
   showFile(file: string): void;
+  /** The speech engine (decision 0034). Nothing is downloaded or started until it is first used. */
+  transcriber(): Transcriber;
 }
 
 export const realPlatform: Platform = {
@@ -50,8 +56,8 @@ export const realPlatform: Platform = {
   panelFocused: (win) => !!win?.isFocused(),
   present: (win) => win.showInactive(),
   copyItem: copyHoveredItem,
-  startInput: (shouldFire, onHotkey, onEscape) => {
-    startHotkey(shouldFire, onHotkey);
+  startInput: (shouldFire, hotkey, onEscape) => {
+    startHotkey(shouldFire, hotkey);
     watchEscape(onEscape);
   },
   stopInput: stopHotkey,
@@ -63,4 +69,5 @@ export const realPlatform: Platform = {
   ],
   copyFileToClipboard: (file) => reportClipboard.copy(file),
   showFile: (file) => shell.showItemInFolder(file),
+  transcriber: () => whisperTranscriber(path.join(app.getPath("userData"), "voice"), { engine: ENGINE, engineFiles: ENGINE_FILES, model: MODEL }),
 };
