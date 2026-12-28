@@ -4,6 +4,9 @@ import path from "node:path";
 import { jsLiteral } from "./jsLiteral";
 import { makeReportClipboard } from "./report/reportClipboard";
 import type { Platform } from "./platform";
+import { pressTracker, type PressTracker } from "./press";
+import { DownloadError } from "./voice/message";
+import type { Transcriber, VoiceProgress } from "./voice/transcriber";
 
 /**
  * The simulated desktop for the app test (scripts/app-test), used only with POE2C_APP_TEST set.
@@ -49,7 +52,40 @@ const simClipboard = makeReportClipboard({
   },
   sequence: () => clipSeq,
 });
-let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
+let input: { shouldFire: () => boolean; keys: PressTracker; onEscape: () => void } | undefined;
+
+// The stand-in for the speech engine: no download, no process, no audio read. A test sets what it "hears" and how it behaves.
+const voice = {
+  text: "what is this worth",
+  /** Ms the pretend first-use download takes (0: the engine is ready). */
+  downloadMs: 0,
+  /** Ms a transcription takes. */
+  transcribeMs: 50,
+  /** `download`: getting ready fails; `transcribe`: the engine fails. */
+  fail: "" as "" | "download" | "transcribe",
+  calls: [] as { bytes: number; prompt: string }[],
+};
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function testTranscriber(): Transcriber {
+  return {
+    async prepare(onProgress: (p: VoiceProgress) => void) {
+      if (voice.fail === "download") throw new DownloadError(new Error("Download failed: HTTP 503"));
+      const ms = voice.downloadMs;
+      for (let step = 0; ms && step < 10 && voice.downloadMs; step++) {
+        onProgress({ stage: "downloading", fraction: step / 10 });
+        await wait(ms / 10);
+      }
+      voice.downloadMs = 0;
+    },
+    async transcribe(wav, prompt) {
+      voice.calls.push({ bytes: wav.length, prompt });
+      await wait(voice.transcribeMs);
+      if (voice.fail === "transcribe") throw new Error("the engine refused the audio (HTTP 500)");
+      return voice.text;
+    },
+    stop: () => undefined,
+  };
+}
 
 export const testAiOn = (): boolean => scriptedAi;
 
@@ -144,12 +180,13 @@ export const testPlatform: Platform = {
       await simClipboard.restore(held);
     }
   },
-  startInput: (shouldFire, onHotkey, onEscape) => {
-    input = { shouldFire, onHotkey, onEscape };
+  startInput: (shouldFire, hotkey, onEscape) => {
+    input = { shouldFire, keys: pressTracker(hotkey), onEscape };
   },
   stopInput: () => {
     input = undefined;
   },
+  transcriber: testTranscriber,
 };
 
 /** The visible panel's rectangle (the box inside the panel window), when the app says where it is: what a test means by the panel's bounds. */
@@ -227,9 +264,21 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "slowGame":
         slowGame = c.arg === "on";
         return true;
-      case "hotkey":
-        if (input?.shouldFire()) input.onHotkey();
+      case "hotkey": // a tap
+        input?.keys.down(input.shouldFire);
+        input?.keys.up();
         return true;
+      case "keyDown": // the hotkey goes down and stays down; sent again, it is the key repeating
+        input?.keys.down(input.shouldFire);
+        return true;
+      case "keyUp":
+        input?.keys.up();
+        return true;
+      case "voice": // how the pretend speech engine behaves: a JSON patch of { text, downloadMs, transcribeMs, fail }
+        Object.assign(voice, JSON.parse(c.arg ?? "{}"));
+        return true;
+      case "voiceCalls":
+        return voice.calls;
       case "escape": // reaches the panel page only when the panel has focus; the key hook always sees it
         if (active === "panel") await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
         input?.onEscape();

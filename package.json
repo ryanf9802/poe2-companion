@@ -26,7 +26,8 @@
     "costs": "tsx scripts/costs.ts",
     "report": "tsx scripts/report.ts",
     "dist": "node scripts/build-app.mjs --release && electron-builder --win --publish never",
-    "dist:dir": "node scripts/build-app.mjs --release && electron-builder --win --dir --publish never"
+    "dist:dir": "node scripts/build-app.mjs --release && electron-builder --win --dir --publish never",
+    "voice:bench": "tsx scripts/voice-bench.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

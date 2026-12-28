@@ -2283,7 +2283,178 @@ async function frameChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** Voice input (decision 0034): a tap is as before, a held key records, and the words land in the box. The microphone and the engine are pretend. */
+async function voiceChecks(): Promise<void> {
+  console.log("\nVoice input");
+  const js = <T = unknown>(code: string) => send<T>("evalJs", { arg: code });
+  const mic = () => js<{ open: number; opened: number }>("({ open: __mic.open, opened: __mic.opened })");
+  const setMic = (patch: string) => js(`Object.assign(__mic, ${patch}), true`);
+  const engine = (patch: Record<string, unknown>) => send("voice", { arg: JSON.stringify(patch) });
+  const line = () => js<string>(`(() => { const l = document.getElementById("voiceLine"); return l && !l.hidden ? l.textContent : ""; })()`);
+  const copies = async () => (await send<{ keys: number }>("copies")).keys;
+  const boxText = async () => (await look()).boxText ?? "";
+  /** The panel closed, the box empty, the game active, this item (or nothing) under the cursor. */
+  const ready = async (item: string | undefined) => {
+    await send("replyClear");
+    await send("box", { arg: "clear" });
+    await sleep(100);
+    await send("clickGame");
+    await sleep(400);
+    await send("hover", { x: 300, y: 800, ...(item ? { arg: item } : {}) });
+  };
+  const hold = async (ms = 600) => {
+    await send("keyDown");
+    await sleep(ms);
+  };
+  const release = async (ms = 500) => {
+    await send("keyUp");
+    await sleep(ms);
+  };
+  await send("ai", { arg: "on" });
+  await engine({ text: "is this worth selling", downloadMs: 0, transcribeMs: 50, fail: "" });
+
+  // A tap is what it always was.
+  await ready(RARE_HELM);
+  const turns = () => send<number>("count", { arg: "#thread .qa" });
+  await send("keyDown");
+  await sleep(120);
+  await release();
+  let l = await look();
+  check("a tap opens the box with the item and records nothing", l.open && l.inputFocused && /^\[Doom Crown\]\s*$/.test(l.boxText ?? "") && (await mic()).opened === 0 && (await line()) === "", [l.boxText, await mic(), await line()]);
+
+  // A hold: one copy, the indicator, repeats ignored, the words beside the item.
+  await ready(RARE_HELM);
+  const before = await copies();
+  await send("keyDown");
+  await sleep(150);
+  check("nothing records before the key has been held a moment", (await mic()).open === 0 && (await line()) === "");
+  await sleep(350);
+  for (let i = 0; i < 5; i++) await send("keyDown");
+  await sleep(150);
+  check("held: the microphone is open and the panel says so", (await mic()).open === 1 && /Listening… release the key/.test(await line()) && (await mic()).opened === 1, [await mic(), await line()]);
+  check("one copy keypress for the whole hold, repeats and all", (await copies()) === before + 1, [before, await copies()]);
+  await shot("voice-listening");
+  await release(700);
+  l = await look();
+  check("released: the words are in the box after the item, the microphone closed", /^\[Doom Crown\] is this worth selling$/.test((l.boxText ?? "").trim()) && (await mic()).open === 0 && (await line()) === "", [l.boxText, await mic(), await line()]);
+  check("nothing was sent", (await turns()) === 0, await turns());
+  const calls = await send<{ bytes: number; prompt: string }[]>("voiceCalls");
+  check("the engine got a WAV with the silence cut and a hint naming the item", calls.length === 1 && calls[0]!.bytes > 20_000 && calls[0]!.bytes < 40_000 && /Doom Crown, Gallant Helm\.$/.test(calls[0]!.prompt) && /Exalted Orb/.test(calls[0]!.prompt), calls);
+  await shot("voice-heard");
+  await send("box", { arg: "command:undo" });
+  await sleep(150);
+  check("Ctrl+Z takes the spoken words out again", /^\[Doom Crown\]$/.test((await boxText()).trim()), await boxText());
+
+  // First use: getting the engine.
+  await ready(undefined);
+  await engine({ downloadMs: 3000 });
+  await hold(900);
+  check("on first use it says it is getting ready, with progress, while listening", /Listening.*Getting voice ready… \d+%/.test(await line()), await line());
+  await shot("voice-getting-ready-listening");
+  await release(400);
+  check("after the release it still says so", /^Getting voice ready… \d+%$/.test(await line()), await line());
+  await shot("voice-getting-ready");
+  await sleep(3000);
+  check("and the words land once it is ready", (await boxText()).trim() === "is this worth selling" && (await line()) === "", [await boxText(), await line()]);
+
+  // While the engine writes.
+  await ready(undefined);
+  await engine({ transcribeMs: 1200 });
+  await hold();
+  await release(300);
+  check("while the engine works it says so", (await line()) === "Writing it down…", await line());
+  await sleep(1300);
+  await engine({ transcribeMs: 50 });
+
+  // Failures: a plain line, and typing still works.
+  await ready(undefined);
+  await engine({ fail: "download" });
+  await hold(800);
+  check("a failed download says so plainly and closes the microphone", /Couldn't download the voice files/.test(await line()) && (await mic()).open === 0, [await line(), await mic()]);
+  await release();
+  await send("box", { arg: "type:typed instead" });
+  check("and typing still works", (await boxText()) === "typed instead", await boxText());
+  await shot("voice-download-failed");
+  await engine({ fail: "transcribe" });
+  await ready(undefined);
+  await hold();
+  await release(700);
+  check("a failed engine says so plainly", /Voice input didn't work/.test(await line()), await line());
+  await shot("voice-engine-failed");
+  await engine({ fail: "" });
+  await setMic("{ silent: true }");
+  await ready(undefined);
+  await hold();
+  const sent = (await send<unknown[]>("voiceCalls")).length;
+  await release(600);
+  check("silence is not sent to the engine", /Didn't catch that/.test(await line()) && (await send<unknown[]>("voiceCalls")).length === sent && (await boxText()) === "", [await line(), await boxText()]);
+  await setMic("{ silent: false, broken: true }");
+  await ready(undefined);
+  await hold();
+  check("no microphone is said so", /No microphone/.test(await line()), await line());
+  await release();
+  await setMic("{ broken: false }");
+
+  // Closing the panel drops the recording.
+  await ready(undefined);
+  await hold();
+  await send("escape");
+  await sleep(300);
+  check("Esc while recording closes the microphone", (await mic()).open === 0 && settled(await look(), false), await mic());
+  await release();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  check("and nothing of it lands later", (await boxText()) === "", await boxText());
+
+  // The mic button.
+  await ready(undefined);
+  await press();
+  await click("#mic");
+  await sleep(300);
+  check("the mic button starts recording", (await mic()).open === 1 && /click the mic again/.test(await line()), await line());
+  await shot("voice-mic-button");
+  await click("#mic");
+  await sleep(500);
+  check("and a second click ends it", (await mic()).open === 0 && (await boxText()) === "is this worth selling", await boxText());
+  await send("box", { arg: "clear" });
+  await setMic("{ quietAfterMs: 700 }");
+  await click("#mic");
+  await sleep(3200);
+  check("it also ends when the talking stops", (await mic()).open === 0 && (await boxText()) === "is this worth selling", [await mic(), await boxText()]);
+  await setMic("{ quietAfterMs: undefined }");
+
+  // Holding with the panel already focused and the cursor away, over nothing: a tap closes it as before, a hold talks to it.
+  await ready(undefined);
+  await press();
+  await send("hover", { x: 1700, y: 900 });
+  await hold(700);
+  l = await look();
+  check("held over nothing with the panel focused: it stays up and records", l.open && (await mic()).open === 1, [l.open, await mic()]);
+  await release(600);
+  l = await look();
+  check("and the words land", l.open && l.boxText === "is this worth selling", [l.open, l.boxText]);
+  await send("box", { arg: "clear" });
+  await send("keyDown");
+  await sleep(80);
+  await release(500);
+  check("a tap there still closes it", settled(await look(), false), await look());
+
+  // Over the panel the press closes it, held or not.
+  await ready(undefined);
+  await press();
+  await overPanel();
+  const opened = (await mic()).opened;
+  await hold();
+  check("held over the panel: it closes and records nothing", settled(await look(), false) && (await mic()).opened === opened, await mic());
+  await release();
+}
+
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "voice") {
+    await start();
+    await voiceChecks();
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "trade") {
     await start();
     await tradeChecks();
@@ -2917,6 +3088,7 @@ async function main(): Promise<void> {
   await panelFlowChecks();
   await draftChecks();
   await priceRequestChecks();
+  await voiceChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

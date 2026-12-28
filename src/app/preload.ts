@@ -5,6 +5,7 @@ import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
+import type { VoiceProgress } from "./voice/transcriber";
 
 export interface PanelSettings {
   hotkey: string;
@@ -58,6 +59,8 @@ interface Common {
   build: string;
   /** The app's version and its update state (#94). */
   update: UpdateView;
+  /** App test only: record from a pretend microphone, never a real one. */
+  fakeMic?: boolean;
 }
 
 export type PanelState =
@@ -86,6 +89,17 @@ const api = {
   onConceal: (cb: () => void) => {
     ipcRenderer.on("conceal", () => cb());
   },
+  /** The hotkey is held: start recording; let go: stop. */
+  onVoice: (cb: (command: "start" | "stop") => void) => {
+    ipcRenderer.on("voice", (_e, command: "start" | "stop") => cb(command));
+  },
+  onVoiceProgress: (cb: (progress: VoiceProgress) => void) => {
+    ipcRenderer.on("voice:progress", (_e, progress: VoiceProgress) => cb(progress));
+  },
+  /** Get the speech engine ready (downloading it the first time). */
+  voicePrepare: (): Promise<Result> => ipcRenderer.invoke("voice:prepare"),
+  /** A 16 kHz mono WAV as text. `ids`: the items in the box, for their names. */
+  voiceTranscribe: (wav: Uint8Array, ids: string[]): Promise<Result & { text?: string }> => ipcRenderer.invoke("voice:transcribe", wav, ids),
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },
