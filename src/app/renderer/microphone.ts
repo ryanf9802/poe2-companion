@@ -3,6 +3,8 @@
 import { rms, RATE } from "../../engine/voice/audio";
 
 export interface Recording {
+  /** The audio recorded so far; recording goes on. */
+  sofar(): Promise<Float32Array>;
   /** Close the microphone and give the audio. */
   stop(): Promise<Float32Array>;
   /** Close the microphone and forget the audio. */
@@ -33,7 +35,14 @@ export const realMic: Mic = async (level) => {
     analyser.getFloatTimeDomainData(window_);
     level(rms(window_), performance.now());
   }, 50);
-  recorder.start();
+  // In pieces, so that what has been said so far can be read while recording.
+  recorder.start(200);
+  const decode = async (parts: readonly Blob[]): Promise<Float32Array> => {
+    if (!parts.length) return new Float32Array(0);
+    // Decoding into a 16 kHz context resamples.
+    const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await new Blob([...parts]).arrayBuffer());
+    return audio.getChannelData(0).slice();
+  };
   let ended: Promise<void> | undefined;
   const end = (): Promise<void> => {
     ended ??= new Promise<void>((resolve) => {
@@ -47,17 +56,13 @@ export const realMic: Mic = async (level) => {
     return ended;
   };
   return {
+    sofar: () => decode(chunks),
     async stop() {
       await end();
-      if (!chunks.length) return new Float32Array(0);
-      // A context at 16 kHz resamples as it decodes.
-      const decoder = new AudioContext({ sampleRate: RATE });
       try {
-        const audio = await decoder.decodeAudioData(await new Blob(chunks).arrayBuffer());
-        return audio.getChannelData(0).slice();
+        return await decode(chunks);
       } finally {
         chunks.length = 0;
-        void decoder.close();
       }
     },
     abort() {
@@ -99,6 +104,12 @@ export const pretendMic: Mic = async (level) => {
     pretend.open--;
   };
   return {
+    // As much tone as time has passed.
+    async sofar() {
+      const samples = new Float32Array(Math.round(((performance.now() - started) / 1000) * RATE));
+      if (!pretend.silent) for (let i = 0; i < samples.length; i++) samples[i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / RATE);
+      return samples;
+    },
     async stop() {
       close();
       const samples = new Float32Array(RATE);

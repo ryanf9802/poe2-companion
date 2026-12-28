@@ -71,7 +71,7 @@ To run it from source instead, see [docs/development.md](docs/development.md).
 
 ### Voice
 
-Hold `` ` `` (or your hotkey) while you talk, then let go. What you said appears in the question box, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
+Hold `` ` `` (or your hotkey) while you talk, then let go. While you talk, a greyed preview of what it has heard so far shows in the box. When you let go, what you said appears there as normal text, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
 
 - The first time, the app downloads about **70 MB** (the speech program [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and an English speech model) and shows "Getting voice ready…". Nothing is downloaded if you never use voice.
 - It runs **on your PC**, on the processor only, at low priority. Your audio is not sent anywhere and not kept. The words are only sent to an AI provider if you press Enter, like anything you type.

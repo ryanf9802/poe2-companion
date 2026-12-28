@@ -507,11 +507,12 @@ function renderAsk(): void {
 // ---------- voice (decision 0034): hold the hotkey, or the mic button. The words go into the box; nothing is ever sent for the player. ----------
 
 let fakeMic = false;
-let voiceStatus: VoiceStatus = { listening: undefined, text: "" };
+let voiceStatus: VoiceStatus = { listening: undefined, text: "", preview: "" };
 const voice = voiceInput({
   mic: () => (fakeMic ? pretendMic : realMic),
   prepare: () => window.panel.voicePrepare(),
   transcribe: (wav) => window.panel.voiceTranscribe(wav, itemIds(currentSegs())),
+  preview: (wav) => window.panel.voicePreview(wav, itemIds(currentSegs())),
   status: (s) => {
     voiceStatus = s;
     paintVoice();
@@ -537,6 +538,14 @@ document.addEventListener("keydown", (e) => {
 function paintVoice(): void {
   const line = document.getElementById("voiceLine");
   if (!line) return;
+  // The preview is drawn by the style sheet after what is in the box: it is no part of the content, so it can't be edited, sent or saved.
+  const box = liveBox();
+  if (box) {
+    const changed = box.getAttribute("data-preview") !== (voiceStatus.preview || null);
+    if (voiceStatus.preview) box.setAttribute("data-preview", voiceStatus.preview);
+    else box.removeAttribute("data-preview");
+    if (voiceStatus.preview && changed) box.scrollTop = box.scrollHeight;
+  }
   line.hidden = !voiceStatus.text;
   line.textContent = voiceStatus.text;
   line.classList.toggle("on", !!voiceStatus.listening);
