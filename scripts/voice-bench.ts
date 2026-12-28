@@ -1,8 +1,10 @@
 // Measures voice input (decision 0034): each question in evals/voice/questions.json is turned into speech (Windows' own text to speech, written to a
 // file, never played) or taken from a folder of recordings, and run through whisper.cpp per model, with and without the hint and the name correction.
+// `--previews` instead measures what the preview shown while the player talks costs, on a question of about three seconds.
+//
 // Windows only. Needs `npm run data`. Downloads the pinned engine and models (about 700 MB for all of them) into voice-cache/.
 //
-//   npm run voice:bench -- [--models tiny.en-q5_1,base.en-q8_0] [--recordings <folder of q01.wav ...>] [--threads 8] [--cache <folder>] [--verbose]
+//   npm run voice:bench -- [--models tiny.en-q5_1,base.en-q8_0] [--recordings <folder of q01.wav ...>] [--threads 8] [--cache <folder>] [--verbose] [--previews]
 
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -11,8 +13,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { loadGameTables } from "../src/answer/knowledge";
 import { install } from "../src/app/voice/install";
-import { BENCH_MODELS, ENGINE, ENGINE_FILES } from "../src/app/voice/pins";
-import { startServer, voiceThreads } from "../src/app/voice/server";
+import { BENCH_MODELS, ENGINE, ENGINE_FILES, MODEL } from "../src/app/voice/pins";
+import { startServer, voiceThreads, type WhisperServer } from "../src/app/voice/server";
+import { PREVIEW_MIN_SAMPLES, PREVIEW_MS } from "../src/app/renderer/voice";
 import { GameDataIndex } from "../src/engine/data/gamedata";
 import type { GameData } from "../src/engine/data/types";
 import { decodeWav, encodeWav, RATE, trimSilence } from "../src/engine/voice/audio";
@@ -36,12 +39,14 @@ const { values } = parseArgs({
     threads: { type: "string" },
     cache: { type: "string", default: path.join(root, "voice-cache") },
     verbose: { type: "boolean", default: false },
+    previews: { type: "boolean", default: false },
   },
 });
 const threads = values.threads ? Number(values.threads) : voiceThreads();
 const questions = JSON.parse(await readFile(path.join(root, "evals/voice/questions.json"), "utf8")) as Question[];
 const wanted = values.models?.split(",");
-const models = BENCH_MODELS.filter((m) => !wanted || wanted.includes(m.name.replace(/^ggml-|\.bin$/g, "")));
+// The preview cost is that of the app's model, unless others are named.
+const models = BENCH_MODELS.filter((m) => (wanted ? wanted.includes(m.name.replace(/^ggml-|\.bin$/g, "")) : !values.previews || m === MODEL));
 if (!models.length) throw new Error(`No such model. Known: ${BENCH_MODELS.map((m) => m.name.replace(/^ggml-|\.bin$/g, "")).join(", ")}`);
 
 /** Speak every question into a 16 kHz mono WAV with Windows' text to speech. */
@@ -97,6 +102,43 @@ const asked = questions.filter((q) => audio.has(q.id));
 const seconds = asked.map((q) => (audio.get(q.id)!.length - 44) / 2 / RATE).sort((a, b) => a - b);
 console.log(`${asked.length} questions (${values.recordings ? "recordings" : "Windows text to speech"}), median ${seconds[Math.floor(seconds.length / 2)]!.toFixed(1)} s of speech; ${threads} of ${os.availableParallelism()} logical processors; ${os.cpus()[0]!.model.trim()}\n`);
 
+/** Processor seconds whisper-server has used so far. */
+const engineCpu = (): number => Number(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "(Get-Process whisper-server | Measure-Object CPU -Sum).Sum"]).toString().trim());
+
+/** What the app does while a question is being said: the audio so far every `PREVIEW_MS`, one request at a time, then all of it. */
+async function previewCost(server: WhisperServer): Promise<void> {
+  const length = (q: Question): number => (audio.get(q.id)!.length - 44) / 2 / RATE;
+  const q = [...asked].sort((a, b) => Math.abs(length(a) - 3) - Math.abs(length(b) - 3))[0]!;
+  const { samples } = decodeWav(audio.get(q.id)!);
+  const prompt = voicePrompt();
+  const run = async (part: Float32Array): Promise<number> => {
+    const start = performance.now();
+    await server.transcribe(encodeWav(part), prompt);
+    return performance.now() - start;
+  };
+  const rounds = 5;
+  const totals = { passes: 0, preview: 0, final: 0, cpuPreview: 0, cpuFinal: 0 };
+  for (let round = 0; round < rounds; round++) {
+    let before = engineCpu();
+    let busyUntil = 0;
+    for (let at = PREVIEW_MS; at < (samples.length / RATE) * 1000; at += PREVIEW_MS) {
+      const sofar = samples.subarray(0, Math.round((at / 1000) * RATE));
+      const speech = sofar.length >= PREVIEW_MIN_SAMPLES ? trimSilence(sofar) : undefined;
+      if (at < busyUntil || !speech) continue;
+      const ms = await run(speech);
+      busyUntil = at + ms;
+      totals.passes++;
+      totals.preview += ms;
+    }
+    totals.cpuPreview += engineCpu() - before;
+    before = engineCpu();
+    totals.final += await run(samples);
+    totals.cpuFinal += engineCpu() - before;
+  }
+  const mean = (v: number): number => v / rounds;
+  console.log(`${q.id}, ${length(q).toFixed(1)} s of speech, mean of ${rounds}: ${mean(totals.passes)} preview passes taking ${(mean(totals.preview) / 1000).toFixed(2)} s (${mean(totals.cpuPreview).toFixed(1)} processor seconds), then the final ${(mean(totals.final) / 1000).toFixed(2)} s (${mean(totals.cpuFinal).toFixed(1)} processor seconds).`);
+}
+
 const quantile = (sorted: number[], q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))]!;
 const rows: string[] = [];
 for (const model of models) {
@@ -107,6 +149,11 @@ for (const model of models) {
   try {
     // The first request warms the engine up; it isn't measured.
     await server.transcribe(audio.get(asked[0]!.id)!, "");
+    if (values.previews) {
+      console.log(model.name);
+      await previewCost(server);
+      continue;
+    }
     for (const hint of [false, true]) {
       const times: number[] = [];
       const heard: Array<{ q: Question; raw: string }> = [];
@@ -142,5 +189,5 @@ for (const model of models) {
     server.stop();
   }
 }
-console.log("| Model | MB | Hint | Correction | Names right | WER | Median s | p90 s | Load s |\n|---|---|---|---|---|---|---|---|---|");
-console.log(rows.join("\n"));
+if (!values.previews) console.log("| Model | MB | Hint | Correction | Names right | WER | Median s | p90 s | Load s |\n|---|---|---|---|---|---|---|---|---|");
+if (!values.previews) console.log(rows.join("\n"));

@@ -100,6 +100,8 @@ const api = {
   voicePrepare: (): Promise<Result> => ipcRenderer.invoke("voice:prepare"),
   /** A 16 kHz mono WAV as text. `ids`: the items in the box, for their names. */
   voiceTranscribe: (wav: Uint8Array, ids: string[]): Promise<Result & { text?: string }> => ipcRenderer.invoke("voice:transcribe", wav, ids),
+  /** The recording so far as text, for the preview while the player talks. */
+  voicePreview: (wav: Uint8Array, ids: string[]): Promise<{ ok: boolean; text?: string }> => ipcRenderer.invoke("voice:preview", wav, ids),
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },

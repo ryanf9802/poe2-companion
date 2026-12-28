@@ -2333,11 +2333,46 @@ async function voiceChecks(): Promise<void> {
   check("released: the words are in the box after the item, the microphone closed", /^\[Doom Crown\] is this worth selling$/.test((l.boxText ?? "").trim()) && (await mic()).open === 0 && (await line()) === "", [l.boxText, await mic(), await line()]);
   check("nothing was sent", (await turns()) === 0, await turns());
   const calls = await send<{ bytes: number; prompt: string }[]>("voiceCalls");
-  check("the engine got a WAV with the silence cut and a hint naming the item", calls.length === 1 && calls[0]!.bytes > 20_000 && calls[0]!.bytes < 40_000 && /Doom Crown, Gallant Helm\.$/.test(calls[0]!.prompt) && /Exalted Orb/.test(calls[0]!.prompt), calls);
+  const final = calls.at(-1)!;
+  check("the engine got a WAV with the silence cut and a hint naming the item", final.bytes > 20_000 && final.bytes < 40_000 && /Doom Crown, Gallant Helm\.$/.test(final.prompt) && /Exalted Orb/.test(final.prompt), calls);
   await shot("voice-heard");
   await send("box", { arg: "command:undo" });
   await sleep(150);
   check("Ctrl+Z takes the spoken words out again", /^\[Doom Crown\]$/.test((await boxText()).trim()), await boxText());
+
+  // While the key is held, what has been said so far shows in the box, greyed, after the item.
+  const preview = () => js<{ text: string; style: string; color: string }>(`(() => { const q = document.getElementById("question"); const s = getComputedStyle(q, "::after"); return { text: q.getAttribute("data-preview") ?? "", style: s.fontStyle, color: s.color }; })()`);
+  await engine({ text: "does this beat my current helmet", partials: ["does this", "does this beat my"] });
+  await ready(RARE_HELM);
+  const asked = async () => (await send<unknown[]>("voiceCalls")).length;
+  const start = await asked();
+  await hold(1200);
+  let p = await preview();
+  check("held: a greyed, italic preview of the words so far shows after the item, outside the content", p.text === "does this" && p.style === "italic" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
+  await sleep(800);
+  p = await preview();
+  check("and it grows as the talking goes on", p.text === "does this beat my", p);
+  await shot("voice-preview");
+  await engine({ transcribeMs: 600 });
+  await sleep(800);
+  await release(150);
+  p = await preview();
+  check("released: the preview stays, marked as finishing, until the words arrive", p.text === "does this beat my …" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
+  await shot("voice-preview-finishing");
+  await sleep(1500);
+  check("then the final words are real text and the preview is gone", (await preview()).text === "" && /^\[Doom Crown\] does this beat my current helmet$/.test((await boxText()).trim()), [await preview(), await boxText()]);
+  const after = await asked();
+  check("a preview about every 700 ms at most, then one final", after - start >= 3 && after - start <= 6, after - start);
+  await sleep(1000);
+  check("and no more once released", (await asked()) === after);
+
+  // A preview still on its way at the release never lands.
+  await engine({ transcribeMs: 1500, partials: ["stale words"] });
+  await ready(undefined);
+  await hold(1400);
+  await release(3500);
+  check("a slow preview answering after the release is dropped: the final wins", (await preview()).text === "" && (await boxText()) === "does this beat my current helmet", [await preview(), await boxText()]);
+  await engine({ text: "is this worth selling", partials: [], transcribeMs: 50 });
 
   // First use: getting the engine.
   await ready(undefined);
@@ -2345,6 +2380,9 @@ async function voiceChecks(): Promise<void> {
   await hold(900);
   check("on first use it says it is getting ready, with progress, while listening", /Listening.*Getting voice ready… \d+%/.test(await line()), await line());
   await shot("voice-getting-ready-listening");
+  const quietCalls = (await send<unknown[]>("voiceCalls")).length;
+  await sleep(800);
+  check("no previews are asked for while the engine is not ready", (await send<unknown[]>("voiceCalls")).length === quietCalls && (await preview()).text === "");
   await release(400);
   check("after the release it still says so", /^Getting voice ready… \d+%$/.test(await line()), await line());
   await shot("voice-getting-ready");

@@ -44,14 +44,29 @@ export function registerVoice(host: VoiceHost): { stop(): void } {
       return failed("voicePrepareFailed", err);
     }
   });
+  const recording = (sender: Electron.WebContents, wav: unknown): wav is Uint8Array => fromPanel(sender) && wav instanceof Uint8Array && wav.length <= 44 + (MAX_SECONDS + 2) * RATE * 2;
+  /** The words of a recording, with the hint from the box's items and the game's names spelt right: the preview and the final alike. */
+  const write = async (wav: Uint8Array, ids: unknown): Promise<string> => {
+    const items = (Array.isArray(ids) ? ids : []).flatMap((id) => (typeof id === "string" ? (host.item(id) ?? []) : []));
+    const heard = cleanTranscript(await host.transcriber.transcribe(wav, voicePrompt(items)));
+    return heard && fix().correct(heard);
+  };
+
+  // While the player is still talking. Asked for only once the engine is ready; a failure is silent, since the final writing reports it.
+  ipcMain.handle("voice:preview", async (e, wav: unknown, ids: unknown) => {
+    if (!recording(e.sender, wav)) return { ok: false };
+    try {
+      return { ok: true, text: await write(wav, ids) };
+    } catch {
+      return { ok: false };
+    }
+  });
   ipcMain.handle("voice:transcribe", async (e, wav: unknown, ids: unknown) => {
-    if (!fromPanel(e.sender) || !(wav instanceof Uint8Array) || wav.length > 44 + (MAX_SECONDS + 2) * RATE * 2) return { ok: false, message: "Voice input didn't work." };
+    if (!recording(e.sender, wav)) return { ok: false, message: "Voice input didn't work." };
     const started = Date.now();
     try {
       await prepare();
-      const items = (Array.isArray(ids) ? ids : []).flatMap((id) => (typeof id === "string" ? (host.item(id) ?? []) : []));
-      const heard = cleanTranscript(await host.transcriber.transcribe(wav, voicePrompt(items)));
-      const text = heard && fix().correct(heard);
+      const text = await write(wav, ids);
       log("voiceHeard", { ms: Date.now() - started, seconds: Math.round(((wav.length - 44) / 2 / RATE) * 10) / 10, chars: text.length });
       return { ok: true, text };
     } catch (err) {

@@ -11,6 +11,7 @@ Typing is slow for some players. Voice has to stay simple (nothing to install, n
 ## Decision
 
 - **Hold the hotkey to talk.** The press does what it always did (one copy keypress, [0005](0005-game-interaction-limits.md)); a key still down after 300 ms records until it is released. A tap is unchanged. A mic button in the panel does the same when the panel is already open. The words go into the question box and are **never sent** by the app. The one change to a press: with the panel up, nothing under the cursor no longer closes it if the key is being held.
+- **A preview while talking.** About every 700 ms the audio so far goes to the same server, one request at a time, with the same hint and correction, and shows greyed in the box, outside its content. None while the engine is being got ready. At release the final text replaces it; a preview answering late is dropped.
 - **whisper.cpp, on the PC only.** The official CPU build of release b5907 runs `whisper-server` on 127.0.0.1, under a random path, with half the logical processors at below-normal priority. It starts when first needed, stops after five idle minutes and with the app.
 - **Downloaded on first use,** from a pinned GitHub release and a pinned Hugging Face commit, into the app's data folder, about 70 MB. The zip, each file taken from it and the model are checked against hardcoded SHA-256 sums, and again before each start; a file that fails is deleted and never run.
 - **Silence is trimmed by the app.** whisper.cpp's own voice detection needs another model from another repository, which isn't worth a third download source.
@@ -34,6 +35,7 @@ For `base.en` q5_1, names right were 64% with neither the hint nor the correctio
 
 ## Consequences
 
+- The preview is the main processor cost. For 3 s of speech on the PC above: 4 preview passes, 1.46 s of engine time and about 12 processor-seconds, before the final's 0.34 s and 3 processor-seconds (`npm run voice:bench -- --previews`). The final can wait up to one pass (about 0.35 s) behind a preview still running.
 - No account, no cost, no audio leaves the PC, and nothing for players who never speak.
 - The numbers come from a synthetic voice on a fast processor. Real speech, a real microphone and a slower PC will differ: rerun the bench on recordings (`--recordings`) before trusting the choice further.
 - The build needs Microsoft's Visual C++ Redistributable; without it the panel says so.
