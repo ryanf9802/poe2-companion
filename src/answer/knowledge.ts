@@ -4,6 +4,7 @@ import path from "node:path";
 import { TABLE_SCHEMA, type GameTablesFile } from "../engine/data/tables";
 import { applyRemovals } from "../engine/data/removed";
 import { applyGemLevels } from "../engine/data/gemLevels";
+import { applyUncutGems } from "../engine/data/uncutGems";
 import { applyWikiItems, WIKI_ITEMS_FILE, type WikiItemsFile } from "../engine/wiki/items";
 import { extrasFromGameData } from "../engine/data/sources";
 import type { GameData } from "../engine/data/types";
@@ -62,6 +63,7 @@ export async function loadGameTables(dataDir: string): Promise<GameTables | unde
     applyRemovals(file, notes, wiki?.schema === 1 ? wiki : undefined);
     // The character level of a gem tier is only on the wiki, so it is filled here too.
     applyGemLevels(file, wiki?.schema === 1 ? wiki : undefined);
+    applyUncutGems(file, wiki?.schema === 1 ? wiki : undefined);
     // Items of Path of Exile 1 that the game files still carry are dropped, and removed ones marked (src/engine/wiki/items.ts); without the file nothing is.
     const wikiItems = await read<WikiItemsFile>(WIKI_ITEMS_FILE).catch(() => undefined);
     file.tables.items = applyWikiItems(file.tables.items ?? [], wikiItems, wiki?.pages.map((p) => p.title)).rows;

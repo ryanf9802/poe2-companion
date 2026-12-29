@@ -12,6 +12,7 @@ import type { PatchNotesFile } from "../src/engine/patchnotes/types";
 import type { WikiIndexFile } from "../src/engine/wiki/types";
 import { applyRemovals } from "../src/engine/data/removed";
 import { applyGemLevels } from "../src/engine/data/gemLevels";
+import { applyUncutGems } from "../src/engine/data/uncutGems";
 
 async function fromDir(dir: string): Promise<GameData> {
   const read = (f: string) => readFile(path.join(dir, f), "utf8");
@@ -38,12 +39,14 @@ async function main(): Promise<void> {
   const wiki = await optional<WikiIndexFile>("wiki-index.json").catch(() => undefined);
   const found = applyRemovals(tables, await optional<PatchNotesFile>("patch-notes.json").catch(() => undefined), wiki);
   const levelled = applyGemLevels(tables, wiki);
+  const uncut = applyUncutGems(tables, wiki);
   const tablesFile = path.join(outDir, "game-tables.json");
   await writeTablesFile(tables, tablesFile);
   console.log(`Wrote ${tablesFile}: game ${tables.gameVersion}, ${Object.entries(tables.tables).map(([k, v]) => `${v.length} ${k}`).join(", ")}`);
   console.log(`  removed: ${Object.entries(found.flagged).map(([t, l]) => `${l?.length} in ${t}`).join(", ") || "none (no patch notes or wiki index to read)"}; ${found.ambiguous.length} left unmarked as unclear`);
   for (const a of found.ambiguous) console.log(`    unclear: ${a.table} ${a.name}: ${a.why}`);
   console.log(`  gems: character level for ${levelled} from the wiki's Gemcutting page${levelled ? "" : " (no wiki index, or its table could not be read)"}`);
+  console.log(`  uncut gems: ${uncut} drop levels from the wiki's uncut gem pages${uncut ? "" : " (no wiki index, or their tables could not be read)"}`);
   const ut = tables.uniqueText;
   if (ut) console.log(`  uniques: modifier text for ${ut.matched} of ${tables.tables.uniques.length} from Path of Building (${ut.pob} there; ${ut.notInExport.length} not in the export)${ut.note ? `; ${ut.note}` : ""}`);
   const pt = tables.passiveText;
