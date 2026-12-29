@@ -55,6 +55,7 @@ export const TABLE_DEFS = {
       kind: s('"skill", "spirit" (a meta gem, which reserves Spirit to work, such as Cast on Critical) or "support". Skills with a reservation, like banners and heralds, are "skill"'),
       tier: n("Lowest level of uncut gem that cuts it: answers 'what level gem do I need for X'. Not the gem's level or a character level"),
       cutFrom: s("The uncut gem and level that cut it. Empty (like tier) when none does: it comes from elsewhere"),
+      characterLevel: n("Character level needed to use it at gem level = tier (wiki's Gemcutting page); higher gem levels need more. Empty: not known"),
       lineage: b("A lineage support gem"),
       source: s('"gem" (a gem that drops or is bought), "ascendancy" (granted by an ascendancy), "item" (granted by a unique item), "triggered" (only triggered by something) or "weapon" (a weapon\'s basic attack)'),
       color: s("red, green, blue or white"),
