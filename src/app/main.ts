@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from "electron";
 import { onSecondStart } from "./singleInstance"; // first: a second copy exits before it starts anything
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -44,24 +44,28 @@ import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerSideWindow, registerTestCommand, scriptedAnswer, startTestControl, takeDocCall, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
-import { runMarketTool, runPriceCheck } from "../answer/tools";
-import { gemPriceAnswer, isPriceQuestion, priceAnswer, priceHeadline, priceTargets, withoutValueJudgements } from "../engine/market";
+import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testAiOn, testPlatform, registerSideWindow, takeDocCall } from "./testPlatform";
+import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
+import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries, rankingRequest, rankingText, showRanking, withRanking, type RankEntry, type RankingShown, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
 import { estimateInResult, type PriceOutcome } from "../engine/trade/service";
-import { initTrade, priceService, tradeEstimate } from "./trade";
-import type { MarketCardData } from "../engine/market";
+import { initTrade, priceService, testCategoryPrices, testExchange, tradeEstimate } from "./trade";
+import type { Category, InstantPrice, ItemCheck, MarketCardData } from "../engine/market";
+import type { CategoryPrices } from "../engine/exchange";
 import { lastRunVersion, seedData } from "./seed";
 import { getSettings, loadSettings, saveSettings, type Settings } from "./settings";
 import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateView } from "./updater";
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
-import { checkPanelDrift, panelSize, placePanelWindow, requestPanelHeight } from "./panelSize";
-import { iconBounds, noteAnswer, panelGrowsUp, panelLeft, panelSpot, panelTop, startCompanionIcon } from "./companionIcon";
+import { checkPanelDrift, panelSize, panelVisibleHeight, panelVisibleRect, placePanelWindow, requestPanelHeight, setPanelWindowHeight } from "./panelSize";
+import { iconBounds, noteAnswer, panelArea, panelGrowsUp, panelPlacementNow, panelRoom, panelSpot, startCompanionIcon, stopCompanionIcon } from "./companionIcon";
 import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { testMode } from "./testMode";
+import type { PressKind } from "./press";
+import { armAtKeydown } from "./voice/arm";
+import { registerVoice } from "./voice/ipc";
 import { installCrashLogging, log, logDir } from "./log";
 import { errorInfo } from "./report/errorInfo";
 import { friendlyAiError } from "./aiErrors";
@@ -73,7 +77,7 @@ const platform = testMode() ? testPlatform : realPlatform;
 
 
 let win: BrowserWindow | undefined;
-/** The document panel beside the main panel (decision 0030). */
+/** The document panel beside the main panel (decision 0031). */
 let docPanel: DocPanel | undefined;
 let tray: Tray | undefined;
 let index: GameDataIndex | undefined;
@@ -192,6 +196,17 @@ async function checkGameVersion(): Promise<void> {
   }
 }
 
+/** App test only: every setBounds of the panel with its time, so a test can show the sequence a change makes (how many, which edge moves). */
+const boundsLog: Array<{ t: number; x: number; y: number; width: number; height: number }> = [];
+function recordBounds(w: BrowserWindow): void {
+  const real = w.setBounds.bind(w);
+  w.setBounds = ((b: Electron.Rectangle, animate?: boolean) => {
+    boundsLog.push({ t: Math.round(performance.now() * 10) / 10, x: b.x, y: b.y, width: b.width, height: b.height });
+    return real(b, animate);
+  }) as typeof w.setBounds;
+  registerTestCommand("boundsLog", (c) => (c.arg === "clear" ? ((boundsLog.length = 0), true) : [...boundsLog]));
+}
+
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
     ...panelSize(),
@@ -210,6 +225,7 @@ function createWindow(): BrowserWindow {
     },
   });
   w.setAlwaysOnTop(true, "screen-saver");
+  if (platform.simulated) recordBounds(w);
   void w.loadFile(path.join(appDir, "out", "index.html"));
   // If the window's real size ever differs from the intended one, say so once and set it again once (never in a loop).
   w.on("resize", () => {
@@ -254,20 +270,48 @@ function leftBothWindows(): void {
 }
 
 /** The panel and the document panel beside it, as one area. */
-const panelAreas = (): Array<{ x: number; y: number; width: number; height: number }> => [win!.getBounds(), ...(docPanel?.bounds() ? [docPanel.bounds()!] : [])];
+const panelAreas = (): Array<{ x: number; y: number; width: number; height: number }> => [panelVisibleRect(panelGrowsUp()), ...(docPanel?.bounds() ? [docPanel.bounds()!] : [])];
 
 /** Is the panel open (opaque and clickable)? The window itself is always shown. */
 function panelOpen(): boolean {
   return panelVisible;
 }
 
-/** Put the panel beside the companion icon, and tell the page which point and edge it opens from. */
-function placePanel(): void {
+/**
+ * Lay the panel window out beside the companion icon, as tall as the room allows, and tell the page which point and edge it opens from. This is the only
+ * time the window changes size or place while the panel is open: when the room itself changes (the panel opens, the icon moves, the display or its scale
+ * changes). The visible box inside it grows and shrinks with the page's CSS, pinned to the edge nearest the icon, and never resizes the window.
+ */
+function layoutPanel(opening = false): void {
+  if (!win) return;
+  setPanelWindowHeight(testAreaHeight ?? panelArea().height, panelRoom());
   const { width, height } = panelSize();
-  const spot = panelSpot(width, height);
-  placePanelWindow(win!, spot.x, spot.y);
-  setPanelOrigin(spot.origin, height);
+  const spot = opening ? panelSpot(width, height) : panelPlacementNow(width, height);
+  placePanelWindow(win, spot.x, spot.y);
+  // The origin is a point of the visible box (which is pinned to the window's edge nearest the icon), not of the window.
+  const visible = panelVisibleHeight();
+  const up = panelGrowsUp();
+  setPanelOrigin({ x: spot.origin.x, y: Math.min(Math.max(spot.origin.y - (up ? height - visible : 0), 0), visible) }, visible);
 }
+const placePanel = (): void => layoutPanel(true);
+
+/**
+ * The panel window ignores the mouse outside the visible box, so the game gets clicks and the wheel there: the page tells main when the cursor is over the
+ * box (a forwarded mouse move shows it even while the window ignores the mouse), and main stops ignoring it only then.
+ */
+let capturing = false;
+let mouseIgnoring = true;
+function applyMouse(): void {
+  if (!win) return;
+  mouseIgnoring = !(panelVisible && panelClickable && capturing);
+  if (panelVisible && panelClickable) win.setIgnoreMouseEvents(mouseIgnoring, { forward: true });
+  else win.setIgnoreMouseEvents(true);
+}
+ipcMain.on("capture", (e, on: unknown) => {
+  if (!win || e.sender !== win.webContents) return;
+  capturing = on === true;
+  applyMouse();
+});
 
 /** `origin` is the panel's point nearest the icon. The page gets it from the edge that stays put, so it holds as the panel grows. */
 function setPanelOrigin(origin: { x: number; y: number }, height: number): void {
@@ -295,8 +339,9 @@ function showPanel(focus: boolean, clickable = true): void {
   panelVisible = true;
   startReading();
   // While an item is being copied the panel may sit right over it: it must not take the hover away from the game.
-  win.setIgnoreMouseEvents(!clickable);
   panelClickable = clickable;
+  capturing = false;
+  applyMouse();
   win.setOpacity(1);
   if (!win.isVisible()) platform.present(win);
   if (!wasOpen) win.webContents.send("reveal", panelOrigin, panelAnchor);
@@ -327,11 +372,12 @@ function hidePanel(returnFocus = true): void {
   stopCursorWatch();
   const hadFocus = platform.panelFocused(win) || !!docPanel?.focused();
   docPanel?.conceal();
-  win.setIgnoreMouseEvents(true);
+  capturing = false;
+  applyMouse();
   win.webContents.send("conceal");
   closeTimer = setTimeout(() => {
     closeTimer = undefined;
-    if (!panelVisible) win?.setOpacity(0);
+    if (!panelVisible && win && !win.isDestroyed()) win.setOpacity(0);
   }, CLOSE_MS + 40);
   if (hadFocus && returnFocus) platform.focusGame();
 }
@@ -339,7 +385,7 @@ function hidePanel(returnFocus = true): void {
 function startCursorWatch(): void {
   stopCursorWatch();
   watchTimer = setInterval(() => {
-    if (!win || !panelVisible || platform.panelFocused(win) || docPanel?.focused() || !autoHide || marketPin) return;
+    if (!win || win.isDestroyed() || !panelVisible || platform.panelFocused(win) || docPanel?.focused() || !autoHide || marketPin) return;
     const cursor = platform.cursor();
     const panel = panelAreas();
     if (autoHide.moved(cursor, panel)) {
@@ -361,7 +407,7 @@ function aiOn(): boolean {
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -504,11 +550,32 @@ function focusAsk(): void {
   const press = pressId;
   setTimeout(() => {
     if (press !== pressId || busy || handingBack) return;
-    if (panelOpen() && win && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
+    if (panelOpen() && win && !win.isDestroyed() && !platform.panelFocused(win)) log("focusPanelFailed", { gameActive: platform.gameIsForeground() });
   }, 400);
 }
 
+/** Development only: a folder every voice recording is saved to, to measure the speech engine on real ones. Never in an installed app. */
+const voiceKeepDir = (): string | undefined => (app.isPackaged ? undefined : process.env.POE2C_VOICE_KEEP || undefined);
+
 let pressId = 0;
+/** The latest press opened (or kept) the question box, so holding it on records. */
+let pressCanTalk = false;
+/** When the latest such press went down. */
+let pressedAt = 0;
+/** A hold is recording: the release stops it. */
+let talking = false;
+const sendVoice = (command: "arm" | "discard" | "start" | "stop", at?: number): void => win?.webContents.send("voice", command, at);
+function startTalking(): void {
+  if (!pressCanTalk || !panelOpen() || !win) return;
+  talking = true;
+  log("voiceHold");
+  sendVoice("start", pressedAt);
+}
+function stopTalking(): void {
+  if (!talking) return;
+  talking = false;
+  sendVoice("stop");
+}
 /** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
 let handingBack = false;
 /** After focus goes to the game, the hotkey press waits this long before the copy keypress, so the game is the window that receives it. */
@@ -537,8 +604,10 @@ const cursorOverPanel = (): boolean => !!win && distanceToAny(panelAreas(), plat
  *   focus again with its caret as it was. An item is added; nothing under the cursor closes the panel. The blur of handing focus over isn't the player leaving.
  * - over a Market card: the panel is up already; over nothing the press closes it, over an item it adds the item.
  * A press during a copy is ignored, never queued. One copy keypress per press (decision 0005).
+ * Holding the key on records a spoken question into the box (decision 0034); `kind` says which the press was. A tap does all of the above unchanged.
  */
-async function onHotkey(): Promise<void> {
+async function onHotkey(kind: Promise<PressKind>): Promise<void> {
+  pressCanTalk = false;
   const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), busy };
   if (!win || busy) {
     log("hotkeyIgnored", ctx);
@@ -558,11 +627,14 @@ async function onHotkey(): Promise<void> {
   const fresh = !panelOpen() && answerState !== "unread" && !boxHasDraft;
   if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread", draft: boxHasDraft });
   busy = true;
+  pressCanTalk = true;
+  pressedAt = Date.now();
   try {
     const started = Date.now();
     const press = ++pressId;
     typedSincePress = false;
     if (focused) {
+      armAtKeydown(getSettings().voiceUsed === true, pressedAt, kind, sendVoice);
       // The game has to be the active window when the copy keypress is sent.
       handingBack = true;
       platform.focusGame();
@@ -571,10 +643,13 @@ async function onHotkey(): Promise<void> {
     // With a Market card up the panel is up already: it stays as it is until the copy says whether to close it.
     const pinned = marketPin && panelOpen();
     if (!pinned && !focused) openAsk(false, fresh);
+    // After the panel's new state: a new thread lets go of any recording.
+    if (!focused) armAtKeydown(getSettings().voiceUsed === true, pressedAt, kind, sendVoice);
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
     if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
-    if (!text && (pinned || focused)) {
+    // Nothing under the cursor closes a panel that was already up, unless the key is being held: the player is about to talk to it.
+    if (!text && (pinned || focused) && (await kind) === "tap") {
       hidePanel(false);
       return;
     }
@@ -658,12 +733,12 @@ function createTray(): void {
 ipcMain.on("hide", () => hidePanel());
 /** App test only: the height cap main applies, whatever the display says (the page must scroll when main caps lower than it expected). */
 let testAreaHeight: number | undefined;
+/**
+ * The page's height request: the height of the visible box. Nothing is resized (the window is as tall as the room allows, see layoutPanel): main only
+ * keeps its own idea of where the visible box is, for hit-testing, auto-hide and a docked side panel.
+ */
 ipcMain.on("resize", (_e, height: number) => {
-  if (!win) return;
-  const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const h = requestPanelHeight(height, testAreaHeight ?? area.height);
-  if (h === undefined) return;
-  placePanelWindow(win, panelLeft(), Math.max(area.y, panelTop(h)));
+  requestPanelHeight(height);
 });
 if (platform.simulated) {
   // App test: the document panel's work area (to try it near a screen edge), and a panel left open without focus with the cursor watch running, as after a hotkey press.
@@ -678,7 +753,17 @@ if (platform.simulated) {
     return true;
   });
 }
-if (platform.simulated) registerTestCommand("panelCap", (c) => ((testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined), true));
+/** App test only: the cap main applies, whatever the display says (the page must scroll when main caps lower than it expected). The window is laid out for it. */
+if (platform.simulated) {
+  registerTestCommand("panelCap", (c) => {
+    testAreaHeight = c.arg ? Number(c.arg) / 0.8 : undefined;
+    if (panelVisible) layoutPanel();
+    return true;
+  });
+  setVisibleRectProvider(() => panelVisibleRect(panelGrowsUp()));
+  registerTestCommand("panelMouse", () => ({ ignoring: mouseIgnoring, capturing }));
+  registerTestCommand("panelWindow", () => ({ window: win?.getBounds(), visible: panelVisibleRect(panelGrowsUp()), cap: panelSize().height }));
+}
 ipcMain.on("typing", () => {
   typedSincePress = true;
 });
@@ -908,7 +993,12 @@ async function priceResult(itemText: string | undefined, lookup: () => void): Pr
   if (!report && !gem) return undefined;
   const name = report ? (report.item.name ?? report.item.baseType) : gem!.name;
   const rarity = report?.item.rarity ?? "Gem";
-  let r = report ? priceAnswer(report) : gemPriceAnswer(gem!, index?.data.gameVersion ?? "");
+  return priced(report ? priceAnswer(report) : gemPriceAnswer(gem!, index?.data.gameVersion ?? ""), name, rarity, lookup);
+}
+
+/** An instant answer with the trade lookup on top when that setting is on, and the exchange's rate for a currency: the text, cards and what the lookup said. */
+async function priced(first: InstantPrice, name: string, rarity: string, lookup: () => void): Promise<PriceResult> {
+  let r = first;
   let outcome: PriceOutcome | undefined;
   // Experimental (decision 0027): with the setting on, a price from the trade site goes on top. Off: nothing is sent anywhere.
   const trade = priceService();
@@ -982,6 +1072,88 @@ async function instantPriceCheck(event: { sender: Electron.WebContents }, asked:
   send({ type: "done" });
 }
 
+/** What `amount` of a currency is worth in Exalted on the exchange (the app test has a small stand-in). Rejects with the exchange's words when it doesn't list the item. */
+async function exchangeExalted(name: string, amount: number): Promise<number> {
+  if (/^exalted/i.test(name)) return amount;
+  if (platform.simulated) {
+    const rate = testExchange(name);
+    if (rate === undefined) throw new Error(`Nobody traded ${name} on the exchange in the last full hour.`);
+    return rate * amount;
+  }
+  return (await lookupBackends().rates.rate(name, "Exalted Orb")).rate * amount;
+}
+
+/** A whole kind of item (omens, lineage supports...) from the exchange's last full hour (the app test has a small stand-in). */
+async function categoryPrices(c: Category): Promise<CategoryPrices> {
+  if (platform.simulated) return testCategoryPrices(c.key, c.label);
+  return lookupBackends().rates.category(c.match);
+}
+
+/**
+ * "Which of these is worth the most?", asked of several items (its own, or the thread's latest question's) or named things: every one priced in turn, ranked, in one answer
+ * with no model (decision 0029). The exchange's items go first; the trade lookups follow one at a time within the site's limits, with a progress line.
+ */
+async function instantRanking(event: { sender: Electron.WebContents }, asked: Asked, order: "highest" | "lowest", names: string[], qid?: number): Promise<void> {
+  const id = askId;
+  const threadId = currentThreadId!;
+  const send = answerSender(event, id, qid);
+  send({ type: "start" });
+  currentSources = [];
+  const refs = (asked.held.length ? asked.held : threadItems.latest).map((h) => h.ref).filter((r, i, all) => all.indexOf(r) === i);
+  const entries: RankEntry[] = [];
+  for (const ref of refs) {
+    const target = threadItems.items.find((i) => i.ref === ref);
+    const read = target?.text ? readCached(target.text) : undefined;
+    const gem = read?.gem && target?.text ? parseGem(target.text) : undefined;
+    if (read?.report) entries.push({ name: read.report.item.name ?? read.report.item.baseType, check: priceCheck(read.report) });
+    else if (gem) entries.push({ name: gem.name, check: gemPriceCheck(gem, index?.data.gameVersion ?? "") });
+    else entries.push({ name: target?.name ?? ref, check: { message: "it could not be read as an item" } });
+  }
+  const ctx = index ? nameContext(index, gameTables()) : undefined;
+  for (const n of names) {
+    const check = ctx ? nameCheck(n, ctx) : { message: "the game's item lists aren't loaded" };
+    entries.push({ name: "category" in check ? check.category.label : n, check });
+  }
+  const ranking = await rankEntries(
+    entries,
+    {
+      rate: exchangeExalted,
+      category: categoryPrices,
+      estimate: (card) => tradeEstimate(card, { patient: true }),
+      divineInExalted: () => exchangeExalted("Divine Orb", 1).catch(() => undefined),
+    },
+    { order, onProgress: (done, total) => send({ type: "lookup", text: `Checking ${done} of ${total}` }) },
+  );
+  const shown = showRanking(ranking);
+  const text = rankingText(shown);
+  log("rank", { items: entries.length, priced: ranking.rows.filter((r) => r.exalted !== undefined).length, cut: ranking.cut, order });
+  send({ type: "final", text, components: {} });
+  log("answer", { priceCheck: true, ranking: true });
+  recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: text, at: Date.now(), ...turnOf(asked) });
+  send({ type: "done" });
+}
+
+/**
+ * A price request that names something ("price check irradiated tablets", "how much is Headhunter"), asked with no item: the same instant turn, from the name
+ * (a unique, a kind of tablet or waystone, a base type, a currency). Only a name the game data resolves comes here; anything else goes to the model, whose
+ * price_check tool takes a name too. The trade lookup (setting on) gives the spread of what listings ask; off, the card says what is searched and no price.
+ */
+async function instantNamedCheck(event: { sender: Electron.WebContents }, asked: Asked, named: ItemCheck, qid?: number): Promise<void> {
+  const id = askId;
+  const threadId = currentThreadId!;
+  const send = answerSender(event, id, qid);
+  send({ type: "start" });
+  currentSources = [];
+  const card = "card" in named ? named.card : "fallback" in named ? named.fallback : undefined;
+  const result = await priced(namedAnswer(named), card?.name ?? "", "", () => send({ type: "lookup", text: "Checking prices" }));
+  log("priceCheck", { named: card?.name ?? null, asked: true });
+  const { text, components } = result;
+  send({ type: "final", text, components });
+  log("answer", { priceCheck: true, named: true, cards: Object.keys(components).length });
+  recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: text, at: Date.now(), ...(Object.keys(components).length ? { components } : {}) });
+  send({ type: "done" });
+}
+
 /** What a turn saves of its items: the question with items in place, and which items they are. */
 const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : {});
 
@@ -991,6 +1163,19 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const asked = askedWith(segs);
+  // A price request that names something and holds no item: from the name, when the game data knows it.
+  if (!asked.held.length && index) {
+    const name = priceRequestName(asked.typed);
+    const named = name ? nameCheck(name, nameContext(index, gameTables())) : undefined;
+    // A whole kind of item ("how much are omens"): priced as a category, as a ranking of one.
+    if (named && "category" in named) return instantRanking(event, asked, "highest", [name!], qid);
+    if (named && !("message" in named)) return instantNamedCheck(event, asked, named, qid);
+  }
+  // "Which of these is worth the most?" (only that asked): every item or name priced and ranked, in code.
+  const ranked = rankingRequest(asked.typed);
+  if (ranked?.pure && index && (asked.held.length || threadItems.latest.length) + ranked.names.length >= 2) {
+    return instantRanking(event, asked, ranked.order, ranked.names, qid);
+  }
   // A question that is only a price request, about an item (its own, or the thread's latest), never needs the model.
   if ((asked.held.length || threadItems.latest.length) && isPriceQuestion(asked.typed)) return instantPriceCheck(event, asked, asked.typed, qid);
   const question = asked.modelQuestion;
@@ -1046,7 +1231,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return;
     }
     const items = refItems();
-    // The conversation's documents (decision 0030): the model reads and changes them through one tool, and the answer places them.
+    // The conversation's documents (decision 0031): the model reads and changes them through one tool, and the answer places them.
     const touched = new Set<string>();
     const docBackend: DocBackend = { docs: () => getDocs(threadId), save: (d) => putDocs(threadId, d), index, tables: gameTables(), touched };
     const documents = { state: stateForModel(getDocs(threadId)), ids: () => getDocs(threadId).map((d) => d.id), touched: () => [...touched] };
@@ -1086,6 +1271,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       item: pick,
       documents,
       docBackend,
+      itemRefs: () => threadItems.latest.map((l) => l.ref),
     };
     // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
@@ -1101,13 +1287,19 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
         }
       }
       const cards = new Map<string, MarketCardData>();
+      const scriptedRanks: RankingShown[] = [];
       const level = () => getProfile()?.character?.level;
       const call = takeMarketCall();
       let priced = false;
       let lastEstimate: ReturnType<typeof estimateInResult>;
       if (call && index) {
         const { __price, ...input } = call;
-        const facts = __price ? await runPriceCheck({ index, level, cards, item: pick, estimate: tradeEstimate }, undefined, input.item) : runMarketTool({ index, level, cards, item: pick }, input);
+        const backend = { index, level, cards, item: pick, estimate: tradeEstimate, names: () => nameContext(index!, gameTables()), categoryPrices, latestRefs: () => threadItems.latest.map((l) => l.ref), progress: (t: string) => send({ type: "lookup", text: t }), ranks: scriptedRanks };
+        const facts = __price
+          ? isComparison(input)
+            ? await runPriceCompare(backend, exchangeExalted, input)
+            : await runPriceCheck(backend, undefined, input.item, (input as { name?: unknown }).name)
+          : runMarketTool({ index, level, cards, item: pick }, input);
         log("marketFilters", { facts: facts.length, price: !!__price });
         priced = !!__price;
         lastEstimate = __price ? estimateInResult(facts) : undefined;
@@ -1119,6 +1311,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       // As in answer(): after a price check the app knows no prices, so judgements of worth are left out.
       const card = [...cards.values()].find((c) => c.name);
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
+      if (scriptedRanks.length) finished.text = withRanking(withoutValueJudgements(finished.text, scriptedRanks.at(-1)!.headline, { numbers: scriptedRanks.at(-1)!.numbers }), scriptedRanks.at(-1)!);
     } else finished = await ask(options);
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components, docs: getDocs(threadId) });
@@ -1235,6 +1428,7 @@ app.whenReady().then(async () => {
     platform,
     appDir,
     panelVisible: () => panelVisible,
+    panelRect: () => panelVisibleRect(panelGrowsUp()),
     docs: () => getDocs(currentThreadId),
     threadId: () => currentThreadId,
     icon: iconBounds,
@@ -1247,6 +1441,26 @@ app.whenReady().then(async () => {
   });
   if (platform.simulated) registerSideWindow(docPanel.window());
   watchPanel(win);
+  // The microphone is for our own panel only, and only to record a spoken question. The app test never gets the real one.
+  const micAllowed = (contents: Electron.WebContents | null, types: readonly string[]): boolean => !platform.simulated && contents === win?.webContents && types.every((t) => t === "audio");
+  session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => done(permission !== "media" || micAllowed(contents, (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? [])));
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission !== "media" || micAllowed(contents, details.mediaType ? [details.mediaType] : []));
+  const voice = registerVoice({
+    keepDir: voiceKeepDir(),
+    panel: () => win,
+    used: () => {
+      if (!getSettings().voiceUsed) void saveSettings({ voiceUsed: true }).catch((err: unknown) => log("saveSettingsFailed", errorInfo(err)));
+    },
+    transcriber: platform.transcriber(),
+    names: () => ({ index, tables: gameTables() }),
+    item: (id) => {
+      const c = captured.get(id);
+      const read = c && readCached(c.text);
+      return c && { name: c.name, base: read?.report?.item.baseType };
+    },
+  });
+  // The engine never outlives the app.
+  app.on("will-quit", () => voice.stop());
   registerReport(platform, () => currentThreadId);
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
@@ -1254,7 +1468,7 @@ app.whenReady().then(async () => {
   const inUse = () => platform.gameIsForeground() || platform.panelFocused(win);
   platform.startInput(
     inUse,
-    () => void onHotkey(),
+    { press: (kind) => void onHotkey(kind), holdStart: startTalking, holdEnd: stopTalking },
     // The game still receives the key.
     () => {
       // Esc in the game usually closes the Market: the card has done its job.
@@ -1265,8 +1479,8 @@ app.whenReady().then(async () => {
       }
     },
   );
-  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: (origin, height) => {
-    setPanelOrigin(origin, height);
+  startCompanionIcon({ platform, panel: () => win, inputs: () => ({ answer: answerState, panelOpen: panelOpen() }), inUse, toggle: toggleFromIcon, panelMoved: () => {
+    layoutPanel();
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, threads: listThreads().length, game: detectedGameVersion() ?? null, logs: logDir() });
@@ -1302,6 +1516,13 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   log("quit");
+  // Nothing may touch a window after this: stop the timers that do.
+  stopCompanionIcon();
+  stopCursorWatch();
+  if (closeTimer) clearTimeout(closeTimer);
+  closeTimer = undefined;
+  if (readTimer) clearTimeout(readTimer);
+  readTimer = undefined;
   platform.stopInput();
 });
 app.on("window-all-closed", () => {

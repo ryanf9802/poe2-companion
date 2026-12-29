@@ -3,7 +3,7 @@ import type { Doc } from "../../engine/docs/types";
 import type { SideApi, SideState } from "../sidePreload";
 import { docHtml, docText, esc, filterDoc, fitDocColumns } from "./docView";
 
-// The document panel's page (decision 0030): one document at a time, tabs when the conversation has several. It draws what main sends and
+// The document panel's page (decision 0031): one document at a time, tabs when the conversation has several. It draws what main sends and
 // reports edits; main owns the window's size and position, so the page only says what height its content needs.
 
 declare global {

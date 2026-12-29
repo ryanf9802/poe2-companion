@@ -20,7 +20,7 @@ describe("the tools the model is offered", () => {
   it("adds query_game_data and drops the wiki tables it replaces, only when the game tables are there", () => {
     expect(TOOLS.map((t) => t.name)).not.toContain("query_game_data");
     const names = toolsFor(true).map((t) => t.name);
-    expect(names).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "query_game_data", "currency_rate", "search_patch_notes"]);
+    expect(names).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "query_game_data", "currency_rate", "market_movers", "search_patch_notes"]);
     const wikiTable = toolsFor(true).find((t) => t.name === "query_wiki_table")!;
     const offered = (wikiTable.parameters.properties.table as { enum: string[] }).enum;
     for (const gone of Object.keys(REPLACED_WIKI_TABLES)) expect(offered).not.toContain(gone);
@@ -32,7 +32,7 @@ describe("the tools the model is offered", () => {
     expect(GAME_DATA_TOOL.description).toContain("- areas:");
     expect(GAME_DATA_TOOL.description).toContain("recommendedSupports (list:");
     expect(GAME_DATA_TOOL.description).toContain("never count rows yourself");
-    expect(GAME_DATA_TOOL.description.length).toBeLessThan(12000);
+    expect(GAME_DATA_TOOL.description.length).toBeLessThan(13500);
   });
 });
 
@@ -43,6 +43,13 @@ describe("running the game data tool", () => {
   it("counts, groups and looks up, and says which version it is", async () => {
     expect(await call({ table: "areas", where: [{ field: "town", op: "isTrue" }], count: true })).toBe("Game data 1.0.0.4 - areas where town is true: 7 rows (of 136 in the table)");
     expect(await call({ table: "skills", name: "efficiency 2" })).toContain("Supported Skills have 40% less Cost");
+  });
+
+  it("says a gem's tier and which uncut gem cuts it", async () => {
+    const boneshatter = await call({ table: "skills", name: "Boneshatter" });
+    expect(boneshatter).toContain("tier: 1\ncutFrom: Uncut Skill Gem of level 1 or higher");
+    expect(await call({ table: "skills", name: "War Banner" })).toContain("cutFrom: Uncut Spirit Gem of level 4 or higher");
+    expect(GAME_DATA_TOOL.description).toContain("what level gem do I need for X");
   });
 
   it("accepts the loose shapes a model sends: one condition, fields as a string", async () => {

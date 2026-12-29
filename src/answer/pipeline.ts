@@ -1,11 +1,11 @@
 import { resolveMarker, type ComponentData, type RefLookup } from "../engine/components";
 import { estimateInResult } from "../engine/trade/service";
-import { priceHeadline, withoutValueJudgements, type MarketCardData } from "../engine/market";
+import { priceHeadline, rankingRequest, withoutValueJudgements, withRanking, type MarketCardData, type RankingShown } from "../engine/market";
 import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
-import { LoopError, runLoop, type LookupTrace, type LoopResult } from "./loop";
+import { LoopError, runLoop, type LoopOptions, type LookupTrace, type LoopResult } from "./loop";
 import { unknownNodeNames } from "./nodeNames";
-import { isInstilRecommendation, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { isCurrentContentQuestion, isInstilRecommendation, isMetaQuestion, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { asksForAll } from "./listAll";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
@@ -171,8 +171,10 @@ export interface AnswerOptions extends PromptInput {
   reviewNames?: Array<{ name: string; phrase: string; words?: readonly string[] }>;
   /** The cards the market_filters tool made during this answer, by the id its marker names. */
   marketCards?: ReadonlyMap<string, MarketCardData>;
-  /** The conversation's documents (decision 0030): their state as the model reads it, the ids that exist, and the ids this answer created or changed. */
+  /** The conversation's documents (decision 0031): their state as the model reads it, the ids that exist, and the ids this answer created or changed. */
   documents?: { state: string; ids: () => string[]; touched: () => string[] };
+  /** The rankings the price_check tool made during this answer (several items priced as one): the answer carries the last one's bold line and table. */
+  ranks?: readonly RankingShown[];
 }
 
 export interface AnswerResult extends FinishedAnswer {
@@ -195,6 +197,13 @@ export interface AnswerResult extends FinishedAnswer {
 /** Spent before an answer failed. */
 export type FailedAnswer = Pick<AnswerResult, "usage" | "rounds" | "lookups" | "ms">;
 
+/** What the loop needs to tell whether the wiki covered a question about current league content (see LoopOptions.thin). */
+function thinCheck(o: AnswerOptions): NonNullable<LoopOptions["thin"]> {
+  // A question with no item of its own is about the latest items of the conversation.
+  const items = o.items?.length ? o.items : (o.latest ?? []);
+  return { current: isCurrentContentQuestion(o.question, items.map((i) => i.facts)), names: items.filter((i) => isQuestItemFacts(i.facts)).map((i) => i.name) };
+}
+
 /** One question, start to finish: the prompt, the tool loop, the sources and the components. The app and the eval runner both call this. */
 export async function answer(o: AnswerOptions): Promise<AnswerResult> {
   const started = Date.now();
@@ -216,6 +225,8 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       ...(lookup === "tree" && o.knownName ? { checkNames: (text: string, wiki: string[], web: boolean) => unknownNodeNames(text, o.knownName!, wiki, web) } : {}),
       considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
+      meta: lookup !== "price" && !o.review && isMetaQuestion(o.question),
+      thin: lookup === "price" || o.review ? undefined : thinCheck(o),
       tools: (o.tools ?? TOOLS).filter((t) => lookup !== "price" || t.name !== "price_check"),
       run: o.run,
       maxTokens: o.maxTokens ?? 8000,
@@ -233,10 +244,20 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
     if (o.refNames) finished.text = nameRefs(finished.text, o.refNames);
     // After a price check without an estimate the app knows no prices: judgements of what the item is worth are left out (never for a currency rate).
     const priced = loop.lookups.filter((l) => l.name === "price_check" && !l.error && !/^Currency, no modifiers/.test(l.output));
-    if (priced.length) {
+    const rank = o.ranks?.at(-1);
+    // The ranking's headline and table are forced onto the answer only when the player asked for a ranking by value: several items priced to answer another question are the model's to describe.
+    const asked = rank && rankingRequest(o.question) ? rank : undefined;
+    if (priced.length || rank) {
+      // Several things priced: every number of every result (and of the ranking) may be stated, and no single item's headline is forced on the answer.
+      const estimates = priced.map((l) => estimateInResult(l.output)).filter((e): e is NonNullable<typeof e> => !!e);
+      // The rates of currency checked in the same answer (omens, orbs) are the exchange's own numbers: the first two lines of each result.
+      const rates = loop.lookups.filter((l) => (l.name === "price_check" || l.name === "currency_rate") && !l.error && /^(?:Currency, no modifiers|\d)/.test(l.output)).flatMap((l) => [...l.output.split("\n").slice(0, 2).join(" ").matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]));
+      const numbers = [...new Set([...estimates.flatMap((e) => e.numbers), ...(rank?.numbers ?? []), ...rates])];
       const card = [...(o.marketCards?.values() ?? [])].find((c) => c.name);
-      const estimate = priced.map((l) => estimateInResult(l.output)).find(Boolean);
-      finished.text = withoutValueJudgements(finished.text, estimate?.headline || (card ? priceHeadline(card) : priced[priced.length - 1]!.output.split("\n")[0]!), estimate);
+      const single = priced.length === 1 && !rank;
+      const fallback = asked ? asked.headline : single ? estimates[0]?.headline || (card ? priceHeadline(card) : priced[0]!.output.split("\n")[0]!) : `${priced.length} things were price checked.`;
+      finished.text = withoutValueJudgements(finished.text, fallback, estimates.length || rank ? { numbers } : undefined);
+      if (asked) finished.text = withRanking(finished.text, asked);
     }
     return { ...finished, raw: loop.text, usage: loop.usage, rounds: loop.rounds, lookups: loop.lookups, stop: loop.stop, ms: Date.now() - started, webResults: loop.webResults, warnings: loop.warnings, stalls: loop.stalls, stallInfo: loop.stallInfo };
   } catch (err) {

@@ -7,7 +7,7 @@ export interface SideState {
   selected: string;
 }
 
-/** What the document panel's page can do (decision 0030). It never sets or reads its own size: it says what height it needs, and main decides. */
+/** What the document panel's page can do (decision 0031). It never sets or reads its own size: it says what height it needs, and main decides. */
 const api = {
   onState: (cb: (s: SideState) => void) => void ipcRenderer.on("side:state", (_e, s: SideState) => cb(s)),
   onReveal: (cb: (side: "left" | "right") => void) => void ipcRenderer.on("side:reveal", (_e, side) => cb(side)),

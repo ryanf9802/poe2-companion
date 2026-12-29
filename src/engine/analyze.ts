@@ -62,6 +62,8 @@ export interface ItemReport {
   weapon?: { modeled: WeaponResult; tooltipDps?: number; matchesTooltip: boolean };
   defence?: { modeled: DefenceResult; matchesTooltip: boolean };
   upgrades: UpgradeOption[];
+  /** What the item would be at 20% quality, from the same maths as the numbers above, when it has less. Said as a number so nobody computes it. */
+  atMaxQuality?: { quality: number; defence?: DefenceResult; weapon?: WeaponResult; changePercent: number };
   /** Set when normal currency can't change the item (corrupted, mirrored): it has no upgrades, rerolls or open affixes to offer. One line, for the model and the card. */
   locked?: string;
   notes: string[];
@@ -152,6 +154,10 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
       );
     }
     report.weapon = { modeled, matchesTooltip };
+    if (quality < 20) {
+      const at20 = weaponDamage(base.props, localStats, 20);
+      report.atMaxQuality = { quality: 20, weapon: at20, changePercent: pct(at20.totalDps, modeled.totalDps) };
+    }
     report.upgrades = upgradeOptions(report.mods, (id) => index.mod(id), (s) => weaponDamage(base.props, s, quality).totalDps, localStats, DPS_STATS);
     if (quality < 20) {
       const withQuality = weaponDamage(base.props, localStats, 20).totalDps;
@@ -175,6 +181,7 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
       closeTo(item.properties["Energy Shield"], modeled.energyShield);
     if (!matchesTooltip) notes.push("Modelled defences differ from the tooltip (runes or unmatched mods?). Percentages are relative to the model.");
     report.defence = { modeled, matchesTooltip };
+    if (quality < 20) report.atMaxQuality = { quality: 20, defence: defences(base.props, localStats, 20), changePercent: pct(total(localStats, 20), total(localStats, quality)) };
     report.upgrades = upgradeOptions(report.mods, (id) => index.mod(id), (s) => total(s, quality), localStats, DEFENCE_STATS);
     if (quality < 20) {
       report.upgrades.push({
@@ -205,9 +212,15 @@ export function analyzeItem(item: ParsedItem, index: GameDataIndex): ItemReport 
 }
 
 export function matchMod(mod: ParsedMod, eligible: ModDef[], itemLevel: number): ModMatch | undefined {
+  // A desecrated line is first looked for among the desecrated modifiers; many are an ordinary tier ("of the Tempest", tier 4, +28% to Lightning Resistance) the
+  // game's desecrating only chose, so then the ordinary ones are tried.
+  if (mod.kind === "desecrated") return matchIn(mod, eligible, "desecrated", itemLevel) ?? matchIn(mod, eligible, null, itemLevel);
+  return matchIn(mod, eligible, null, itemLevel);
+}
+
+function matchIn(mod: ParsedMod, eligible: ModDef[], domain: "desecrated" | null, itemLevel: number): ModMatch | undefined {
   const lines = [mod.text, ...(mod.extraLines ?? [])].map(templateOf);
   const affixOk = (d: ModDef): boolean => !mod.affix || d.generation === mod.affix;
-  const domain = mod.kind === "desecrated" ? "desecrated" : null;
 
   const usable = (d: ModDef): boolean => affixOk(d) && (!domain || d.domain === domain);
   const named = (list: ModDef[]): ModDef[] => {
@@ -216,14 +229,34 @@ export function matchMod(mod: ParsedMod, eligible: ModDef[], itemLevel: number):
     return byName.length ? byName : list;
   };
 
-  // Mods whose whole text matches the copied lines.
-  const whole = named(
-    eligible.filter((d) => {
-      if (!usable(d)) return false;
-      const defLines = d.text.split("\n").map(templateOf);
-      return defLines.length === lines.length && defLines.every((l, i) => l === lines[i]);
-    }),
-  );
+  // The copied values by line: a line has as many values as it has "#" in its template.
+  const perLine: number[][] = [];
+  {
+    let at = 0;
+    for (const l of lines) {
+      const n = (l.match(/#/g) ?? []).length;
+      perLine.push(mod.values.slice(at, at + n));
+      at += n;
+    }
+  }
+  // The game lists a hybrid's lines in its own order, and the copy may show them in another ("+49 to Armour" before "27% increased Armour"):
+  // the copied values, in the order of the modifier's lines. Undefined when the lines aren't the same set.
+  const aligned = (d: ModDef): number[] | undefined => {
+    const defLines = d.text.split("\n").map(templateOf);
+    if (defLines.length !== lines.length) return undefined;
+    const used = new Set<number>();
+    const out: number[] = [];
+    for (const dl of defLines) {
+      const i = lines.findIndex((l, k) => !used.has(k) && l === dl);
+      if (i < 0) return undefined;
+      used.add(i);
+      out.push(...perLine[i]!);
+    }
+    return out;
+  };
+
+  // Mods whose whole text matches the copied lines (in any order).
+  const whole = named(eligible.filter((d) => usable(d) && aligned(d) !== undefined));
   // A plain Ctrl+C shows hybrid mods as separate lines: one line may be part of a hybrid.
   const hybrids =
     lines.length === 1
@@ -235,9 +268,11 @@ export function matchMod(mod: ParsedMod, eligible: ModDef[], itemLevel: number):
     const line = d.text.split("\n").find((l) => templateOf(l) === lines[0]) ?? "";
     return textSlots(line);
   };
+  const valuesFor = (d: ModDef, partial: boolean): number[] => (partial ? mod.values : aligned(d) ?? mod.values);
   const fits = (d: ModDef, partial: boolean): boolean => {
     const slots = slotsFor(d, partial);
-    return slots.length === mod.values.length && slots.every(([lo, hi], i) => within(mod.values[i]!, lo, hi));
+    const values = valuesFor(d, partial);
+    return slots.length === values.length && slots.every(([lo, hi], i) => within(values[i]!, lo, hi));
   };
   const highestFirst = (list: ModDef[]): ModDef[] => [...list].sort((a, b) => b.requiredLevel - a.requiredLevel);
 
@@ -275,7 +310,8 @@ export function matchMod(mod: ParsedMod, eligible: ModDef[], itemLevel: number):
 
   const slots = slotsOf(def);
   const firstSlot = slots[0];
-  const firstValue = mod.values[0];
+  const values = valuesFor(def, partOfHybrid);
+  const firstValue = values[0];
   const rollPercent =
     firstSlot && firstValue !== undefined && firstSlot[1] !== firstSlot[0]
       ? Math.round(((firstValue - firstSlot[0]) / (firstSlot[1] - firstSlot[0])) * 100)
@@ -289,7 +325,7 @@ export function matchMod(mod: ParsedMod, eligible: ModDef[], itemLevel: number):
     ...(bestAtItemLevel ? { bestAtItemLevel } : {}),
     ...(nextInfo ? { next: { ...nextInfo, available: nextInfo.requiredLevel <= itemLevel } } : {}),
     ...(rollPercent !== undefined ? { rollPercent } : {}),
-    stats: statValues(def, slots, mod.values),
+    stats: statValues(def, slots, values),
     ...(partOfHybrid ? { partOfHybrid } : {}),
   };
 }

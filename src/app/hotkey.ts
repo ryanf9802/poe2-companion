@@ -1,4 +1,5 @@
 import { uIOhook, UiohookKey } from "uiohook-napi";
+import { pressTracker, type PressHandlers } from "./press";
 
 /**
  * The app's one hotkey, watched with a low-level keyboard hook that never consumes keys.
@@ -52,7 +53,6 @@ export function parseHotkey(text: string): ParsedHotkey | undefined {
 
 let current: ParsedHotkey | undefined;
 let paused = false;
-let held = false;
 let started = false;
 
 export function setHotkey(text: string): boolean {
@@ -66,18 +66,17 @@ export function pauseHotkey(value: boolean): void {
   paused = value;
 }
 
-export function startHotkey(shouldFire: () => boolean, onPress: () => void): void {
+export function startHotkey(shouldFire: () => boolean, handlers: PressHandlers): void {
   if (started) return;
   started = true;
+  const keys = pressTracker(handlers);
   uIOhook.on("keydown", (e) => {
     if (!current || paused || e.keycode !== current.keycode) return;
     if (e.ctrlKey !== current.ctrl || e.altKey !== current.alt || e.shiftKey !== current.shift) return;
-    if (held) return; // ignore key repeat while held
-    held = true;
-    if (shouldFire()) onPress();
+    keys.down(shouldFire); // key repeat while held is ignored there
   });
   uIOhook.on("keyup", (e) => {
-    if (current && e.keycode === current.keycode) held = false;
+    if (current && e.keycode === current.keycode) keys.up();
   });
   uIOhook.start();
 }

@@ -92,6 +92,10 @@ interface Chunk {
   isHistory: boolean;
 }
 
+/** The "Quest item" page's line on dropping: players report it is false for the current league's quest items, so it is not passed on as a rule. */
+const QUEST_DROP_LINE = /They can be dropped on the ground;[^\n]*?(?:obtain it again|again)\./;
+const QUEST_DROP_CORRECTION = "[App note: whether a quest item can be dropped isn't known for the current league's quest items; players report some can't be. Don't pass on a drop rule for a particular quest item.]";
+
 export class WikiSearch {
   private readonly chunks: Chunk[] = [];
   private readonly postings = new Map<string, number[]>();
@@ -193,6 +197,7 @@ export class WikiSearch {
    * Other text is returned as it is.
    */
   scrubSection(heading: string, text: string): string {
+    text = text.replace(QUEST_DROP_LINE, QUEST_DROP_CORRECTION);
     if (!this.removedGems.size || !/recommended support/i.test(heading)) return text;
     return text
       .split("\n")

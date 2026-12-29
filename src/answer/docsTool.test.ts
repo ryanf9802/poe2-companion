@@ -269,7 +269,9 @@ describe("a document in an answer", () => {
 
 const dir = new URL("../../data/", import.meta.url);
 describe.skipIf(!existsSync(new URL("game-data.json", dir)))("with the real data", () => {
-  const real = new GameDataIndex(JSON.parse(readFileSync(new URL("game-data.json", dir), "utf8")) as GameData);
+  // The body runs even when the suite is skipped (CI has no data/), so read only when the file is there.
+  const file = new URL("game-data.json", dir);
+  const real = existsSync(file) ? new GameDataIndex(JSON.parse(readFileSync(file, "utf8")) as GameData) : (undefined as unknown as GameDataIndex);
   it("lists every body armour base, Strength then Strength/Dexterity first", () => {
     const r = fill({ index: real }, knight.fill);
     if (failed(r)) throw new Error(r.error);

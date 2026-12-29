@@ -145,10 +145,10 @@ describe("the price_check tool", () => {
   const report = (text: string) => analyzeItem(parseItem(text), priceIndex);
   const pb = (text?: string) => ({ index: priceIndex, cards: new Map<string, MarketCardData>(), hovered: () => (text ? report(text) : undefined) });
 
-  it("is offered with the market tool, and takes only an optional item ref", () => {
+  it("is offered with the market tool, and takes only optional inputs", () => {
     expect(toolsFor(true).map((t) => t.name)).not.toContain("price_check");
     expect(toolsFor(true, true).map((t) => t.name)).toContain("price_check");
-    expect(Object.keys(PRICE_TOOL.parameters.properties)).toEqual(["item"]);
+    expect(Object.keys(PRICE_TOOL.parameters.properties)).toEqual(["item", "name", "items", "names", "all", "order"]);
     expect(PRICE_TOOL.parameters.required).toBeUndefined();
   });
 
@@ -157,7 +157,7 @@ describe("the price_check tool", () => {
     const text = await runPriceCheck(b);
     expect(text).toContain("[[market:p1]]");
     expect(text).toMatch(/knows no price: never state, estimate or compare one/);
-    expect(text).toContain("search at least 70");
+    expect(text).toContain("search at least 67");
     expect(b.cards.get("p1")).toMatchObject({ type: "market", name: "Doom Crown" });
   });
 
@@ -171,7 +171,7 @@ describe("the price_check tool", () => {
   });
 
   it("with an estimate the model gets it as the only price it may state, and the card sits behind the price", async () => {
-    const est = { kind: "estimate" as const, estimate: { price: 3, low: 2, high: 6, used: 9, seen: 10, unpriced: 1, bait: 0, confidence: "ok" as const, loosened: false, ignoredCorruption: false }, units: {}, league: "L", searches: 1, loosened: false, headline: "List it for about 3 Exalted.", detail: "2 to 6 Exalted across 9 similar listings.", numbers: ["3", "2", "6"] };
+    const est = { kind: "estimate" as const, estimate: { price: 3, asks: { price: { amount: 3, currency: "Exalted Orb" }, low: { amount: 2, currency: "Exalted Orb" }, high: { amount: 6, currency: "Exalted Orb" } }, low: 2, high: 6, used: 9, seen: 10, unpriced: 1, bait: 0, confidence: "ok" as const, loosened: false, ignoredCorruption: false }, league: "L", searches: 1, loosened: false, headline: "List it for about 3 Exalted.", detail: "2 to 6 Exalted across 9 similar listings.", numbers: ["3", "2", "6"] };
     const b = { ...pb(PRICE_HELM), estimate: async () => est };
     const text = await runPriceCheck(b);
     expect(text).toContain("Estimate from 9 similar listings");
@@ -186,6 +186,25 @@ describe("the price_check tool", () => {
     expect(await runPriceCheck(pb(PRICE_CURRENCY), async (n, a) => `${a} ${n} = 140 Exalted Orb`)).toContain("3 Divine Orb = 140 Exalted Orb");
   });
 
+  it("prices what is named, with no item in hand: the spread of asking prices, the card by type or name, an honest message for a name it doesn't know", async () => {
+    const names = () => ({ uniques: [{ name: "Test Crown of Embers", class: "Helmet" }], bases: [], stackables: [{ name: "Divine Orb", class: "Stackable Currency" }], gameVersion: "9.9.9.9" });
+    const b = { ...pb(), names };
+    const unique = await runPriceCheck(b, undefined, undefined, "Test Crown of Embers");
+    expect(unique).toContain("[[market:p1]]");
+    expect(unique).toContain('A unique: search by its name "Test Crown of Embers"');
+    expect(b.cards.get("p1")).toMatchObject({ searchName: "Test Crown of Embers", spread: true });
+    const tablet = await runPriceCheck(b, undefined, undefined, "irradiated tablets");
+    expect(tablet).toContain('Search by the base type or name "Irradiated Tablet"');
+    // With the trade setting on, its result is the spread, as asking prices.
+    const spread = { kind: "asking" as const, spread: true as const, league: "L", searches: 2, loosened: false, headline: "Asking prices run from 3 to 40 Exalted, about 12 in the middle.", detail: "10 sampled across the cheapest 100 of 214 listed: lowest 3, lower quartile 6, median 12, top of the sample 40 Exalted. These are asking prices, not what it sells for.", numbers: ["3", "6", "12", "40", "214", "10", "100"] };
+    const priced = await runPriceCheck({ ...b, estimate: async () => spread }, undefined, undefined, "Test Crown of Embers");
+    expect(priced).toContain("Asking prices of listings on the trade site");
+    expect(priced).not.toMatch(/knows no price/);
+    expect(await runPriceCheck(b, async (n, a) => `${a} ${n} = 140 Exalted Orb`, undefined, "divine orbs")).toContain("1 Divine Orb = 140 Exalted Orb");
+    expect(await runPriceCheck(b, undefined, undefined, "blorpgrab")).toContain("I don't know an item called");
+    await expect(runPriceCheck(pb(), undefined, undefined, "tablets")).rejects.toThrow(/item lists aren't loaded/);
+  });
+
   it("leaves out judgements of worth after a price check, but not an exchange rate", async () => {
     const say = (text: string, item: string, rate?: boolean) => {
       const b = pb(item);
@@ -194,7 +213,7 @@ describe("the price_check tool", () => {
       return answer({ provider, run: rate ? async () => "3 Divine Orb = 420 Exalted Orb" : run, tools: toolsFor(false, true), marketCards: b.cards, history: [], question: "q" });
     };
     const r = await say("**Low-value helm. Not worth much.**\n\n[[market:p1]]", PRICE_HELM);
-    expect(r.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
+    expect(r.text).toBe("**Start with maximum Life, Fire Resistance and Cold Resistance.**\n\n[[market:p1]]");
     const m = await say("**Cheap.**", PRICE_MAGIC);
     expect(m.text).toMatch(/^\*\*Search "Iron Hat" with maximum Life/);
     const c = await say("**3 Divine is worth about 420 Exalted.**", PRICE_CURRENCY, true);

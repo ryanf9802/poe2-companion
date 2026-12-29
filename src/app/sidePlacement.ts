@@ -1,4 +1,4 @@
-// Where the document panel docks (decision 0030): beside the main panel with the same top edge, on the side that has room. Pure, so it is unit-tested.
+// Where the document panel docks (decision 0031): beside the main panel with the same top edge, on the side that has room. Pure, so it is unit-tested.
 
 import { PANEL_GAP, type Rect } from "./panelPlacement";
 

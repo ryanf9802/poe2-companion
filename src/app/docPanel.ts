@@ -2,12 +2,12 @@ import path from "node:path";
 import { BrowserWindow, ipcMain, screen } from "electron";
 import type { Doc } from "../engine/docs/types";
 import { log } from "./log";
-import { onPanelPlaced, panelRect } from "./panelSize";
+import { onPanelPlaced } from "./panelSize";
 import type { Rect } from "./panelPlacement";
 import type { Platform } from "./platform";
 import { requestSideHeight, sideHeight, sidePlacement } from "./sidePlacement";
 
-// The document panel (decision 0030): its own window, docked beside the main panel with the same top edge. Main owns its size and position (the page
+// The document panel (decision 0031): its own window, docked beside the main panel with the same top edge. Main owns its size and position (the page
 // only says what height it needs, and nothing is read back from the window); like the other windows it stays shown, transparent and click-through
 // while closed, so a borderless game is never switched in and out of its presentation mode.
 
@@ -16,6 +16,8 @@ export interface DocPanelHost {
   appDir: string;
   /** The main panel is open (opaque and clickable). */
   panelVisible(): boolean;
+  /** The visible panel's intended rectangle (the box inside its window, not the window): never read from the window. */
+  panelRect(): Rect;
   /** The documents of the conversation on screen. */
   docs(): Doc[];
   threadId(): string | undefined;
@@ -92,7 +94,7 @@ export class DocPanel {
     });
     ipcMain.on("side:resize", (e, wanted: unknown) => {
       if (!mine(e) || typeof wanted !== "number") return;
-      const area = testArea.rect ?? screen.getDisplayMatching(panelRect()).workArea;
+      const area = testArea.rect ?? screen.getDisplayMatching(host.panelRect()).workArea;
       if (requestSideHeight(wanted, area.height) !== undefined) this.sync();
     });
   }
@@ -132,8 +134,8 @@ export class DocPanel {
 
   /** Put the window beside the main panel, at its held height. */
   sync(): void {
-    if (!this.open) return;
-    const panel = panelRect();
+    if (!this.open || this.win.isDestroyed()) return;
+    const panel = this.host.panelRect();
     const area = testArea.rect ?? screen.getDisplayMatching(panel).workArea;
     const p = sidePlacement(panel, area, sideHeight(), this.host.icon());
     this.side = p.side;
@@ -170,7 +172,7 @@ export class DocPanel {
     this.win.setIgnoreMouseEvents(true);
     this.closeTimer = setTimeout(() => {
       this.closeTimer = undefined;
-      if (!this.open) this.win.setOpacity(0);
+      if (!this.open && !this.win.isDestroyed()) this.win.setOpacity(0);
     }, CLOSE_MS);
   }
 

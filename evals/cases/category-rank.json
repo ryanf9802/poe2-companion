@@ -1,0 +1,37 @@
+[
+  {
+    "id": "rank-categories-general",
+    "category": "currency",
+    "question": "what's worth the most in general: abyssal eyes, omens or lineage supports",
+    "source": "maintainer report 2026-12-21 (real failure)",
+    "gameVersion": "1.0",
+    "notes": "Three kinds of item, not three items. The app prices each kind as a whole from the exchange (price_check with the kinds as names: the median of its busy members, the top three and the cheapest) and ranks them by median. It must not answer \"I don't know an item called ...\" for a kind, and at least two of the three must get a number. Needs live exchange data: the eval runner's price_check route has no category prices yet, so run it against the real app path.",
+    "checks": [
+      {
+        "type": "toolUsed",
+        "any": [
+          "price_check"
+        ]
+      },
+      {
+        "type": "notMatches",
+        "pattern": "I don'?t know an item called",
+        "flags": "i",
+        "label": "never treats a kind of item as an unknown item"
+      },
+      {
+        "type": "matches",
+        "pattern": "median of \\d+[^\\n]*[\\s\\S]*median of \\d+",
+        "label": "at least two of the three kinds get a median (a number)"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\bHighest in general:",
+        "label": "says what is compared: the kinds, in general"
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  }
+]

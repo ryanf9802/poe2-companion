@@ -18,12 +18,14 @@ import {
   type Thread,
   type ThreadItem,
 } from "../history";
-import { addItemAt as addItemAtPure, hasText, isEmpty, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, type ItemInfo, type Sel, type Seg } from "../question";
+import { addItemAt as addItemAtPure, hasText, isEmpty, itemIds, keptOnNewThread, MAX_ITEMS, normalize, planAdd, plainText, units, wordsAt, type ItemInfo, type Sel, type Seg } from "../question";
 import { hasContent, insertItem, insertText, markSelected, readSegs, readSel, revealCaret, sanitizeSelection, selectAll, setSegs, staticTokenHtml, writeSel } from "./questionBox";
 import { WATCHDOG } from "../../answer/providers/watchdog";
 import type { GemPeek } from "../../engine/gem/peek";
 import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import { updateBar, versionLine } from "./updateText";
+import { voiceInput, type VoiceStatus } from "./voice";
+import { pretendMic, realMic } from "./microphone";
 import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
@@ -40,7 +42,7 @@ const updateEl = $<HTMLElement>("update");
 const content = $<HTMLElement>("content");
 
 let state: PanelState | undefined;
-/** The documents of the conversation on screen (decision 0030): the live state; answers only place them. */
+/** The documents of the conversation on screen (decision 0031): the live state; answers only place them. */
 let docs: Doc[] = [];
 let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIcon: true, webSearch: true, tradeLookups: false, model: "" };
 let models: ModelChoice[] = [];
@@ -155,11 +157,20 @@ function compareHtml(d: CompareData): string {
 }
 
 /** What the row says about the baseline item, and where the minimum came from. */
+/** The row's note, with the kind of modifier it is when that is worth saying (a desecrated or fractured one, or a total over several). */
 function marketNote(r: MarketRow, baseline = "yours"): string {
+  const kind = r.pseudo ? "total of every line" : r.kind ?? "";
+  return [marketNoteOf(r, baseline), kind].filter(Boolean).join(" \u00b7 ");
+}
+
+function marketNoteOf(r: MarketRow, baseline: string): string {
   const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
+  // A total has no roll of its own: what the item has, added up.
+  if (r.basis === "item" && r.pseudo) return `this item: ${r.current}`;
   if (r.basis === "item") {
     // A price check: the item's own roll, and the range or tier it came from.
-    const where = r.range ? `rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : `rolled ${r.current}`;
+    const rolled = r.roll ? `rolled ${r.roll}, average ${r.current}` : `rolled ${r.current}`;
+    const where = r.range ? `${rolled} of ${r.range[0]}\u2013${r.range[1]}` : rolled;
     return [where, r.tierCount ? `T${r.tier} of ${r.tierCount}` : ""].filter(Boolean).join(" \u00b7 ");
   }
   const why = r.basis === "capped" ? `${baseline} is at the top for your level` : r.basis === "yours" ? `one above ${baseline}` : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;
@@ -502,7 +513,8 @@ function renderAsk(): void {
   header.hidden = true;
   content.className = "ask";
   const keyHint = (k: string): string => `<kbd>${esc(k)}</kbd>`;
-  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox blank" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div></div>
+  content.innerHTML = `<div class="askbar"><div class="field"><div id="question" class="qbox blank" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Question" spellcheck="false" data-placeholder=""></div><button class="mic" id="mic" aria-label="Speak your question"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="5.6" y="1.6" width="4.8" height="8" rx="2.4"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></svg></button></div>
+    <div class="voice" id="voiceLine" hidden></div>
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button></div>
     <div class="about" id="about" hidden></div>
     ${settings.aiOff ? `<div class="hint" style="margin-top:6px">AI is off. <button class="linkbtn" id="aiOn">Turn AI on</button> to ask questions in your own words.</div>` : !aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
@@ -510,6 +522,11 @@ function renderAsk(): void {
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
+  $("mic").onclick = () => {
+    window.panel.focus();
+    voice.toggle();
+  };
+  paintVoice();
   $("qHist").onclick = () => void openHistoryView();
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
@@ -526,6 +543,84 @@ function renderAsk(): void {
   // Not typeable until the main process has handed the panel focus (a few tenths of a second after the key press).
   if (root.dataset.ready !== "1") root.dataset.ready = "0";
   else focusBox();
+}
+
+// ---------- voice (decision 0034): hold the hotkey, or the mic button. The words go into the box; nothing is ever sent for the player. ----------
+
+let fakeMic = false;
+let keepVoice = false;
+let voiceStatus: VoiceStatus = { listening: undefined, text: "", preview: "" };
+const voice = voiceInput({
+  mic: () => (fakeMic ? pretendMic : realMic),
+  prepare: () => window.panel.voicePrepare(),
+  transcribe: (wav) => window.panel.voiceTranscribe(wav, itemIds(currentSegs())),
+  preview: (wav) => window.panel.voicePreview(wav, itemIds(currentSegs())),
+  status: (s) => {
+    voiceStatus = s;
+    paintVoice();
+  },
+  heard: (text) => addSpoken(text),
+  measured: (timing) => window.panel.log("voiceAudio", { ...timing }),
+  keep: (wav) => {
+    if (keepVoice) window.panel.voiceKeep(wav);
+  },
+});
+window.panel.onVoiceProgress((p) => voice.progress(p));
+window.panel.onVoice((command, at) => {
+  if (command === "arm") return voice.arm(at);
+  if (command === "discard") return voice.discard();
+  if (command === "stop") return voice.stop();
+  // The key was held over another view of the panel: the box is what is being talked to.
+  if (view !== "ask") {
+    const ask = askState();
+    if (ask) render(ask);
+  }
+  voice.start("hold", at);
+});
+
+// While the key is held its repeats arrive here too (the panel has focus by then): none of them is typed, whatever key it is.
+document.addEventListener("keydown", (e) => {
+  if (voiceStatus.listening === "hold" && toAccelerator(e) === settings.hotkey) e.preventDefault();
+}, true);
+
+function paintVoice(): void {
+  const line = document.getElementById("voiceLine");
+  if (!line) return;
+  // The preview is drawn by the style sheet after what is in the box: it is no part of the content, so it can't be edited, sent or saved.
+  const box = liveBox();
+  if (box) {
+    const changed = box.getAttribute("data-preview") !== (voiceStatus.preview || null);
+    if (voiceStatus.preview) box.setAttribute("data-preview", voiceStatus.preview);
+    else box.removeAttribute("data-preview");
+    if (voiceStatus.preview && changed) box.scrollTop = box.scrollHeight;
+  }
+  line.hidden = !voiceStatus.text;
+  line.textContent = voiceStatus.text;
+  line.classList.toggle("on", !!voiceStatus.listening);
+  const mic = document.getElementById("mic");
+  mic?.classList.toggle("on", !!voiceStatus.listening);
+  mic?.setAttribute("title", voiceStatus.listening ? "Stop listening" : "Speak your question (or hold the hotkey)");
+}
+
+/** The words go in at the caret, as typing would put them (Ctrl+Z takes them out again). */
+function addSpoken(words: string): void {
+  const sel = currentSel();
+  const next = wordsAt(currentSegs(), sel, words);
+  const el = liveBox();
+  if (el && document.activeElement === el) {
+    writeSel(el, sel);
+    // Not the player typing: an item still on its way from the game may still go in.
+    programmatic = true;
+    try {
+      insertText(el, next.text);
+    } finally {
+      programmatic = false;
+    }
+    syncBox();
+  } else {
+    setBox(next.segs, next.sel);
+  }
+  setNotice("");
 }
 
 /** Shift+Enter: one line break at the caret (a typed character, so Ctrl+Z takes it back). */
@@ -1246,7 +1341,12 @@ function letGoOfThread(): void {
 
 window.panel.onState((s) => {
   // The panel opening on the box by the icon brings back what the player left; by the hotkey it starts a new thread (the saved ones are an Up away).
-  if (s.kind === "ask" && s.fresh) letGoOfThread();
+  fakeMic = !!s.fakeMic;
+  keepVoice = !!s.keepVoice;
+  if (s.kind === "ask" && s.fresh) {
+    voice.cancel();
+    letGoOfThread();
+  }
   if (s.kind === "ask") {
     notice = "";
     document.getElementById("notice")?.remove();
@@ -1273,7 +1373,11 @@ window.panel.onReveal((origin, anchor) => {
   document.body.dataset.anchor = anchor;
   root.classList.add("open");
 });
-window.panel.onConceal(() => root.classList.remove("open"));
+window.panel.onConceal(() => {
+  root.classList.remove("open");
+  // A closed panel never keeps the microphone open.
+  voice.cancel();
+});
 
 /** The "Source:" line under an answer. A saved answer's licence line is left out: the wiki's is shown with the answer when it is given. */
 function sourcesInner(sources: { title: string; url: string }[], attribution = ""): string {
@@ -1422,8 +1526,19 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !recordingKey) window.panel.hide();
 });
 
-// Keep the window as tall as its content, so empty space never blocks clicks on the game. Main caps the height
-// (about 80% of the screen); past that only the conversation scrolls. Batched, so streaming words don't resize it each time.
+// The window is as tall as the room allows and ignores the mouse outside the visible panel: a mouse move (forwarded to the page even while the window ignores
+// the mouse) says whether the cursor is over the panel, and only then does the window take the mouse. A button held (a drag that selects text) keeps it.
+let overPanel = false;
+const setCapture = (on: boolean): void => {
+  if (on === overPanel) return;
+  overPanel = on;
+  window.panel.capture(on);
+};
+document.addEventListener("mousemove", (e) => setCapture(!!(e.target as Element | null)?.closest?.("#root") || e.buttons !== 0), { passive: true });
+document.documentElement.addEventListener("mouseleave", () => setCapture(false));
+
+// Tell the main process how tall the visible panel is (it keeps its own idea of where the box is). The window never resizes for it: it is as tall as the room allows,
+// and the box is sized by this page's CSS, pinned to the edge nearest the icon; past the window's height only the conversation scrolls. Batched, so streaming words don't send one each time.
 let fitTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFit = 0;
 /**

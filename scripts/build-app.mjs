@@ -6,7 +6,7 @@ await mkdir("out", { recursive: true });
 
 // `--release` (the dist scripts): the app test's environment variables read as undefined, so a shipped app can never enter test mode.
 const release = process.argv.includes("--release");
-const define = release ? { "process.env.POE2C_APP_TEST": "undefined", "process.env.POE2C_USER_DATA": "undefined" } : {};
+const define = release ? { "process.env.POE2C_APP_TEST": "undefined", "process.env.POE2C_USER_DATA": "undefined", "process.env.POE2C_VOICE_KEEP": "undefined" } : {};
 const common = { bundle: true, sourcemap: true, logLevel: "warning", target: "es2023", define };
 
 await Promise.all([
@@ -39,7 +39,7 @@ await Promise.all([
   build({ ...common, entryPoints: ["src/app/iconPreload.ts"], outfile: "out/iconPreload.cjs", platform: "node", format: "cjs", external: ["electron"] }),
   build({ ...common, entryPoints: ["src/app/renderer/icon.ts"], outfile: "out/icon.js", platform: "browser", format: "iife" }),
   copyFile("src/app/renderer/icon.html", "out/icon.html"),
-  // The document panel beside the main panel (decision 0030).
+  // The document panel beside the main panel (decision 0031).
   build({ ...common, entryPoints: ["src/app/sidePreload.ts"], outfile: "out/sidePreload.cjs", platform: "node", format: "cjs", external: ["electron"] }),
   build({ ...common, entryPoints: ["src/app/renderer/docpanel.ts"], outfile: "out/docpanel.js", platform: "browser", format: "iife" }),
   copyFile("src/app/renderer/docpanel.html", "out/docpanel.html"),

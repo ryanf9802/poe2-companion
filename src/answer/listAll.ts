@@ -1,4 +1,4 @@
-// "List them all" questions (decision 0030): a list the game data can enumerate is a document, not an answer. Detected in code, because the
+// "List them all" questions (decision 0031): a list the game data can enumerate is a document, not an answer. Detected in code, because the
 // model otherwise searched the wiki, wrote a partial list from it and offered to make a checklist.
 
 /** Things the game data lists: bases of an item class, gems, uniques, passives, areas, runes... */

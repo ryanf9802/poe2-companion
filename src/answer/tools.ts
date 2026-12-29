@@ -1,10 +1,11 @@
 import { TABLE_DEFS, TABLE_NAMES } from "../engine/data/tables";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { OPS, type GameTables, type QueryInput } from "../engine/data/tablesQuery";
-import { describeRate, type ExchangeRates } from "../engine/exchange";
+import { describeMovers, describeRate, MOVER_DAYS, type CategoryPrices, type ExchangeRates, type MoverDays } from "../engine/exchange";
 import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
-import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, type MarketCardData } from "../engine/market";
+import { categoryDetail, rankEntries, rankingFacts, showRanking, showValue, type RankEntry, type RankingShown } from "../engine/market/compare";
+import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type Category, type ItemCheck, type MarketCardData, type NameContext, type PriceCheck } from "../engine/market";
 import type { ParsedGem } from "../engine/gem/types";
 import type { PickedItem } from "./context";
 import { NOT_LISTED } from "../engine/trade/answer";
@@ -22,6 +23,7 @@ export const REPLACED_WIKI_TABLES: Record<string, string> = {
   skill_gems: "skills",
   ascendancy_classes: "ascendancies",
   augments: "augments",
+  mods: "mods",
 };
 
 function wikiTools(withGameData: boolean): ToolDef[] {
@@ -79,6 +81,20 @@ export const RATE_TOOL: ToolDef = {
       league: str('Only if the player names one: "hardcore", "Standard" or a league name. Default: the current softcore league'),
     },
     required: ["have", "want"],
+  },
+};
+
+export const MOVERS_TOOL: ToolDef = {
+  name: "market_movers",
+  description:
+    "Which currencies on the in-game Currency Exchange have gone up or down in value over the last 1, 3 or 7 days, from what players actually traded (exact figures, not opinion): the biggest risers and fallers with their % change and trade volume, thinly traded ones left out, and what Divine itself did against Exalted. Use it first for \"what's rising\", \"what should I invest in\", \"is X going up or down\", \"should I hold or spend my Divines\", and any question about how prices are trending this league. For one currency's rate right now use currency_rate. It covers exchange currencies only, not gear.",
+  parameters: {
+    type: "object",
+    properties: {
+      days: { type: "number", enum: [...MOVER_DAYS], description: "How far back to compare: 1, 3 or 7 days. Default 7" },
+      limit: { type: "number", description: "How many risers and how many fallers to list, 1 to 10. Default 5" },
+      league: str('Only if the player names one: "hardcore", "Standard" or a league name. Default: the current softcore league'),
+    },
   },
 };
 
@@ -159,17 +175,34 @@ export const MARKET_TOOL: ToolDef = {
   },
 };
 
+const NAME_PARAM = {
+  type: "string",
+  description:
+    "What to price check when the player names something instead of holding an item: a unique's name (\"Headhunter\"), a kind of tablet (\"irradiated tablets\"), \"tier 15 waystones\", a base type, or a currency or omen. Give just the name. Then there is no item to compare, and the result is the spread of what listings ask, from the cheapest up (asking prices, with how many are listed), not one price.",
+};
+
 export const PRICE_TOOL: ToolDef = {
   name: "price_check",
   description:
     "Price check of an item the player added: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes the item's ref when there are several, else no input. " +
+    "When the player asks which of several is worth the most or least, or to rank them, call it ONCE with all of them (items, names or all): the app prices them one after another and returns one ranking, highest first, each price in the currency its listings ask, with its own bold line, which is the only price list you may use; the app puts the table in the answer. " +
     "It knows a price only when the result says \"Estimate\", and then that is the only price you may state. Otherwise it knows no price or what is for sale: say which stats make the item valuable and which are filler, never a price.",
-  parameters: { type: "object", properties: { item: ITEM_PARAM } },
+  parameters: {
+    type: "object",
+    properties: {
+      item: ITEM_PARAM,
+      name: NAME_PARAM,
+      items: { type: "array", items: { type: "string" }, description: 'Several items at once, by ref: for "which is worth the most", "rank these" or a price check of more than one. Never call this tool once per item: pass them all here.' },
+      names: { type: "array", items: { type: "string" }, description: "Several named things at once (uniques, currency, omens, tablets), to compare. Can be given with items. A name can be a whole kind of item (\"omens\", \"abyssal eyes\", \"lineage supports\", \"runes\", \"essences\", \"soul cores\"): the app prices the kind as a whole (the median of its members, with the top ones) from the exchange and ranks it like any item, so for \"which kind is worth the most in general\" pass the kinds here, never single items from the guides." },
+      all: { type: "boolean", description: "true: every item the player added in their latest question" },
+      order: { type: "string", enum: ["highest", "lowest"], description: "With several: which comes first. Default highest" },
+    },
+  },
 };
 
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
 export function toolsFor(withGameData: boolean, withMarket = false, withDocs = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withDocs ? [DOC_TOOL] : [])];
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, MOVERS_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : []), ...(withDocs ? [DOC_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -179,6 +212,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "search_wiki") return `Searching the wiki for "${String(input.query)}"`;
   if (name === "read_wiki_page") return `Reading ${String(input.title)}`;
   if (name === "currency_rate") return "Checking the currency exchange";
+  if (name === "market_movers") return "Comparing currency prices over the last days";
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
   if (name === "document") return input.action === "read" ? "Reading the document" : "Updating the document";
@@ -199,7 +233,7 @@ export interface ToolBackends {
   tables?: GameTables;
   /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
   market?: MarketBackend;
-  /** The conversation's documents (decision 0030). */
+  /** The conversation's documents (decision 0031). */
   docs?: DocBackend;
   /** The class and ascendancy names the game log gave (for which passives are options). */
   playerClasses?: () => string[];
@@ -219,8 +253,18 @@ export interface MarketBackend {
   hoveredGem?: () => { gem: ParsedGem; gameVersion: string } | undefined;
   /** The items of the conversation: the one with this ref, or with none given the item added last in the latest question that had items. */
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
+  /** What the game data knows by name (uniques, base types, currencies), for a price check of a named thing with no item in hand. */
+  names?: () => NameContext | undefined;
   /** Experimental trade lookups (decision 0027): a price estimate for a card, or undefined while the setting is off. */
-  estimate?: (card: MarketCardData) => Promise<PriceOutcome> | undefined;
+  estimate?: (card: MarketCardData, opts?: { patient?: boolean }) => Promise<PriceOutcome> | undefined;
+  /** The refs of the items of the latest question that had items (for "which of these is worth the most"). */
+  latestRefs?: () => string[];
+  /** A category's busy members from the exchange's last full hour (omens, runes, lineage supports...), for a price check or ranking of a whole group. */
+  categoryPrices?: (c: Category) => Promise<CategoryPrices>;
+  /** A batch is at "Checking 3 of 8": the panel shows it. */
+  progress?: (text: string) => void;
+  /** The rankings this answer's tool calls made, for the answer to carry their table and bold line. */
+  ranks?: RankingShown[];
 }
 
 /** The item a tool call is about: from the backend's refs when it has them, else its one hovered item. */
@@ -235,11 +279,97 @@ function itemFor(backend: MarketBackend, ref: unknown): { report?: ItemReport; g
   return { report, gem: report ? undefined : backend.hoveredGem?.(), note: "" };
 }
 
+/** What a row of a ranking is called: the item's own name, or its gem's. */
+function nameOfPicked(p: { report?: ItemReport; gem?: { gem: ParsedGem } }, fallback: string): string {
+  if (p.report) return p.report.item.name ?? p.report.item.baseType;
+  return p.gem?.gem.name ?? fallback;
+}
+
+const stringList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()) : []);
+
+/** Whether a price_check call asks for several things (a comparison): two or more items and names, or all of the latest question's items. */
+export function isComparison(input: Record<string, unknown>): boolean {
+  return input.all === true || stringList(input.items).length + stringList(input.names).length >= 2;
+}
+
+/** One price_check call for several things: each priced one after another, and the ranking as the model's facts (the table goes into the answer in code). */
+export async function runPriceCompare(backend: MarketBackend, rate: (name: string, amount: number) => Promise<number>, input: Record<string, unknown>): Promise<string> {
+  const refs = input.all === true || (!stringList(input.items).length && !stringList(input.names).length) ? (backend.latestRefs?.() ?? []) : stringList(input.items);
+  const entries: RankEntry[] = [];
+  for (const ref of refs) {
+    const picked = backend.item?.(ref);
+    if (!picked) continue;
+    if ("error" in picked) throw new Error(picked.error);
+    if (!picked.report && !picked.gem) continue;
+    entries.push({ name: nameOfPicked(picked, ref), check: picked.report ? priceCheck(picked.report) : gemPriceCheck(picked.gem!.gem, picked.gem!.gameVersion) });
+  }
+  const wanted = stringList(input.names);
+  if (wanted.length) {
+    const ctx = backend.names?.();
+    if (!ctx) throw new Error("The game's item lists aren't loaded on this PC, so a name can't be looked up.");
+    for (const n of wanted) {
+      const check = nameCheck(n, ctx);
+      entries.push({ name: "category" in check ? check.category.label : n, check });
+    }
+  }
+  if (!entries.length) throw new Error("There is nothing to compare: the player hasn't added items and named nothing.");
+  const order = input.order === "lowest" ? "lowest" : "highest";
+  const ranking = await rankEntries(
+    entries,
+    {
+      rate,
+      estimate: backend.estimate ? (card) => backend.estimate!(card, { patient: true }) : undefined,
+      category: backend.categoryPrices,
+      divineInExalted: () => rate("Divine Orb", 1).catch(() => undefined),
+    },
+    { order, onProgress: (done, total) => backend.progress?.(`Checking ${done} of ${total}`) },
+  );
+  const shown = showRanking(ranking);
+  (backend.ranks ??= []).push(shown);
+  return rankingFacts(ranking, shown);
+}
+
 /** One price_check call. Currency needs the exchange, so the runner passes how to look it up. */
-export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>, itemRef?: unknown): Promise<string> {
+export async function runPriceCheck(backend: MarketBackend, currency?: (name: string, amount: number) => Promise<string>, itemRef?: unknown, nameInput?: unknown): Promise<string> {
+  // A name wins: "price check irradiated tablets" is about them, whatever else the player has attached.
+  const named = typeof nameInput === "string" && nameInput.trim() ? nameInput.trim() : undefined;
+  if (named) {
+    const ctx = backend.names?.();
+    if (!ctx) throw new Error("The game's item lists aren't loaded on this PC, so a name can't be looked up.");
+    const checked = nameCheck(named, ctx);
+    if ("category" in checked) return runCategoryCheck(backend, checked.category);
+    return finishPriceCheck(backend, currency, checked, "");
+  }
   const { report, gem, note } = itemFor(backend, itemRef);
-  if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check.");
-  const r = report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion);
+  if (!report && !gem) throw new Error("The player hasn't added an item, so there is nothing to price check. If they named something to price check (\"irradiated tablets\", a unique's name), call price_check again with `name`.");
+  return finishPriceCheck(backend, currency, report ? priceCheck(report) : gemPriceCheck(gem!.gem, gem!.gameVersion), note);
+}
+
+/** A price check of a whole kind of item ("omens"): the median of its busy members, the top three and the cheapest, as the model's facts. No single item is priced. */
+async function runCategoryCheck(backend: MarketBackend, c: Category): Promise<string> {
+  const ranking = await rankEntries(
+    [{ name: c.label, check: { category: c } }],
+    {
+      rate: async () => {
+        throw new Error("not an item");
+      },
+      estimate: backend.estimate ? (card) => backend.estimate!(card, { patient: true }) : undefined,
+      category: backend.categoryPrices,
+      divineInExalted: async () => (await backend.categoryPrices?.(c).catch(() => undefined))?.divineInExalted,
+    },
+  );
+  const row = ranking.rows[0]!;
+  if (row.exalted === undefined) return priceMessageFacts(`${c.label}: no price, ${row.reason ?? "unknown"}.`);
+  const v = showValue(row.exalted, ranking.divine);
+  return [
+    `${c.label}, priced as a whole: ${categoryDetail(row, ranking.divine).text}`,
+    `The category's number is the median member: ${v.text}.`,
+    "These are the only prices you may state, and only for the members they are listed under. They are what the exchange traded, a value per item, never a price for one particular item you were not given.",
+  ].join("\n");
+}
+
+/** The card (or rate, or message) of a price check, as the model's facts, after the trade lookup when that setting is on. */
+async function finishPriceCheck(backend: MarketBackend, currency: ((name: string, amount: number) => Promise<string>) | undefined, r: PriceCheck | ItemCheck, note: string): Promise<string> {
   if ("message" in r) return note + priceMessageFacts(r.message);
   let card: MarketCardData;
   let unlisted = "";
@@ -284,6 +414,7 @@ export function runGameData(tables: GameTables, input: Record<string, unknown>, 
 }
 
 export function makeToolRunner({ wiki, rates, tables, notes, market, docs, playerClasses, playerText }: ToolBackends): ToolRunner {
+  let priceQueue: Promise<unknown> = Promise.resolve();
   return async (call) => {
     const input = call.input ?? {};
     const need = (key: string): string => {
@@ -300,6 +431,11 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, docs, playe
         const amount = typeof input.amount === "number" && input.amount > 0 ? input.amount : 1;
         return describeRate(await rates.rate(need("have"), need("want"), typeof input.league === "string" && input.league ? input.league : undefined), amount);
       }
+      case "market_movers": {
+        const days = MOVER_DAYS.includes(input.days as MoverDays) ? (input.days as MoverDays) : 7;
+        const limit = typeof input.limit === "number" ? input.limit : 5;
+        return describeMovers(await rates.movers(days, limit, typeof input.league === "string" && input.league ? input.league : undefined));
+      }
       case "search_patch_notes":
         return runPatchNotesTool(notes?.(), input);
       case "list_table_fields": {
@@ -308,7 +444,7 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, docs, playe
       }
       case "query_wiki_table": {
         refuseReplaced(tables, need("table"));
-        // With the base item data loaded, a list of bases is the document tool's (decision 0030): the wiki's table is behind the patch and its count disagrees.
+        // With the base item data loaded, a list of bases is the document tool's (decision 0031): the wiki's table is behind the patch and its count disagrees.
         if (docs?.index && input.table === "items" && /class_id|rarity_id|base_item/i.test(JSON.stringify([input.where, input.fields, input.group_by, input.order_by]))) {
           throw new Error('The wiki\'s items table is out of date for base items (its counts disagree with the game). For every base of an item class, use the document tool: create with fill {source:"bases", item_class:"Body Armour"} lists them all from the game data, and its count is the one to state. Don\'t answer from this table.');
         }
@@ -318,14 +454,23 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, docs, playe
       }
       case "price_check": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");
-        return runPriceCheck(
-          market,
-          async (name, amount) => {
-            const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
-            return describeRate(await rates.rate(name, other), amount);
-          },
-          input.item,
+        const toExalted = async (name: string, amount: number): Promise<number> => (/^exalted/i.test(name) ? amount : (await rates.rate(name, "Exalted Orb")).rate * amount);
+        // Price checks go one at a time (the trade site's limits): a model that asks for several in one turn gets them in a queue, not in parallel.
+        const run = priceQueue.then(() =>
+          isComparison(input)
+            ? runPriceCompare(market, toExalted, input)
+            : runPriceCheck(
+                market,
+                async (name, amount) => {
+                  const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
+                  return describeRate(await rates.rate(name, other), amount);
+                },
+                input.item,
+                input.name,
+              ),
         );
+        priceQueue = run.catch(() => undefined);
+        return run;
       }
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");

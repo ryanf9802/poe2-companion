@@ -61,11 +61,18 @@ describe("TradeClient", () => {
     expect(await h.client.begin().fetch("L", "q", ["a", "b"])).toEqual([{ id: "a", price: { amount: 3, currency: "exalted" } }, { id: "b" }]);
   });
 
+  it("reads every kind of modifier a listing shows, each named by kind (implicit, explicit, desecrated, fractured)", async () => {
+    const item = { implicitMods: ["+9% to all Elemental Resistances"], explicitMods: ["+86 to maximum Mana"], desecratedMods: ["+28% to Lightning Resistance"], fracturedMods: ["+12% to Cold Resistance"] };
+    const h = harness([{ body: { result: [{ id: "a", listing: { price: { amount: 1, currency: "chaos" } }, item }] } }]);
+    const [l] = await h.client.begin().fetch("L", "q", ["a"]);
+    expect(l!.details?.mods).toEqual(["(implicit) +9% to all Elemental Resistances", "(explicit) +86 to maximum Mana", "(desecrated) +28% to Lightning Resistance", "(fractured) +12% to Cold Resistance"]);
+  });
+
   it("reads the site's own dps and defence numbers and the modifiers from a fetch response, never a seller", async () => {
     const h = harness([{ body: shapes.weapon }, { body: shapes.armour }]);
     const weapon = await h.client.begin().fetch("L", "q", ["a"]);
     expect(weapon.map((l) => l.price?.amount)).toEqual([1, 2, 3]);
-    expect(weapon[0]!.details).toEqual({ numbers: { dps: 330.2, pdps: 261.5, edps: 68.7 }, mods: ["+25% to Critical Damage Bonus", "18% increased Attack Speed"] });
+    expect(weapon[0]!.details).toEqual({ numbers: { dps: 330.2, pdps: 261.5, edps: 68.7 }, mods: ["(explicit) +25% to Critical Damage Bonus", "(explicit) 18% increased Attack Speed"] });
     expect(weapon.every((l) => (l.details?.numbers.pdps ?? 0) >= 228)).toBe(true);
     const armour = await h.client.begin().fetch("L", "q", ["a"]);
     expect(armour[0]!.details?.numbers).toEqual({ ar: 190, ev: 170 });

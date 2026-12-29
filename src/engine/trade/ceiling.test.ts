@@ -127,7 +127,7 @@ describe("the price of that helmet", () => {
     const o = await service(api).check({ ...helm(false), trade: { ...helm().trade!, ceiling: undefined } });
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
-    expect(o.headline).toMatch(/^Only 7 like it are listed, asking about /);
+    expect(o.headline).toMatch(/^Only 7 like it are listed, the cheaper ones asking about /);
     expect(o.headline).not.toMatch(/List it for/);
     expect(o.estimate.confidence).toBe("low");
     expect(o.numbers).toContain("7");

@@ -15,6 +15,7 @@ Players ask what a currency is worth ("how many exalteds is a divine"). The answ
 - The default league is the busiest softcore one. Hardcore, Standard or a named league on request.
 - Names are matched to the game's ids through the wiki's item table, so anything on the exchange works without a list to maintain.
 - An hour's data never changes, so each is fetched once and kept in memory. Nothing runs in the background.
+- A `market_movers` tool compares every currency's value in Divine (Divine itself in Exalted) between the last full hour and the same hour 1, 3 or 7 days earlier (7 by default). It lists the biggest risers and fallers with % change and volume, ranks only the 50 busiest currencies (busy in both hours, at least 10 Divine worth each) and counts the thinly traded rest without listing them, and says which hours it compared. It costs one extra hour of data (a second only when the first isn't published), and the cache keeps eight days of hours. The model uses it first for "what's rising / should I hold my Divines"; the exchange holds no longer history, so it is two points in time, not a trend.
 
 ## Consequences
 
