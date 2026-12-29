@@ -57,9 +57,8 @@ let input: { shouldFire: () => boolean; keys: PressTracker; onEscape: () => void
 // The stand-in for the speech engine: no download, no process, no audio read. A test sets what it "hears" and how it behaves.
 const voice = {
   text: "what is this worth",
-  /** What it hears while the key is still down, one per request, the last repeating. Empty: `text` then too. */
+  /** What it hears for previews, one per request, the last repeating. Empty: `text` then too. */
   partials: [] as string[],
-  held: false,
   heard: 0,
   /** Ms the pretend first-use download takes (0: the engine is ready). */
   downloadMs: 0,
@@ -67,7 +66,7 @@ const voice = {
   transcribeMs: 50,
   /** `download`: getting ready fails; `transcribe`: the engine fails. */
   fail: "" as "" | "download" | "transcribe",
-  calls: [] as { bytes: number; prompt: string }[],
+  calls: [] as { bytes: number; prompt: string; preview: boolean }[],
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function testTranscriber(): Transcriber {
@@ -81,10 +80,10 @@ function testTranscriber(): Transcriber {
       }
       voice.downloadMs = 0;
     },
-    async transcribe(wav, prompt) {
-      voice.calls.push({ bytes: wav.length, prompt });
-      // Decided as the request arrives: one asked for during the hold is a partial however late it answers.
-      const partial = voice.held && voice.partials.length ? voice.partials[Math.min(voice.heard++, voice.partials.length - 1)] : undefined;
+    async transcribe(wav, prompt, options) {
+      const preview = !!options?.preview;
+      voice.calls.push({ bytes: wav.length, prompt, preview });
+      const partial = preview && voice.partials.length ? voice.partials[Math.min(voice.heard++, voice.partials.length - 1)] : undefined;
       await wait(voice.transcribeMs);
       if (voice.fail === "transcribe") throw new Error("the engine refused the audio (HTTP 500)");
       return partial ?? voice.text;
@@ -275,16 +274,13 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         input?.keys.up();
         return true;
       case "keyDown": // the hotkey goes down and stays down; sent again, it is the key repeating
-        if (!voice.held) voice.heard = 0;
-        voice.held = true;
         input?.keys.down(input.shouldFire);
         return true;
       case "keyUp":
-        voice.held = false;
         input?.keys.up();
         return true;
       case "voice": // how the pretend speech engine behaves: a JSON patch of { text, partials, downloadMs, transcribeMs, fail }
-        Object.assign(voice, JSON.parse(c.arg ?? "{}"));
+        Object.assign(voice, JSON.parse(c.arg ?? "{}"), { heard: 0 });
         return true;
       case "voiceCalls":
         return voice.calls;

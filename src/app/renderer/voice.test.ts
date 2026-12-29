@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_SECONDS, RATE } from "../../engine/voice/audio";
-import { PREVIEW_MS, voiceInput, type VoiceStatus } from "./voice";
+import { MAX_SECONDS, NONSTOP_MS, PAUSE_MS, RATE } from "../../engine/voice/audio";
+import { voiceInput, type VoiceStatus } from "./voice";
 import type { Mic } from "./microphone";
 
 const tone = (seconds: number): Float32Array => Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => 0.3 * Math.sin(i / 10));
@@ -12,15 +12,16 @@ function answers<T>() {
   return { ask, waiting };
 }
 
-async function setUp(options: { prepare?: Promise<{ ok: boolean }>; audio?: () => Float32Array } = {}) {
+async function setUp(options: { prepare?: Promise<{ ok: boolean }> } = {}) {
   const preview = answers<{ ok: boolean; text?: string }>();
   const final = answers<{ ok: boolean; text?: string }>();
   const states: VoiceStatus[] = [];
   const heard: string[] = [];
-  const started = Date.now();
-  // Half a second of speech for every second that passes is plenty: it grows with each tick.
-  const audio = options.audio ?? (() => tone((Date.now() - started) / 1000));
-  const mic: Mic = async () => ({ sofar: async () => audio(), stop: async () => tone(2), abort: () => undefined });
+  let level: (value: number, now: number) => void = () => undefined;
+  const mic: Mic = async (on) => {
+    level = on;
+    return { sofar: async () => tone(2), stop: async () => tone(2), abort: () => undefined };
+  };
   const voice = voiceInput({
     mic: () => mic,
     prepare: () => options.prepare ?? Promise.resolve({ ok: true }),
@@ -31,71 +32,104 @@ async function setUp(options: { prepare?: Promise<{ ok: boolean }>; audio?: () =
   });
   voice.start("hold");
   await vi.advanceTimersByTimeAsync(0);
+  /** This long of talking or of quiet, as the microphone reports it: a level every 50 ms. */
+  const sound = async (ms: number, value: number) => {
+    for (let at = 0; at < ms; at += 50) {
+      await vi.advanceTimersByTimeAsync(50);
+      level(value, Date.now());
+    }
+  };
+  const talk = (ms: number) => sound(ms, 0.2);
+  const pause = (ms: number) => sound(ms, 0.001);
   const shown = () => states.at(-1)!.preview;
-  const tick = (n = 1) => vi.advanceTimersByTimeAsync(PREVIEW_MS * n);
-  return { voice, preview, final, heard, shown, tick, states };
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  return { voice, preview, final, heard, shown, states, talk, pause, settle };
 }
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("voice previews", () => {
-  it("asks about every 700 ms and shows what comes back", async () => {
+  it("asks at a pause after speech, and shows what comes back", async () => {
     const t = await setUp();
-    await t.tick();
+    await t.talk(800);
+    await t.pause(PAUSE_MS - 100);
+    expect(t.preview.ask).not.toHaveBeenCalled();
+    await t.pause(150);
     expect(t.preview.ask).toHaveBeenCalledTimes(1);
     t.preview.waiting[0]!.resolve({ ok: true, text: "does this" });
-    await t.tick();
+    await t.settle();
     expect(t.shown()).toBe("does this");
-    expect(t.preview.ask).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps one request in flight and skips the ticks while it is", async () => {
+  it("asks during nonstop talking after two seconds, and again two seconds later", async () => {
     const t = await setUp();
-    await t.tick(5);
+    await t.talk(NONSTOP_MS - 100);
+    expect(t.preview.ask).not.toHaveBeenCalled();
+    await t.talk(200);
     expect(t.preview.ask).toHaveBeenCalledTimes(1);
     t.preview.waiting[0]!.resolve({ ok: true, text: "one" });
-    await t.tick();
+    await t.talk(NONSTOP_MS - 200);
+    expect(t.preview.ask).toHaveBeenCalledTimes(1);
+    await t.talk(400);
     expect(t.preview.ask).toHaveBeenCalledTimes(2);
   });
 
-  it("waits for half a second of audio, and for speech in it", async () => {
-    let audio = tone(0.4);
-    const t = await setUp({ audio: () => audio });
-    await t.tick(2);
-    audio = new Float32Array(RATE * 2);
-    await t.tick(2);
-    expect(t.preview.ask).not.toHaveBeenCalled();
-    audio = tone(1);
-    await t.tick();
+  it("is not set off again by silence, or by a click", async () => {
+    const t = await setUp();
+    await t.talk(800);
+    await t.pause(600);
+    t.preview.waiting[0]!.resolve({ ok: true, text: "one" });
+    await t.pause(3000);
+    await t.talk(50);
+    await t.pause(3000);
     expect(t.preview.ask).toHaveBeenCalledTimes(1);
   });
 
-  it("does not ask again when nothing more has been said", async () => {
-    const t = await setUp({ audio: () => tone(1) });
-    await t.tick();
-    t.preview.waiting[0]!.resolve({ ok: true, text: "one" });
-    await t.tick(4);
+  it("waits for half a second of speech", async () => {
+    const t = await setUp();
+    await t.pause(1000);
+    await t.talk(300);
+    await t.pause(3000);
+    expect(t.preview.ask).not.toHaveBeenCalled();
+    await t.talk(300);
+    await t.pause(500);
     expect(t.preview.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps one request in flight, and takes the next pause after it", async () => {
+    const t = await setUp();
+    await t.talk(800);
+    await t.pause(500);
+    await t.talk(3000);
+    await t.pause(600);
+    expect(t.preview.ask).toHaveBeenCalledTimes(1);
+    t.preview.waiting[0]!.resolve({ ok: true, text: "one" });
+    await t.pause(100);
+    expect(t.preview.ask).toHaveBeenCalledTimes(2);
   });
 
   it("asks nothing while the engine is being got ready, and queues nothing", async () => {
     let ready!: (v: { ok: boolean }) => void;
     const t = await setUp({ prepare: new Promise((r) => (ready = r)) });
-    await t.tick(5);
+    await t.talk(800);
+    await t.pause(3000);
     expect(t.preview.ask).not.toHaveBeenCalled();
     ready({ ok: true });
-    await t.tick();
+    await t.pause(100);
     expect(t.preview.ask).toHaveBeenCalledTimes(1);
   });
 
   it("carries on silently when one fails", async () => {
     const t = await setUp();
-    await t.tick();
+    await t.talk(800);
+    await t.pause(500);
     t.preview.waiting[0]!.reject(new Error("no"));
-    await t.tick();
+    await t.talk(300);
+    await t.pause(500);
     t.preview.waiting[1]!.resolve({ ok: false });
-    await t.tick();
+    await t.talk(300);
+    await t.pause(500);
     expect(t.preview.ask).toHaveBeenCalledTimes(3);
     expect(t.states.at(-1)).toMatchObject({ listening: "hold", preview: "" });
     expect(t.states.at(-1)!.text).toMatch(/Listening/);
@@ -103,48 +137,51 @@ describe("voice previews", () => {
 
   it("keeps the preview marked as finishing after the release, and lets the final win over a late one", async () => {
     const t = await setUp();
-    await t.tick();
+    await t.talk(800);
+    await t.pause(500);
     t.preview.waiting[0]!.resolve({ ok: true, text: "does this" });
-    await t.tick();
+    await t.talk(800);
+    await t.pause(500);
     t.voice.stop();
-    await t.tick(0);
+    await t.settle();
     expect(t.shown()).toBe("does this …");
     // The second preview, still in flight, answers before the final does.
     t.preview.waiting[1]!.resolve({ ok: true, text: "stale" });
-    await t.tick(0);
+    await t.settle();
     expect(t.shown()).toBe("does this …");
     t.final.waiting[0]!.resolve({ ok: true, text: "does this work" });
-    await t.tick(3);
-    expect(t.heard).toEqual(["does this work"]);
-    expect(t.shown()).toBe("");
+    await t.settle();
+    expect([t.heard, t.shown()]).toEqual([["does this work"], ""]);
+    await t.talk(3000);
     expect(t.preview.ask).toHaveBeenCalledTimes(2);
   });
 
-  it("drops a preview that answers after the final", async () => {
+  it("skips a preview that was waiting for its moment at the release, and drops one answering after the final", async () => {
     const t = await setUp();
-    await t.tick();
+    await t.talk(800);
+    await t.pause(500);
+    await t.talk(800);
     t.voice.stop();
-    await t.tick(0);
+    await t.settle();
     t.final.waiting[0]!.resolve({ ok: true, text: "final" });
-    await t.tick(0);
+    await t.settle();
     t.preview.waiting[0]!.resolve({ ok: true, text: "stale" });
-    await t.tick(0);
-    expect([t.heard, t.shown()]).toEqual([["final"], ""]);
+    await t.pause(600);
+    expect([t.preview.ask.mock.calls.length, t.heard, t.shown()]).toEqual([1, ["final"], ""]);
   });
 
   it("clears the preview when cancelled, and stops at the cap", async () => {
     const t = await setUp();
-    await t.tick();
+    await t.talk(800);
+    await t.pause(500);
     t.preview.waiting[0]!.resolve({ ok: true, text: "words" });
-    await t.tick(0);
+    await t.settle();
     t.voice.cancel();
     expect(t.shown()).toBe("");
     const u = await setUp();
     await vi.advanceTimersByTimeAsync(MAX_SECONDS * 1000);
-    u.preview.waiting[0]?.resolve({ ok: true, text: "late" });
-    const asked = u.preview.ask.mock.calls.length;
-    await u.tick(5);
-    expect(u.preview.ask.mock.calls.length).toBe(asked);
+    await u.talk(3000);
+    expect(u.preview.ask).not.toHaveBeenCalled();
     expect(u.final.ask).toHaveBeenCalledTimes(1);
   });
 });

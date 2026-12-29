@@ -592,13 +592,13 @@ async function tradeChecks(): Promise<void> {
   await newThread();
   await send("tradeScenario", { arg: "normal" });
   await send("ask", { arg: "price check on irradiated tablets?" });
-  await sleep(900);
+  await sleep(1300);
   l = await look();
   check("price check on irradiated tablets, with no item, is answered from the name: the spread of asking prices", /price check on irradiated tablets/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /asking prices, not what it sells for/.test(l.text) && !/I can't price/.test(l.text), l.text.slice(0, 500));
   await click(".mkt-fold summary");
   check("and the card is the search by its type", /Irradiated Tablet/.test((await look()).text), (await look()).text.slice(0, 500));
   await send("ask", { arg: "how much is Bramblejack worth" });
-  await sleep(900);
+  await sleep(1300);
   l = await look();
   check("a unique by name gets the same: a spread, with the count listed", /Bramblejack/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /of 30 listed|all \d+ listed/.test(l.text), l.text.slice(-400));
   await send("ai", { arg: "on" });
@@ -1169,7 +1169,7 @@ async function rankChecks(): Promise<void> {
   await send("box", { arg: "clear" });
   for (const t of [omen("Omen of Whittling"), omen("Omen of Light"), `Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 2/20`]) await add(t);
   await send("ask", { arg: "which of these is worth the most" });
-  await sleep(900);
+  await sleep(1300);
   const cur = await table();
   check("with AI off, currency is ranked from the exchange with no trade request", cur.length === 3 && /Divine/.test(cur[0]![1]!) && cur.every((r) => /exchange rate/.test(r[3]!)) && (await calls()).searches === 0, { cur, calls: await calls() });
   await shot("rank-currency-ai-off");
@@ -1615,7 +1615,7 @@ async function sweepChecks(): Promise<void> {
   // The update line above the conversation takes its own height: the panel grows by it and nothing overflows.
   const before = (await look()).bounds.height;
   await send("evalJs", { arg: `(() => { const u = document.getElementById("update"); u.innerHTML = "Update ready · restart to install it"; u.hidden = false; return true; })()` });
-  await sleep(900);
+  await sleep(1300);
   const lay = await send<LayoutLook>("layout");
   const after = (await look()).bounds.height;
   const barH = await send<number>("evalJs", { arg: `document.getElementById("update").offsetHeight` });
@@ -1703,7 +1703,7 @@ async function panelFlowChecks(): Promise<void> {
   await send("reply", { arg: "**Late answer.**" });
   await send("ask", { arg: "flow late question" });
   await send("clickGame");
-  await sleep(1800);
+  await sleep(1600);
   await send("replyDelay", { arg: "0" });
   await press();
   l = await look();
@@ -2085,7 +2085,7 @@ async function draftChecks(): Promise<void> {
   await send("ask", { arg: "draft unseen question" });
   await box("type:half a thought");
   await send("clickGame");
-  await sleep(1800);
+  await sleep(1600);
   await send("replyDelay", { arg: "0" });
   await press();
   l = await look();
@@ -2346,39 +2346,52 @@ async function voiceChecks(): Promise<void> {
   await sleep(150);
   check("Ctrl+Z takes the spoken words out again", /^\[Doom Crown\]$/.test((await boxText()).trim()), await boxText());
 
-  // While the key is held, what has been said so far shows in the box, greyed, after the item.
+  // While the key is held, each pause in the talking shows what has been said so far in the box, greyed, after the item.
   const preview = () => js<{ text: string; style: string; color: string }>(`(() => { const q = document.getElementById("question"); const s = getComputedStyle(q, "::after"); return { text: q.getAttribute("data-preview") ?? "", style: s.fontStyle, color: s.color }; })()`);
   await engine({ text: "does this beat my current helmet", partials: ["does this", "does this beat my"] });
+  await setMic("{ talkMs: 800, pauseMs: 700 }");
   await ready(RARE_HELM);
-  const asked = async () => (await send<unknown[]>("voiceCalls")).length;
-  const start = await asked();
-  await hold(1200);
+  type Call = { preview: boolean };
+  const calls_ = () => send<Call[]>("voiceCalls");
+  const start = (await calls_()).length;
+  await hold(1900);
   let p = await preview();
-  check("held: a greyed, italic preview of the words so far shows after the item, outside the content", p.text === "does this" && p.style === "italic" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
-  await sleep(800);
+  check("held: at the first pause a greyed, italic preview shows after the item, outside the content", p.text === "does this" && p.style === "italic" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
+  await sleep(1400);
   p = await preview();
-  check("and it grows as the talking goes on", p.text === "does this beat my", p);
+  check("and it grows at the next pause", p.text === "does this beat my", p);
   await shot("voice-preview");
-  await engine({ transcribeMs: 600 });
-  await sleep(800);
-  await release(150);
+  await engine({ transcribeMs: 800, partials: ["does this beat my"] });
+  await release(200);
   p = await preview();
   check("released: the preview stays, marked as finishing, until the words arrive", p.text === "does this beat my …" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
   await shot("voice-preview-finishing");
   await sleep(1500);
   check("then the final words are real text and the preview is gone", (await preview()).text === "" && /^\[Doom Crown\] does this beat my current helmet$/.test((await boxText()).trim()), [await preview(), await boxText()]);
-  const after = await asked();
-  check("a preview about every 700 ms at most, then one final", after - start >= 3 && after - start <= 6, after - start);
-  await sleep(1000);
-  check("and no more once released", (await asked()) === after);
+  const made = (await calls_()).slice(start);
+  check("one preview per pause, then one final at full quality", made.length === 3 && made.slice(0, -1).every((c) => c.preview) && !made.at(-1)!.preview, made);
+
+  // Talking without a pause gets one anyway, after about two seconds; silence afterwards asks for nothing more.
+  await engine({ text: "is this worth selling", partials: ["is this"], transcribeMs: 50 });
+  await setMic("{ talkMs: undefined, quietAfterMs: 2500 }");
+  await ready(undefined);
+  const before_ = (await calls_()).length;
+  await hold(1500);
+  check("talking nonstop: nothing yet after a second and a half", (await calls_()).length === before_);
+  await sleep(1300);
+  check("but a preview at about two seconds", (await calls_()).length === before_ + 1 && (await preview()).text === "is this", await preview());
+  await sleep(1600);
+  check("the pause after it adds at most one more, and silence none", (await calls_()).length <= before_ + 2, (await calls_()).length - before_);
+  await release(600);
+  await setMic("{ quietAfterMs: undefined }");
 
   // A preview still on its way at the release never lands.
   await engine({ transcribeMs: 1500, partials: ["stale words"] });
   await ready(undefined);
-  await hold(1400);
+  await hold(2500);
   await release(3500);
-  check("a slow preview answering after the release is dropped: the final wins", (await preview()).text === "" && (await boxText()) === "does this beat my current helmet", [await preview(), await boxText()]);
-  await engine({ text: "is this worth selling", partials: [], transcribeMs: 50 });
+  check("a slow preview answering after the release is dropped: the final wins", (await preview()).text === "" && (await boxText()) === "is this worth selling", [await preview(), await boxText()]);
+  await engine({ partials: [], transcribeMs: 50 });
 
   // First use: getting the engine.
   await ready(undefined);
@@ -2387,7 +2400,7 @@ async function voiceChecks(): Promise<void> {
   check("on first use it says it is getting ready, with progress, while listening", /Listening.*Getting voice ready… \d+%/.test(await line()), await line());
   await shot("voice-getting-ready-listening");
   const quietCalls = (await send<unknown[]>("voiceCalls")).length;
-  await sleep(800);
+  await sleep(2000);
   check("no previews are asked for while the engine is not ready", (await send<unknown[]>("voiceCalls")).length === quietCalls && (await preview()).text === "");
   await release(400);
   check("after the release it still says so", /^Getting voice ready… \d+%$/.test(await line()), await line());
@@ -2545,7 +2558,7 @@ async function main(): Promise<void> {
       await send("chord", { arg: "ctrl+h" });
       await sleep(400);
       await click(`.hrow[data-id="${id}"]`);
-      await sleep(900);
+      await sleep(1300);
       const l = await send<unknown>("layout");
       console.log(JSON.stringify(l, null, 1).slice(0, 3500));
       await shot("real-thread-resumed");

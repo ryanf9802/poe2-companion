@@ -1,6 +1,6 @@
 // Measures voice input (decision 0034): each question in evals/voice/questions.json is turned into speech (Windows' own text to speech, written to a
 // file, never played) or taken from a folder of recordings, and run through whisper.cpp per model, with and without the hint and the name correction.
-// `--previews` instead measures what the preview shown while the player talks costs, on a question of about three seconds.
+// `--previews` instead measures what the preview shown while the player talks costs, on one question of about three seconds, said straight through and with a pause.
 //
 // Windows only. Needs `npm run data`. Downloads the pinned engine and models (about 700 MB for all of them) into voice-cache/.
 //
@@ -15,10 +15,9 @@ import { loadGameTables } from "../src/answer/knowledge";
 import { install } from "../src/app/voice/install";
 import { BENCH_MODELS, ENGINE, ENGINE_FILES, MODEL } from "../src/app/voice/pins";
 import { startServer, voiceThreads, type WhisperServer } from "../src/app/voice/server";
-import { PREVIEW_MIN_SAMPLES, PREVIEW_MS } from "../src/app/renderer/voice";
 import { GameDataIndex } from "../src/engine/data/gamedata";
 import type { GameData } from "../src/engine/data/types";
-import { decodeWav, encodeWav, RATE, trimSilence } from "../src/engine/voice/audio";
+import { decodeWav, encodeWav, PauseTrigger, RATE, rms, trimSilence } from "../src/engine/voice/audio";
 import { nameCorrector } from "../src/engine/voice/correct";
 import { hasName, wordErrors } from "../src/engine/voice/metrics";
 import { gameNames } from "../src/engine/voice/names";
@@ -49,6 +48,12 @@ const wanted = values.models?.split(",");
 const models = BENCH_MODELS.filter((m) => (wanted ? wanted.includes(m.name.replace(/^ggml-|\.bin$/g, "")) : !values.previews || m === MODEL));
 if (!models.length) throw new Error(`No such model. Known: ${BENCH_MODELS.map((m) => m.name.replace(/^ggml-|\.bin$/g, "")).join(", ")}`);
 
+/** `--previews`: one question said straight through, and with a pause in the middle. */
+const SPOKEN = [
+  { id: "straight", text: "Does Avatar of Fire convert my cold damage?" },
+  { id: "paused", text: 'Does Avatar of Fire <break time="700ms"/> convert my cold damage?' },
+];
+
 /** Speak every question into a 16 kHz mono WAV with Windows' text to speech. */
 function synthesize(dir: string): void {
   const list = path.join(dir, "say.json");
@@ -58,7 +63,9 @@ function synthesize(dir: string): void {
     $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
     foreach ($q in (Get-Content -Raw -Encoding UTF8 $env:SAY_LIST | ConvertFrom-Json)) {
       $voice.SetOutputToWaveFile((Join-Path $env:SAY_DIR ($q.id + ".wav")), $format)
-      $voice.Speak($q.text)
+      if ($q.text -like "*<break*") {
+        $voice.SpeakSsml('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US">' + $q.text + '</speak>')
+      } else { $voice.Speak($q.text) }
     }
     $voice.Dispose()
   `;
@@ -84,7 +91,7 @@ let audioDir = values.recordings;
 if (!audioDir) {
   audioDir = path.join(os.tmpdir(), "poe2c-voice-bench");
   await mkdir(audioDir, { recursive: true });
-  await writeFile(path.join(audioDir, "say.json"), JSON.stringify(questions));
+  await writeFile(path.join(audioDir, "say.json"), JSON.stringify(values.previews ? [...questions, ...SPOKEN] : questions));
   synthesize(audioDir);
 }
 
@@ -105,38 +112,52 @@ console.log(`${asked.length} questions (${values.recordings ? "recordings" : "Wi
 /** Processor seconds whisper-server has used so far. */
 const engineCpu = (): number => Number(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "(Get-Process whisper-server | Measure-Object CPU -Sum).Sum"]).toString().trim());
 
-/** What the app does while a question is being said: the audio so far every `PREVIEW_MS`, one request at a time, then all of it. */
+/** What the app does while a question is said: the same pause detector, one rough request at a time, then all of it. */
 async function previewCost(server: WhisperServer): Promise<void> {
-  const length = (q: Question): number => (audio.get(q.id)!.length - 44) / 2 / RATE;
-  const q = [...asked].sort((a, b) => Math.abs(length(a) - 3) - Math.abs(length(b) - 3))[0]!;
-  const { samples } = decodeWav(audio.get(q.id)!);
   const prompt = voicePrompt();
-  const run = async (part: Float32Array): Promise<number> => {
+  const run = async (part: Float32Array, preview: boolean): Promise<{ ms: number; text: string }> => {
     const start = performance.now();
-    await server.transcribe(encodeWav(part), prompt);
-    return performance.now() - start;
+    const text = await server.transcribe(encodeWav(part), prompt, { preview });
+    return { ms: performance.now() - start, text: cleanTranscript(text) };
   };
+  const frame = RATE / 20;
   const rounds = 5;
-  const totals = { passes: 0, preview: 0, final: 0, cpuPreview: 0, cpuFinal: 0 };
-  for (let round = 0; round < rounds; round++) {
-    let before = engineCpu();
-    let busyUntil = 0;
-    for (let at = PREVIEW_MS; at < (samples.length / RATE) * 1000; at += PREVIEW_MS) {
-      const sofar = samples.subarray(0, Math.round((at / 1000) * RATE));
-      const speech = sofar.length >= PREVIEW_MIN_SAMPLES ? trimSilence(sofar) : undefined;
-      if (at < busyUntil || !speech) continue;
-      const ms = await run(speech);
-      busyUntil = at + ms;
-      totals.passes++;
-      totals.preview += ms;
+  for (const { id } of SPOKEN) {
+    const spoken = decodeWav(await readFile(path.join(audioDir!, `${id}.wav`))).samples;
+    // The key is let go a quarter second after the last word, as a player would: the synthetic voice trails off into more silence than that.
+    const samples = trimSilence(spoken) ?? spoken;
+    const totals = { passes: 0, preview: 0, final: 0, cpuPreview: 0, cpuFinal: 0 };
+    let shown: string[] = [];
+    let final = "";
+    for (let round = 0; round < rounds; round++) {
+      const trigger = new PauseTrigger();
+      let busyUntil = 0;
+      shown = [];
+      let before = engineCpu();
+      for (let from = 0; from + frame <= samples.length; from += frame) {
+        const at = ((from + frame) / RATE) * 1000;
+        trigger.hear(rms(samples, from, from + frame), at);
+        if (at < busyUntil || !trigger.due()) continue;
+        trigger.took();
+        const speech = trimSilence(samples.subarray(0, from + frame));
+        if (!speech) continue;
+        const { ms, text } = await run(speech, true);
+        busyUntil = at + ms;
+        shown.push(text);
+        totals.passes++;
+        totals.preview += ms;
+      }
+      totals.cpuPreview += engineCpu() - before;
+      before = engineCpu();
+      const last = await run(samples, false);
+      final = last.text;
+      totals.final += last.ms;
+      totals.cpuFinal += engineCpu() - before;
     }
-    totals.cpuPreview += engineCpu() - before;
-    before = engineCpu();
-    totals.final += await run(samples);
-    totals.cpuFinal += engineCpu() - before;
+    const mean = (v: number): number => v / rounds;
+    console.log(`${id}, ${(samples.length / RATE).toFixed(1)} s, mean of ${rounds}: ${mean(totals.passes)} preview passes, ${(mean(totals.preview) / 1000).toFixed(2)} s (${mean(totals.cpuPreview).toFixed(2)} processor seconds); final ${(mean(totals.final) / 1000).toFixed(2)} s (${mean(totals.cpuFinal).toFixed(2)} processor seconds).`);
+    console.log(`  previews: ${JSON.stringify(shown)}; final: ${JSON.stringify(final)}`);
   }
-  const mean = (v: number): number => v / rounds;
-  console.log(`${q.id}, ${length(q).toFixed(1)} s of speech, mean of ${rounds}: ${mean(totals.passes)} preview passes taking ${(mean(totals.preview) / 1000).toFixed(2)} s (${mean(totals.cpuPreview).toFixed(1)} processor seconds), then the final ${(mean(totals.final) / 1000).toFixed(2)} s (${mean(totals.cpuFinal).toFixed(1)} processor seconds).`);
 }
 
 const quantile = (sorted: number[], q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))]!;
