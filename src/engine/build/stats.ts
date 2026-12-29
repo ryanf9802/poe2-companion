@@ -95,7 +95,7 @@ export function normalise(raw: string): string {
 
 const tok = (alts: string): RegExp => new RegExp(`_(?:${alts})_`);
 
-const OFFENSIVE_RESIST = /_(?:penetrat\w*|exposure|ignore\w*|negated|treat|reduce_enemy)_|_enemies?_(?:\w+_)*resist\w*_|_resist\w*_(?:\w+_)*enemies?_/;
+const OFFENSIVE_RESIST = /_(?:penetrat\w*|exposure|ignore\w*|negated|treat|reduce_enemy)_|_enemies?_(?:\w+_)?resist\w*_|_resist\w*_(?:\w+_)?enemies?_/;
 /** What a stat is about is its first word of one of these kinds: "armour_+%_per_rage" is a defence, "damage_+%_per_15_strength" is damage. */
 const DEFENCE_WORD = /^(?:resist\w*|armour|evasion|evade\w*|energyshield|es|block\w*|deflect\w*|physreduction|dodge|ward|guard|taken|threshold|avoid\w*|immune|unaffected|defend\w*|prevented|bypass|self)$/;
 const UTILITY_WORD = /^(?:life|mana|flasks?|charms?|spirit|regenerat\w*|recover\w*|recoup\w*|leech\w*|movement|light|radius|rarity|reservation|strength|dexterity|intelligence|attributes?|gem|socket\w*|slots?|cooldown|presence|stealth|accuracy|focus|remnants?)$/;
@@ -106,7 +106,7 @@ const ON_SELF = /_(?:on_self|self|reflected|on_you)_/;
 
 /** Words that make a stat a defence wherever they stand ("minion chaos resistance", "damage taken as fire"), unless it is what enemies take. */
 const ANYWHERE = /_(?:resist\w*|taken|threshold|physreduction|immune|unaffected|avoid\w*|prevented)_/;
-const ENEMY_TAKES = /_(?:enemy|enemies|monsters?)_(?:\w+_)*taken_/;
+const ENEMY_TAKES = /_(?:enemy|enemies|monsters?)_(?:\w+_)?taken_/;
 
 function domainOf(s: string): Domain {
   if (ON_SELF.test(s)) return "defence";
@@ -238,7 +238,7 @@ const KEYSTONES: Record<string, Hit[]> = {
 /** Whether an id is one of the keystones the table knows. */
 export const isKeystoneStat = (id: string): boolean => Object.hasOwn(KEYSTONES, id);
 
-const CONVERSION = /_(physical|fire|cold|lightning|chaos|elemental|cold|all)_damage_(?:\w+_)*?(?:gain|gained)_as_(physical|fire|cold|lightning|chaos|random_element|elemental)_/;
+const CONVERSION = /_(physical|fire|cold|lightning|chaos|elemental|cold|all)_damage_(?:\w+?_)??(?:gain|gained)_as_(physical|fire|cold|lightning|chaos|random_element|elemental)_/;
 
 const cache = new Map<string, StatRead>();
 
