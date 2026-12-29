@@ -11,6 +11,7 @@ import { extractMemory, setupStatement, type ExtractResult } from "../answer/mem
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { nameContext, type MarketCardData, type RankingShown } from "../engine/market";
+import { runBuildTool } from "../answer/buildAdvice";
 import type { MemoryBackend, RememberedBaseline } from "../answer/memoryTools";
 import { makeToolRunner, toolsFor, type FilterBackend } from "../answer/tools";
 import type { DocBackend } from "../answer/docsTool";
@@ -19,6 +20,8 @@ import { aiIsOff, providerFor } from "./aiGate";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
 import { getProfile } from "./profile";
+import { buildLine } from "../engine/memory";
+import { currentCharacter, getMemory } from "./memory";
 import { getSettings } from "./settings";
 import { getPatchNotes } from "./patchNotes";
 import { lookupBackends } from "./wiki";
@@ -69,7 +72,7 @@ export function startMemoryExtraction(o: { backend: MemoryBackend; question: str
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames" | "memoryNote" | "memoryChanges" | "memoryPending" | "documents"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "buildFacts" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames" | "memoryNote" | "memoryChanges" | "memoryPending" | "documents"> {
   /** Memory (decision 0030): the remember and forget tools, when memory is on. */
   memory?: MemoryBackend;
   /** The player's item filter (decision 0033): the item_filter tool, which reads their game settings folder and never writes. */
@@ -88,6 +91,12 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
   /** The refs of the items of the latest question that had items, for a ranking of all of them. */
   itemRefs?: () => string[];
+}
+
+/** The item the conversation is about (the one added last), for the build advice: a weapon among them only counts when the build names none. */
+function pickedItems(item: AskOptions["item"]): Array<{ ref: string; name: string; report?: import("../engine/analyze").ItemReport }> {
+  const p = item?.();
+  return p && !("error" in p) ? [{ ref: p.ref, name: p.name, ...(p.report ? { report: p.report } : {}) }] : [];
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -125,7 +134,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, memory, filters, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered }, docs: docBackend }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, build: tables && ((input) => runBuildTool(tables, { tables, profile: getProfile(), build: buildLine(getMemory(), currentCharacter()?.name), question: o.question, prior: (o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), items: pickedItems(item) }, input)), memory, filters, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered }, docs: docBackend }),
       tools: toolsFor(!!tables, !!index, !!memory, !!filters, !!docBackend),
       marketCards,
       ranks,

@@ -269,6 +269,11 @@ export class GameTables {
     return this.tables[table] ?? [];
   }
 
+  /** The passive tree or the atlas tree as a graph, when the file has it (for the build advice, src/engine/build). */
+  treeRoutes(tree: "passive" | "atlas" = "passive"): TreeRoutes | undefined {
+    return this.trees[tree];
+  }
+
   /**
    * A unique's modifiers with their roll ranges, for pricing an unidentified unique by roll: each line as a template ("#% increased Armour") and the
    * [min, max] of each range in it. Undefined for a name that isn't a unique or has no modifier text.

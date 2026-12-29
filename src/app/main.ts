@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { analyzeItem, type ItemReport } from "../engine/analyze";
+import { buildFactsFor } from "../answer/buildAdvice";
 import { itemTerms, makeRefLookup, pickItem, type RefItem } from "../answer/context";
 import type { PromptItem } from "../answer/prompt";
 import { nameRefs, refStreamer } from "../answer/refNames";
@@ -1268,6 +1269,16 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     const review = index
       ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: buildLine(getMemory(), currentCharacter()?.name), level: getProfile()?.character?.level, place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
       : undefined;
+    // Which passives fit the build when the question asks, and which modifiers of the attached items the build rules out (decision 0032).
+    const buildFacts = buildFactsFor({
+      tables: gameTables(),
+      profile: getProfile(),
+      build: buildLine(getMemory(), currentCharacter()?.name),
+      question: asked.typed || question,
+      prior: earlier.filter((t) => t.role === "user").map((t) => t.content),
+      items: [...new Set([...asked.own, ...asked.latest].map((i) => i.ref))].map((ref) => readOf(ref)),
+    });
+    if (buildFacts) log("buildFacts", { chars: buildFacts.length });
     const crowded = asked.held.length >= 4;
     let terms = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref)).flatMap(itemTerms);
     if (!terms.length && !review && !crowded) terms = names.slice(0, 3);
@@ -1363,6 +1374,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       memoryChanges: changes,
       ...(memoryPending ? { memoryPending } : {}),
       ...(memory ? { memory, remembered } : {}),
+      buildFacts,
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,

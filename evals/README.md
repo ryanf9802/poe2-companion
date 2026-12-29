@@ -19,6 +19,7 @@ Real and hand-written questions with checks, run through the same answer pipelin
 | `multi-item` | Several items in one message (decision [0016](../docs/decisions/0016-ask-first-panel.md), #86): two drops compared by their position in the sentence, "which of these is best" with four items (compact facts), a follow-up about "the second one", and a Market search for one of two named items. Ids start `items-`. |
 | `filters` | The player's item filter (decision [0033](../docs/decisions/0033-game-settings-folder.md)): which filter, why an item is hidden, what depends on the area level, which strictness, and that a Path of Building code doesn't work in game. A case's `filters` names a fixture settings folder (`src/engine/filter/fixtures.ts`). Ids start `filter-`. |
 | `place` | Where the player is (decision [0023](../docs/decisions/0023-player-location.md)). A case gives `area`: the id and level from the log, the name, minutes since entering and the areas before. Ids start `place-`. |
+| `passives` | Which passives fit a build, and modifiers the build rules out (decision [0032](../docs/decisions/0032-build-synergy.md)): a fire Strike build, a minion build, a spell build, an ascendancy question, a synergy question and a ring with Iron Reflexes. Made-up builds and items. Checked in code against the app's own shortlist for the build (`passivesFromShortlist`, `noRuledOutPassives`); needs the real tables (`npm run data`). Ids start `passives-` and `gear-conflict-`. |
 
 The harder cases:
 

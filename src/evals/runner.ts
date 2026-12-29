@@ -5,6 +5,7 @@ import { buildLine, type MemoryFile } from "../engine/memory";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
 import { forgemarkFacts } from "../answer/forgemark";
+import { buildFactsFor, runBuildTool } from "../answer/buildAdvice";
 import { gameDataContextFor, wikiContextFor } from "../answer/knowledge";
 import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
@@ -223,6 +224,15 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!s) services.set(c.id, (s = recordedService(c.trade)));
     return s;
   };
+  /** What the app gives the build advice (decision 0032): the case's profile and question, and its items. */
+  const buildInput = (c: EvalCase, ctx: CaseContext) => ({
+    tables: cfg.env.tables,
+    profile: ctx.profile,
+    build: buildLine(ctx.memory, ctx.who?.name),
+    question: c.question.replace(/\{\d+\}/g, "").replace(/\s+/g, " ").trim() || ctx.question,
+    prior: (c.history ?? []).map((t) => t.q),
+    items: [...new Set([...ctx.own, ...ctx.latest])].map((i) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) })),
+  });
   // A case with `filters` reads a throwaway game settings folder made from a fixture (src/engine/filter/fixtures.ts), never the player's own.
   const filterFolders = new Map<string, string>();
   const filtersFor = (c: EvalCase, ctx: CaseContext): FilterBackend | undefined => {
@@ -240,7 +250,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     const filters = filtersFor(c, ctx);
     const remembered = memory && ((kind: string | undefined) => rememberedBaseline(memory.file(), kind, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}), analyze: (raw) => analyzeText(raw, cfg.env.index) }));
     return (call) =>
-    call.name === "document" && docs
+    call.name === "build_passives" && cfg.env.tables
+      ? Promise.resolve().then(() => runBuildTool(cfg.env.tables!, buildInput(c, ctx), call.input ?? {}))
+      : call.name === "document" && docs
       ? Promise.resolve().then(() => runDocTool(docs, call.input ?? {}))
       : call.name === "item_filter" && filters
       ? runFilterTool(filters, call.input ?? {})
@@ -383,6 +395,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             wiki: wiki?.text,
             patchNotes,
             character: backend ? memoryText(file, ctx.profile, ctx.now, ctx.who) : ctx.character,
+            buildFacts: buildFactsFor(buildInput(c, ctx)),
             place: ctx.place,
             freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,
