@@ -24,6 +24,8 @@ const file = () =>
         area("Low Side", 3, 2, { kind: "side" }),
         area("Reservoir", 2, 32, { kind: "side" }),
         area("Too Late", 2, 40, { kind: "side" }),
+        area("League Instance", 2, 32, { kind: "league", mechanic: "Expedition" }),
+        area("Endgame Copy", 0, 32, { kind: "league", act: null }),
         area("Marsh", 3, 33),
         area("End", 3, 64),
         area("A Map", 0, 80, { kind: "map", act: null }),
@@ -41,6 +43,18 @@ describe("uncut gem drop levels", () => {
     expect(uncutDropTable(wiki(["1 | 2 | n/a", "4 | 1 | n/a"])).rows).toEqual([]);
     expect(uncutDropTable(wiki(["1 | 2 | 1", "4 | 3 | n/a"])).rows).toEqual([]);
     expect(uncutDropTable(wiki(["1 | one | n/a"])).rows).toEqual([]);
+  });
+
+  it("names a league area only when it drops the level before the first campaign area", () => {
+    const f = file();
+    f.tables.areas = f.tables.areas.filter((a) => a.name !== "Reservoir" && a.name !== "Too Late");
+    // Above its act's own levels, so late content.
+    f.tables.areas.push(area("Late Instance", 1, 65, { kind: "league" }));
+    applyUncutGems(f, wiki());
+    const earlier = (level: number) => f.tables.uncut_gems.find((r) => r.name === `Uncut Skill Gem level ${level}`)!.earliestLeagueArea;
+    expect(earlier(3)).toBe("League Instance (act 2, level 32, Expedition league area)");
+    expect(earlier(1)).toBe("");
+    expect(earlier(5)).toBe("");
   });
 
   it("gives each level its lowest area level and the first campaign areas that high", () => {
