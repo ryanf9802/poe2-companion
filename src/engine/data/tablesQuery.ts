@@ -335,7 +335,8 @@ export class GameTables {
   countWhere(table: TableName, where: Condition[]): number {
     const conditions = where.map((c) => this.checkCondition(table, c));
     // Rows the game can't give any more aren't counted (the same as in a query), unless the condition asks for them.
-    const rows = this.removedScope(this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c))), conditions).rows;
+    const found = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
+    const rows = this.leagueScope(table, this.removedScope(found, conditions).rows, conditions).rows;
     return table === "passives" ? this.mainPassives(rows, conditions).length : rows.length;
   }
 
@@ -386,9 +387,11 @@ export class GameTables {
     const def = TABLE_DEFS[table];
     const conditions = (input.where ?? []).map((c) => this.checkCondition(table, c));
     const everything = this.tables[table].filter((row) => conditions.every((c) => this.matches(table, row, c)));
-    const { rows: all, note: goneNote } = this.removedScope(everything, conditions);
+    const { rows: live, note: goneNote } = this.removedScope(everything, conditions);
+    const { rows: all, note: leagueNote } = this.leagueScope(table, live, conditions);
     const { matched, notes } = table === "passives" ? this.passiveScope(all, conditions, ctx, !!input.count || !!input.group_by) : { matched: all, notes: [] as string[] };
     if (goneNote) notes.push(goneNote);
+    if (leagueNote) notes.push(leagueNote);
     const filterText = conditions.length ? ` where ${conditions.map(describeCondition).join(" and ")}` : "";
     const head = `${this.header()} - ${table}${filterText}`;
 
@@ -482,6 +485,21 @@ export class GameTables {
       note: kept.length
         ? `Left out: ${gone.length} that match${gone.length === 1 ? "es" : ""} but ${gone.length === 1 ? "was" : "were"} removed from the game and can't be obtained: ${list}. Don't suggest them. To see them, filter removed hasValue.`
         : `Nothing that can be obtained matches. ${gone.length === 1 ? "The one match was" : `All ${gone.length} matches were`} removed from the game and can't be obtained: ${list}. Tell the player that, first; don't list them as options. To see them, filter removed hasValue.`,
+    };
+  }
+
+  /**
+   * League mechanic areas are left out of a list or count of areas, so an act's areas are the campaign's own. A filter on `kind`,
+   * `mechanic`, `name` or `id` is asking about them. The result says which were left out.
+   */
+  private leagueScope(table: TableName, rows: Row[], conditions: Condition[]): { rows: Row[]; note: string } {
+    if (table !== "areas" || conditions.some((c) => ["kind", "mechanic", "name", "id"].includes(c.field))) return { rows, note: "" };
+    const out = rows.filter((r) => r.kind === "league");
+    if (!out.length) return { rows, note: "" };
+    const list = `${out.slice(0, 8).map((r) => String(r.name)).join(", ")}${out.length > 8 ? `, and ${out.length - 8} more` : ""}`;
+    return {
+      rows: rows.filter((r) => r.kind !== "league"),
+      note: `Left out: ${out.length} league mechanic area${out.length === 1 ? "" : "s"} (not campaign areas): ${list}. To see them, filter kind equals league.`,
     };
   }
 
@@ -1082,7 +1100,7 @@ export function compactEntry(table: TableName, row: Row): string {
       return facts.length ? `${head} ${facts.join(". ")}.` : head;
     }
     case "areas":
-      return `- ${name} (${row.kind} area${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
+      return `- ${name} (${row.kind === "league" ? `league mechanic area${row.mechanic ? ` of ${String(row.mechanic)}` : ""}, not a campaign area` : `${row.kind} area`}${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
     case "keywords":
       return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 2000)}`;
     case "uniques":
@@ -1101,7 +1119,7 @@ export function compactEntry(table: TableName, row: Row): string {
       return `- ${name} (${row.kind === "desecrated" ? "desecrated " : ""}${row.generation}, modifier level ${row.level}): ${row.text}. Rolls on ${list(row.classes)}`;
     case "uncut_gems": {
       const first = list(row.firstAreas);
-      return `- ${name}: starts dropping at area level ${row.areaLevel} (dropped at area levels ${row.areaLevels})${first ? `; first campaign areas that high: ${first}` : ""}${row.note ? `. ${row.note}` : ""}`;
+      return `- ${name}: starts dropping at area level ${row.areaLevel} (dropped at area levels ${row.areaLevels})${row.earliestLeagueArea ? `; earlier: ${String(row.earliestLeagueArea)}, say it too, with its mechanic` : ""}${first ? `; first campaign areas that high: ${first}` : ""}${row.note ? `. ${row.note}` : ""}`;
     }
     case "classes":
       return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;

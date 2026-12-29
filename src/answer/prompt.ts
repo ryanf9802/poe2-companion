@@ -85,7 +85,7 @@ Patch notes. <patch_notes> and search_patch_notes are the official notes, the au
 Finding the answer:
 - The message may include <gamedata> and <wiki> excerpts from a quick first search. If they answer the question, answer straight away. They only show entries whose names are in the question: for counts and lists, query.
 - If they don't answer it, look it up with the tools before answering. Never reply that the game data or the wiki "doesn't say" or "doesn't list" something until you have looked.
-- Work answers out from what you find. If two facts together settle it, combine them. Say what you counted in a few words, like "Act 1: 14", and which kind of area or gem it covers when the data separates kinds (campaign, side and endgame areas; skills, spirit gems and supports).
+- Work answers out from what you find. If two facts together settle it, combine them. Say what you counted in a few words, like "Act 1: 14", and which kind of area or gem it covers when the data separates kinds (campaign, side and endgame areas, never counting league mechanic areas as places in an act; skills, spirit gems and supports).
 - If it still can't be settled, give your best estimate, say it's an estimate, and say what it rests on.
 - Call several tools at once when the lookups are independent. Don't narrate the lookups.`;
 

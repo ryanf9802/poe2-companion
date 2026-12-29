@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 8;
+export const TABLE_SCHEMA = 10;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -36,7 +36,8 @@ export const TABLE_DEFS = {
     fields: {
       name: s("Area name"),
       id: s("The game's id for it"),
-      kind: s('"campaign" (the main story areas, towns included), "side" (side areas of acts 1-6), "endgame" (endgame areas other than maps) or "map"'),
+      kind: s('"campaign" (towns too), "side", "endgame", "map", "trial" or "league" (mechanic instance)'),
+      mechanic: s("Our name, from file folders"),
       act: n("Act 1-6, empty for endgame areas and maps"),
       level: n("Area level"),
       waypoint: b("Has a waypoint (towns have one too)"),
@@ -211,13 +212,14 @@ export const TABLE_DEFS = {
   },
   uncut_gems: {
     about: 'Where uncut gems drop (from the wiki): "what area/level do level N uncut gems start dropping". Area level is the drop level. Which gem a skill needs is skills.tier.',
-    summary: ["gem", "gemLevel", "areaLevel", "firstAreas"],
+    summary: ["gem", "gemLevel", "areaLevel", "earliestLeagueArea", "firstAreas"],
     fields: {
       name: s("Row name"),
       gem: s('"skill", "spirit" or "support"'),
       gemLevel: n("Uncut gem level"),
       areaLevel: n("Lowest area level dropping it"),
       areaLevels: s("Area levels dropping it"),
+      earliestLeagueArea: s("Say it first if set"),
       firstAreas: l("First campaign areas that high (empty: endgame)"),
       note: s("Caveats"),
     },

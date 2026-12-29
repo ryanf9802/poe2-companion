@@ -163,7 +163,7 @@
     "question": "where do level 9 uncut gems start dropping",
     "source": "player report 2026-12-29 (#162)",
     "gameVersion": "1.0",
-    "notes": "uncut_gems table (wiki's uncut gem pages): level 9 skill and spirit gems from area level 32; first campaign areas that high are Arid Reservoir (act 2 side area, 32), then Sandswept Marsh (act 3, 33).",
+    "notes": "uncut_gems table (wiki's uncut gem pages): level 9 skill and spirit gems from area level 32; technically the earliest is Arid Reservoir (act 2, 32), a Conquerors of Wraeclast (Varric) mission area, which the answer should say and label; otherwise the first campaign area is Sandswept Marsh (act 3, 33) (#165).",
     "checks": [
       {
         "type": "matches",
@@ -171,7 +171,15 @@
       },
       {
         "type": "matches",
-        "pattern": "Arid Reservoir|[Aa]ct\\s*2\\b"
+        "pattern": "Sandswept Marsh|[Aa]ct\\s*3\\b"
+      },
+      {
+        "type": "matches",
+        "pattern": "Arid Reservoir"
+      },
+      {
+        "type": "matches",
+        "pattern": "Varric|Conquerors"
       },
       {
         "type": "noInventedSources"
