@@ -2314,18 +2314,19 @@ async function voiceChecks(): Promise<void> {
   await sleep(120);
   await release();
   let l = await look();
-  check("a tap opens the box with the item and records nothing", l.open && l.inputFocused && /^\[Doom Crown\]\s*$/.test(l.boxText ?? "") && (await mic()).opened === 0 && (await line()) === "", [l.boxText, await mic(), await line()]);
+  check("a tap opens the box with the item, and the microphone it armed is closed again with nothing done", l.open && l.inputFocused && /^\[Doom Crown\]\s*$/.test(l.boxText ?? "") && (await mic()).opened === 1 && (await mic()).open === 0 && (await line()) === "" && (await send<unknown[]>("voiceCalls")).length === 0, [l.boxText, await mic(), await line()]);
 
   // A hold: one copy, the indicator, repeats ignored, the words beside the item.
   await ready(RARE_HELM);
   const before = await copies();
+  const openedBefore = (await mic()).opened;
   await send("keyDown");
   await sleep(150);
-  check("nothing records before the key has been held a moment", (await mic()).open === 0 && (await line()) === "");
+  check("the microphone opens as the key goes down, with nothing shown yet", (await mic()).open === 1 && (await line()) === "", [await mic(), await line()]);
   await sleep(350);
   for (let i = 0; i < 5; i++) await send("keyDown");
   await sleep(150);
-  check("held: the microphone is open and the panel says so", (await mic()).open === 1 && /Listening… release the key/.test(await line()) && (await mic()).opened === 1, [await mic(), await line()]);
+  check("held: the microphone is open and the panel says so", (await mic()).open === 1 && /Listening… release the key/.test(await line()) && (await mic()).opened === openedBefore + 1, [await mic(), await line()]);
   check("one copy keypress for the whole hold, repeats and all", (await copies()) === before + 1, [before, await copies()]);
   await shot("voice-listening");
   await release(700);
@@ -2490,7 +2491,7 @@ async function voiceChecks(): Promise<void> {
   await overPanel();
   const opened = (await mic()).opened;
   await hold();
-  check("held over the panel: it closes and records nothing", settled(await look(), false) && (await mic()).opened === opened, await mic());
+  check("held over the panel: it closes and the microphone is never opened", settled(await look(), false) && (await mic()).opened === opened && (await mic()).open === 0, await mic());
   await release();
 }
 

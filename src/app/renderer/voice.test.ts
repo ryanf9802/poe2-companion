@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_SECONDS, NONSTOP_MS, PAUSE_MS, RATE } from "../../engine/voice/audio";
-import { voiceInput, type VoiceStatus } from "./voice";
+import { ARMED_MS, voiceInput, type VoiceStatus } from "./voice";
 import type { Mic } from "./microphone";
 
 const tone = (seconds: number): Float32Array => Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => 0.3 * Math.sin(i / 10));
@@ -183,5 +183,96 @@ describe("voice previews", () => {
     await u.talk(3000);
     expect(u.preview.ask).not.toHaveBeenCalled();
     expect(u.final.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("recording from the moment the key goes down", () => {
+  function build(options: { broken?: boolean; slow?: boolean } = {}) {
+    const samples = tone(2);
+    const recording = { sofar: vi.fn(async () => samples), stop: vi.fn(async () => samples), abort: vi.fn() };
+    let level: (value: number, now: number) => void = () => undefined;
+    let opened!: () => void;
+    const mic = vi.fn<Mic>(async (on) => {
+      level = on;
+      if (options.slow) await new Promise<void>((r) => (opened = r));
+      if (options.broken) throw new Error("none");
+      return recording;
+    });
+    const deps = {
+      mic: () => mic,
+      prepare: vi.fn(async () => ({ ok: true })),
+      preview: vi.fn(async () => ({ ok: true, text: "p" })),
+      transcribe: vi.fn(async (_wav: Uint8Array) => ({ ok: true, text: "words" })),
+      status: vi.fn<(s: VoiceStatus) => void>(),
+      heard: vi.fn(),
+      measured: vi.fn(),
+      keep: vi.fn(),
+    };
+    const voice = voiceInput(deps);
+    const talk = async (ms: number) => {
+      for (let at = 0; at < ms; at += 50) {
+        await vi.advanceTimersByTimeAsync(50);
+        level(0.2, Date.now());
+      }
+    };
+    return { voice, deps, mic, recording, talk, open: () => opened() };
+  }
+
+  it("discards what a tap captured: no transcription, preview, download or trace", async () => {
+    const t = build();
+    t.voice.arm();
+    await t.talk(250);
+    t.voice.discard();
+    await t.talk(3000);
+    expect(t.recording.abort).toHaveBeenCalledTimes(1);
+    expect(t.recording.stop).not.toHaveBeenCalled();
+    for (const unused of [t.deps.prepare, t.deps.preview, t.deps.transcribe, t.deps.measured, t.deps.keep, t.deps.status]) expect(unused).not.toHaveBeenCalled();
+  });
+
+  it("closes an armed microphone by itself if the press is never settled", async () => {
+    const t = build();
+    t.voice.arm();
+    await vi.advanceTimersByTimeAsync(ARMED_MS);
+    expect(t.recording.abort).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a microphone that only opens after the tap", async () => {
+    const t = build({ slow: true });
+    t.voice.arm();
+    t.voice.discard();
+    t.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.recording.abort).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows nothing while armed, and on a hold keeps the audio from the key going down", async () => {
+    const t = build();
+    const down = Date.now();
+    t.voice.arm(down);
+    await t.talk(300);
+    expect(t.deps.status).not.toHaveBeenCalled();
+    t.voice.start("hold");
+    expect(t.deps.status.mock.calls.at(-1)![0].listening).toBe("hold");
+    await t.talk(2000);
+    t.voice.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    // One microphone, opened at the key going down: all 2 s of it are written down.
+    expect(t.mic).toHaveBeenCalledTimes(1);
+    expect(t.deps.transcribe.mock.calls[0]![0].length).toBeGreaterThan(44 + 2 * RATE * 2 - 100);
+    expect(t.deps.measured).toHaveBeenCalledWith({ micMs: 300, leadingSilenceMs: 0, seconds: 2 });
+    expect(t.deps.keep).toHaveBeenCalledTimes(1);
+    expect(t.deps.heard).toHaveBeenCalledWith("words");
+  });
+
+  it("says there is no microphone only if the press becomes a hold", async () => {
+    const t = build({ broken: true });
+    t.voice.arm();
+    await vi.advanceTimersByTimeAsync(0);
+    t.voice.discard();
+    expect(t.deps.status).not.toHaveBeenCalled();
+    t.voice.arm();
+    await vi.advanceTimersByTimeAsync(0);
+    t.voice.start("hold");
+    expect(t.deps.status.mock.calls.at(-1)![0].text).toMatch(/No microphone/);
   });
 });

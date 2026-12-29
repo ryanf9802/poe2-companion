@@ -74,7 +74,7 @@ To run it from source instead, see [docs/development.md](docs/development.md).
 Hold `` ` `` (or your hotkey) while you talk, then let go. When you pause while talking, a greyed preview of what it has heard so far shows in the box. When you let go, what you said appears there as normal text, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
 
 - The first time, the app downloads about **70 MB** (the speech program [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and an English speech model) and shows "Getting voice ready…". Nothing is downloaded if you never use voice.
-- It runs **on your PC**, on the processor only, at low priority. Your audio is not sent anywhere and not kept. The words are only sent to an AI provider if you press Enter, like anything you type.
+- It runs **on your PC**, on the processor only, at low priority. The microphone opens as the hotkey goes down, so your first word is caught; after a quick tap the sound is thrown away at once. Your audio is not sent anywhere and not kept. The words are only sent to an AI provider if you press Enter, like anything you type.
 - English only. Game names are usually spelt right, not always: read it before sending.
 - Windows may ask you to allow desktop apps to use the microphone (Settings, Privacy, Microphone). Clicking into the game closes the panel and drops what you were saying.
 
@@ -95,7 +95,7 @@ poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). I
 
 - reads the **clipboard** after sending **one** copy keypress (Ctrl+C) for each press of the hotkey,
 - reads the game's **log file** (`Client.txt`) for your character, level, area and game version,
-- opens your **microphone** only while you hold the hotkey or have the mic button on, and turns the sound into text on your PC,
+- opens your **microphone** only while the hotkey is down or the mic button is on, and turns the sound into text on your PC,
 - draws its own windows.
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.

@@ -1,6 +1,6 @@
 // The panel's side of voice input (decision 0034): records, shows where things stand, and hands the words to the box. No DOM and no IPC of its own.
 
-import { encodeWav, MAX_SECONDS, PauseTrigger, SilenceStop, trimSilence } from "../../engine/voice/audio";
+import { encodeWav, MAX_SECONDS, PauseTrigger, RATE, SilenceStop, speechSpan, trimSilence } from "../../engine/voice/audio";
 import type { VoiceProgress } from "../voice/transcriber";
 import type { Mic, Recording } from "./microphone";
 
@@ -21,12 +21,33 @@ export interface VoiceDeps {
   preview(wav: Uint8Array): Promise<{ ok: boolean; text?: string }>;
   status(status: VoiceStatus): void;
   heard(text: string): void;
+  /** Timings of a recording that is being written down, for the log: numbers only. */
+  measured?(timing: VoiceTiming): void;
+  /** The whole of a recording, untrimmed: only for a developer collecting real recordings. */
+  keep?(wav: Uint8Array): void;
 }
 
+export interface VoiceTiming {
+  /** From the key going down (or the mic button) to the first recorded sound. */
+  micMs: number;
+  /** Quiet before the first speech; -1 when there was no speech. */
+  leadingSilenceMs: number;
+  seconds: number;
+}
+
+/** An armed microphone that never hears how the press ended is closed after this long. */
+export const ARMED_MS = 2000;
 export const NOTHING_HEARD = "Didn't catch that. Speak while the key is held or the mic is on.";
 export const NO_MIC = "No microphone. Check it is plugged in and Windows lets desktop apps use it.";
 
 export interface VoiceInput {
+  /**
+   * The hotkey is down and may turn into a hold: the microphone opens at once, so the first word isn't lost. Nothing shows and nothing is done with the
+   * sound until `start("hold")`; `discard` throws it away. `at`: when the key went down (epoch ms).
+   */
+  arm(at?: number): void;
+  /** It was a tap: close the armed microphone and forget what it heard. */
+  discard(): void;
   start(how: "hold" | "click"): void;
   /** End the recording and write down what was said. */
   stop(): void;
@@ -39,6 +60,12 @@ export interface VoiceInput {
 
 interface Take {
   how: "hold" | "click";
+  /** Open since the key went down, not yet a hold. */
+  armed: boolean;
+  /** The microphone would not open. */
+  failed: boolean;
+  /** When the key went down or the button was clicked (epoch ms). */
+  at: number;
   recording?: Recording;
   /** Released before the microphone had opened. */
   over: boolean;
@@ -66,14 +93,16 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
   const getting = (): string => (progress?.stage === "downloading" ? `Getting voice ready… ${Math.round(progress.fraction * 100)}%` : progress ? "Getting voice ready…" : "");
   function show(): void {
     let text = message;
-    if (take?.recording) {
+    if (take?.armed) text = pending ? getting() || "Writing it down…" : message;
+    else if (take?.recording) {
       text = take.how === "hold" ? "Listening… release the key to finish" : "Listening… click the mic again to finish";
       if (progress?.stage === "downloading") text += ` · ${getting()}`;
     } else if (pending) text = getting() || "Writing it down…";
     else if (take) text = "Starting the microphone…";
     else if (progress) text = getting();
-    const preview = take ? take.preview : pending && finishing ? `${finishing} …` : "";
-    deps.status({ listening: take?.recording ? take.how : undefined, text, preview });
+    const shown = take && !take.armed ? take : undefined;
+    const preview = shown ? shown.preview : pending && finishing ? `${finishing} …` : "";
+    deps.status({ listening: shown?.recording ? shown.how : undefined, text, preview });
   }
 
   function end(t: Take): void {
@@ -82,7 +111,7 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
 
   /** Called with each stretch of sound: at a pause after new speech, the recording so far is written down, one request at a time. */
   async function preview(t: Take): Promise<void> {
-    if (take !== t || !t.recording || !t.ready || previewing || !t.trigger.due()) return;
+    if (take !== t || t.armed || !t.recording || !t.ready || previewing || !t.trigger.due()) return;
     previewing = true;
     t.trigger.took();
     try {
@@ -122,7 +151,16 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
     let said = "";
     let problem = "";
     try {
-      const speech = trimSilence(await t.recording.stop());
+      const stopped = Date.now();
+      const samples = await t.recording.stop();
+      const span = speechSpan(samples);
+      deps.measured?.({
+        micMs: Math.max(0, Math.round(stopped - t.at - (samples.length / RATE) * 1000)),
+        leadingSilenceMs: span ? Math.round((span.from / RATE) * 1000) : -1,
+        seconds: Math.round((samples.length / RATE) * 10) / 10,
+      });
+      if (at === epoch) deps.keep?.(encodeWav(samples));
+      const speech = trimSilence(samples);
       if (speech && at === epoch) {
         const result = await deps.transcribe(encodeWav(speech));
         if (result.ok) said = result.text ?? "";
@@ -141,13 +179,69 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
     if (said) deps.heard(said);
   }
 
-  function start(how: "hold" | "click"): void {
-    if (take) return;
-    const t: Take = { how, over: false, ready: false, preview: "", trigger: new PauseTrigger() };
+  /** A new take, its microphone opening. */
+  function open(how: "hold" | "click", armed: boolean, at = Date.now()): Take {
+    const t: Take = { how, armed, failed: false, at, over: false, ready: false, preview: "", trigger: new PauseTrigger() };
     take = t;
+    if (armed) t.limit = setTimeout(discard, ARMED_MS);
+    const silence = new SilenceStop();
+    void deps
+      .mic()((level, now) => {
+        if (take !== t) return;
+        if (how === "click" && silence.update(level, now)) return void finish(t);
+        t.trigger.hear(level, now);
+        void preview(t);
+      })
+      .then(
+        (recording) => {
+          if (take !== t) return recording.abort();
+          t.recording = recording;
+          if (!t.armed) recorded(t);
+        },
+        () => {
+          if (take !== t) return;
+          t.failed = true;
+          if (!t.armed) noMic();
+        },
+      );
+    return t;
+  }
+
+  function noMic(): void {
+    take = undefined;
+    message = NO_MIC;
+    show();
+  }
+
+  /** The take is a recording the player knows about, and its microphone is open. */
+  function recorded(t: Take): void {
+    t.limit = setTimeout(() => void finish(t), MAX_SECONDS * 1000);
+    if (t.over) void finish(t);
+    else show();
+  }
+
+  function arm(at?: number): void {
+    if (!take) open("hold", true, at);
+  }
+
+  function discard(): void {
+    if (!take?.armed) return;
+    end(take);
+    take.recording?.abort();
+    take = undefined;
+  }
+
+  function start(how: "hold" | "click"): void {
+    if (take && !take.armed) return;
     message = "";
     const at = epoch;
-    show();
+    const armed = take;
+    const t = armed ?? open(how, false);
+    t.armed = false;
+    end(t);
+    if (t.failed) noMic();
+    else if (armed?.recording) recorded(t);
+    else show();
     // The engine is got ready while the player talks.
     void deps.prepare().then(
       (result) => {
@@ -163,42 +257,21 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
       },
       () => undefined,
     );
-    const silence = new SilenceStop();
-    void deps
-      .mic()((level, now) => {
-        if (take !== t) return;
-        if (how === "click" && silence.update(level, now)) return void finish(t);
-        t.trigger.hear(level, now);
-        void preview(t);
-      })
-      .then(
-        (recording) => {
-          if (take !== t) return recording.abort();
-          t.recording = recording;
-          t.limit = setTimeout(() => void finish(t), MAX_SECONDS * 1000);
-          if (t.over) void finish(t);
-          else show();
-        },
-        () => {
-          if (take !== t) return;
-          take = undefined;
-          message = NO_MIC;
-          show();
-        },
-      );
   }
 
   function stop(): void {
-    if (!take) return;
+    if (!take || take.armed) return;
     if (take.recording) void finish(take);
     else take.over = true;
   }
 
   return {
+    arm,
+    discard,
     start,
     stop,
     cancel,
-    toggle: () => (take ? stop() : start("click")),
+    toggle: () => (take && !take.armed ? stop() : start("click")),
     progress(p) {
       progress = p;
       show();

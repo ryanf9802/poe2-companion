@@ -61,6 +61,8 @@ interface Common {
   update: UpdateView;
   /** App test only: record from a pretend microphone, never a real one. */
   fakeMic?: boolean;
+  /** Development only: recordings are being saved for the bench. */
+  keepVoice?: boolean;
 }
 
 export type PanelState =
@@ -89,9 +91,11 @@ const api = {
   onConceal: (cb: () => void) => {
     ipcRenderer.on("conceal", () => cb());
   },
-  /** The hotkey is held: start recording; let go: stop. */
-  onVoice: (cb: (command: "start" | "stop") => void) => {
-    ipcRenderer.on("voice", (_e, command: "start" | "stop") => cb(command));
+  /**
+   * The hotkey went down ("arm", with when: the microphone opens), is being held ("start"), was let go ("stop"), or it was only a tap ("discard").
+   */
+  onVoice: (cb: (command: "arm" | "discard" | "start" | "stop", at?: number) => void) => {
+    ipcRenderer.on("voice", (_e, command: "arm" | "discard" | "start" | "stop", at?: number) => cb(command, at));
   },
   onVoiceProgress: (cb: (progress: VoiceProgress) => void) => {
     ipcRenderer.on("voice:progress", (_e, progress: VoiceProgress) => cb(progress));
@@ -102,6 +106,8 @@ const api = {
   voiceTranscribe: (wav: Uint8Array, ids: string[]): Promise<Result & { text?: string }> => ipcRenderer.invoke("voice:transcribe", wav, ids),
   /** The recording so far as text, for the preview while the player talks. */
   voicePreview: (wav: Uint8Array, ids: string[]): Promise<{ ok: boolean; text?: string }> => ipcRenderer.invoke("voice:preview", wav, ids),
+  /** Development only (see `keepVoice`): save a recording. */
+  voiceKeep: (wav: Uint8Array) => ipcRenderer.send("voice:keep", wav),
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },

@@ -383,7 +383,7 @@ function aiOn(): boolean {
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -529,11 +529,21 @@ function focusAsk(): void {
   }, 400);
 }
 
+/** Development only: a folder every voice recording is saved to, to measure the speech engine on real ones. Never in an installed app. */
+const voiceKeepDir = (): string | undefined => (app.isPackaged ? undefined : process.env.POE2C_VOICE_KEEP || undefined);
+
 let pressId = 0;
 /** The latest press opened (or kept) the question box, so holding it on records. */
 let pressCanTalk = false;
 /** A hold is recording: the release stops it. */
 let talking = false;
+/** The panel opens the microphone as the key goes down, so nothing said before the press counts as a hold is lost; a tap throws it away. */
+function armTalking(at: number, kind: Promise<PressKind>): void {
+  win?.webContents.send("voice", "arm", at);
+  void kind.then((k) => {
+    if (k === "tap") win?.webContents.send("voice", "discard");
+  });
+}
 function startTalking(): void {
   if (!pressCanTalk || !panelOpen() || !win) return;
   talking = true;
@@ -576,6 +586,7 @@ const cursorOverPanel = (): boolean => !!win && distanceTo(panelVisibleRect(pane
  * Holding the key on records a spoken question into the box (decision 0034); `kind` says which the press was. A tap does all of the above unchanged.
  */
 async function onHotkey(kind: Promise<PressKind>): Promise<void> {
+  const pressedAt = Date.now();
   pressCanTalk = false;
   const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), busy };
   if (!win || busy) {
@@ -602,6 +613,7 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
     const press = ++pressId;
     typedSincePress = false;
     if (focused) {
+      armTalking(pressedAt, kind);
       // The game has to be the active window when the copy keypress is sent.
       handingBack = true;
       platform.focusGame();
@@ -610,6 +622,8 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
     // With a Market card up the panel is up already: it stays as it is until the copy says whether to close it.
     const pinned = marketPin && panelOpen();
     if (!pinned && !focused) openAsk(false, fresh);
+    // After the panel's new state: a new thread lets go of any recording.
+    if (!focused) armTalking(pressedAt, kind);
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
     if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
@@ -1342,6 +1356,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => done(permission !== "media" || micAllowed(contents, (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? [])));
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission !== "media" || micAllowed(contents, details.mediaType ? [details.mediaType] : []));
   const voice = registerVoice({
+    keepDir: voiceKeepDir(),
     panel: () => win,
     transcriber: platform.transcriber(),
     names: () => ({ index, tables: gameTables() }),

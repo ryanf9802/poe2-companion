@@ -14,19 +14,23 @@ export interface Recording {
 export type Mic = (level: (value: number, now: number) => void) => Promise<Recording>;
 
 export const realMic: Mic = async (level) => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  // No echo cancelling or noise suppression: they are made for calls, take a moment to settle and eat quiet consonants, the start of the first word
+  // most of all. The speech engine copes with noise better than with their cuts.
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true }, video: false });
   const release = (): void => stream.getTracks().forEach((t) => t.stop());
   let recorder: MediaRecorder;
   let meter: AudioContext;
+  const chunks: Blob[] = [];
   try {
     recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    // Recording starts before anything else is set up: nothing said from here on is lost. In pieces, so that it can be read while it goes on.
+    recorder.start(200);
     meter = new AudioContext();
   } catch (err) {
     release();
     throw err;
   }
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => chunks.push(e.data);
   const analyser = meter.createAnalyser();
   analyser.fftSize = 2048;
   meter.createMediaStreamSource(stream).connect(analyser);
@@ -35,8 +39,6 @@ export const realMic: Mic = async (level) => {
     analyser.getFloatTimeDomainData(window_);
     level(rms(window_), performance.now());
   }, 50);
-  // In pieces, so that what has been said so far can be read while recording.
-  recorder.start(200);
   const decode = async (parts: readonly Blob[]): Promise<Float32Array> => {
     if (!parts.length) return new Float32Array(0);
     // Decoding into a 16 kHz context resamples.
