@@ -112,6 +112,8 @@ export interface EvalCase {
   memory?: { entries?: MemorySeed[]; tools?: boolean };
   /** The case's clock (ISO date and time). Without it the run's clock; ages in `memory` count back from it. */
   now?: string;
+  /** The player's one-line build, held in memory as the app holds it (decision 0030): their own words, as the Build "archetype" entry. */
+  build?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */

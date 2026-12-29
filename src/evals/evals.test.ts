@@ -22,6 +22,7 @@ import { Budget, describeExtraction, runEvals, type Attempt, type EvalRun, type 
 import { splitSources } from "../engine/wiki/lookup";
 import { Tape, tapeKey } from "./tape";
 import { PRICE_HELM, priceIndex } from "../engine/market/pricefixtures";
+import { buildLine } from "../engine/memory";
 import { NO_USAGE } from "../answer/types";
 import type { CheckSpec, EvalCase } from "./types";
 
@@ -73,6 +74,17 @@ describe("case files", () => {
     expect(versionFits("1.0.0.4", "1.0.0.4")).toBe(true);
     expect(versionFits("1.1", "1.0.0.4")).toBe(false);
     expect(versionFits("1", "10.0")).toBe(false);
+  });
+});
+
+describe("a case's build line", () => {
+  it("is in memory and in what the model is told, with or without a character", () => {
+    for (const character of [{ name: "T", className: "Druid", level: 62 }, undefined]) {
+      const c: EvalCase = { id: "b", category: "build", question: "any fixes?", source: "test", gameVersion: "1.0", build: "physical bear druid", checks: [], ...(character ? { character } : {}) };
+      const ctx = buildCaseContext(c, index);
+      expect(buildLine(ctx.memory, ctx.who?.name)).toBe("physical bear druid");
+      expect(ctx.character).toContain("physical bear druid");
+    }
   });
 });
 
