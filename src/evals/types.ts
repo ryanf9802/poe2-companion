@@ -142,6 +142,8 @@ export interface EvalCase {
   filters?: string;
   /** The case's clock (ISO date and time). Without it the run's clock; ages in `memory` count back from it. */
   now?: string;
+  /** The player's one-line build, held in memory as the app holds it (decision 0030): their own words, as the Build "archetype" entry. */
+  build?: string;
   /** Documents the conversation already holds (decision 0031), for a follow-up: built by the document tool's own code, then `ticked` rows ticked. */
   documents?: DocSeed[];
   /** The character the game log gave. */
