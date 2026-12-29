@@ -19,8 +19,9 @@ const dataDir = path.resolve(import.meta.dirname, "../../data");
 const real = ["game-tables.json", "game-data.json"].every((f) => existsSync(path.join(dataDir, f)));
 
 describe.skipIf(!real)("the build advice cases, against the real data", async () => {
-  const tables = new GameTables(JSON.parse(readFileSync(path.join(dataDir, "game-tables.json"), "utf8")) as GameTablesFile);
-  const index = new GameDataIndex(JSON.parse(readFileSync(path.join(dataDir, "game-data.json"), "utf8")) as GameData);
+  // The body runs even when the suite is skipped (CI has no data/), so read only when the files are there.
+  const tables = real ? new GameTables(JSON.parse(readFileSync(path.join(dataDir, "game-tables.json"), "utf8")) as GameTablesFile) : (undefined as unknown as GameTables);
+  const index = real ? new GameDataIndex(JSON.parse(readFileSync(path.join(dataDir, "game-data.json"), "utf8")) as GameData) : (undefined as unknown as GameDataIndex);
   const cases = (await loadCases(path.resolve(import.meta.dirname, "../../evals/cases"))).filter((c) => /^(passives|gear-conflict)-/.test(c.id));
   const run = async (id: string, text: string) => {
     const c = cases.find((x) => x.id === id)!;
