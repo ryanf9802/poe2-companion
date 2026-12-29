@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DownloadError, voiceMessage } from "./message";
 import { ENGINE, ENGINE_FILES, MODEL } from "./pins";
-import { ServerError, voiceThreads, type WhisperServer } from "./server";
+import { previewAudioContext, ServerError, voiceThreads, type WhisperServer } from "./server";
 import { IDLE_MS, whisperTranscriber } from "./transcriber";
 
 const parts = { engine: ENGINE, engineFiles: ENGINE_FILES, model: MODEL };
@@ -76,6 +76,10 @@ describe("voice messages and limits", () => {
     expect(voiceMessage(new DownloadError(new Error("ENOSPC: no space left")))).toMatch(/disk space/);
     expect(voiceMessage(new ServerError("x", true))).toMatch(/Visual C\+\+/);
     expect(voiceMessage(new Error("HTTP 500"))).toBe("Voice input didn't work. Typing still does.");
+  });
+  it("has a preview read only about as much of the window as was said", () => {
+    const bytes = (seconds: number) => 44 + seconds * 32_000;
+    expect([previewAudioContext(bytes(2)), previewAudioContext(bytes(10)), previewAudioContext(bytes(31))]).toEqual([384, 628, 1500]);
   });
   it("uses about half the processors", () => {
     expect([voiceThreads(16), voiceThreads(7), voiceThreads(1)]).toEqual([8, 3, 1]);

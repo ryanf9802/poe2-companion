@@ -1,6 +1,6 @@
 // The panel's side of voice input (decision 0034): records, shows where things stand, and hands the words to the box. No DOM and no IPC of its own.
 
-import { encodeWav, MAX_SECONDS, RATE, SilenceStop, trimSilence } from "../../engine/voice/audio";
+import { encodeWav, MAX_SECONDS, PauseTrigger, SilenceStop, trimSilence } from "../../engine/voice/audio";
 import type { VoiceProgress } from "../voice/transcriber";
 import type { Mic, Recording } from "./microphone";
 
@@ -12,11 +12,6 @@ export interface VoiceStatus {
   /** What has been made out so far, to show as provisional text in the box; empty when there is none. */
   preview: string;
 }
-
-/** How often the recording so far is written down while the player talks. */
-export const PREVIEW_MS = 700;
-/** There is no preview of less audio than this. */
-export const PREVIEW_MIN_SAMPLES = RATE / 2;
 
 export interface VoiceDeps {
   mic(): Mic;
@@ -50,10 +45,9 @@ interface Take {
   limit?: ReturnType<typeof setTimeout>;
   /** The engine is ready: previews can be asked for. Never before, so none wait in line behind a download. */
   ready: boolean;
-  /** The latest preview, and how much speech it was made from. */
+  /** The latest preview, and when the next is due (at a pause in the talking). */
   preview: string;
-  previewed: number;
-  ticker?: ReturnType<typeof setInterval>;
+  trigger: PauseTrigger;
 }
 
 export function voiceInput(deps: VoiceDeps): VoiceInput {
@@ -84,23 +78,20 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
 
   function end(t: Take): void {
     if (t.limit) clearTimeout(t.limit);
-    if (t.ticker) clearInterval(t.ticker);
   }
 
+  /** Called with each stretch of sound: at a pause after new speech, the recording so far is written down, one request at a time. */
   async function preview(t: Take): Promise<void> {
-    if (take !== t || !t.recording || !t.ready || previewing) return;
+    if (take !== t || !t.recording || !t.ready || previewing || !t.trigger.due()) return;
     previewing = true;
+    t.trigger.took();
     try {
-      const samples = await t.recording.sofar();
-      if (take !== t || samples.length < PREVIEW_MIN_SAMPLES) return;
-      const speech = trimSilence(samples);
-      // Nothing said yet, or nothing since the last one (the silence at the end is cut off).
-      if (!speech || speech.length === t.previewed) return;
+      const speech = trimSilence(await t.recording.sofar());
+      if (take !== t || !speech) return;
       const result = await deps.preview(encodeWav(speech));
       // The recording ended while this was being written: it is old news, and the words for all of it are on their way.
       if (take !== t || !result.ok || !result.text) return;
       t.preview = result.text;
-      t.previewed = speech.length;
       show();
     } catch {
       /* the recording goes on; only the final writing reports a failure */
@@ -152,7 +143,7 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
 
   function start(how: "hold" | "click"): void {
     if (take) return;
-    const t: Take = { how, over: false, ready: false, preview: "", previewed: 0 };
+    const t: Take = { how, over: false, ready: false, preview: "", trigger: new PauseTrigger() };
     take = t;
     message = "";
     const at = epoch;
@@ -175,16 +166,18 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
     const silence = new SilenceStop();
     void deps
       .mic()((level, now) => {
-        if (take === t && how === "click" && silence.update(level, now)) void finish(t);
+        if (take !== t) return;
+        if (how === "click" && silence.update(level, now)) return void finish(t);
+        t.trigger.hear(level, now);
+        void preview(t);
       })
       .then(
         (recording) => {
           if (take !== t) return recording.abort();
           t.recording = recording;
           t.limit = setTimeout(() => void finish(t), MAX_SECONDS * 1000);
-          if (t.over) return void finish(t);
-          t.ticker = setInterval(() => void preview(t), PREVIEW_MS);
-          show();
+          if (t.over) void finish(t);
+          else show();
         },
         () => {
           if (take !== t) return;

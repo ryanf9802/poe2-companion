@@ -10,6 +10,12 @@ import { SERVER_EXE } from "./pins";
 /** About half the logical processors, so the game keeps the rest. */
 export const voiceThreads = (processors = os.availableParallelism()): number => Math.max(1, Math.floor(processors / 2));
 
+/**
+ * How much of its 30-second window the engine reads for a preview, in fiftieths of a second: the length of the speech with room to spare. Reading
+ * only that much costs a fraction of the processor time; the final writing reads the whole window.
+ */
+export const previewAudioContext = (wavBytes: number): number => Math.min(1500, Math.max(384, Math.ceil(((wavBytes - 44) / 32_000) * 50) + 128));
+
 /** Windows' status for a program that can't start because a DLL is missing (here: the Visual C++ runtime). */
 const DLL_NOT_FOUND = 0xc0000135;
 
@@ -33,9 +39,14 @@ function freePort(): Promise<number> {
   });
 }
 
+export interface TranscribeOptions {
+  /** A rough and cheap writing, for the preview shown while the player talks. */
+  preview?: boolean;
+}
+
 export interface WhisperServer {
   /** Text of a 16 kHz mono WAV. */
-  transcribe(wav: Uint8Array, prompt: string): Promise<string>;
+  transcribe(wav: Uint8Array, prompt: string, options?: TranscribeOptions): Promise<string>;
   readonly alive: boolean;
   stop(): void;
 }
@@ -48,7 +59,8 @@ export async function startServer(engineDir: string, modelFile: string, options:
   const child: ChildProcess = spawn(
     path.join(engineDir, SERVER_EXE),
     ["-m", modelFile, "--host", "127.0.0.1", "--port", String(port), "--request-path", secret, "-t", String(options.threads ?? voiceThreads()), "--no-gpu", "-l", "en"],
-    { cwd: engineDir, windowsHide: true, stdio: "ignore" },
+    // PASSIVE: the engine's waiting threads sleep instead of spinning, which costs far less processor time and about no speed.
+    { cwd: engineDir, windowsHide: true, stdio: "ignore", env: { ...process.env, OMP_WAIT_POLICY: "PASSIVE" } },
   );
   let gone: ServerError | undefined;
   child.once("error", (err) => (gone = new ServerError(`the engine could not start: ${err.message}`)));
@@ -79,12 +91,17 @@ export async function startServer(engineDir: string, modelFile: string, options:
       return !gone && !child.killed;
     },
     stop,
-    async transcribe(wav, prompt) {
+    async transcribe(wav, prompt, { preview = false } = {}) {
       const form = new FormData();
       form.append("file", new Blob([wav as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), "speech.wav");
       form.append("response_format", "json");
       form.append("temperature", "0.0");
       if (prompt) form.append("prompt", prompt);
+      if (preview) {
+        // These hold for this request only. No second tries at a doubtful stretch: the final writing has them.
+        form.append("audio_ctx", String(previewAudioContext(wav.length)));
+        form.append("temperature_inc", "0");
+      }
       const res = await fetch(`${base}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
       if (!res.ok) throw new ServerError(`the engine refused the audio (HTTP ${res.status})`);
       const body = (await res.json()) as { text?: unknown };

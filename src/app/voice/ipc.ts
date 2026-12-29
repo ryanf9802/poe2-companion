@@ -46,9 +46,9 @@ export function registerVoice(host: VoiceHost): { stop(): void } {
   });
   const recording = (sender: Electron.WebContents, wav: unknown): wav is Uint8Array => fromPanel(sender) && wav instanceof Uint8Array && wav.length <= 44 + (MAX_SECONDS + 2) * RATE * 2;
   /** The words of a recording, with the hint from the box's items and the game's names spelt right: the preview and the final alike. */
-  const write = async (wav: Uint8Array, ids: unknown): Promise<string> => {
+  const write = async (wav: Uint8Array, ids: unknown, preview = false): Promise<string> => {
     const items = (Array.isArray(ids) ? ids : []).flatMap((id) => (typeof id === "string" ? (host.item(id) ?? []) : []));
-    const heard = cleanTranscript(await host.transcriber.transcribe(wav, voicePrompt(items)));
+    const heard = cleanTranscript(await host.transcriber.transcribe(wav, voicePrompt(items), { preview }));
     return heard && fix().correct(heard);
   };
 
@@ -56,7 +56,7 @@ export function registerVoice(host: VoiceHost): { stop(): void } {
   ipcMain.handle("voice:preview", async (e, wav: unknown, ids: unknown) => {
     if (!recording(e.sender, wav)) return { ok: false };
     try {
-      return { ok: true, text: await write(wav, ids) };
+      return { ok: true, text: await write(wav, ids, true) };
     } catch {
       return { ok: false };
     }

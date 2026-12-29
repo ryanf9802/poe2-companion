@@ -82,6 +82,9 @@ interface Pretend {
   broken?: boolean;
   /** The talking stops after this many ms (for the mic button's auto stop). */
   quietAfterMs?: number;
+  /** Talks this long, then pauses for `pauseMs`, over and over; unset: talks without stopping. */
+  talkMs?: number;
+  pauseMs?: number;
 }
 export const pretend: Pretend = { open: 0, opened: 0 };
 (globalThis as { __mic?: Pretend }).__mic = pretend;
@@ -93,7 +96,9 @@ export const pretendMic: Mic = async (level) => {
   pretend.opened++;
   const started = performance.now();
   const timer = setInterval(() => {
-    const quiet = pretend.silent || (pretend.quietAfterMs !== undefined && performance.now() - started > pretend.quietAfterMs);
+    const since = performance.now() - started;
+    const pausing = pretend.talkMs !== undefined && since % (pretend.talkMs + (pretend.pauseMs ?? 600)) > pretend.talkMs;
+    const quiet = pretend.silent || pausing || (pretend.quietAfterMs !== undefined && since > pretend.quietAfterMs);
     level(quiet ? 0 : 0.2, performance.now());
   }, 50);
   let open = true;

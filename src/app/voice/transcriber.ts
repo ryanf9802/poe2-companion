@@ -2,7 +2,7 @@
 
 import { install, type Parts } from "./install";
 import { DownloadError } from "./message";
-import { startServer, type WhisperServer } from "./server";
+import { startServer, type TranscribeOptions, type WhisperServer } from "./server";
 
 export type VoiceProgress = { stage: "downloading"; fraction: number } | { stage: "starting" };
 
@@ -10,7 +10,7 @@ export interface Transcriber {
   /** Download what is missing and start the engine. Safe to call again while it runs. */
   prepare(onProgress: (p: VoiceProgress) => void): Promise<void>;
   /** After `prepare`. */
-  transcribe(wav: Uint8Array, prompt: string): Promise<string>;
+  transcribe(wav: Uint8Array, prompt: string, options?: TranscribeOptions): Promise<string>;
   /** Kill the engine (the app is quitting). */
   stop(): void;
 }
@@ -72,13 +72,13 @@ export function whisperTranscriber(
 
   return {
     prepare,
-    async transcribe(wav, prompt) {
+    async transcribe(wav, prompt, options) {
       // It may have been stopped for being idle, or have died, since `prepare`.
       await prepare(() => undefined);
       if (!server) throw new Error("the engine is not running");
       running++;
       try {
-        return await server.transcribe(wav, prompt);
+        return await server.transcribe(wav, prompt, options);
       } finally {
         running--;
         rest();

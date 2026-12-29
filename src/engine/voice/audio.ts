@@ -73,6 +73,17 @@ export function rms(samples: Float32Array, from = 0, to = samples.length): numbe
 }
 
 /**
+ * Louder than this is speech, going by the levels of a recording so far (one per short stretch). The level of the room is the quiet tenth: speech
+ * stands well above it (and above the loudest part, in a recording with no quiet at all). The trimming and the preview's pauses both use it.
+ */
+export function speechThreshold(levels: readonly number[]): number {
+  const sorted = [...levels].sort((a, b) => a - b);
+  const noise = sorted[Math.floor(sorted.length * 0.1)] ?? 0;
+  const peak = sorted.at(-1) ?? 0;
+  return Math.max(FLOOR, Math.min(noise * 3, peak * 0.15));
+}
+
+/**
  * The recording without its leading and trailing silence (a quarter second is kept on each side), or undefined when there is nothing that sounds like
  * speech in it: whisper makes words up for silence, so silence is never sent to it.
  */
@@ -81,11 +92,7 @@ export function trimSilence(samples: Float32Array, rate = RATE): Float32Array | 
   const levels: number[] = [];
   for (let at = 0; at + frame <= samples.length; at += frame) levels.push(rms(samples, at, at + frame));
   if (!levels.length) return undefined;
-  const sorted = [...levels].sort((a, b) => a - b);
-  // The level of the room: the quiet tenth. Speech stands well above it (and above the loudest part, in a recording with no quiet at all).
-  const noise = sorted[Math.floor(sorted.length * 0.1)]!;
-  const peak = sorted[sorted.length - 1]!;
-  const threshold = Math.max(FLOOR, Math.min(noise * 3, peak * 0.15));
+  const threshold = speechThreshold(levels);
   const loud = levels.map((l) => l > threshold);
   // A single loud frame is a click (the key being pressed), not a word.
   const first = loud.findIndex((l, i) => l && loud[i + 1] && loud[i + 2]);
@@ -122,5 +129,50 @@ export class SilenceStop {
     }
     if (this.heard) return this.quietSince !== undefined && now - this.quietSince >= this.quietMs;
     return now - this.start >= this.nothingMs;
+  }
+}
+
+/** A pause this long after new speech is a moment to show what has been heard. */
+export const PAUSE_MS = 400;
+/** Talking this long without such a pause gets a preview anyway. */
+export const NONSTOP_MS = 2000;
+/** There is no preview before this much has been said. */
+export const PREVIEW_MIN_SPEECH_MS = 500;
+
+/**
+ * When to write down the recording so far: at a pause after something new was said, or after two seconds of talking with none. Feed it the level of
+ * each short stretch as it is recorded (every twentieth of a second); silence alone never makes it due again.
+ */
+export class PauseTrigger {
+  private readonly frames: { level: number; at: number; ms: number }[] = [];
+  /** Frames before this one have been in a preview. */
+  private taken = 0;
+
+  hear(level: number, now: number): void {
+    const last = this.frames.at(-1);
+    this.frames.push({ level, at: now, ms: last ? Math.min(now - last.at, 100) : 50 });
+  }
+
+  due(): boolean {
+    const threshold = speechThreshold(this.frames.map((f) => f.level));
+    const loud = this.frames.map((f) => f.level > threshold);
+    let spoken = 0;
+    let fresh: number | undefined;
+    let lastLoud = 0;
+    for (let i = 0; i < this.frames.length; i++) {
+      if (!loud[i]) continue;
+      spoken += this.frames[i]!.ms;
+      lastLoud = this.frames[i]!.at;
+      // Two in a row: one loud stretch alone is a click.
+      if (fresh === undefined && i >= this.taken && loud[i + 1]) fresh = this.frames[i]!.at;
+    }
+    if (spoken < PREVIEW_MIN_SPEECH_MS || fresh === undefined) return false;
+    const now = this.frames.at(-1)!.at;
+    return now - lastLoud >= PAUSE_MS || now - fresh >= NONSTOP_MS;
+  }
+
+  /** A preview of everything heard so far has been asked for. */
+  took(): void {
+    this.taken = this.frames.length;
   }
 }
