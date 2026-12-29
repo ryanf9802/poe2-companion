@@ -153,7 +153,7 @@ export const TABLE_DEFS = {
   },
   emotions: {
     about:
-      "Liquid emotions (distilled emotions): currency used at The Withered Willow to instil an amulet with a notable passive, or applied to a jewel to add a crafted modifier. One row per emotion; `ancientName` is its Time-Lost version, which works on Time-Lost Jewels and isn't counted again. Unreleased ones are left out. The game data gives each its tier name and the level it first drops at, not a strength order.",
+      "Liquid emotions (distilled emotions): currency used at The Withered Willow to instil an amulet with a notable passive, or applied to a jewel to add a crafted modifier. One row per emotion; `ancientName` is its Time-Lost version, which works on Time-Lost Jewels and isn't counted again. The game data gives each its tier name and the level it first drops at, not a strength order.",
     summary: ["tier", "emotion", "dropLevel"],
     fields: {
       name: s("Item name, such as Liquid Despair"),
@@ -166,7 +166,7 @@ export const TABLE_DEFS = {
   },
   atlas_passives: {
     about:
-      "The atlas passive tree: every named passive of the atlas (the main tree and the Expedition, Delirium, Abyss, Incursion, Breach and Ritual subtrees), with what it does and the passives it is connected to. A choice node says which options it offers when its text names them. Routes and distances over the atlas come from the `route` and `near` inputs, not from counting rows.",
+      "The atlas passive tree: every named passive of the atlas (the main tree and the Expedition, Delirium, Abyss, Incursion, Breach and Ritual subtrees), with what it does and the passives it is connected to. A choice node says which options it offers when its text names them.",
     summary: ["kind", "subtree", "text"],
     fields: {
       name: s("Passive name"),
@@ -180,7 +180,7 @@ export const TABLE_DEFS = {
   },
   items: {
     about:
-      "Currency, omens, fragments, breachstones, incubators, uncut gems and other items that have a description in the game files, with their description and directions exactly as the game words them. `keywords` names the game terms the description links to (look them up in keywords: Forgemarks, Fractured Modifiers). Released items only; soul cores are in augments.",
+      "Currency, omens, fragments, breachstones, incubators, uncut gems and other items that have a description in the game files, with their description and directions exactly as the game words them. `keywords` names the game terms the description links to (look them up in keywords: Forgemarks, Fractured Modifiers). Soul cores are in augments.",
     summary: ["class", "description"],
     fields: {
       name: s("Item name, such as Incurable Hide"),
@@ -209,8 +209,21 @@ export const TABLE_DEFS = {
       groups: l("Its modifier groups: an item can't have two modifiers of one group"),
     },
   },
+  uncut_gems: {
+    about: 'Where uncut gems drop (from the wiki): "what area/level do level N uncut gems start dropping". Area level is the drop level. Which gem a skill needs is skills.tier.',
+    summary: ["gem", "gemLevel", "areaLevel", "firstAreas"],
+    fields: {
+      name: s("Row name"),
+      gem: s('"skill", "spirit" or "support"'),
+      gemLevel: n("Uncut gem level"),
+      areaLevel: n("Lowest area level dropping it"),
+      areaLevels: s("Area levels dropping it"),
+      firstAreas: l("First campaign areas that high (empty: endgame)"),
+      note: s("Caveats"),
+    },
+  },
   classes: {
-    about: "The player classes with their starting attributes and ascendancies. Classes that have no released ascendancy are left out.",
+    about: "The player classes with their starting attributes and ascendancies.",
     summary: ["strength", "dexterity", "intelligence", "ascendancies"],
     fields: {
       name: s("Class name"),
