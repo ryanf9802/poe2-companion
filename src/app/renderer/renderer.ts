@@ -156,9 +156,12 @@ function marketNote(r: MarketRow, baseline = "yours"): string {
 
 function marketNoteOf(r: MarketRow, baseline: string): string {
   const own = r.current === undefined ? "" : r.current === 0 ? `${baseline}: none` : `${baseline}: ${r.current}`;
+  // A total has no roll of its own: what the item has, added up.
+  if (r.basis === "item" && r.pseudo) return `this item: ${r.current}`;
   if (r.basis === "item") {
     // A price check: the item's own roll, and the range or tier it came from.
-    const where = r.range ? `rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : `rolled ${r.current}`;
+    const rolled = r.roll ? `rolled ${r.roll}, average ${r.current}` : `rolled ${r.current}`;
+    const where = r.range ? `${rolled} of ${r.range[0]}\u2013${r.range[1]}` : rolled;
     return [where, r.tierCount ? `T${r.tier} of ${r.tierCount}` : ""].filter(Boolean).join(" \u00b7 ");
   }
   const why = r.basis === "capped" ? `${baseline} is at the top for your level` : r.basis === "yours" ? `one above ${baseline}` : `T${r.tier} of ${r.tierCount}, up to ${r.top}`;

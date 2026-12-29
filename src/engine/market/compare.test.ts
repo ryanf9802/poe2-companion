@@ -49,6 +49,16 @@ describe("rankingRequest", () => {
 describe("rankEntries", () => {
   const deps = (over: Partial<RankDeps> = {}): RankDeps => ({ rate: async (n: string, a: number) => ({ "Orb of Chance": 0.1, "Divine Orb": 100 })[n]! * a, divineInExalted: async () => 100, ...over });
 
+  it("shows a listing row in the currency it asks, and orders it by its worth", async () => {
+    const vaal = { ...estimate(12), estimate: { price: 12, asks: { price: { amount: 3, currency: "Vaal Orb" } } } } as unknown as PriceOutcome;
+    const r = await rankEntries([{ name: "A", check: { card: card("A") } }, { name: "B", check: { card: card("B") } }], deps({ estimate: async (c: MarketCardData) => (c.name === "A" ? estimate(5) : vaal) }));
+    const s = showRanking(r);
+    expect(s.headline).toBe("Highest: B, about 3 Vaal Orbs.");
+    expect(s.table).toContain("| 2 | A | about 5 Exalted |");
+    expect(s.numbers).toContain("3");
+  });
+
+
   it("ranks exchange items and listings together, highest first, and keeps the unpriced ones last with their reasons", async () => {
     const entries: RankEntry[] = [
       { name: "Apron", check: { card: card("Apron") } },
