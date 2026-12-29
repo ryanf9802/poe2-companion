@@ -110,6 +110,11 @@ export interface EvalCase {
    * (and the app's own saving of "this is my gear"). Entries are saved through the engine as the app would have saved them, at the clock minus their age.
    */
   memory?: { entries?: MemorySeed[]; tools?: boolean };
+  /**
+   * The player's item filter (decision 0033): the name of a fixture game settings folder from src/engine/filter/fixtures.ts ("online", "local",
+   * "none", "missing"). The case then offers the item_filter tool, which reads a throwaway copy of that folder. The area level is `area.level`.
+   */
+  filters?: string;
   /** The case's clock (ISO date and time). Without it the run's clock; ages in `memory` count back from it. */
   now?: string;
   /** The character the game log gave. */
