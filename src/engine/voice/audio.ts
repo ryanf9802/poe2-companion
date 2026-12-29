@@ -83,11 +83,22 @@ export function speechThreshold(levels: readonly number[]): number {
   return Math.max(FLOOR, Math.min(noise * 3, peak * 0.15));
 }
 
+/** The silence kept before the first speech and after the last: a soft "t" or "h" is quieter than the threshold and comes before it. */
+export const PAD_SECONDS = 0.25;
+
 /**
- * The recording without its leading and trailing silence (a quarter second is kept on each side), or undefined when there is nothing that sounds like
+ * The recording without its leading and trailing silence (`PAD_SECONDS` is kept on each side), or undefined when there is nothing that sounds like
  * speech in it: whisper makes words up for silence, so silence is never sent to it.
  */
 export function trimSilence(samples: Float32Array, rate = RATE): Float32Array | undefined {
+  const found = speechSpan(samples, rate);
+  if (!found) return undefined;
+  const pad = Math.round(rate * PAD_SECONDS);
+  return samples.subarray(Math.max(0, found.from - pad), Math.min(samples.length, found.to + pad));
+}
+
+/** Where the speech starts and ends (sample positions), or undefined when nothing sounds like speech. */
+export function speechSpan(samples: Float32Array, rate = RATE): { from: number; to: number } | undefined {
   const frame = Math.round(rate * FRAME_SECONDS);
   const levels: number[] = [];
   for (let at = 0; at + frame <= samples.length; at += frame) levels.push(rms(samples, at, at + frame));
@@ -99,8 +110,7 @@ export function trimSilence(samples: Float32Array, rate = RATE): Float32Array | 
   if (first < 0) return undefined;
   let last = loud.length - 1;
   while (last > first && !(loud[last] && loud[last - 1] && loud[last - 2])) last--;
-  const pad = Math.round(rate * 0.25);
-  return samples.subarray(Math.max(0, first * frame - pad), Math.min(samples.length, (last + 1) * frame + pad));
+  return { from: first * frame, to: (last + 1) * frame };
 }
 
 /** Stops a mic-button recording: a second and a half of quiet after speech, or eight seconds with none. Feed it the level of each short stretch. */

@@ -61,6 +61,7 @@ import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { testMode } from "./testMode";
 import type { PressKind } from "./press";
+import { armAtKeydown } from "./voice/arm";
 import { registerVoice } from "./voice/ipc";
 import { installCrashLogging, log, logDir } from "./log";
 import { errorInfo } from "./report/errorInfo";
@@ -383,7 +384,7 @@ function aiOn(): boolean {
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -529,21 +530,27 @@ function focusAsk(): void {
   }, 400);
 }
 
+/** Development only: a folder every voice recording is saved to, to measure the speech engine on real ones. Never in an installed app. */
+const voiceKeepDir = (): string | undefined => (app.isPackaged ? undefined : process.env.POE2C_VOICE_KEEP || undefined);
+
 let pressId = 0;
 /** The latest press opened (or kept) the question box, so holding it on records. */
 let pressCanTalk = false;
+/** When the latest such press went down. */
+let pressedAt = 0;
 /** A hold is recording: the release stops it. */
 let talking = false;
+const sendVoice = (command: "arm" | "discard" | "start" | "stop", at?: number): void => win?.webContents.send("voice", command, at);
 function startTalking(): void {
   if (!pressCanTalk || !panelOpen() || !win) return;
   talking = true;
   log("voiceHold");
-  win.webContents.send("voice", "start");
+  sendVoice("start", pressedAt);
 }
 function stopTalking(): void {
   if (!talking) return;
   talking = false;
-  win?.webContents.send("voice", "stop");
+  sendVoice("stop");
 }
 /** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
 let handingBack = false;
@@ -597,11 +604,13 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
   if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread", draft: boxHasDraft });
   busy = true;
   pressCanTalk = true;
+  pressedAt = Date.now();
   try {
     const started = Date.now();
     const press = ++pressId;
     typedSincePress = false;
     if (focused) {
+      armAtKeydown(getSettings().voiceUsed === true, pressedAt, kind, sendVoice);
       // The game has to be the active window when the copy keypress is sent.
       handingBack = true;
       platform.focusGame();
@@ -610,6 +619,8 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
     // With a Market card up the panel is up already: it stays as it is until the copy says whether to close it.
     const pinned = marketPin && panelOpen();
     if (!pinned && !focused) openAsk(false, fresh);
+    // After the panel's new state: a new thread lets go of any recording.
+    if (!focused) armAtKeydown(getSettings().voiceUsed === true, pressedAt, kind, sendVoice);
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
     if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
@@ -1342,7 +1353,11 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => done(permission !== "media" || micAllowed(contents, (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? [])));
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission !== "media" || micAllowed(contents, details.mediaType ? [details.mediaType] : []));
   const voice = registerVoice({
+    keepDir: voiceKeepDir(),
     panel: () => win,
+    used: () => {
+      if (!getSettings().voiceUsed) void saveSettings({ voiceUsed: true }).catch((err: unknown) => log("saveSettingsFailed", errorInfo(err)));
+    },
     transcriber: platform.transcriber(),
     names: () => ({ index, tables: gameTables() }),
     item: (id) => {

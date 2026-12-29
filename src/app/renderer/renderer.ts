@@ -507,6 +507,7 @@ function renderAsk(): void {
 // ---------- voice (decision 0034): hold the hotkey, or the mic button. The words go into the box; nothing is ever sent for the player. ----------
 
 let fakeMic = false;
+let keepVoice = false;
 let voiceStatus: VoiceStatus = { listening: undefined, text: "", preview: "" };
 const voice = voiceInput({
   mic: () => (fakeMic ? pretendMic : realMic),
@@ -518,16 +519,22 @@ const voice = voiceInput({
     paintVoice();
   },
   heard: (text) => addSpoken(text),
+  measured: (timing) => window.panel.log("voiceAudio", { ...timing }),
+  keep: (wav) => {
+    if (keepVoice) window.panel.voiceKeep(wav);
+  },
 });
 window.panel.onVoiceProgress((p) => voice.progress(p));
-window.panel.onVoice((command) => {
+window.panel.onVoice((command, at) => {
+  if (command === "arm") return voice.arm(at);
+  if (command === "discard") return voice.discard();
   if (command === "stop") return voice.stop();
   // The key was held over another view of the panel: the box is what is being talked to.
   if (view !== "ask") {
     const ask = askState();
     if (ask) render(ask);
   }
-  voice.start("hold");
+  voice.start("hold", at);
 });
 
 // While the key is held its repeats arrive here too (the panel has focus by then): none of them is typed, whatever key it is.
@@ -1281,6 +1288,7 @@ function letGoOfThread(): void {
 window.panel.onState((s) => {
   // The panel opening on the box by the icon brings back what the player left; by the hotkey it starts a new thread (the saved ones are an Up away).
   fakeMic = !!s.fakeMic;
+  keepVoice = !!s.keepVoice;
   if (s.kind === "ask" && s.fresh) {
     voice.cancel();
     letGoOfThread();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeWav, encodeWav, RATE, SilenceStop, trimSilence } from "./audio";
+import { decodeWav, encodeWav, RATE, SilenceStop, speechSpan, trimSilence } from "./audio";
 
 const tone = (seconds: number, level = 0.3): Float32Array => Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => level * Math.sin((2 * Math.PI * 220 * i) / RATE));
 const quiet = (seconds: number): Float32Array => Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => (i % 2 ? 0.0005 : -0.0005));
@@ -23,6 +23,15 @@ describe("trimSilence", () => {
     const out = trimSilence(join(quiet(2), tone(1), quiet(3)))!;
     expect(out.length / RATE).toBeGreaterThanOrEqual(1.45);
     expect(out.length / RATE).toBeLessThanOrEqual(1.56);
+  });
+  it("keeps a soft sound just before the first loud one", () => {
+    // A quiet "t", under the threshold, 200 ms before the vowel.
+    const out = trimSilence(join(quiet(1), tone(0.05, 0.006), quiet(0.15), tone(1), quiet(1)))!;
+    expect(out.length / RATE).toBeGreaterThanOrEqual(1.2 + 0.25);
+    expect(Math.max(...out.subarray(0, RATE * 0.1).map(Math.abs))).toBeGreaterThan(0.004);
+  });
+  it("says where the speech is", () => {
+    expect(speechSpan(join(quiet(0.5), tone(1), quiet(0.5)))).toEqual({ from: RATE * 0.5, to: RATE * 1.5 });
   });
   it("finds nothing in silence, a click, or nothing at all", () => {
     expect(trimSilence(quiet(2))).toBeUndefined();

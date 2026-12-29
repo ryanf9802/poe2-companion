@@ -2,6 +2,8 @@
 // right. The audio is never written anywhere and neither it nor the words are logged.
 
 import { ipcMain, type BrowserWindow } from "electron";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type { GameDataIndex } from "../../engine/data/gamedata";
 import type { GameTables } from "../../engine/data/tablesQuery";
 import { MAX_SECONDS, RATE } from "../../engine/voice/audio";
@@ -14,7 +16,11 @@ import { voiceMessage } from "./message";
 import type { Transcriber } from "./transcriber";
 
 export interface VoiceHost {
+  /** Development only: where recordings are saved. */
+  keepDir?: string | undefined;
   panel(): BrowserWindow | undefined;
+  /** A spoken question was written down. */
+  used(): void;
   transcriber: Transcriber;
   names(): { index: GameDataIndex | undefined; tables: GameTables | undefined };
   /** An item of the box, by id. */
@@ -52,6 +58,16 @@ export function registerVoice(host: VoiceHost): { stop(): void } {
     return heard && fix().correct(heard);
   };
 
+  // Development only (POE2C_VOICE_KEEP): the one case in which audio is written to disk.
+  ipcMain.on("voice:keep", (e, wav: unknown) => {
+    const dir = host.keepDir;
+    if (!dir || !recording(e.sender, wav)) return;
+    const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.wav`);
+    void mkdir(dir, { recursive: true })
+      .then(() => writeFile(file, wav))
+      .catch((err: unknown) => log("voiceKeepFailed", errorInfo(err)));
+  });
+
   // While the player is still talking. Asked for only once the engine is ready; a failure is silent, since the final writing reports it.
   ipcMain.handle("voice:preview", async (e, wav: unknown, ids: unknown) => {
     if (!recording(e.sender, wav)) return { ok: false };
@@ -68,6 +84,7 @@ export function registerVoice(host: VoiceHost): { stop(): void } {
       await prepare();
       const text = await write(wav, ids);
       log("voiceHeard", { ms: Date.now() - started, seconds: Math.round(((wav.length - 44) / 2 / RATE) * 10) / 10, chars: text.length });
+      if (text) host.used();
       return { ok: true, text };
     } catch (err) {
       return failed("voiceFailed", err);

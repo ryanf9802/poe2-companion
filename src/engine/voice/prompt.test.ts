@@ -5,7 +5,7 @@ import { hasName, wordErrors } from "./metrics";
 describe("voice prompt", () => {
   it("names the items last, each name once, at most three items", () => {
     const hint = voicePrompt([{ name: "Old", base: "Iron Ring" }, { name: "Storm Loop", base: "Sapphire Ring" }, { name: "Sapphire Ring", base: "Sapphire Ring" }, { name: "Doom Grip", base: undefined }]);
-    expect(hint.endsWith("Storm Loop, Sapphire Ring, Doom Grip.")).toBe(true);
+    expect(hint).toContain("I am looking at the Storm Loop, Sapphire Ring, Doom Grip. Okay, here it is.");
     expect(hint).toContain("Exalted Orb");
     expect(hint).not.toContain("Old");
   });
