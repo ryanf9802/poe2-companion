@@ -156,5 +156,80 @@
         "n": 40
       }
     ]
+  },
+  {
+    "id": "data-uncut-gem-drop-level",
+    "category": "data",
+    "question": "where do level 9 uncut gems start dropping",
+    "source": "player report 2026-12-29 (#162)",
+    "gameVersion": "1.0",
+    "notes": "uncut_gems table (wiki's uncut gem pages): level 9 skill and spirit gems from area level 32; first campaign areas that high are Arid Reservoir (act 2 side area, 32), then Sandswept Marsh (act 3, 33).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "\\b32\\b"
+      },
+      {
+        "type": "matches",
+        "pattern": "Arid Reservoir|[Aa]ct\\s*2\\b"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 70
+      }
+    ]
+  },
+  {
+    "id": "data-ice-shot-gem-level",
+    "category": "data",
+    "question": "what level uncut gem and character level for ice shot",
+    "source": "maintainer report 2026-12-29 (#162)",
+    "gameVersion": "1.0",
+    "notes": "skills table: Ice Shot tier 5 (confirmed in game by the maintainer), characterLevel 14 (wiki's Gemcutting page).",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(level|tier)[\\s*]*(5|V)\\b"
+      },
+      {
+        "type": "matches",
+        "pattern": "\\b14\\b"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
+    "id": "data-support-gem-tier",
+    "category": "data",
+    "question": "what level uncut support gem do i need for brutality 2",
+    "source": "added with #162",
+    "gameVersion": "1.0",
+    "notes": "skills table: Brutality II is cut from an Uncut Support Gem of level 2 or higher. No character level is sourced for support gems.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(level|tier)[\\s*]*(2|II)\\b"
+      },
+      {
+        "type": "matches",
+        "pattern": "[Uu]ncut"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
   }
 ]
