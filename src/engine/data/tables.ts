@@ -8,13 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-<<<<<<< ours
-export const TABLE_SCHEMA = 8;
-||||||| base
-export const TABLE_SCHEMA = 7;
-=======
-export const TABLE_SCHEMA = 9;
->>>>>>> theirs
+export const TABLE_SCHEMA = 10;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
