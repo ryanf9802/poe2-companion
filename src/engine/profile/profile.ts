@@ -1,19 +1,8 @@
 import { PROFILE_SCHEMA_VERSION, type LogEvent, type Profile } from "./types";
 
-/** A profile with no character yet: the player can describe their build before the log shows a level-up. */
+/** A profile with no character yet: the log shows one at the first level-up lines. */
 export function emptyProfile(): Profile {
   return { schemaVersion: PROFILE_SCHEMA_VERSION, parked: {}, others: [] };
-}
-
-/** Longest build description we keep. It is one line sent with every question. */
-export const MAX_BUILD_LENGTH = 200;
-
-/** Set the one-line build description. Whitespace is collapsed; empty clears it. */
-export function setBuild(profile: Profile | undefined, text: string): Profile {
-  const build = text.replace(/\s+/g, " ").trim().slice(0, MAX_BUILD_LENGTH).trim();
-  const { build: _old, ...rest } = profile ?? emptyProfile();
-  void _old;
-  return build ? { ...rest, build } : rest;
 }
 
 export function createProfile(name: string, className: string, level: number, levelAt?: number): Profile {
@@ -32,8 +21,7 @@ const MAX_OTHERS = 300;
 
 /**
  * Apply new log lines. The log prints level-ups for everyone nearby, so a name is only taken as the player's when
- * it was never seen joining or leaving the area and has levelled more than once. Switching character parks the old
- * one's build and brings back the new one's.
+ * it was never seen joining or leaving the area and has levelled more than once. Switching character parks the old one.
  */
 export function applyLogEvents(profile: Profile | undefined, events: LogEvent[]): Profile | undefined {
   if (!events.length) return profile;
@@ -80,19 +68,13 @@ export function applyLogEvents(profile: Profile | undefined, events: LogEvent[])
 }
 
 function switchTo(p: Profile, character: NonNullable<Profile["character"]>): Profile {
-  // A build written before any character was known belongs to this one.
   if (!p.character) return { ...p, character };
-  const { [character.name]: back, ...parked } = p.parked;
-  const { build, ...rest } = p;
-  return {
-    ...rest,
-    character,
-    ...(back?.build ? { build: back.build } : {}),
-    parked: { ...parked, [p.character.name]: { character: p.character, ...(build ? { build } : {}) } },
-  };
+  const { [character.name]: _back, ...parked } = p.parked;
+  void _back;
+  return { ...p, character, parked: { ...parked, [p.character.name]: { character: p.character } } };
 }
 
-/** The character was someone else's. The build is the player's own, so it stays. */
+/** The character was someone else's. */
 function forgetCharacter(p: Profile): Profile {
   const { character: _gone, ...rest } = p;
   void _gone;
@@ -129,6 +111,8 @@ function migrate(data: Record<string, unknown>): Record<string, unknown> | undef
   delete data.skills;
   delete data.damageTags;
   delete data.defenceTags;
+  // v5 -> v6: the build line is gone (decision 0030). The app moved it into memory before this file was read (src/app/memory.ts), so it is dropped here.
+  delete data.build;
   data.schemaVersion = PROFILE_SCHEMA_VERSION;
   return data;
 }
@@ -169,15 +153,14 @@ export function deserialize(text: string): Profile | undefined {
   const d = migrate(data as Record<string, unknown>);
   if (!d) return undefined;
   const character = readCharacter(d.character);
-  let profile: Profile = { ...emptyProfile(), ...(character ? { character } : {}) };
-  if (typeof d.build === "string") profile = setBuild(profile, d.build);
+  const profile: Profile = { ...emptyProfile(), ...(character ? { character } : {}) };
   profile.others = strings(d.others);
   if (typeof d.logAt === "number") profile.logAt = d.logAt;
   const cand = d.candidate as Profile["candidate"];
   if (cand && typeof cand.name === "string" && typeof cand.count === "number") profile.candidate = { name: cand.name, count: cand.count };
   for (const [name, v] of Object.entries((d.parked ?? {}) as Record<string, Record<string, unknown>>)) {
     const c = readCharacter(v?.character);
-    if (c) profile.parked[name] = { character: c, ...(typeof v.build === "string" ? { build: v.build } : {}) };
+    if (c) profile.parked[name] = { character: c };
   }
   return profile;
 }

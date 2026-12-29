@@ -35,6 +35,12 @@ describe("OpenAI adapter", () => {
     });
   });
 
+  it("forces one tool for a side call", async () => {
+    const { client, provider } = make([say("ok")]);
+    await provider.chat(req({ forceTool: "remember" }));
+    expect(client.requests[0]).toMatchObject({ tool_choice: { type: "function", function: { name: "remember" } } });
+  });
+
   it("leaves out effort the model lacks, turns tools off with tool_choice none, and uses max_tokens for compatible services", async () => {
     const { client, provider } = make([say("ok")], { capabilities: { ...caps, effort: false }, compatible: true });
     await provider.chat(req({ allowTools: false }));

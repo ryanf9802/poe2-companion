@@ -1,6 +1,7 @@
 import { costOf } from "../answer/cost";
 import { ModelTimeoutError, TIMEOUT_MESSAGE, type StallInfo } from "../answer/providers/watchdog";
 import { itemTerms } from "../answer/context";
+import { buildLine, type MemoryFile } from "../engine/memory";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
 import { forgemarkFacts } from "../answer/forgemark";
@@ -9,7 +10,12 @@ import { placeHint } from "../engine/place";
 import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
+import { analyzeText, memoryText } from "../answer/context";
 import { answer } from "../answer/pipeline";
+import { cheapestModel } from "../answer/models";
+import { classInfoFrom } from "../answer/memoryPlaces";
+import { extractMemory, setupStatement, type ExtractDetail } from "../answer/memoryExtract";
+import { autoSave, memoryRefs, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend, type MemoryChanges } from "../answer/memoryTools";
 import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
@@ -66,6 +72,8 @@ export interface RunConfig {
   webSearch?: WebSearchRequest;
   /** Today, YYYY-MM-DD. */
   today?: string;
+  /** The clock a case without its own `now` runs on (the memory's ages count from it). Default: the real one. */
+  now?: () => number;
   onProgress?: (line: string) => void;
 }
 
@@ -105,6 +113,8 @@ export interface Attempt {
   cost: number | null;
   ms: number;
   checks: CheckOutcome[];
+  /** The side call that reads what the player says about themselves (decision 0030), in cases with memory tools: whether the detector fired, and what came back. */
+  extraction?: { detector: boolean; model: string; ran: boolean; error?: string; detail?: ExtractDetail };
   /** All scored checks passed. Null when nothing was scored (skipped, or a case with only judged or unverified checks). */
   passed: boolean | null;
 }
@@ -177,13 +187,24 @@ const rateFrom = (text: string): number => {
   return Number(m[1]!.replace(/,/g, ""));
 };
 
+/** The side call that reads what the player says, in a line: for the progress output and the report. */
+export function describeExtraction(x: NonNullable<Attempt["extraction"]>): string {
+  if (!x.detector) return "extraction: the detector didn't fire, so no call was made";
+  if (x.error) return `extraction (${x.model}): the call failed: ${x.error}`;
+  const d = x.detail;
+  if (!d) return `extraction (${x.model}): no call`;
+  const proposals = d.proposals.map((p) => JSON.stringify(p)).join("; ") || "none";
+  const raw = d.called ? `raw input: ${JSON.stringify(d.raw ?? null).slice(0, 700)}` : `no call, reply text: ${JSON.stringify(d.text ?? "").slice(0, 300)}`;
+  return `extraction (${x.model}): ${d.called ? `call made, stop ${d.stop ?? "?"}` : "NO remember call in the reply"}; ${raw}; proposals read: ${proposals}; saved: ${d.saved.join(", ") || "nothing"}; refused: ${d.refused.map((r) => `${r.label} (${r.reason.slice(0, 90)})`).join("; ") || "nothing"}`;
+}
+
 export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   const startedAt = new Date().toISOString();
   const say = cfg.onProgress ?? (() => undefined);
   const contexts = new Map<string, CaseContext>();
   const contextOf = (c: EvalCase): CaseContext => {
     let ctx = contexts.get(c.id);
-    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index)));
+    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index, c.now ? Date.parse(c.now) : (cfg.now ?? Date.now)())));
     return ctx;
   };
   const wikiTools = cfg.tape.wrap(cfg.env.tools);
@@ -194,14 +215,19 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     if (!s) services.set(c.id, (s = recordedService(c.trade)));
     return s;
   };
-  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
-    call.name === "query_game_data" && cfg.env.tables
+  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>, memory?: { backend: MemoryBackend; file: () => MemoryFile }): ToolRunner => {
+    const remembered = memory && ((kind: string | undefined) => rememberedBaseline(memory.file(), kind, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}), analyze: (raw) => analyzeText(raw, cfg.env.index) }));
+    return (call) =>
+    (call.name === "remember" || call.name === "forget") && memory
+      ? Promise.resolve().then(() => runMemoryTool(call.name, call.input ?? {}, memory.backend))
+      : call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
       : call.name === "market_filters"
-        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
+        ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), remembered }, call.input ?? {}))
         : call.name === "price_check"
           ? runPriceCheck({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx), estimate: (card) => serviceOf(c)?.check(card), names: () => nameContext(cfg.env.index, cfg.env.tables) }, (name, amount) => rateText(name, amount), call.input?.item, call.input?.name)
           : wikiTools(call);
+  };
   const rateText = async (name: string, amount: number): Promise<string> => {
     const other = /^exalted/i.test(name) ? "Divine Orb" : "Exalted Orb";
     return wikiTools({ id: "price", name: "currency_rate", input: { have: name, want: other, amount } });
@@ -277,7 +303,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       // As in the app (src/app/main.ts): a gear review searches on what it found short, several items on the question's own words.
       const typed = c.question.replace(/\{\d+\}/g, "").replace(/\s+/g, " ").trim();
       const asReview = (i: (typeof ctx.items)[number]) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) });
-      const review = reviewFor({ held: ctx.own.map(asReview), thread: ctx.items.map(asReview), question: typed, previous: (c.history ?? []).map((t) => t.q), build: c.build, level: c.character?.level, place: ctx.placeView && { act: ctx.placeView.act, level: ctx.placeView.level }, index: cfg.env.index, tables: cfg.env.tables });
+      const review = reviewFor({ held: ctx.own.map(asReview), thread: ctx.items.map(asReview), question: typed, previous: (c.history ?? []).map((t) => t.q), build: buildLine(ctx.memory, ctx.who?.name), level: c.character?.level, place: ctx.placeView && { act: ctx.placeView.act, level: ctx.placeView.level }, index: cfg.env.index, tables: cfg.env.tables });
       const crowded = ctx.own.length >= 4;
       const searchText = review ? `${typed} ${review.searchTerms.join(" ")}`.trim() : crowded ? typed || ctx.question : ctx.question;
       const hints = followUpHints({ question: searchText, previous: hist.turns.filter((t) => t.role === "user").map((t) => t.content), tables: cfg.env.tables, search: cfg.env.search, itemNames: review || crowded ? [] : ctx.latest.map((i) => i.name).slice(0, 3) });
@@ -287,7 +313,18 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
       const forged = forgemarkFacts({ question: searchText, prior: hints.prior, itemTexts: heldTexts, tables: cfg.env.tables, index: cfg.env.index });
       if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? cfg.env.tables?.gameVersion ?? "" };
       const marketCards = new Map<string, MarketCardData>();
-      const tools = runnerFor(c, ctx, marketCards);
+      // Memory (decision 0030): the same backend the app builds. The player's messages are the earlier questions and this one, never the model's text.
+      let file = ctx.memory;
+      const changes: MemoryChanges = newChanges();
+      const held = ctx.own.length ? ctx.own : ctx.latest;
+      const backend: MemoryBackend | undefined = c.memory?.tools
+        ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes, ...(classInfoFrom(cfg.env.tables) ? { classes: classInfoFrom(cfg.env.tables)! } : {}), passive: (name) => { const row = cfg.env.tables?.find(name, "passives")[0]?.row; return row ? { name: String(row.name), kind: String(row.kind) } : undefined; } }
+        : undefined;
+      const memoryNote = backend && autoSave(backend, ctx.question);
+      const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file });
+      // What the player says about themselves is read by a small call on the provider's cheapest model, beside the answer, as in the app.
+      const extractor = cheapestModel(m.provider);
+      const pending = backend && extractMemory({ provider: providerOf(extractor), backend, question: ctx.question, previous: ctx.turnQuestions, known: memoryText(file, ctx.profile, ctx.now, ctx.who) });
       const patchNotes = patchNotesContext(cfg.env.notes, c.question);
       let result;
       const dropped: string[] = [];
@@ -299,13 +336,14 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: toolsFor(!!cfg.env.tables, true),
+            tools: toolsFor(!!cfg.env.tables, true, !!backend),
+            ...(backend ? { memoryChanges: changes, ...(pending ? { memoryPending: pending } : {}), ...(memoryNote ? { memoryNote } : {}) } : {}),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
             ...(cfg.env.tables ? { knownName: (n: string) => cfg.env.tables!.hasName(n) } : {}),
             gameData: gameData && { text: gameData.text, version: gameData.version },
             refLookup: ctx.refLookup,
-            refNames: ctx.items.map((i) => ({ ref: i.ref, name: i.name })),
+            refNames: [...ctx.items.map((i) => ({ ref: i.ref, name: i.name })), ...(backend ? memoryRefs(file, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}) }).map((r) => ({ ref: r.ref, name: r.label })) : [])],
             ...(({ turns, items, latest }) => ({ history: turns, items, latest }))(caseHistory(c, ctx)),
             review: review?.facts,
             reviewCard: review?.card,
@@ -316,7 +354,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             question: ctx.question,
             wiki: wiki?.text,
             patchNotes,
-            character: ctx.character,
+            character: backend ? memoryText(file, ctx.profile, ctx.now, ctx.who) : ctx.character,
             place: ctx.place,
             freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,
@@ -333,7 +371,13 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         if (partial) spent = addUsage(spent, partial.usage);
       }
       actual = costOf(spent, m);
-      const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started };
+      const extracted = pending ? await pending : undefined;
+      if (extracted?.ran) {
+        const extra = costOf(extracted.usage, extractor);
+        actual = actual === null || extra === null ? null : actual + extra;
+      }
+      const extraction = pending ? { detector: setupStatement(ctx.question), model: extractor.id, ran: !!extracted?.ran, ...(extracted?.error ? { error: extracted.error } : {}), ...(extracted?.detail ? { detail: extracted.detail } : {}) } : undefined;
+      const base = { caseId: c.id, category: c.category, model: m.id, provider: m.provider, run, usage: spent, cost: actual, ms: Date.now() - started, ...(extraction ? { extraction } : {}) };
       if (!result) {
         if (/\b401\b|authentication|invalid x-api-key|incorrect api key|api key/i.test(error ?? "")) refused.add(m.id);
         return { ...base, ...(error === TIMEOUT_MESSAGE ? { stalls: 1, stallInfo: timeoutInfo } : {}), status: "error", reason: error, sources: [], components: [], lookups: [], rounds: 0, checks: [], passed: false };
@@ -349,6 +393,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         webResults: result.webResults,
         searches: result.usage.searches,
         droppedSources: dropped,
+        ...(backend ? { memory: { before: ctx.memory, after: file, changes, line: result.memory?.text } } : {}),
       };
       const judge = cfg.judge;
       const checks = await runChecks(c, subject, {
@@ -393,6 +438,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           attempts.push(a);
           const mark = a.status === "skipped" ? "skipped" : a.status === "error" ? "ERROR" : a.passed === null ? "n/a" : a.passed ? "pass" : "FAIL";
           say(`${mark.padEnd(7)} ${c.id} · ${m.id}${cfg.runs > 1 ? ` · run ${run}` : ""}${a.status === "done" ? ` · ${(a.ms / 1000).toFixed(1)} s${a.cost !== null ? ` · $${a.cost.toFixed(3)}` : ""}` : a.reason ? ` · ${a.reason.slice(0, 80)}` : ""}`);
+          if (a.extraction) say(`        ${describeExtraction(a.extraction)}`);
         });
       }
     }
