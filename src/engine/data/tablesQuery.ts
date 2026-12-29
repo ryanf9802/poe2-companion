@@ -832,6 +832,16 @@ ${caveat}`;
     return taken;
   }
 
+  /** The uncut gem rows a "where / what area level does level N drop" question is about: every kind unless it names one. */
+  private uncutRows(question: string): Row[] {
+    if (!/\buncut\b/i.test(question) || !/\b(drop\w*|areas?|zones?|where|when|start\w*|farm\w*)\b/i.test(question)) return [];
+    const m = /\b(?:level|lvl)\s*(\d{1,2})\b|\b(\d{1,2})\s+uncut\b/i.exec(question);
+    if (!m) return [];
+    const level = Number(m[1] ?? m[2]);
+    const kinds = ["skill", "spirit", "support"].filter((k) => new RegExp(`\\b${k}\\b`, "i").test(question));
+    return this.tables.uncut_gems.filter((r) => r.gemLevel === level && (!kinds.length || kinds.includes(String(r.gem))));
+  }
+
   /**
    * Entries whose names appear in the question, as short text for the model's first message (decision 0022).
    * A name made only of everyday words ("Pin", "Deep Cuts", "Spirit") counts only when the question asks what it is.
@@ -878,6 +888,14 @@ ${caveat}`;
         used += entry.length;
         fromItems++;
       }
+    }
+    // "Where do level 9 uncut gems drop": the question names no row, so the rows of that level are found here.
+    for (const row of this.uncutRows(question)) {
+      if (names.some((n) => n.table === "uncut_gems" && n.name === String(row.name))) continue;
+      const entry = compactEntry("uncut_gems", row);
+      parts.push(entry);
+      names.push({ table: "uncut_gems", name: String(row.name) });
+      used += entry.length;
     }
     // "What's the best route on the atlas tree": the whole tree in short, so the answer starts from what is there.
     if (asksAboutAtlasTree(question)) {
@@ -1051,6 +1069,10 @@ export function compactEntry(table: TableName, row: Row): string {
       return `- ${name} (item, ${row.class}; the game's own text, which is right where a wiki page differs): ${clip(String(row.description ?? ""), 500)}${row.directions ? ` How to use it: ${row.directions}` : ""}`;
     case "mods":
       return `- ${name} (${row.kind === "desecrated" ? "desecrated " : ""}${row.generation}, modifier level ${row.level}): ${row.text}. Rolls on ${list(row.classes)}`;
+    case "uncut_gems": {
+      const first = list(row.firstAreas);
+      return `- ${name}: starts dropping at area level ${row.areaLevel} (dropped at area levels ${row.areaLevels})${first ? `; first campaign areas that high: ${first}` : ""}${row.note ? `. ${row.note}` : ""}`;
+    }
     case "classes":
       return `- ${name} (class; starts with ${row.strength} Str, ${row.dexterity} Dex, ${row.intelligence} Int; ascendancies: ${list(row.ascendancies)})`;
     case "augments":
