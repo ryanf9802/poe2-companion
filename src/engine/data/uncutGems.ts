@@ -60,14 +60,33 @@ export function uncutDropTable(wiki: WikiIndexFile | undefined): { rows: Breakpo
   return { rows: rows!, spiritMinimum };
 }
 
-/** Campaign areas a player passes through, in order. Side areas above their act's own levels (optional late content) are left out. */
-function campaignAreas(areas: Row[]): Array<{ name: string; act: number; level: number; side: boolean }> {
+/** The highest area level of each act's own campaign areas: an area of the act above it is late content, not on the way. */
+function actTops(areas: Row[]): Map<number, number> {
   const top = new Map<number, number>();
   for (const a of areas) if (a.kind === "campaign") top.set(Number(a.act), Math.max(top.get(Number(a.act)) ?? 0, Number(a.level)));
+  return top;
+}
+
+/** Campaign areas a player passes through, in order. Side areas above their act's own levels (optional late content) are left out. */
+function campaignAreas(areas: Row[]): Array<{ name: string; act: number; level: number; side: boolean }> {
+  const top = actTops(areas);
   return areas
     .filter((a) => (a.kind === "campaign" || a.kind === "side") && !a.town && Number(a.level) <= (top.get(Number(a.act)) ?? 0))
     .map((a) => ({ name: String(a.name), act: Number(a.act), level: Number(a.level), side: a.kind === "side" }))
     .sort((a, b) => a.act - b.act || a.level - b.level || Number(a.side) - Number(b.side));
+}
+
+/**
+ * The lowest league or trial area of an act that drops at this area level, when it comes before the first campaign area that does
+ * (a lower area level or an earlier act). Endgame copies have no act and don't count, nor does one above its act's own levels.
+ */
+function earlierLeagueArea(areas: Row[], areaLevel: number, campaign?: { act: number; level: number }): string {
+  const top = actTops(areas);
+  const found = areas
+    .filter((a) => (a.kind === "league" || a.kind === "trial") && typeof a.act === "number" && Number(a.level) >= areaLevel && Number(a.level) <= (top.get(a.act) ?? 0))
+    .filter((a) => !campaign || Number(a.level) < campaign.level || Number(a.act) < campaign.act)
+    .sort((a, b) => Number(a.level) - Number(b.level) || Number(a.act) - Number(b.act))[0];
+  return found ? `${found.name} (act ${found.act}, level ${found.level}${found.mechanic ? `, ${String(found.mechanic)}` : ""} ${found.kind === "trial" ? "trial" : "league area"})` : "";
 }
 
 /**
@@ -99,13 +118,15 @@ export function applyUncutGems(file: GameTablesFile, wiki?: WikiIndexFile): numb
       if (kind === "spirit" && level === minimum) notes.push(`Uncut Spirit Gems don't drop below level ${minimum}`);
       const game = itemLevels.get(`${label} (Level ${level})`);
       if (game && kind !== "support" && level > 1 && areaLevel < firstRange && game !== areaLevel) notes.push(`The game's item data gives first drop level ${game}`);
+      const campaign = areas.filter((a) => a.level >= areaLevel);
       out.push({
         name: `${label} level ${level}`,
         gem: kind,
         gemLevel: level,
         areaLevel,
         areaLevels: after < 0 ? `${areaLevel} and up` : `${areaLevel}-${rows[after]!.areaLevel - 1}`,
-        firstAreas: areas.filter((a) => a.level >= areaLevel).slice(0, FIRST_AREAS).map((a) => `${a.name} (act ${a.act}${a.side ? " side area" : ""}, level ${a.level})`),
+        earliestLeagueArea: earlierLeagueArea(file.tables.areas ?? [], areaLevel, campaign[0]),
+        firstAreas: campaign.slice(0, FIRST_AREAS).map((a) => `${a.name} (act ${a.act}${a.side ? " side area" : ""}, level ${a.level})`),
         note: notes.join(". "),
       });
     }
