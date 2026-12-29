@@ -3,7 +3,7 @@ import { itemCard } from "../engine/components";
 import { gemFacts } from "../engine/gem/describe";
 import { looksLikeGem, parseGem } from "../engine/gem/parse";
 import type { GameDataIndex } from "../engine/data/gamedata";
-import { emptyMemory, remember, type MemoryFile, type Proposal } from "../engine/memory";
+import { emptyMemory, importBuildText, remember, setCharacter, type MemoryFile, type Proposal } from "../engine/memory";
 import { createProfile, type Profile } from "../engine/profile";
 import type { Condition, GameTables } from "../engine/data/tablesQuery";
 import type { TableName } from "../engine/data/tables";
@@ -91,8 +91,10 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = c.now 
     profile = createProfile(c.character.name, c.character.className, c.character.level, now);
     if (profile.character && c.character.ascendancy) profile = { ...profile, character: { ...profile.character, ascendancy: c.character.ascendancy } };
   }
-  const memory = seedMemory(c, now);
   const who = c.character && { name: c.character.name, className: c.character.ascendancy ?? c.character.className, level: c.character.level };
+  const seeded = seedMemory(c, now);
+  // A case's `build` is what the app holds after taking the old build text into memory (decision 0030).
+  const memory = c.build ? importBuildText(who ? setCharacter(seeded, who) : seeded, c.build, now, who?.name, who?.level) : seeded;
   const items: CaseItem[] = [];
   const intern = (raw: string): CaseItem => {
     const text = resolveItem(raw);
@@ -131,7 +133,7 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = c.now 
     ...(who ? { who } : {}),
     report,
     facts: report ? factsOf(report) : undefined,
-    character: c.memory ? memoryText(memory, profile, now, who) : characterText(profile),
+    character: c.memory || c.build ? memoryText(memory, profile, now, who) : characterText(profile),
     // A recent remembered item can stand in a comparison by its own ref (memory:helmet), as in the app.
     refLookup: makeRefLookup([...items, ...(c.memory?.tools ? memoryRefs(memory, { now, ...(who ? { characterName: who.name, level: who.level } : {}) }).map((r) => ({ ref: r.ref, name: r.label, report: analyzeText(r.raw, index) })) : [])]),
     items,
