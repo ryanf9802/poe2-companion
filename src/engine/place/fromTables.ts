@@ -7,12 +7,10 @@ export function areaLookupFrom(tables: GameTables): AreaLookup {
   return (id) => {
     const row = byId.get(id);
     if (!row) return undefined;
-    // A player inside a league instance is still playing the act that opened it.
-    const act = row.act ?? row.leagueAct;
     return {
       id,
       name: String(row.name),
-      ...(typeof act === "number" ? { act } : {}),
+      ...(typeof row.act === "number" ? { act: row.act } : {}),
       ...(typeof row.level === "number" ? { level: row.level } : {}),
       ...(row.town ? { town: true } : {}),
       ...(row.waypoint ? { waypoint: true } : {}),

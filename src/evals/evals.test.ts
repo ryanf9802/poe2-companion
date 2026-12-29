@@ -683,7 +683,7 @@ describe("game data values in cases", () => {
 
   it("computes counts and fields from the tables at run time", async () => {
     const c = base();
-    expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6", ctx(c))).toBe(100);
+    expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6", ctx(c))).toBe(101);
     expect(await engineValue("gamedata:count:areas:waypoint=true,act<=6,kind=campaign", ctx(c))).toBe(96);
     expect(await engineValue("gamedata:count:areas:town=true", ctx(c))).toBe(7);
     expect(await engineValue("gamedata:count:areas:waypoint=true,act=5", ctx(c))).toBe(17);
@@ -697,11 +697,11 @@ describe("game data values in cases", () => {
   it("an engineValue check with alternatives accepts any of them and says which it expected", async () => {
     const spec: CheckSpec = { type: "engineValue", value: "gamedata:count:areas:waypoint=true,act<=6|gamedata:count:areas:waypoint=true,act<=6,kind=campaign" };
     const run = (text: string) => runCheck(spec, subject({ text }), { engine: ctx(base()) });
-    expect((await run("**100.**")).ok).toBe(true);
+    expect((await run("**101.**")).ok).toBe(true);
     expect((await run("**96.**")).ok).toBe(true);
     const wrong = await run("**98.**");
     expect(wrong.ok).toBe(false);
-    expect(wrong.detail).toContain("100 or 96");
+    expect(wrong.detail).toContain("101 or 96");
   });
 
   it("a Game data source counts as read when the first search had it or the tool was used", async () => {
