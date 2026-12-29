@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { GemPeek } from "../engine/gem/peek";
 
 import type { ComponentData } from "../engine/components";
+import type { Doc } from "../engine/docs/types";
 import type { Thread } from "./history";
 import type { ForgetRequest, MemoryScreen } from "./memory";
 import type { ItemInfo, Seg } from "./question";
@@ -41,6 +42,8 @@ export interface AnswerEvent {
   components?: Record<string, ComponentData>;
   /** With "memory": the line under the answer ("Remembered: helmet, boots"), and whether its Undo works. Made from what the app saved. */
   memory?: { text: string; undoable: boolean };
+  /** With "final": the conversation's documents as they now are (decision 0031). */
+  docs?: Doc[];
 }
 
 /** What Enter on an empty box shows for the item: its card, from the engine alone. */
@@ -126,6 +129,12 @@ const api = {
   log: (event: string, data?: Record<string, unknown>) => ipcRenderer.send("log", event, data),
   focus: () => ipcRenderer.send("focus"),
   copy: (text: string) => ipcRenderer.send("copy", text),
+  /** Open a document in the panel beside this one (none given: the one shown last, else the first). */
+  docOpen: (id?: string) => ipcRenderer.send("doc:open", id),
+  /** The conversation's documents changed (a tick in the panel beside): chips and the thread bar follow. */
+  onDocs: (cb: (docs: Doc[]) => void) => void ipcRenderer.on("docs", (_e, docs: Doc[]) => cb(docs)),
+  /** The player ticked a checkbox of a document: saved at once, no model. Resolves with the conversation's documents as they now are. */
+  docEdit: (id: string, edit: { row: string; column: string; value: boolean }): Promise<Doc[]> => ipcRenderer.invoke("doc:edit", id, edit),
   openLink: (url: string) => ipcRenderer.send("openLink", url),
   openSettings: () => ipcRenderer.send("openSettings"),
   pauseHotkey: (paused: boolean) => ipcRenderer.send("pauseHotkey", paused),

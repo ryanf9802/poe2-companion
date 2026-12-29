@@ -116,6 +116,12 @@ const MEMORY_RULES = `Memory. The <character> block is what the player has told 
 - forget: use it only when the player asks to forget something, or says they no longer have or use it. Quote their words. The result says what was forgotten; the app tells the player.
 - Dates: a value marked "last seen" or older than a day is named with its age ("the helmet you showed me 3 days ago") and checked before you rely on it. An entry marked too old has no value for you: say only that something old is on file, and ask the player to hover the item again, and only when that matters for the question. Never guess what is in it.`;
 
+/** Documents (decision 0031). Only sent when the document tool is offered. */
+const DOC_RULES = `Documents. For a long list to go through or a table to work with, use the document tool, not a list in your answer:
+- Rows come from fill (base items only from the game data, never the wiki), never from your memory. Say the count the tool gave ("152 bases, Strength first"), not the rows. For "all of them", make the document, don't offer one. A follow-up like "also do helmets" is a second document of the same shape. Formulas (=) are the app's: never work out a total yourself.
+- <documents> holds the conversation's documents with the player's ticks. Update the existing one instead of making another.
+- Answer with one bold line, [[doc:ID]] on its own line, then one short line on what it holds or what changed.`;
+
 /** Gear reviews (#106). Only sent when the question carries a <review> block. */
 const REVIEW_RULES = `Gear reviews. This message has a <review> block: the player sent several pieces, or asked for a review. It overrides the short-answer limits above: about 180 words is right here.
 - Start with a bold verdict naming the one biggest problem, with its number ("**Resistances are the biggest problem: about 50 short on fire and cold.**").
@@ -138,8 +144,8 @@ const FILTER_RULES = `Item filters. The item_filter tool reads the player's own 
 - Leave out the Sources line for these answers: the facts are the player's own files and the app's notes.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false, review = false, memory = false, filters = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${memory ? `${MEMORY_RULES}\n\n` : ""}${filters ? `${FILTER_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+export function systemPromptFor(gameData: boolean, market = false, review = false, memory = false, filters = false, docs = false): string {
+  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${memory ? `${MEMORY_RULES}\n\n` : ""}${filters ? `${FILTER_RULES}\n\n` : ""}${docs ? `${DOC_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);

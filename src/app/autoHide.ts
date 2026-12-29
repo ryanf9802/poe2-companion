@@ -12,6 +12,9 @@ export function distanceTo(r: Rect, p: Point): number {
   return Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.width)), Math.max(r.y - p.y, 0, p.y - (r.y + r.height)));
 }
 
+/** The distance to the nearest of several rectangles: the panel and the document panel beside it are one area. */
+export const distanceToAny = (rects: Rect[], p: Point): number => Math.min(...rects.map((r) => distanceTo(r, p)));
+
 export class AutoHide {
   private reached = false;
 
@@ -19,12 +22,13 @@ export class AutoHide {
   constructor(private readonly from: Point) {}
 
   /** True when the panel should close. Call with each new cursor position. */
-  moved(cursor: Point, panel: Rect): boolean {
-    const gap = distanceTo(panel, cursor);
+  moved(cursor: Point, panel: Rect | Rect[]): boolean {
+    const area = Array.isArray(panel) ? panel : [panel];
+    const gap = distanceToAny(area, cursor);
     if (gap === 0) this.reached = true;
     if (this.reached) return gap > HIDE_DISTANCE;
     const travelled = Math.hypot(cursor.x - this.from.x, cursor.y - this.from.y);
     if (travelled <= HIDE_DISTANCE) return false;
-    return distanceTo(panel, this.from) - gap < travelled * TOWARDS;
+    return distanceToAny(area, this.from) - gap < travelled * TOWARDS;
   }
 }

@@ -21,7 +21,7 @@ let hovered: string | undefined;
 /** The game answers the copy only after the app stopped waiting for it. */
 let slowGame = false;
 /** Which window the simulated player is typing into. */
-let active: "game" | "panel" | "other" = "game";
+let active: "game" | "panel" | "side" | "other" = "game";
 let gameWindowKnown = false;
 /** Extra time the simulated game takes to answer the copy keypress. */
 let copyDelay = 0;
@@ -37,6 +37,9 @@ let lastPrompt = "";
 let replyDelay = 0;
 let lastPromptAll: string[] = [];
 let panel: BrowserWindow | undefined;
+/** The document panel's window, once main has made it. */
+let sideWin: BrowserWindow | undefined;
+export const registerSideWindow = (w: BrowserWindow): void => void (sideWin = w);
 // The simulated clipboard's file: nothing real is touched. `seq` changes with every copy, as the real clipboard's change number does.
 let clipFile: string | undefined;
 let clipSeq = 0;
@@ -118,18 +121,29 @@ export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; tex
   // A reply may start with `@market {"slot":"helmet",...}` on its own line: the call the model would make to market_filters.
   const filter = /^@filter (\{.*\})\r?\n/.exec(next);
   filterCall = filter ? (JSON.parse(filter[1]!) as Record<string, unknown>) : undefined;
-  const call = filter ? null : /^@(market|price) (\{.*\})\r?\n/.exec(next);
+  // `@doc {...}` is the call the model would make to the document tool.
+  const doc = /^@doc (\{.*\})\r?\n/.exec(next);
+  docCall = doc ? (JSON.parse(doc[1]!) as Record<string, unknown>) : undefined;
+  const call = filter || doc ? null : /^@(market|price) (\{.*\})\r?\n/.exec(next);
   marketCall = call ? { ...(JSON.parse(call[2]!) as Record<string, unknown>), ...(call[1] === "price" ? { __price: true } : {}) } : undefined;
   // `@remember {...}` or `@forget {...}`: the memory tool call the model would make, with the same input.
   const mem = call ? undefined : /^@(remember|forget) (\{.*\})\r?\n/.exec(next);
   memoryCall = mem ? { name: mem[1]!, input: JSON.parse(mem[2]!) as Record<string, unknown> } : undefined;
-  const text = filter ? next.slice(filter[0].length) : call ? next.slice(call[0].length) : mem ? next.slice(mem[0].length) : next;
+  const text = doc ? next.slice(doc[0].length) : filter ? next.slice(filter[0].length) : call ? next.slice(call[0].length) : mem ? next.slice(mem[0].length) : next;
   if (replyDelay) await new Promise((r) => setTimeout(r, replyDelay));
   for (let i = 0; i < text.length; i += 80) {
     onText(text.slice(i, i + 80));
     await new Promise((r) => setTimeout(r, 6));
   }
   return text;
+}
+
+let docCall: Record<string, unknown> | undefined;
+/** The document call the last scripted reply asked for, once. */
+export function takeDocCall(): Record<string, unknown> | undefined {
+  const call = docCall;
+  docCall = undefined;
+  return call;
 }
 
 let marketCall: Record<string, unknown> | undefined;
@@ -150,8 +164,10 @@ export function takeMarketCall(): Record<string, unknown> | undefined {
 /** Windows reports the panel losing focus a moment after the fact, not during the call that caused it. */
 function activate(next: typeof active): void {
   const blurred = active === "panel" && next !== "panel";
+  const sideBlurred = active === "side" && next !== "side";
   active = next;
   if (blurred) setTimeout(() => panel?.emit("blur"), 10);
+  if (sideBlurred) setTimeout(() => sideWin?.emit("blur"), 10);
 }
 
 /** Commands other modules add to the test control channel (the companion icon's, for one). */
@@ -188,6 +204,8 @@ export const testPlatform: Platform = {
   },
   focusPanel: () => activate("panel"),
   panelFocused: () => active === "panel",
+  focusSide: () => activate("side"),
+  sideFocused: () => active === "side",
   present: () => undefined,
   gameWindow: () => (gameWindowKnown ? { title: "Path of Exile 2", width: 1920, height: 1080, mode: "borderless or fullscreen" } : undefined),
   // Reports go to a folder inside the test's own profile, never to the real Downloads or Desktop.
@@ -344,6 +362,19 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         if (!(await js(`!!document.querySelector(${jsLiteral(c.arg)})`))) return false;
         activate("panel");
         return js(`(document.querySelector(${jsLiteral(c.arg)}).click(), true)`);
+      case "unfocus": // the player's focus leaves the panel with no blur event yet (Windows reports it a moment later)
+        active = "game";
+        return true;
+      case "sideEval": // a page expression in the document panel's page
+        return sideWin ? (sideWin.webContents.executeJavaScript(c.arg ?? "null") as Promise<unknown>) : false;
+      case "sideClick": // a click in the document panel: clicking a window gives it focus, as on the desktop
+        if (!sideWin || !(await sideWin.webContents.executeJavaScript(`!!document.querySelector(${jsLiteral(c.arg)})`))) return false;
+        activate("side");
+        return sideWin.webContents.executeJavaScript(`(document.querySelector(${jsLiteral(c.arg)}).click(), true)`);
+      case "sideScreenshot":
+        if (!sideWin) return false;
+        writeFileSync(c.arg!, (await sideWin.webContents.capturePage()).toPNG());
+        return true;
       case "clickGame":
         activate("game");
         return true;

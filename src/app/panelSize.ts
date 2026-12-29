@@ -59,6 +59,7 @@ export function requestPanelHeight(wanted: number): number | undefined {
   const h = Math.max(PANEL_MIN_HEIGHT, Math.min(snapUp(wanted), windowHeight));
   if (visibleHeight === h) return undefined;
   visibleHeight = h;
+  for (const cb of placedListeners) cb();
   return h;
 }
 
@@ -68,11 +69,20 @@ export interface BoundsWindow {
   setBounds(r: Rect): void;
 }
 
+const placedListeners: Array<() => void> = [];
+
+/** Told whenever the visible panel moves or changes height: the document panel docks to it. */
+export function onPanelPlaced(cb: () => void): void {
+  placedListeners.push(cb);
+}
+
 /** Put the panel window at a position with its intended size. Nothing is read from the window. */
 export function placePanelWindow(win: BoundsWindow, x: number, y: number): void {
   const { width, height: h } = panelSize();
   spot = { x, y };
   win.setBounds({ x, y, width, height: h });
+  for (const cb of placedListeners) cb();
+  for (const cb of placedListeners) cb();
 }
 
 /**

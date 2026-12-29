@@ -1,3 +1,4 @@
+import { bigListResult, DOCUMENT_NUDGE } from "./listAll";
 import { directionsNudge, inventedDirections } from "./directions";
 import { nodeNamesNudge } from "./nodeNames";
 import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, offersToSearch, WEB_META_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
@@ -69,6 +70,12 @@ export interface LoopOptions {
    * once to remove them or say they are from an older version. Gets the answer and the text of what the model read.
    */
   checkNames?: (answer: string, wikiText: string[], webSearched: boolean) => string[];
+  /**
+   * The player asked for all of a category (src/answer/listAll.ts) and the document tool is offered: an answer without a document made or
+   * updated is asked once to make it. With `documentTool` alone, the same happens after a game data lookup that matched many rows.
+   */
+  requireDocument?: boolean;
+  documentTool?: boolean;
   /** A recommendation about instilling: asked once to look at ordinary notables too if only the instil-exclusive ones were searched. */
   considerOrdinaryNotables?: boolean;
   /** A web search is starting (its query, when known). */
@@ -122,6 +129,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let thinNudged = false;
   let ordinaryNudged = false;
   let dataNudged = false;
+  let documentNudged = false;
   let namesChecked = false;
   let directionsChecked = false;
   let stalls = 0;
@@ -185,6 +193,19 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
           messages.push(message, { role: "user", text: WEB_META_NUDGE });
           continue;
         }
+      }
+      if (
+        (o.requireDocument || (o.documentTool && lookups.some((l) => bigListResult(l)))) &&
+        !documentNudged &&
+        reply.stop === "answered" &&
+        !message.toolCalls.length &&
+        !lookups.some((l) => l.name === "document" && !l.error && (l.input.action === "create" || l.input.action === "update"))
+      ) {
+        documentNudged = true;
+        warnings.push("a list of everything answered without a document; asked again");
+        o.onLookup?.("Making the document");
+        messages.push(message, { role: "user", text: DOCUMENT_NUDGE });
+        continue;
       }
       if (o.checkDirections && !directionsChecked && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches) {
         directionsChecked = true;

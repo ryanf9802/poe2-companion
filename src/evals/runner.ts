@@ -22,6 +22,9 @@ import os from "node:os";
 import path from "node:path";
 import { FilterSource } from "../engine/filter";
 import { FIXTURE_FOLDERS, writeFixtureFolder } from "../engine/filter/fixtures";
+import { runDocTool, type DocBackend } from "../answer/docsTool";
+import { stateForModel } from "../engine/docs";
+import { seededDocs } from "./docs";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
 import type { PriceService } from "../engine/trade/service";
@@ -233,11 +236,13 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     const folder = dir;
     return { source: new FilterSource(() => folder), item: caseItemPicker(ctx), areaLevel: () => c.area?.level, level: () => ctx.profile?.character?.level };
   };
-  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>, memory?: { backend: MemoryBackend; file: () => MemoryFile }): ToolRunner => {
+  const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>, memory?: { backend: MemoryBackend; file: () => MemoryFile }, docs?: DocBackend): ToolRunner => {
     const filters = filtersFor(c, ctx);
     const remembered = memory && ((kind: string | undefined) => rememberedBaseline(memory.file(), kind, { now: ctx.now, ...(ctx.who ? { characterName: ctx.who.name, level: ctx.who.level } : {}), analyze: (raw) => analyzeText(raw, cfg.env.index) }));
     return (call) =>
-    call.name === "item_filter" && filters
+    call.name === "document" && docs
+      ? Promise.resolve().then(() => runDocTool(docs, call.input ?? {}))
+      : call.name === "item_filter" && filters
       ? runFilterTool(filters, call.input ?? {})
       : (call.name === "remember" || call.name === "forget") && memory
       ? Promise.resolve().then(() => runMemoryTool(call.name, call.input ?? {}, memory.backend))
@@ -342,7 +347,8 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         ? { playerMessages: [...ctx.turnQuestions, ctx.question], items: () => held.map((i) => ({ ref: i.ref, text: i.text })), now: () => ctx.now, character: () => ctx.who, read: () => file, write: (f) => void (file = f), changes, ...(classInfoFrom(cfg.env.tables) ? { classes: classInfoFrom(cfg.env.tables)! } : {}), passive: (name) => { const row = cfg.env.tables?.find(name, "passives")[0]?.row; return row ? { name: String(row.name), kind: String(row.kind) } : undefined; } }
         : undefined;
       const memoryNote = backend && autoSave(backend, ctx.question);
-      const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file });
+      const docBackend = seededDocs(c, cfg.env.index, cfg.env.tables);
+      const tools = runnerFor(c, ctx, marketCards, backend && { backend, file: () => file }, docBackend);
       // What the player says about themselves is read by a small call on the provider's cheapest model, beside the answer, as in the app.
       const extractor = cheapestModel(m.provider);
       const pending = backend && extractMemory({ provider: providerOf(extractor), backend, question: ctx.question, previous: ctx.turnQuestions, known: memoryText(file, ctx.profile, ctx.now, ctx.who) });
@@ -357,9 +363,10 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: toolsFor(!!cfg.env.tables, true, !!backend, !!c.filters),
+            tools: toolsFor(!!cfg.env.tables, true, !!backend, !!c.filters, true),
             ...(backend ? { memoryChanges: changes, ...(pending ? { memoryPending: pending } : {}), ...(memoryNote ? { memoryNote } : {}) } : {}),
             marketCards,
+            documents: { state: stateForModel(docBackend.docs()), ids: () => docBackend.docs().map((d) => d.id), touched: () => [...docBackend.touched] },
             gameDataVersion: cfg.env.tables?.gameVersion,
             ...(cfg.env.tables ? { knownName: (n: string) => cfg.env.tables!.hasName(n) } : {}),
             gameData: gameData && { text: gameData.text, version: gameData.version },
@@ -415,6 +422,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
         searches: result.usage.searches,
         droppedSources: dropped,
         ...(backend ? { memory: { before: ctx.memory, after: file, changes, line: result.memory?.text } } : {}),
+        docs: docBackend.docs(),
       };
       const judge = cfg.judge;
       const checks = await runChecks(c, subject, {

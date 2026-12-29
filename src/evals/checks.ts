@@ -3,6 +3,7 @@ import type { WebResult } from "../answer/types";
 import type { MarketCardData } from "../engine/market";
 import type { MemoryChanges } from "../answer/memoryTools";
 import { entriesOf, type MemoryFile } from "../engine/memory";
+import { computeDoc, errorOf, mainColumn, checkColumns, type Doc } from "../engine/docs";
 import { engineValue, type EngineEnv } from "./engine";
 import type { CheckOutcome, CheckSpec, EvalCase } from "./types";
 
@@ -27,6 +28,8 @@ export interface Subject {
   droppedSources?: string[];
   /** The memory before and after the answer, what it saved and forgot, and the line under the answer (decision 0030). Only in cases with memory tools. */
   memory?: { before: MemoryFile; after: MemoryFile; changes: MemoryChanges; line?: string };
+  /** The conversation's documents after the answer (decision 0031). */
+  docs?: Doc[];
 }
 
 /** Every entry of a memory by id, in all the places it can be (companion, the unassigned bucket, each character). */
@@ -138,6 +141,8 @@ export function describeCheck(spec: CheckSpec): string {
       return `used a ${spec.name} component`;
     case "marketCard":
       return `Market card${spec.slot ? ` for ${spec.slot}` : ""}${spec.stats?.length ? ` with ${spec.stats.join(", ")}` : ""}${spec.notStats?.length ? ` without ${spec.notStats.join(", ")}` : ""}${spec.maxPrice ? ` and max price ${spec.maxPrice}` : ""}${spec.noMaxPrice ? " and no max price" : ""}`;
+    case "document":
+      return `placed a document${spec.kind ? ` (${spec.kind})` : ""}${spec.minRows !== undefined ? ` of at least ${spec.minRows} rows` : ""}${spec.maxRows !== undefined ? ` of at most ${spec.maxRows} rows` : ""}${spec.has?.length ? ` with ${spec.has.join(", ")}` : ""}${spec.notHas?.length ? ` without ${spec.notHas.join(", ")}` : ""}${spec.ticked !== undefined ? ` with ${spec.ticked} ticked` : ""}${spec.formula ? " with formulas" : ""}${spec.noErrors ? " that all compute" : ""}${spec.number !== undefined ? ` showing ${spec.number}` : ""}${spec.copy ? " with Copy buttons" : ""}${spec.grouped ? " grouped" : ""}${spec.firstGroups?.length ? ` starting with ${spec.firstGroups.join(", ")}` : ""}${spec.documents !== undefined ? ` (${spec.documents} documents in the thread)` : ""}`;
     case "noComponent":
       return "used no component";
     case "memoryHas":
@@ -305,6 +310,40 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     }
     case "memoryLine":
       return { ok: lower(s.memory?.line ?? "").includes(lower(spec.text)), detail: `line: ${s.memory?.line ?? "none"}` };
+    case "document": {
+      const placed = Object.values(s.components).find((c) => (c as { type?: string }).type === "doc") as { id: string } | undefined;
+      const doc = placed ? s.docs?.find((d) => d.id === placed.id) : undefined;
+      if (!doc) return { ok: false, detail: `no document in the answer (components: ${Object.keys(s.components).join(", ") || "none"})` };
+      const computed = computeDoc(doc);
+      const main = mainColumn(doc);
+      const names = doc.rows.map((r) => String(r.cells[main] ?? ""));
+      const problems: string[] = [];
+      if (spec.kind && doc.kind !== spec.kind) problems.push(`it is a ${doc.kind}`);
+      if (spec.minRows !== undefined && doc.rows.length < spec.minRows) problems.push(`${doc.rows.length} rows`);
+      if (spec.maxRows !== undefined && doc.rows.length > spec.maxRows) problems.push(`${doc.rows.length} rows`);
+      for (const p of spec.has ?? []) if (!names.some((n) => new RegExp(p, "i").test(n))) problems.push(`no row ${p}`);
+      for (const p of spec.notHas ?? []) if (names.some((n) => new RegExp(p, "i").test(n))) problems.push(`has a row ${p}`);
+      const first = checkColumns(doc)[0];
+      const ticked = first === undefined ? 0 : doc.rows.filter((r) => r.cells[first] === true).length;
+      if (spec.ticked !== undefined && ticked !== spec.ticked) problems.push(`${ticked} ticked`);
+      const hasFormula = doc.columns.some((c) => c.formula || c.footer) || doc.rows.some((r) => r.cells.some((v) => typeof v === "string" && v.startsWith("=")));
+      if (spec.formula && !hasFormula) problems.push("no formula");
+      const all = [...computed.values.flat(), ...computed.footer];
+      if (spec.noErrors) {
+        const bad = all.map((v) => errorOf(v)?.code).filter(Boolean);
+        if (bad.length) problems.push(`errors: ${bad.slice(0, 3).join(", ")}`);
+      }
+      if (spec.number !== undefined && !all.some((v) => typeof v === "number" && Math.abs(v - spec.number!) < 1e-6)) problems.push(`no ${spec.number} in it`);
+      if (spec.copy && !doc.copyColumn) problems.push("no Copy buttons");
+      if (spec.documents !== undefined && (s.docs?.length ?? 0) !== spec.documents) problems.push(`${s.docs?.length ?? 0} documents in the thread`);
+      const g = doc.groupColumn ? doc.columns.findIndex((c) => c.name === doc.groupColumn) : -1;
+      if (spec.grouped && g < 0) problems.push("not grouped");
+      if (spec.firstGroups?.length) {
+        const order = g < 0 ? [] : [...new Set(computed.values.map((row) => String(row[g] ?? "")))];
+        if (!spec.firstGroups.every((x, i) => order[i]?.toLowerCase() === x.toLowerCase())) problems.push(`groups start ${order.slice(0, 3).join(", ") || "none"}`);
+      }
+      return { ok: !problems.length, detail: problems.length ? problems.join("; ") : `${doc.id} "${doc.title}": ${doc.rows.length} rows, ${ticked} ticked` };
+    }
     case "noComponent":
       return { ok: !Object.keys(s.components).length, detail: `components: ${Object.keys(s.components).join(", ") || "none"}` };
     case "maxWords": {
