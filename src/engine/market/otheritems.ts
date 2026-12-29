@@ -6,7 +6,7 @@ import type { ParsedItem } from "../item/types";
 import { categoryFor, playerClass } from "../trade/query";
 import { displayText } from "./catalog";
 import type { MarketCardData, MarketRow, TradeSpec } from "./types";
-import { MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
+import { ATTACK_FLAT, average, FLAT_CATEGORY, MAX_FILTERS, TEXT_START_FILTERS, weightOf } from "./weights";
 
 // Decision 0027, "every item a player can list". The price check of what has no tiers in the game data: magic items,
 // rares of kinds the data has no bases for (jewels, tablets, waystones), normal items, gems and stackables.
@@ -29,7 +29,7 @@ const kindsSearched = new Set(["explicit", "fractured", "crafted", "desecrated"]
 const USE_LINE = /^(Recovers|Consumes|Currently has|Lasts|Used when|Used automatically|Right click|Place into)\b/i;
 
 /** The searchable lines of a copied item's modifiers, matched later against the site's own stat list by their text. */
-export function textRows(mods: ParsedItem["mods"], advanced = false): { rows: MarketRow[]; leftOut: string[]; twoNumber: string[] } {
+export function textRows(mods: ParsedItem["mods"], advanced = false, category = ""): { rows: MarketRow[]; leftOut: string[]; twoNumber: string[] } {
   const found: Array<{ row: MarketRow; weight: number }> = [];
   const leftOut: string[] = [];
   const twoNumber: string[] = [];
@@ -40,11 +40,13 @@ export function textRows(mods: ParsedItem["mods"], advanced = false): { rows: Ma
     if (m.unrevealed || m.property || !kindsSearched.has(m.kind) || USE_LINE.test(m.text) || (advanced && m.kind === "explicit" && !m.affix)) continue;
     [m.text, ...(m.extraLines ?? [])].forEach((line, i) => {
       const slots = textSlots(line);
-      if (slots.length > 1) {
+      const copied = displayText(line);
+      // Flat damage added to attacks is searched on the average of its two numbers, on the slots priced on it; other two-number lines are only named.
+      const flat = slots.length === 2 && FLAT_CATEGORY.test(category) && ATTACK_FLAT.test(copied);
+      if (slots.length > 1 && !flat) {
         twoNumber.push(words(line));
         return;
       }
-      const copied = displayText(line);
       // "16% reduced Charges per use" is "-16% increased Charges per use" on the site: said in its wording, with the sign flipped.
       const negative = /\b(reduced|less)\b/i.test(copied) && !/\b(increased|more)\b/i.test(copied);
       const text = negative ? copied.replace(/\breduced\b/i, "increased").replace(/\bless\b/i, "more") : copied;
@@ -52,15 +54,16 @@ export function textRows(mods: ParsedItem["mods"], advanced = false): { rows: Ma
         leftOut.push(`${words(line)} (no number to search by)`);
         return;
       }
-      const value = slots[0]![0];
+      const value = flat ? average(slots[0]![0], slots[1]![0]) : slots[0]![0];
       if (!(value > 0) || seen.has(text)) return;
       seen.add(text);
-      const range = i === 0 && !negative ? m.ranges[0] ?? undefined : undefined;
+      const [first, second] = i === 0 && !negative ? m.ranges : [];
+      const range: [number, number] | undefined = !flat ? first ?? undefined : first && second ? [average(first[0], second[0]), average(first[1], second[1])] : undefined;
       const near = below(value, NEAR);
       const far = below(value, LOWER);
       const sign = negative ? -1 : 1;
       found.push({
-        weight: weightOf(text) || 1,
+        weight: weightOf(text, category) || 1,
         row: {
           text,
           min: sign * near,
@@ -71,6 +74,7 @@ export function textRows(mods: ParsedItem["mods"], advanced = false): { rows: Ma
           tier: 0,
           tierCount: 0,
           ...(range ? { range } : {}),
+          ...(flat ? { roll: `Adds ${slots[0]![0]} to ${slots[1]![0]}` } : {}),
           ...(far < near ? { lowerMin: sign * far } : {}),
           ...(negative ? { negative: true, copiedText: copied } : {}),
         },
@@ -79,7 +83,7 @@ export function textRows(mods: ParsedItem["mods"], advanced = false): { rows: Ma
   }
   // The most important first (stable, so equal weights keep the item's order); the first ones start the search.
   found.sort((a, b) => b.weight - a.weight);
-  const rows = found.slice(0, MAX_FILTERS).map((f, i) => ({ ...f.row, need: i < START_FILTERS ? ("must" as const) : ("nice" as const) }));
+  const rows = found.slice(0, MAX_FILTERS).map((f, i) => ({ ...f.row, need: i < TEXT_START_FILTERS ? ("must" as const) : ("nice" as const) }));
   for (const f of found.slice(MAX_FILTERS)) leftOut.push(`${f.row.text} (fewer filters work better)`);
   return { rows, leftOut, twoNumber };
 }
@@ -119,7 +123,7 @@ export function textCard(report: ItemReport): Built {
   const waystone = category === "map.waystone";
   const tierText = Object.entries(item.properties).find(([k]) => /tier/i.test(k))?.[1];
   const tier = waystone ? Number(/\d+/.exec(tierText ?? "")?.[0]) || undefined : undefined;
-  const { rows, leftOut, twoNumber } = textRows(item.mods, item.advanced);
+  const { rows, leftOut, twoNumber } = textRows(item.mods, item.advanced, category);
   const notes: string[] = [];
   if (item.corrupted) notes.push("Corrupted: set the Market's corrupted filter to match, or uncorrupted items will fill the results.");
   if (item.mods.some((m) => m.unrevealed)) notes.push("A hidden (unrevealed) modifier isn't searched.");

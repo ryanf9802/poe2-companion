@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { MarketCardData } from "../market/types";
 import { BOW_CARD, HELM_CARD, STATS, UNIQUE_CARD } from "./fixtures";
 import { categoryFor, planSearches, playerClass, StatIndex, type SearchStep } from "./query";
 
@@ -16,7 +17,7 @@ describe("planSearches", () => {
 
   it("starts from the starting filters, in the item's category, non-unique, matching corrupted state, one listing per seller", () => {
     const [first] = steps(planSearches(card, false, stats));
-    expect(filters(first!)).toEqual([["explicit.stat_life", 70], ["explicit.stat_fire", 35]]);
+    expect(filters(first!)).toEqual([["pseudo.pseudo_total_life", 67], ["explicit.stat_fire", 35], ["explicit.stat_cold", 25]]);
     const f = q(first!).filters;
     expect(f.type_filters!.filters.category!.option).toBe("armour.helmet");
     expect(f.type_filters!.filters.rarity!.option).toBe("nonunique");
@@ -28,10 +29,10 @@ describe("planSearches", () => {
 
   it("asks for instant buyouts first, then in person too, then a looser match, in at most three searches", () => {
     const s = steps(planSearches(card, false, stats));
-    expect(s.map((x) => [q(x).status.option, x.loosened])).toEqual([["securable", false], ["available", false], ["available", true]]);
-    expect(filters(s[1]!)).toEqual(filters(s[0]!));
-    // the last starting filter is lowered to the next tier, never dropped while it can be lowered
-    expect(filters(s[2]!)).toEqual([["explicit.stat_life", 70], ["explicit.stat_fire", 25]]);
+    expect(s.map((x) => [q(x).status.option, x.loosened])).toEqual([["securable", false], ["available", true], ["available", true]]);
+    // first every minimum is lowered, then the weakest filter goes too
+    expect(filters(s[1]!)).toEqual([["pseudo.pseudo_total_life", 60], ["explicit.stat_fire", 25], ["explicit.stat_cold", 15]]);
+    expect(filters(s[2]!)).toEqual([["pseudo.pseudo_total_life", 60], ["explicit.stat_fire", 25]]);
     for (const c of [card, BOW_CARD(), UNIQUE_CARD()]) expect(steps(planSearches(c, false, stats)).length).toBeLessThanOrEqual(3);
   });
 
@@ -40,7 +41,7 @@ describe("planSearches", () => {
     const s = steps(planSearches(hybrid, false, stats));
     expect(q(s[0]!).filters.equipment_filters!.filters).toEqual({ ar: { min: 160 }, ev: { min: 152 } });
     expect(q(s[2]!).filters.equipment_filters!.filters).toEqual({ ar: { min: 140 }, ev: { min: 133 } });
-    expect(filters(s[2]!)).toEqual(filters(s[0]!));
+    expect(filters(s[2]!)).toEqual(filters(s[1]!).slice(0, -1));
     for (const x of s) expect(q(x).filters.equipment_filters).toBeDefined();
   });
 
@@ -73,9 +74,9 @@ describe("planSearches", () => {
   });
 
   it("prefers the local stat on a weapon and the global one elsewhere", () => {
-    expect(stats.idFor("#% increased Physical Damage", "weapon.bow")).toBe("explicit.stat_pdmg_local");
-    expect(stats.idFor("#% increased Physical Damage", "accessory.ring")).toBe("explicit.stat_pdmg");
-    expect(stats.idFor("+# to maximum Life", "armour.helmet")).toBe("explicit.stat_life");
+    expect(stats.idsFor("#% increased Physical Damage", "weapon.bow")).toEqual(["explicit.stat_pdmg_local"]);
+    expect(stats.idsFor("#% increased Physical Damage", "accessory.ring")).toEqual(["explicit.stat_pdmg"]);
+    expect(stats.idsFor("+# to maximum Life", "armour.helmet")).toEqual(["explicit.stat_life"]);
   });
 
   it("fails with a reason when the stats or the category can't be matched", () => {
@@ -111,5 +112,72 @@ describe("categoryFor every player-usable item class", () => {
     expect(playerClass("Warstaff")).toBe("Quarterstaff");
     expect(playerClass("Targe")).toBe("Shield");
     expect(playerClass("Bow")).toBe("Bow");
+  });
+});
+
+describe("a modifier text the site has more than one stat for", () => {
+  // As in the site's list: "#% more Spell Damage" is three stats, and only one of them is on wands.
+  const DUPES = ["explicit.more_a", "explicit.more_b", "explicit.more_c"];
+  const list = [
+    ...DUPES.map((id) => ({ id, text: "#% more Spell Damage", type: "explicit" })),
+    { id: "explicit.extra_fire", text: "Gain #% of Damage as Extra Fire Damage", type: "explicit" },
+    { id: "explicit.mana", text: "+# to maximum Mana", type: "explicit" },
+  ];
+  const row = (text: string, min: number, lowerMin: number) => ({ text, min, lowerMin, need: "must" as const, basis: "item" as const, top: min, tier: 1, tierCount: 8 });
+  const wand = (): MarketCardData => ({
+    type: "market",
+    name: "Attuned Wand",
+    slot: "Wand",
+    category: "Wand",
+    rows: [row("#% more Spell Damage", 25, 20), row("Gain #% of Damage as Extra Fire Damage", 23, 19), row("+# to maximum Mana", 39, 30)],
+    loosen: [],
+    notes: [],
+    gameVersion: "1",
+    corrupted: false,
+  });
+  type Group = { type: string; value?: { min: number }; filters: Array<{ id: string; value: { min?: number; max?: number } }> };
+  const groups = (s: SearchStep): Group[] => (s.query as { query: { stats: Group[] } }).query.stats;
+  const anyOf = (min: number): Group => ({ type: "count", value: { min: 1 }, filters: DUPES.map((id) => ({ id, value: { min } })) });
+
+  it("returns every candidate, the local preference narrowing first", () => {
+    const s = new StatIndex([
+      ...list,
+      { id: "explicit.speed", text: "#% increased Attack Speed", type: "explicit" },
+      { id: "explicit.speed_local", text: "#% increased Attack Speed (Local)", type: "explicit" },
+      { id: "desecrated.a", text: "+# to Spirit", type: "desecrated" },
+      { id: "desecrated.b", text: "+# to Spirit", type: "desecrated" },
+    ]);
+    expect(s.idsFor("#% more Spell Damage", "weapon.wand")).toEqual(DUPES);
+    expect(s.idsFor("#% increased Attack Speed", "weapon.bow")).toEqual(["explicit.speed_local"]);
+    expect(s.idsFor("#% increased Attack Speed", "accessory.ring")).toEqual(["explicit.speed"]);
+    expect(s.idsFor("+# to Spirit", "weapon.sceptre", "desecrated")).toEqual(["desecrated.a", "desecrated.b"]);
+    expect(s.idsFor("#% more Spell Cold Damage", "weapon.wand")).toEqual([]);
+  });
+
+  it("asks for any of them, in every one of the three searches, and for the unambiguous ones as before", () => {
+    const s = steps(planSearches(wand(), false, new StatIndex(list)));
+    expect(s).toHaveLength(3);
+    expect(groups(s[0]!)).toEqual([{ type: "and", filters: [{ id: "explicit.extra_fire", value: { min: 23 } }, { id: "explicit.mana", value: { min: 39 } }] }, anyOf(25)]);
+    expect(groups(s[1]!)).toEqual([{ type: "and", filters: [{ id: "explicit.extra_fire", value: { min: 19 } }, { id: "explicit.mana", value: { min: 30 } }] }, anyOf(20)]);
+    expect(groups(s[2]!)).toEqual([{ type: "and", filters: [{ id: "explicit.extra_fire", value: { min: 19 } }] }, anyOf(20)]);
+    // one row per line, not one per candidate
+    expect(s.map((x) => x.searched!.rows.length)).toEqual([3, 3, 2]);
+  });
+
+  it("makes no extra group when every line has one stat, and drops the group with its line", () => {
+    const one = steps(planSearches(wand(), false, new StatIndex(list.slice(2))));
+    for (const s of one) expect(groups(s)).toHaveLength(1);
+    const card = wand();
+    const last = steps(planSearches({ ...card, rows: [...card.rows.slice(1), card.rows[0]!] }, false, new StatIndex(list)));
+    expect(groups(last[0]!)[1]).toEqual(anyOf(25));
+    expect(groups(last[2]!)).toHaveLength(1);
+  });
+
+  it("does the same for a unique's rolls and a magic item's type search", () => {
+    const unique = steps(planSearches({ ...wand(), searchName: "A Unique", searchType: "Attuned Wand" }, false, new StatIndex(list)));
+    expect(groups(unique[0]!)[1]).toEqual(anyOf(25));
+    const jewel = steps(planSearches({ ...wand(), category: "Jewel", trade: { type: "Ruby", category: "jewel", rarity: "magic", fromText: true } }, false, new StatIndex(list)));
+    expect(groups(jewel[0]!)[1]).toEqual(anyOf(25));
+    expect(jewel[0]!.searched!.rows).toHaveLength(3);
   });
 });

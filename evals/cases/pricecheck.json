@@ -378,12 +378,12 @@
       },
       {
         "type": "matches",
-        "pattern": "List it for about 3 Exalted",
+        "pattern": "List it for about 2 Exalted",
         "label": "leads with the estimated price"
       },
       {
         "type": "matches",
-        "pattern": "across 9 similar listings",
+        "pattern": "9 similar listings ask",
         "label": "says how many listings it rests on"
       },
       {
@@ -475,7 +475,7 @@
       },
       {
         "type": "matches",
-        "pattern": "\\b3 Exalted|2 to 6 Exalted|about 3\\b",
+        "pattern": "\\b2 Exalted|2 to 8 Exalted|about 2\\b",
         "flags": "i",
         "label": "states the estimate"
       },

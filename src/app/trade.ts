@@ -57,7 +57,7 @@ export const tradeEstimate = (card: MarketCardData, opts?: { patient?: boolean }
 
 // ----- the app test -----
 
-type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "glut" | "chance" | "none" | "limited" | "down" | "ranked";
+type Scenario = "normal" | "cheap" | "cheaper" | "dust" | "expensive" | "vaal" | "glut" | "chance" | "none" | "limited" | "down" | "ranked";
 
 class FakeTrade implements TradeApi {
   scenario: Scenario = "normal";
@@ -69,7 +69,7 @@ class FakeTrade implements TradeApi {
   private last = "";
   statCalls = 0;
   /** Exalted per unit, as the exchange would say. */
-  readonly rates: Record<string, number> = { "Divine Orb": 100, "Regal Orb": 0.25, "Orb of Alchemy": 0.05, "Exalted Orb": 1 };
+  readonly rates: Record<string, number> = { "Divine Orb": 100, "Regal Orb": 0.25, "Orb of Alchemy": 0.05, "Vaal Orb": 3, "Exalted Orb": 1 };
   async stats(): Promise<StatEntry[]> {
     this.statCalls++;
     return [
@@ -77,6 +77,7 @@ class FakeTrade implements TradeApi {
       { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
       { id: "explicit.stat_recovery", text: "#% increased Recovery rate", type: "explicit" },
       { id: "explicit.stat_per_use", text: "#% increased Charges per use", type: "explicit" },
+      { id: "pseudo.pseudo_total_life", text: "+# total maximum Life", type: "pseudo" },
       { id: "pseudo.pseudo_total_elemental_resistance", text: "+#% total Elemental Resistance", type: "pseudo" },
       { id: "explicit.stat_cold_attacks", text: "Adds # to # Cold damage to Attacks", type: "explicit" },
       { id: "explicit.stat_mana", text: "+# to maximum Mana", type: "explicit" },
@@ -100,8 +101,8 @@ class FakeTrade implements TradeApi {
         let spreadOf = 1;
         for (const ch of this.last) spreadOf = (spreadOf * 31 + ch.charCodeAt(0)) % 9973;
         const times = this.scenario === "ranked" ? 1 + (spreadOf % 9) : 1;
-        const prices = { ranked: [2, 2, 3, 3, 3, 4, 6, 6, 8].map((p) => p * times), normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3], glut: [1, 1, 1, 1, 1, 1, 1, 1, 1], chance: [3, 3, 3, 3, 3, 3, 3, 3, 3] }[this.scenario as "normal"] ?? [];
-        const currency = { expensive: "divine", cheap: "regal", cheaper: "alch", dust: "alch", chance: "chance" }[this.scenario as "cheap"] ?? "exalted";
+        const prices = { ranked: [2, 2, 3, 3, 3, 4, 6, 6, 8].map((p) => p * times), normal: [2, 2, 3, 3, 3, 4, 6, 6, 8], cheap: [0.5, 0.5, 0.6, 0.75, 0.75, 1, 0.5, 0.75, 0.6], cheaper: [2, 3, 3, 3, 4, 3, 2, 4, 3], dust: [0.4, 0.5, 0.5, 0.5, 0.6, 0.5, 0.4, 0.6, 0.5], expensive: [0.9, 1, 1.1, 1.3, 1.2, 1.5, 1.8, 2, 3], vaal: [2, 3, 3, 3, 4, 4, 5, 5, 6], glut: [1, 1, 1, 1, 1, 1, 1, 1, 1], chance: [3, 3, 3, 3, 3, 3, 3, 3, 3] }[this.scenario as "normal"] ?? [];
+        const currency = { expensive: "divine", cheap: "regal", cheaper: "alch", dust: "alch", chance: "chance", vaal: "vaal" }[this.scenario as "cheap"] ?? "exalted";
         // "chance" is listed in Orbs of Chance, which the fake exchange has no rate for. "cheap" is 0.5 to 1 Exalted listed in Regal Orbs; "cheaper" a few Orbs of Alchemy; "dust" under one.
         // "glut" is the magic flask of the live check: the cheapest at 1 Exalted, listed these many hours ago.
         const hours = [57, 29, 1, 37, 41, 27, 54, 38, 10];

@@ -185,7 +185,7 @@ export const PRICE_TOOL: ToolDef = {
   name: "price_check",
   description:
     "Price check of an item the player added: the few modifiers that make it valuable, loosened so the in-game Market finds comparable items, as a card. Use it for \"price check\", \"what's this worth\", \"how much is this\" and \"is this valuable\". Takes the item's ref when there are several, else no input. " +
-    "When the player asks which of several is worth the most or least, or to rank them, call it ONCE with all of them (items, names or all): the app prices them one after another and returns one ranking in Exalted, highest first, with its own bold line, which is the only price list you may use; the app puts the table in the answer. " +
+    "When the player asks which of several is worth the most or least, or to rank them, call it ONCE with all of them (items, names or all): the app prices them one after another and returns one ranking, highest first, each price in the currency its listings ask, with its own bold line, which is the only price list you may use; the app puts the table in the answer. " +
     "It knows a price only when the result says \"Estimate\", and then that is the only price you may state. Otherwise it knows no price or what is for sale: say which stats make the item valuable and which are filler, never a price.",
   parameters: {
     type: "object",

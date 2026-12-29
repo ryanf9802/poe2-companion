@@ -1,6 +1,6 @@
 {
   "name": "poe2-companion",
-  "version": "0.1.1",
+  "version": "0.1.5",
   "author": "Ryan Fitzpatrick",
   "private": true,
   "description": "Path of Exile 2 in-game companion: fast, exact answers in an overlay",
@@ -26,7 +26,8 @@
     "costs": "tsx scripts/costs.ts",
     "report": "tsx scripts/report.ts",
     "dist": "node scripts/build-app.mjs --release && electron-builder --win --publish never",
-    "dist:dir": "node scripts/build-app.mjs --release && electron-builder --win --dir --publish never"
+    "dist:dir": "node scripts/build-app.mjs --release && electron-builder --win --dir --publish never",
+    "voice:bench": "tsx scripts/voice-bench.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
