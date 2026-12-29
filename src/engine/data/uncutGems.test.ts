@@ -24,6 +24,7 @@ const file = () =>
         area("Low Side", 3, 2, { kind: "side" }),
         area("Reservoir", 2, 32, { kind: "side" }),
         area("Too Late", 2, 40, { kind: "side" }),
+        area("League Instance", 2, 32, { kind: "league", act: null, leagueAct: 2 }),
         area("Marsh", 3, 33),
         area("End", 3, 64),
         area("A Map", 0, 80, { kind: "map", act: null }),

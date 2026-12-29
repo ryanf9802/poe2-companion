@@ -6,6 +6,8 @@ import { GameTables, nameKey } from "./tablesQuery";
 
 // A small export with one of each kind of thing the build has to leave out.
 
+const league = (mechanic: string) => [{ file: `Metadata/Terrain/Gallows/Leagues/${mechanic}/graph.dgr` }];
+
 const area = (id: string, name: string, o: Record<string, unknown> = {}) => ({
   id,
   name,
@@ -59,8 +61,11 @@ function raw(): RawExport {
       l: area("G1_WorldMap", "Act 1"),
       m: area("G_Endgame_Town", "The Ziggurat Refuge", { act: 10, has_waypoint: true, is_town: true }),
       n: area("MapBloomingField", "Blooming Field", { act: 10, tags: ["map"], area_level: 65 }),
-      o: area("Abyss_Hub", "The Well of Souls", { act: 2, has_waypoint: true, parent_town: "G2_town" }),
-      p: area("G2_town", "The Ardura Caravan", { act: 2, has_waypoint: true, is_town: true }),
+      o: area("Abyss_Hub", "The Well of Souls", { act: 2, has_waypoint: true, parent_town: "G2_town", topologies: league("Abyss") }),
+      p: area("G2_town", "The Ardura Caravan", { act: 2, has_waypoint: true, is_town: true, connections: ["Abyss_Intro"] }),
+      r: area("Abyss_Intro", "Lightless Passage", { act: 2, connections: ["Abyss_Hub"], topologies: league("Abyss") }),
+      s: area("Conquerors_FaridunQimah", "Arid Reservoir", { act: 2, parent_town: "G2_town", topologies: league("Conquerors") }),
+      t: area("Sanctum_1", "Trial of the Sekhemas", { act: 2, topologies: league("Sanctum") }),
       q: area("", " ", {}),
     },
     gems: {
@@ -163,6 +168,15 @@ describe("areas", () => {
     expect(kind("Blooming Field")).toBe("map");
     expect(tables.areas.filter((a) => a.town).map((a) => a.name).sort()).toEqual(["Clearfell Encampment", "The Ardura Caravan", "The Ziggurat Refuge"]);
     expect(tables.areas.find((a) => a.name === "Blooming Field")?.act).toBeNull();
+  });
+
+  it("sets league instances apart from the areas of an act, keeping the fixed ones the campaign leads to", () => {
+    const row = (n: string) => tables.areas.find((a) => a.name === n);
+    expect(row("Arid Reservoir")).toMatchObject({ kind: "league", act: null, leagueAct: 2 });
+    // League terrain, but reached from the town, directly or through another side area.
+    expect(row("Lightless Passage")).toMatchObject({ kind: "side", act: 2, leagueAct: null });
+    expect(row("The Well of Souls")).toMatchObject({ kind: "side", act: 2 });
+    expect(row("Trial of the Sekhemas")).toMatchObject({ kind: "trial", act: 2 });
   });
 
   it("resolves connected ids to names", () => {
@@ -327,8 +341,8 @@ describe("GameTables", () => {
   it("counts, groups, filters and sorts in code", () => {
     expect(tables.query({ table: "areas", where: [{ field: "town", op: "isTrue" }], count: true })).toContain(": 7 rows");
     const perAct = tables.query({ table: "areas", where: [{ field: "waypoint", op: "isTrue" }, { field: "act", op: "atMost", value: 6 }], group_by: "act" });
-    expect(perAct).toContain("101 rows in 6 groups");
-    expect(perAct).toMatch(/\n1: 14\n2: 22\n3: 20\n4: 20\n5: 17\n6: 8$/);
+    expect(perAct).toContain("100 rows in 6 groups");
+    expect(perAct).toMatch(/\n1: 14\n2: 22\n3: 19\n4: 20\n5: 17\n6: 8$/);
     const supports = tables.query({ table: "skills", where: [{ field: "kind", op: "equals", value: "support" }, { field: "appliesTo", op: "contains", value: "hit" }], fields: ["name", "costMultiplier"], sort: "-name", limit: 2 });
     expect(supports).toMatch(/rows, showing the first 2/);
     expect(supports.split("\n")[2]!.startsWith("Vampirism") || supports.split("\n")[2]!.startsWith("Rapid")).toBe(false);

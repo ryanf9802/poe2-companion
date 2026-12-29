@@ -26,6 +26,7 @@ interface RawArea {
   connections: string[];
   tags: string[];
   parent_town: string | null;
+  topologies?: Array<{ file: string }> | null;
 }
 
 interface RawGem {
@@ -192,10 +193,30 @@ const title = (word: string): string => word.charAt(0).toUpperCase() + word.slic
  */
 const NOT_A_PLACE_ID = /^(NULL|CharacterSelect|CurrentTown|BlackTest|Design|Design_Lite|Programming|Programming_Lite|G_login|GallowsLoginFilming|DomesFilming|TN_WorldMap)$|_WorldMap$|^Conquerors_Town/;
 
+/** League mechanics keep their terrain under a Leagues folder. */
+const isLeagueTerrain = (a: RawArea): boolean => !!a.topologies?.some((t) => t.file.includes("/Leagues/"));
+
+/**
+ * The areas a player can walk to from the campaign, by the game's own connections (either way round). Some of these have league
+ * terrain and are still fixed places (the Lost Catacombs, The Well of Souls); a league instance has no connection to any.
+ */
+function connectedToCampaign(raw: Record<string, RawArea>): Set<string> {
+  const next = new Map<string, string[]>();
+  for (const a of Object.values(raw))
+    for (const to of a.connections) {
+      next.set(a.id, [...(next.get(a.id) ?? []), to]);
+      next.set(to, [...(next.get(to) ?? []), a.id]);
+    }
+  const seen = new Set(Object.values(raw).map((a) => a.id).filter((id) => /^G[1-6]_/.test(id)));
+  for (const id of seen) for (const to of next.get(id) ?? []) seen.add(to);
+  return seen;
+}
+
 export function buildAreas(raw: Record<string, RawArea>, drops: Drops): Row[] {
   const byId = new Map(Object.values(raw).map((a) => [a.id, a]));
   const nameOf = (id: string): string | null => byId.get(id)?.name || null;
   const kept: Array<{ area: RawArea; row: Row }> = [];
+  const connected = connectedToCampaign(raw);
   for (const a of Object.values(raw)) {
     if (!a.name?.trim()) {
       drop(drops, "no name");
@@ -216,14 +237,19 @@ export function buildAreas(raw: Record<string, RawArea>, drops: Drops): Row[] {
     }
     const act = a.act >= 1 && a.act <= 6 ? a.act : null;
     const isMap = a.tags.includes("map");
-    const kind = isMap ? "map" : /^G[1-6]_/.test(a.id) ? "campaign" : act !== null ? "side" : "endgame";
+    const instance = isLeagueTerrain(a) && !connected.has(a.id);
+    // The Sekhemas trial's terrain sits with the league mechanics (Sanctum), but it is the ascendancy trial, a place of its own.
+    const trial = instance && a.topologies!.some((t) => t.file.includes("/Leagues/Sanctum/"));
+    const kind = trial ? "trial" : instance ? "league" : isMap ? "map" : /^G[1-6]_/.test(a.id) ? "campaign" : act !== null ? "side" : "endgame";
     kept.push({
       area: a,
       row: {
         name: a.name,
         id: a.id,
         kind,
-        act,
+        // A league instance is no area of any act: kept apart, so a question about an act never counts it.
+        act: kind === "league" ? null : act,
+        leagueAct: kind === "league" ? act : null,
         level: a.area_level,
         waypoint: !!a.has_waypoint,
         town: !!a.is_town,

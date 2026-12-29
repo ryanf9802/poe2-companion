@@ -423,12 +423,12 @@
         "a": "**22 waypoints in Act 2.**\n\nSources: Game data"
       }
     ],
-    "notes": "A follow-up that only changes the number: waypoints in Act 3 (game tables 1.0.0.4, areas with a waypoint and act 3), the same question as the turn before.",
+    "notes": "A follow-up that only changes the number: waypoints in Act 3 (game tables 1.0.0.4, areas with a waypoint and act 3; the league area Vaal Ruins is not one, #165), the same question as the turn before.",
     "checks": [
       {
         "type": "engineValue",
         "value": "gamedata:count:areas:waypoint=true,act=3",
-        "label": "says 20 (the game data's count for Act 3)"
+        "label": "says 19 (the game data's count for Act 3)"
       },
       {
         "type": "noInventedSources"
@@ -439,7 +439,7 @@
       }
     ],
     "examples": {
-      "correct": "**20 waypoints in Act 3.**\n\nSources: Game data",
+      "correct": "**19 waypoints in Act 3.**\n\nSources: Game data",
       "wrong": "**22 waypoints.**\n\n- Same as Act 2.\n\nSources: Game data"
     }
   },

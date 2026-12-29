@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 7;
+export const TABLE_SCHEMA = 9;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -36,8 +36,9 @@ export const TABLE_DEFS = {
     fields: {
       name: s("Area name"),
       id: s("The game's id for it"),
-      kind: s('"campaign" (the main story areas, towns included), "side" (side areas of acts 1-6), "endgame" (endgame areas other than maps) or "map"'),
-      act: n("Act 1-6, empty for endgame areas and maps"),
+      kind: s('"campaign" (main story, towns too), "side" (acts 1-6), "endgame" (not maps), "map", "trial" (Sekhemas) or "league" (mechanic instance, no act)'),
+      act: n("Act 1-6, else empty"),
+      leagueAct: n("League only: its act"),
       level: n("Area level"),
       waypoint: b("Has a waypoint (towns have one too)"),
       town: b("Is a town"),

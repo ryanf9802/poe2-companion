@@ -1052,7 +1052,7 @@ export function compactEntry(table: TableName, row: Row): string {
       return facts.length ? `${head} ${facts.join(". ")}.` : head;
     }
     case "areas":
-      return `- ${name} (${row.kind} area${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
+      return `- ${name} (${row.kind === "league" ? "league mechanic area, only opened by a league encounter, not a campaign area" : `${row.kind} area`}${row.act ? `, act ${row.act}` : ""}, level ${row.level}${row.waypoint ? ", has a waypoint" : ""}${row.town ? ", town" : ""})${list(row.connections) ? `: connects to ${list(row.connections)}` : ""}`;
     case "keywords":
       return `- ${name}${row.removed ? ` [REMOVED FROM THE GAME in ${row.removed}, can't be obtained: ${row.removedNote ?? ""}. Say so first, and don't offer it as a source]` : ""} (game keyword): ${clip(String(row.definition), 2000)}`;
     case "uniques":
