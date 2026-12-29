@@ -74,9 +74,9 @@ describe("a ring with resistances in several places", () => {
     const c = card();
     expect(c.rows.map((r) => [r.text, r.min, r.need, r.pseudo === true])).toEqual([
       ["total Elemental Resistance", 87, "must", true],
-      ["Adds # to # Cold damage to Attacks", 13, "must", false],
-      ["#% increased Cold Damage", 8, "nice", false],
-      ["+# to maximum Mana", 80, "nice", false],
+      ["Adds # to # Cold damage to Attacks", 17, "must", false],
+      ["#% increased Cold Damage", 8, "must", false],
+      ["+# to maximum Mana", 80, "must", false],
     ]);
     expect(c.rows[0]).toMatchObject({ current: 97, range: [87, 97], lowerMin: 77 });
     expect(c.leftOut).toEqual(["#% increased Mana Regeneration Rate (filler)"]);
@@ -90,16 +90,17 @@ describe("a ring with resistances in several places", () => {
     const q = steps[0]!.query as { query: { stats: Array<{ filters: Array<{ id: string; value: { min: number } }> }>; filters: { type_filters: { filters: { category: { option: string }; rarity: { option: string } } } } } };
     expect(q.query.stats[0]!.filters).toEqual([
       { id: "pseudo.pseudo_total_elemental_resistance", value: { min: 87 } },
-      { id: "explicit.stat_cold_attacks", value: { min: 13 } },
+      { id: "explicit.stat_cold_attacks", value: { min: 17 } },
+      { id: "explicit.stat_mana", value: { min: 80 } },
     ]);
     expect(q.query.filters.type_filters.filters).toEqual({ category: { option: "accessory.ring" }, rarity: { option: "nonunique" } });
   });
 
   it("matches a desecrated line on the site's desecrated stat, not the explicit one", () => {
     const stats = new StatIndex(STATS);
-    expect(stats.idFor("+#% to Lightning Resistance", "accessory.ring", "desecrated")).toBe("desecrated.stat_lightning");
-    expect(stats.idFor("+#% to Lightning Resistance", "accessory.ring")).toBeUndefined();
-    expect(stats.idFor("+#% to Lightning Resistance", "accessory.ring", "fractured")).toBeUndefined();
+    expect(stats.idsFor("+#% to Lightning Resistance", "accessory.ring", "desecrated")).toEqual(["desecrated.stat_lightning"]);
+    expect(stats.idsFor("+#% to Lightning Resistance", "accessory.ring")).toEqual([]);
+    expect(stats.idsFor("+#% to Lightning Resistance", "accessory.ring", "fractured")).toEqual([]);
   });
 
   it("says so, and which filters, when the search finds a glut at the floor", async () => {
@@ -113,8 +114,8 @@ describe("a ring with resistances in several places", () => {
     const o = await svc.check(card());
     expect(o.kind).toBe("estimate");
     if (o.kind !== "estimate") return;
-    expect(o.headline).toBe("Similar ones are listed from 0.5 Exalted, and it may not sell.");
-    expect(o.detail).toBe("over 10,000 similar rings with 87%+ total elemental resistance and 13+ added cold damage to attacks are listed, the cheapest at 0.5 Exalted. Rolls and modifiers these filters don't cover can be worth more.");
+    expect(o.headline).toBe("Similar ones are listed from 1 Chaos, and it may not sell.");
+    expect(o.detail).toBe("over 10,000 similar rings with 87%+ total elemental resistance, 17+ average added cold damage to attacks and 80+ maximum mana are listed, the cheapest at 1 Chaos. Rolls and modifiers these filters don't cover can be worth more.");
   });
 
 });

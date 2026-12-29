@@ -69,6 +69,12 @@
       .field { display: flex; align-items: flex-start; gap: 6px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
       .field:focus-within { border-color: var(--gold); }
       [data-ready="0"] .field { opacity: 0.75; }
+      .mic { flex: none; background: none; border: none; padding: 6px 3px 5px; color: var(--muted); cursor: pointer; line-height: 0; border-radius: 4px; }
+      .mic:hover, .mic:focus-visible { color: var(--gold); outline: none; }
+      .mic.on { color: var(--bad); }
+      .voice { margin-top: 5px; color: var(--mid); font-size: 11.5px; }
+      .voice.on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--bad); animation: blink 1.1s ease-in-out infinite; }
+      @keyframes blink { 50% { opacity: 0.25; } }
       /* The question box: plain text with item tokens, and line breaks (Shift+Enter). It grows with its text, up to about five lines, then scrolls; the scrollbar's
          width is always reserved, so a scrollbar coming and going never rewraps the text. */
       .qbox {
@@ -77,6 +83,9 @@
       }
       /* The placeholder is drawn over the empty box, not in its line: as inline text it came before the caret, which then showed after it. (The box is "blank", not "empty": the list rule `.empty` gave an empty box other padding, so it jumped when typing began.) */
       .qbox.blank::before { content: attr(data-placeholder); position: absolute; left: 0; right: 4px; top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); pointer-events: none; }
+      /* What has been heard so far, while the player is still talking: greyed, after the items, and not part of the content. */
+      .qbox[data-preview]::after { content: attr(data-preview); color: var(--muted); font-style: italic; margin-left: 2px; }
+      .qbox[data-preview].blank::before { display: none; }
       /* A token is one character to the caret: it can't be edited into, only selected, moved over and deleted. */
       .tok {
         display: inline-block; vertical-align: bottom; max-width: min(15em, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -19,6 +19,11 @@ export interface MarketRow {
   tierCount: number;
   /** A price check (basis "item"): the item's own roll is `current`; this is the range it rolled in, when the copy showed it. */
   range?: [number, number];
+  /**
+   * A "# to #" roll as the item shows it ("Adds 3 to 56"). `current`, `min`, `lowerMin` and `range` are then averages of the two
+   * numbers, which is what the trade site's minimum applies to.
+   */
+  roll?: string;
   /** A price check: the lowest roll of the next tier down, for the looser search (decision 0027). */
   lowerMin?: number;
   /**
@@ -60,6 +65,8 @@ export interface MarketCardData {
   name?: string;
   /** A price check of a unique: the name to search for. */
   searchName?: string;
+  /** A unique in hand: its base type, searched with the name. */
+  searchType?: string;
   /** Plain facts about the item to show above the rows: its DPS, its defences. */
   facts?: string[];
   rows: MarketRow[];
@@ -81,6 +88,8 @@ export interface MarketCardData {
   collapsed?: boolean;
   /** A check by name with no item in hand: the answer is the spread of what listings ask (cheapest, quartiles, the top of a sample across the cheapest hundred), not one estimate. */
   spread?: boolean;
+  /** A unique whose every variable roll was left out as too low to matter: it is priced with the cheapest copies (decision 0027). */
+  lowRolls?: boolean;
   /** A price check of anything that isn't searched by a category and the card's own rows alone (decision 0027): how the trade site is asked. */
   trade?: TradeSpec;
 }

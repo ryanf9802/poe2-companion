@@ -30,6 +30,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## whisper.cpp and its speech model
+
+Voice input downloads, on first use, the official build of whisper.cpp (<https://github.com/ggml-org/whisper.cpp>, MIT licence, copyright (c) 2023-2026 The ggml authors) and an English Whisper model converted for it (<https://huggingface.co/ggerganov/whisper.cpp>, MIT licence; Whisper is by OpenAI, also MIT). Neither is shipped with the app.
+
 ## repoe-fork/poe2
 
 The game data tables are built from the export of the game's data files at <https://github.com/repoe-fork/poe2>.

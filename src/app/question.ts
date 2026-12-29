@@ -132,6 +132,18 @@ export function addItemAt(segs: readonly Seg[], sel: Sel, id: string, plan: Extr
   return { segs: splice(segs, range.start, range.end, insert), sel: { start: caret, end: caret } };
 }
 
+/** Words put in at the caret (what was spoken): the text to insert, spaced off its neighbours, and the box as it is after. */
+export function wordsAt(segs: readonly Seg[], sel: Sel, words: string): { text: string; segs: Seg[]; sel: Sel } {
+  const start = Math.min(sel.start, sel.end);
+  const end = Math.max(sel.start, sel.end);
+  const { before, after } = around(segs, start, end);
+  const pre = before === "" || /\s$/.test(before) ? "" : " ";
+  const post = after === "" || /^[\s.,;:!?)\]]/.test(after) ? "" : " ";
+  const text = `${pre}${words}${post}`;
+  const caret = start + text.length;
+  return { text, segs: splice(segs, start, end, [{ t: text }]), sel: { start: caret, end: caret } };
+}
+
 /** A question cut to `max` characters for a line of the panel, never in the middle of an item's name: "[Name]" goes whole or not at all. */
 export function shortText(text: string, max: number): string {
   if (text.length <= max) return text;

@@ -13,9 +13,11 @@
 // A line with no {version} tag is in every version; {variant:n} lines belong to variant n.
 
 export const POB_UNIQUES_BASE = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/Data/Uniques";
+// Path of Building renames and splits these files now and then (on 2026-12-24 shield.lua became buckler, crestshield, targe and towershield).
+// A file that isn't there is skipped and named in the note, so one rename doesn't cost every unique its text; old names stay listed for a while.
 export const POB_UNIQUE_FILES = [
-  "amulet", "axe", "belt", "body", "boots", "bow", "claw", "crossbow", "dagger", "flail", "flask", "focus", "gloves", "helmet", "jewel", "mace", "quiver",
-  "ring", "sceptre", "shield", "spear", "staff", "sword", "talisman", "wand",
+  "amulet", "axe", "belt", "body", "boots", "bow", "buckler", "claw", "crestshield", "crossbow", "dagger", "flail", "flask", "focus", "gloves", "helmet",
+  "jewel", "mace", "quarterstaff", "quiver", "ring", "sceptre", "shield", "spear", "staff", "sword", "talisman", "targe", "towershield", "traptool", "wand",
 ];
 
 export interface PobUnique {
@@ -108,20 +110,29 @@ export function latestPobVersion(gameVersionsLua: string): string | undefined {
 /** Downloads and reads the uniques. Never throws: on failure the list is empty and the note says why. */
 export async function downloadPobUniques(gameVersion: string, headers: Record<string, string>): Promise<{ uniques: PobUnique[]; note?: string; latest?: string }> {
   try {
+    const missing: string[] = [];
     const files = await Promise.all(
       POB_UNIQUE_FILES.map(async (f) => {
         const res = await fetch(`${POB_UNIQUES_BASE}/${f}.lua`, { headers });
+        if (res.status === 404) {
+          missing.push(`${f}.lua`);
+          return [];
+        }
         if (!res.ok) throw new Error(`${f}.lua ${res.status}`);
         return parseUniquesFile(await res.text(), f);
       }),
     );
     const uniques = files.flat();
-    if (uniques.length < 300) throw new Error(`only ${uniques.length} uniques`);
+    if (uniques.length < 300) throw new Error(`only ${uniques.length} uniques${missing.length ? ` (not found: ${missing.join(", ")})` : ""}`);
     const gv = await fetch("https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/GameVersions.lua", { headers });
     const latest = gv.ok ? latestPobVersion(await gv.text()) : undefined;
     const want = /^(\d+)\.(\d+)/.exec(gameVersion.trim());
     const folder = want ? `${want[1]}_${want[2]}` : undefined;
-    return { uniques, latest, ...(latest && folder && latest !== folder ? { note: `Path of Building's latest version is ${latest}, the game is ${gameVersion}: unique modifiers may be out of date` } : {}) };
+    const notes = [
+      ...(latest && folder && latest !== folder ? [`Path of Building's latest version is ${latest}, the game is ${gameVersion}: unique modifiers may be out of date`] : []),
+      ...(missing.length ? [`not found and skipped: ${missing.sort().join(", ")}`] : []),
+    ];
+    return { uniques, latest, ...(notes.length ? { note: notes.join(". ") } : {}) };
   } catch (err) {
     return { uniques: [], note: `Path of Building's uniques could not be used: ${err instanceof Error ? err.message : String(err)}` };
   }
