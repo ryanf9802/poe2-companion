@@ -31,6 +31,31 @@
     }
   },
   {
+    "id": "data-sunder-gem-level",
+    "category": "data",
+    "question": "what level skill gem needed for sunder",
+    "source": "player report 2026-12-29 (real failure, #155)",
+    "gameVersion": "1.0",
+    "notes": "Game data 1.0.0.4 (skills table): Sunder tier 9, cut from an Uncut Skill Gem of level 9 or higher (the wiki's Gemcutting page lists it under tier IX). The answer was that it couldn't be confirmed.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "(level|tier)[\\s*]*(9|IX)\\b"
+      },
+      {
+        "type": "matches",
+        "pattern": "[Uu]ncut"
+      },
+      {
+        "type": "noInventedSources"
+      },
+      {
+        "type": "maxWords",
+        "n": 50
+      }
+    ]
+  },
+  {
     "id": "data-war-banner-spirit",
     "category": "data",
     "question": "how much spirit does war banner reserve",
