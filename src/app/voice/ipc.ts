@@ -19,6 +19,8 @@ export interface VoiceHost {
   /** Development only: where recordings are saved. */
   keepDir?: string | undefined;
   panel(): BrowserWindow | undefined;
+  /** A spoken question was written down. */
+  used(): void;
   transcriber: Transcriber;
   names(): { index: GameDataIndex | undefined; tables: GameTables | undefined };
   /** An item of the box, by id. */
@@ -82,6 +84,7 @@ export function registerVoice(host: VoiceHost): { stop(): void } {
       await prepare();
       const text = await write(wav, ids);
       log("voiceHeard", { ms: Date.now() - started, seconds: Math.round(((wav.length - 44) / 2 / RATE) * 10) / 10, chars: text.length });
+      if (text) host.used();
       return { ok: true, text };
     } catch (err) {
       return failed("voiceFailed", err);

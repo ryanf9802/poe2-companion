@@ -2314,7 +2314,7 @@ async function voiceChecks(): Promise<void> {
   await sleep(120);
   await release();
   let l = await look();
-  check("a tap opens the box with the item, and the microphone it armed is closed again with nothing done", l.open && l.inputFocused && /^\[Doom Crown\]\s*$/.test(l.boxText ?? "") && (await mic()).opened === 1 && (await mic()).open === 0 && (await line()) === "" && (await send<unknown[]>("voiceCalls")).length === 0, [l.boxText, await mic(), await line()]);
+  check("a tap by someone who has never used voice never opens the microphone", l.open && l.inputFocused && /^\[Doom Crown\]\s*$/.test(l.boxText ?? "") && (await mic()).opened === 0 && (await line()) === "" && (await send<unknown[]>("voiceCalls")).length === 0, [l.boxText, await mic(), await line()]);
 
   // A hold: one copy, the indicator, repeats ignored, the words beside the item.
   await ready(RARE_HELM);
@@ -2322,7 +2322,7 @@ async function voiceChecks(): Promise<void> {
   const openedBefore = (await mic()).opened;
   await send("keyDown");
   await sleep(150);
-  check("the microphone opens as the key goes down, with nothing shown yet", (await mic()).open === 1 && (await line()) === "", [await mic(), await line()]);
+  check("before the first use, nothing records until the key has been held a moment", (await mic()).opened === openedBefore && (await line()) === "", [await mic(), await line()]);
   await sleep(350);
   for (let i = 0; i < 5; i++) await send("keyDown");
   await sleep(150);
@@ -2335,7 +2335,7 @@ async function voiceChecks(): Promise<void> {
   check("nothing was sent", (await turns()) === 0, await turns());
   const calls = await send<{ bytes: number; prompt: string }[]>("voiceCalls");
   const final = calls.at(-1)!;
-  check("the engine got a WAV with the silence cut and a hint naming the item", final.bytes > 20_000 && final.bytes < 40_000 && /Doom Crown, Gallant Helm\.$/.test(final.prompt) && /Exalted Orb/.test(final.prompt), calls);
+  check("the engine got a WAV with the silence cut and a hint naming the item", final.bytes > 20_000 && final.bytes < 40_000 && /Doom Crown, Gallant Helm\. Okay, here it is\.$/.test(final.prompt) && /Exalted Orb/.test(final.prompt), calls);
   await shot("voice-heard");
   await send("box", { arg: "command:undo" });
   await sleep(150);
@@ -2388,7 +2388,18 @@ async function voiceChecks(): Promise<void> {
   check("a slow preview answering after the release is dropped: the final wins", (await preview()).text === "" && (await boxText()) === "is this worth selling", [await preview(), await boxText()]);
   await engine({ partials: [], transcribeMs: 50 });
 
-  // First use: getting the engine.
+  // Words have been written down: from here the microphone opens with the key, so the first word isn't lost.
+  await ready(undefined);
+  const used = (await mic()).opened;
+  await send("keyDown");
+  await sleep(150);
+  check("after the first use it opens as the key goes down, with nothing shown", (await mic()).open === 1 && (await mic()).opened === used + 1 && (await line()) === "", [await mic(), await line()]);
+  const heardBefore = (await send<unknown[]>("voiceCalls")).length;
+  await release();
+  check("and a tap closes it again with nothing done", (await mic()).open === 0 && (await boxText()) === "" && (await send<unknown[]>("voiceCalls")).length === heardBefore, [await mic(), await boxText()]);
+  check("the first use is remembered", (JSON.parse(readFileSync(path.join(userData, "settings.json"), "utf8")) as { voiceUsed?: boolean }).voiceUsed === true);
+
+  // First use of the engine: getting it.
   await ready(undefined);
   await engine({ downloadMs: 3000 });
   await hold(900);

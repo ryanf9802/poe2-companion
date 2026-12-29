@@ -61,6 +61,7 @@ import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { testMode } from "./testMode";
 import type { PressKind } from "./press";
+import { armAtKeydown } from "./voice/arm";
 import { registerVoice } from "./voice/ipc";
 import { installCrashLogging, log, logDir } from "./log";
 import { errorInfo } from "./report/errorInfo";
@@ -535,25 +536,21 @@ const voiceKeepDir = (): string | undefined => (app.isPackaged ? undefined : pro
 let pressId = 0;
 /** The latest press opened (or kept) the question box, so holding it on records. */
 let pressCanTalk = false;
+/** When the latest such press went down. */
+let pressedAt = 0;
 /** A hold is recording: the release stops it. */
 let talking = false;
-/** The panel opens the microphone as the key goes down, so nothing said before the press counts as a hold is lost; a tap throws it away. */
-function armTalking(at: number, kind: Promise<PressKind>): void {
-  win?.webContents.send("voice", "arm", at);
-  void kind.then((k) => {
-    if (k === "tap") win?.webContents.send("voice", "discard");
-  });
-}
+const sendVoice = (command: "arm" | "discard" | "start" | "stop", at?: number): void => win?.webContents.send("voice", command, at);
 function startTalking(): void {
   if (!pressCanTalk || !panelOpen() || !win) return;
   talking = true;
   log("voiceHold");
-  win.webContents.send("voice", "start");
+  sendVoice("start", pressedAt);
 }
 function stopTalking(): void {
   if (!talking) return;
   talking = false;
-  win?.webContents.send("voice", "stop");
+  sendVoice("stop");
 }
 /** We are giving focus back to the game ourselves with the panel staying up, so the blur that follows isn't the player leaving. */
 let handingBack = false;
@@ -586,7 +583,6 @@ const cursorOverPanel = (): boolean => !!win && distanceTo(panelVisibleRect(pane
  * Holding the key on records a spoken question into the box (decision 0034); `kind` says which the press was. A tap does all of the above unchanged.
  */
 async function onHotkey(kind: Promise<PressKind>): Promise<void> {
-  const pressedAt = Date.now();
   pressCanTalk = false;
   const ctx = { panelOpen: panelOpen(), focused: platform.panelFocused(win), busy };
   if (!win || busy) {
@@ -608,12 +604,13 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
   if (!panelOpen()) log("openFresh", { fresh, unseenAnswer: answerState === "unread", draft: boxHasDraft });
   busy = true;
   pressCanTalk = true;
+  pressedAt = Date.now();
   try {
     const started = Date.now();
     const press = ++pressId;
     typedSincePress = false;
     if (focused) {
-      armTalking(pressedAt, kind);
+      armAtKeydown(getSettings().voiceUsed === true, pressedAt, kind, sendVoice);
       // The game has to be the active window when the copy keypress is sent.
       handingBack = true;
       platform.focusGame();
@@ -623,7 +620,7 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
     const pinned = marketPin && panelOpen();
     if (!pinned && !focused) openAsk(false, fresh);
     // After the panel's new state: a new thread lets go of any recording.
-    if (!focused) armTalking(pressedAt, kind);
+    if (!focused) armAtKeydown(getSettings().voiceUsed === true, pressedAt, kind, sendVoice);
     const text = await platform.copyItem((late) => void onLateItem(late, press));
     log("capture", { item: itemLabel(text) ?? null, ms: Date.now() - started, pinned, refocus: focused });
     if (!text) log("captureEmpty", { ms: Date.now() - started, gameActive: platform.gameIsForeground() });
@@ -1358,6 +1355,9 @@ app.whenReady().then(async () => {
   const voice = registerVoice({
     keepDir: voiceKeepDir(),
     panel: () => win,
+    used: () => {
+      if (!getSettings().voiceUsed) void saveSettings({ voiceUsed: true }).catch((err: unknown) => log("saveSettingsFailed", errorInfo(err)));
+    },
     transcriber: platform.transcriber(),
     names: () => ({ index, tables: gameTables() }),
     item: (id) => {

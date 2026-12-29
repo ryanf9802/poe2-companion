@@ -531,7 +531,7 @@ window.panel.onVoice((command, at) => {
     const ask = askState();
     if (ask) render(ask);
   }
-  voice.start("hold");
+  voice.start("hold", at);
 });
 
 // While the key is held its repeats arrive here too (the panel has focus by then): none of them is typed, whatever key it is.

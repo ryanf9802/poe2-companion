@@ -48,7 +48,8 @@ export interface VoiceInput {
   arm(at?: number): void;
   /** It was a tap: close the armed microphone and forget what it heard. */
   discard(): void;
-  start(how: "hold" | "click"): void;
+  /** `at`: when the key went down, for the timings. */
+  start(how: "hold" | "click", at?: number): void;
   /** End the recording and write down what was said. */
   stop(): void;
   /** The mic button. */
@@ -231,12 +232,12 @@ export function voiceInput(deps: VoiceDeps): VoiceInput {
     take = undefined;
   }
 
-  function start(how: "hold" | "click"): void {
+  function start(how: "hold" | "click", pressed?: number): void {
     if (take && !take.armed) return;
     message = "";
     const at = epoch;
     const armed = take;
-    const t = armed ?? open(how, false);
+    const t = armed ?? open(how, false, pressed);
     t.armed = false;
     end(t);
     if (t.failed) noMic();
