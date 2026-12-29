@@ -6,6 +6,8 @@ import { GameTables, nameKey } from "./tablesQuery";
 
 // A small export with one of each kind of thing the build has to leave out.
 
+const league = (mechanic: string) => [{ file: `Metadata/Terrain/Gallows/Leagues/${mechanic}/graph.dgr` }];
+
 const area = (id: string, name: string, o: Record<string, unknown> = {}) => ({
   id,
   name,
@@ -59,8 +61,13 @@ function raw(): RawExport {
       l: area("G1_WorldMap", "Act 1"),
       m: area("G_Endgame_Town", "The Ziggurat Refuge", { act: 10, has_waypoint: true, is_town: true }),
       n: area("MapBloomingField", "Blooming Field", { act: 10, tags: ["map"], area_level: 65 }),
-      o: area("Abyss_Hub", "The Well of Souls", { act: 2, has_waypoint: true, parent_town: "G2_town" }),
-      p: area("G2_town", "The Ardura Caravan", { act: 2, has_waypoint: true, is_town: true }),
+      o: area("Abyss_Hub", "The Well of Souls", { act: 2, has_waypoint: true, parent_town: "G2_town", topologies: league("Abyss") }),
+      p: area("G2_town", "The Ardura Caravan", { act: 2, has_waypoint: true, is_town: true, connections: ["Abyss_Intro"] }),
+      r: area("Abyss_Intro", "Lightless Passage", { act: 2, connections: ["Abyss_Hub"], topologies: league("Abyss") }),
+      s: area("Conquerors_FaridunQimah", "Arid Reservoir", { act: 2, parent_town: "G2_town", topologies: league("Conquerors") }),
+      t: area("Sanctum_1", "Trial of the Sekhemas", { act: 2, topologies: league("Sanctum") }),
+      u: area("IncursionHub", "Vaal Ruins", { act: 3, has_waypoint: true, topologies: league("Incursion") }),
+      v: area("IncursionHubEndgame", "Vaal Ruins", { act: 10, has_waypoint: true, topologies: league("Incursion") }),
       q: area("", " ", {}),
     },
     gems: {
@@ -163,6 +170,32 @@ describe("areas", () => {
     expect(kind("Blooming Field")).toBe("map");
     expect(tables.areas.filter((a) => a.town).map((a) => a.name).sort()).toEqual(["Clearfell Encampment", "The Ardura Caravan", "The Ziggurat Refuge"]);
     expect(tables.areas.find((a) => a.name === "Blooming Field")?.act).toBeNull();
+  });
+
+  it("sets league instances apart from the areas of an act, keeping the fixed ones the campaign leads to", () => {
+    const row = (n: string) => tables.areas.find((a) => a.name === n);
+    expect(row("Arid Reservoir")).toMatchObject({ kind: "league", mechanic: "Conquerors of Wraeclast (Varric missions)", act: 2, parentTown: "The Ardura Caravan" });
+    // League terrain, but reached from the town, directly or through another side area.
+    expect(row("Lightless Passage")).toMatchObject({ kind: "side", act: 2, mechanic: null });
+    expect(row("The Well of Souls")).toMatchObject({ kind: "side", act: 2 });
+    // A waypoint in a campaign act is a place travelled to; the endgame twin is not.
+    expect(tables.areas.filter((a) => a.name === "Vaal Ruins").map((a) => [a.kind, a.act, a.mechanic])).toEqual([
+      ["side", 3, null],
+      ["league", null, "Incursion"],
+    ]);
+    expect(row("Trial of the Sekhemas")).toMatchObject({ kind: "trial", act: 2, mechanic: "Trial of the Sekhemas" });
+  });
+
+  it("leaves league areas out of an act's lists and counts unless they are asked for", () => {
+    const game = new GameTables(build());
+    const act2 = { field: "act", op: "equals" as const, value: 2 };
+    const without = game.countWhere("areas", [act2]);
+    expect(game.countWhere("areas", [act2, { field: "kind", op: "equals", value: "league" }])).toBe(1);
+    expect(game.countWhere("areas", [act2, { field: "name", op: "contains", value: "Reservoir" }])).toBe(1);
+    const listed = game.query({ table: "areas", where: [act2] });
+    expect(listed).toContain(`: ${without} rows`);
+    expect(listed).toContain("Left out: 1 league mechanic area (not campaign areas): Arid Reservoir.");
+    expect(game.query({ table: "areas", name: "Arid Reservoir" })).toContain("Conquerors of Wraeclast (Varric missions)");
   });
 
   it("resolves connected ids to names", () => {
@@ -347,7 +380,7 @@ describe("GameTables", () => {
 
   it("caps long results and says so", () => {
     const text = tables.query({ table: "areas", fields: ["name", "connections"], limit: 100 });
-    expect(text).toMatch(/136 rows, showing the first \d+ \(cut by (limit 100|output size)\)/);
+    expect(text).toMatch(/110 rows, showing the first \d+ \(cut by (limit 100|output size)\)/);
     expect(text).toContain("Don't count the rows shown");
     expect(text.length).toBeLessThan(7500);
   });

@@ -26,6 +26,7 @@ interface RawArea {
   connections: string[];
   tags: string[];
   parent_town: string | null;
+  topologies?: Array<{ file: string }> | null;
 }
 
 interface RawGem {
@@ -192,10 +193,42 @@ const title = (word: string): string => word.charAt(0).toUpperCase() + word.slic
  */
 const NOT_A_PLACE_ID = /^(NULL|CharacterSelect|CurrentTown|BlackTest|Design|Design_Lite|Programming|Programming_Lite|G_login|GallowsLoginFilming|DomesFilming|TN_WorldMap)$|_WorldMap$|^Conquerors_Town/;
 
+/** League mechanics keep their terrain under a Leagues folder: the folder's name, if the area has one. */
+const leagueFolder = (a: RawArea): string | undefined => a.topologies?.map((t) => /\/Leagues\/([^/]+)\//.exec(t.file)?.[1]).find(Boolean);
+
+/** Our names for those folders. A folder not here has no mechanic name. */
+const MECHANICS: Record<string, string> = {
+  Conquerors: "Conquerors of Wraeclast (Varric missions)",
+  Expedition: "Expedition",
+  Sanctum: "Trial of the Sekhemas",
+  Abyss: "Abyss",
+  Delirium: "Delirium",
+  Breach: "Breach",
+  Ritual: "Ritual",
+  Incursion: "Incursion",
+};
+
+/**
+ * The areas a player can walk to from the campaign, by the game's own connections (either way round). Some of these have league
+ * terrain and are still fixed places (the Lost Catacombs, The Well of Souls); a league instance has no connection to any.
+ */
+function connectedToCampaign(raw: Record<string, RawArea>): Set<string> {
+  const next = new Map<string, string[]>();
+  for (const a of Object.values(raw))
+    for (const to of a.connections) {
+      next.set(a.id, [...(next.get(a.id) ?? []), to]);
+      next.set(to, [...(next.get(to) ?? []), a.id]);
+    }
+  const seen = new Set(Object.values(raw).map((a) => a.id).filter((id) => /^G[1-6]_/.test(id)));
+  for (const id of seen) for (const to of next.get(id) ?? []) seen.add(to);
+  return seen;
+}
+
 export function buildAreas(raw: Record<string, RawArea>, drops: Drops): Row[] {
   const byId = new Map(Object.values(raw).map((a) => [a.id, a]));
   const nameOf = (id: string): string | null => byId.get(id)?.name || null;
   const kept: Array<{ area: RawArea; row: Row }> = [];
+  const connected = connectedToCampaign(raw);
   for (const a of Object.values(raw)) {
     if (!a.name?.trim()) {
       drop(drops, "no name");
@@ -216,13 +249,20 @@ export function buildAreas(raw: Record<string, RawArea>, drops: Drops): Row[] {
     }
     const act = a.act >= 1 && a.act <= 6 ? a.act : null;
     const isMap = a.tags.includes("map");
-    const kind = isMap ? "map" : /^G[1-6]_/.test(a.id) ? "campaign" : act !== null ? "side" : "endgame";
+    const folder = leagueFolder(a);
+    // A waypoint in an act of the campaign makes it a place the player travels to: the Vaal Ruins (IncursionHub, Act 3), reached
+    // through the Ancient Beacons quest. Its endgame twin has no campaign act and stays a league area.
+    const instance = !!folder && !connected.has(a.id) && !(a.has_waypoint && act !== null);
+    // The Sekhemas trial's terrain sits with the league mechanics (Sanctum), but it is the ascendancy trial, a place of its own.
+    const trial = instance && folder === "Sanctum";
+    const kind = trial ? "trial" : instance ? "league" : isMap ? "map" : /^G[1-6]_/.test(a.id) ? "campaign" : act !== null ? "side" : "endgame";
     kept.push({
       area: a,
       row: {
         name: a.name,
         id: a.id,
         kind,
+        mechanic: instance ? (MECHANICS[folder] ?? null) : null,
         act,
         level: a.area_level,
         waypoint: !!a.has_waypoint,
