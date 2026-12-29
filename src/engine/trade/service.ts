@@ -1,8 +1,8 @@
 import type { MarketCardData } from "../market/types";
 import { MAX_LISTINGS, MAX_SEARCHES, TradeError, type Listing, type TradeApi } from "./client";
-import { estimatePrice, MIN_LISTINGS, SCATTERED, showEstimate, showSpread, spreadOf, type Estimate, type SearchedFor, type Units } from "./estimate";
+import { askText, currencyName, estimatePrice, MIN_LISTINGS, plural, SCATTERED, SITE_CAP, showEstimate, showSpread, spreadOf, type Ask, type Estimate, type SearchedFor, competitivePrice } from "./estimate";
 import type { MarketRow } from "../market/types";
-import { planSearches, StatIndex } from "./query";
+import { planSearches, StatIndex, type SearchStep } from "./query";
 
 // Decision 0027. One price check: up to 3 searches and 1 fetch, converted to Exalted and estimated.
 // Called only after the player pressed Price check or asked a price question, and only with the setting on.
@@ -11,8 +11,14 @@ import { planSearches, StatIndex } from "./query";
 export const CACHE_MS = 10 * 60 * 1000;
 /** Said when a magic item's own base has listings of its own (a high item level and top tiers): sellers may ask more for it as a crafting base. No number: none was fetched. */
 export const CRAFTING_BASE = "Some sellers ask more for it as a crafting base.";
+/** Said when a unique had no listing on its own base (or the site doesn't know the base's name) and was searched by name alone. */
+export const ANY_BASE = "None were found on this base, so other bases are included.";
 /** Fewest results that make a search good enough to stop loosening. */
 export const ENOUGH = 5;
+/** More results than this from FEW_FILTERS filters or fewer says nothing about this item: it is the floor of a broad search. */
+export const BROAD_TOTAL = 1000;
+/** Modifier filters this few can't tell items apart when the results are that many. */
+export const FEW_FILTERS = 2;
 
 /**
  * The site's currency ids and the names it gives them, from its own list (GET /api/trade2/data/static, read 2026-12-16). Names the
@@ -59,8 +65,7 @@ export const CURRENCY_NAMES: Record<string, string> = {
   "artificers-shard": "Artificer's Shard",
 };
 
-/** "Orb of Chance" is "Orbs of Chance", "Scroll of Wisdom" "Scrolls of Wisdom", "Chaos Orb" "Chaos Orbs": the word before " of ", else the last. */
-export const plural = (name: string): string => (/ of /.test(name) ? name.replace(/^(.*?) of /, "$1s of ") : `${name}s`);
+export { plural };
 
 export interface PriceDeps {
   api: TradeApi;
@@ -77,31 +82,24 @@ export type PriceOutcome =
   | { kind: "off" }
   | { kind: "none"; reason: string; retryAfter?: number; /** The site answered and there is nothing to compare: kept like an estimate. */ settled?: boolean }
   /** Too few listings could be converted to Exalted, but several ask in one currency: what they ask, in that currency. Never a converted or estimated number. */
-  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; /** With a spread: the middle of the sampled asking prices, in Exalted (for ranking). */ median?: number; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
-  | { kind: "estimate"; estimate: Estimate; units: Units; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
+  | { kind: "asking"; /** The spread of a named item's listings, in Exalted (not one currency's asking price). */ spread?: true; /** With a spread: the middle of the sampled asking prices, in Exalted (for ranking) and as that listing asks it. */ median?: number; medianAsk?: Ask; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean }
+  | { kind: "estimate"; estimate: Estimate; league: string; searches: number; loosened: boolean; headline: string; detail: string; numbers: string[]; cached?: boolean };
 
 /** The same item and the same filters: a key for the cache. */
 export function cacheKey(card: MarketCardData, league: string): string {
-  return JSON.stringify([league, card.gameVersion, card.name, card.searchName ?? "", card.category, card.corrupted ?? false, card.trade ?? null, card.rows.map((r) => [r.text, r.min, r.need, r.lowerMin ?? null])]);
+  return JSON.stringify([league, card.gameVersion, card.name, card.searchName ?? "", card.searchType ?? "", card.category, card.corrupted ?? false, card.trade ?? null, card.lowRolls ?? false, card.rows.map((r) => [r.text, r.min, r.need, r.lowerMin ?? null])]);
 }
 
 export class PriceService {
-  private async units(): Promise<Units> {
-    return {
-      regalInExalted: await this.d.exaltedPer("Regal Orb").catch(() => undefined),
-      divineInExalted: await this.d.exaltedPer("Divine Orb").catch(() => undefined),
-      alchInExalted: await this.d.exaltedPer("Orb of Alchemy").catch(() => undefined),
-      augInExalted: await this.d.exaltedPer("Orb of Augmentation").catch(() => undefined),
-      transmuteInExalted: await this.d.exaltedPer("Orb of Transmutation").catch(() => undefined),
-    };
-  }
-
-  /** A check by name: the spread of what the sampled listings ask, converted to Exalted. Never one price and never a claim of what it sells for. */
-  private async spread(prices: Array<number | undefined>, best: { total: number; result: string[]; loosened: boolean }, searches: number, league: string): Promise<PriceOutcome> {
-    const s = spreadOf(prices.filter((p): p is number => p !== undefined));
+  /** A check by name: the spread of what the sampled listings ask. Never one price and never a claim of what it sells for. */
+  private spread(prices: Array<number | undefined>, asks: Array<Ask | undefined>, best: { total: number; result: string[]; loosened: boolean }, searches: number, league: string): PriceOutcome {
+    // With no rate for any of them, listings that all ask in one currency can still be ordered by their own amounts (but not ranked against others).
+    const given = asks.filter((a): a is Ask => !!a);
+    const unrated = !prices.some((p) => p !== undefined) && given.length > 0 && given.every((a) => a.currency === given[0]!.currency);
+    const s = spreadOf(unrated ? asks.map((a) => a?.amount) : prices, asks);
     if (!s) return { kind: "none", reason: prices.length ? "none of the listings could be converted to Exalted" : "no similar listings with a price", settled: true };
-    const shown = showSpread(s, best.total, await this.units(), best.result.length);
-    return { kind: "asking", spread: true, median: s.median, league, searches, loosened: best.loosened, ...shown };
+    const shown = showSpread(s, best.total, best.result.length);
+    return { kind: "asking", spread: true, ...(unrated ? {} : { median: s.median, medianAsk: s.asks.median }), league, searches, loosened: best.loosened, ...shown };
   }
 
   private readonly cache = new Map<string, { at: number; outcome: PriceOutcome }>();
@@ -133,12 +131,34 @@ export class PriceService {
     const steps = planSearches(card, !!card.corrupted, stats);
     if (!Array.isArray(steps)) return { kind: "none", reason: steps.reason };
     const check = this.d.api.begin(patient ? { patient } : undefined);
-    let best: { id: string; total: number; result: string[]; loosened: boolean; ignoredCorruption: boolean } | undefined;
+    interface Found {
+      id: string;
+      total: number;
+      result: string[];
+      loosened: boolean;
+      ignoredCorruption: boolean;
+      searched?: SearchStep["searched"];
+    }
+    let best: Found | undefined;
+    /** The last search that found enough listings to price from and was not broad. */
+    let narrow: Found | undefined;
     let searches = 0;
+    let anyBase = false;
     for (const step of steps.filter((s) => s.role !== "opinion")) {
-      const r = await check.search(league, step.query);
+      const nothing = !!best && best.total === 0;
+      if ((step.when === "found" && nothing) || (step.when === "nothing" && (!nothing || searches >= MAX_SEARCHES))) continue;
       searches++;
-      if (!best || r.total > best.total) best = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption };
+      // The site may refuse a base type it names differently from the copy: that is "nothing on this base", and the name alone is still to try.
+      const r = await check.search(league, step.query).catch((err: unknown) => {
+        if (step.base && err instanceof TradeError && err.kind === "failed") return { id: "", total: 0, result: [] };
+        throw err;
+      });
+      const found: Found = { ...r, loosened: step.loosened, ignoredCorruption: step.ignoredCorruption, ...(step.searched ? { searched: step.searched } : {}) };
+      if (r.total >= MIN_LISTINGS && !broad(card, found)) narrow = found;
+      if (!best || r.total > best.total) {
+        best = found;
+        anyBase = step.when === "nothing";
+      }
       if (r.total >= ENOUGH) break;
     }
     // A second opinion (a magic item's own base and rarity) only after the ceiling is known and while the budget allows: it never sets the price.
@@ -150,6 +170,11 @@ export class PriceService {
       baseNote = r.total > 0;
     }
     if (!best || best.total === 0 || !best.result.length) return { kind: "none", reason: "no similar listings found", settled: true };
+    // A looser search that turned up everything gives way to the tighter one; with no tighter one there is no price to give.
+    if (broad(card, best)) {
+      if (!narrow) return { kind: "none", reason: couldNotNarrow(card, best), settled: true };
+      best = narrow;
+    }
     // A check by name shows the spread of the listings, so the ten fetched are spread across the result list (cheapest first) and not the ten cheapest.
     const listings = await check.fetch(league, best.id, card.spread ? sampleIds(best.result, MAX_LISTINGS) : best.result);
     const rates = new Map<string, number | undefined>();
@@ -165,26 +190,33 @@ export class PriceService {
       if (!l.price || per === undefined) return undefined;
       return held ? (l.price.amount * per * held) / (l.stackSize ?? 1) : l.price.amount * per;
     });
+    // What is shown: each listing's own amount, in its own currency (a stack's, for the amount held).
+    const asks = listings.map((l): Ask | undefined => {
+      const currency = l.price && CURRENCY_NAMES[l.price.currency];
+      if (!l.price || !currency) return undefined;
+      return { amount: held ? competitivePrice((l.price.amount * held) / (l.stackSize ?? 1)) : l.price.amount, currency };
+    });
     // Ages in hours, from the listing time only: nothing about the seller is read or kept.
     const at = this.now();
     const ages = listings.map((l) => {
       const t = l.indexed ? Date.parse(l.indexed) : NaN;
       return Number.isFinite(t) ? Math.max(0, (at - t) / 3_600_000) : undefined;
     });
-    if (card.spread) return this.spread(prices, best, searches, league);
-    const r = estimatePrice(prices, { ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption });
+    if (card.spread) return this.spread(prices, asks, best, searches, league);
+    const noted = (detail: string): string => [detail, baseNote ? CRAFTING_BASE : "", anyBase ? ANY_BASE : ""].filter(Boolean).join(" ");
+    const r = estimatePrice(prices, { asks, ages, total: best.total, loosened: best.loosened, ignoredCorruption: best.ignoredCorruption, lowRolls: card.lowRolls });
     // Prices that couldn't be converted are not "no price", and a minority that could is not the market: the listings come cheapest first,
     // so the ones with no rate may be the cheap ones. Then say what they ask, or why they can't be read. Listings with no price don't count.
     const converted = prices.filter((p) => p !== undefined).length;
     const asked = listings.filter((l) => l.price).length;
     if (asked > converted && (!r.ok ? converted < MIN_LISTINGS : converted < asked - converted)) {
       const rest = listings.filter((l, i) => l.price && prices[i] === undefined);
-      return sameCurrency(rest, asked, converted, held, { league, searches, loosened: best.loosened, total: best.total });
+      const asking = sameCurrency(rest, asked, converted, held, { league, searches, loosened: best.loosened, total: best.total });
+      return asking.kind === "asking" ? { ...asking, detail: noted(asking.detail) } : asking;
     }
     if (!r.ok) return { kind: "none", reason: r.reason, settled: true };
-    const units = await this.units();
-    const shown = showEstimate(r.estimate, units, searchedFor(card));
-    return { kind: "estimate", estimate: r.estimate, units, league, searches, loosened: best.loosened, ...shown, ...(baseNote ? { detail: `${shown.detail} ${CRAFTING_BASE}` } : {}) };
+    const shown = showEstimate(r.estimate, searchedFor(card, best.searched), { lowRolls: card.lowRolls });
+    return { kind: "estimate", estimate: r.estimate, league, searches, loosened: best.loosened, ...shown, detail: noted(shown.detail) };
   }
 }
 
@@ -198,20 +230,46 @@ const trimNum = (n: number): string => String(Math.round(n * 100) / 100);
 
 /** One filter in words: "87%+ total elemental resistance", "14+ added cold damage to attacks", "80+ maximum mana". */
 export function describeFilter(r: MarketRow): { text: string; numbers: string[] } {
-  const pct = r.pseudo || /%/.test(r.text);
+  const pct = /%/.test(r.text) || (!!r.pseudo && /resistance/i.test(r.text));
   const added = /^adds # to # (?:(\w+) )?damage to attacks$/i.exec(r.text.trim());
-  const what = added ? `added ${added[1] ? `${added[1].toLowerCase()} ` : ""}damage to attacks` : r.text.toLowerCase().replace(/^\+?#%?\s*(?:to |increased )?/, "").replace(/#%?\s*/g, "").replace(/\s+/g, " ").trim();
+  const what = added ? `average added ${added[1] ? `${added[1].toLowerCase()} ` : ""}damage to attacks` : r.text.toLowerCase().replace(/^\+?#%?\s*(?:to |increased )?/, "").replace(/#%?\s*/g, "").replace(/\s+/g, " ").trim();
   const min = trimNum(Math.abs(r.min));
   return { text: `${r.negative ? "at most " : ""}${min}${pct ? "%" : ""}${r.negative ? "" : "+"} ${what}`, numbers: [min] };
 }
 
-/** What the first search asked for, so a glut can say it: only the starting (must) filters of a card with modifier rows. */
-function searchedFor(card: MarketCardData): SearchedFor | undefined {
-  const rows = card.rows.filter((r) => r.need === "must");
-  if (!rows.length || card.searchName || card.trade) return undefined;
-  const parts = rows.map(describeFilter);
-  const filters = parts.length > 1 ? `${parts.slice(0, -1).map((p) => p.text).join(", ")} and ${parts.at(-1)!.text}` : parts[0]!.text;
-  return { noun: `${card.slot.toLowerCase()}s`, filters, numbers: parts.flatMap((p) => p.numbers) };
+const EQUIPMENT_WORDS: Record<string, string> = { dps: "DPS", pdps: "physical DPS", edps: "elemental DPS", ar: "armour", ev: "evasion", es: "energy shield" };
+
+/** A rare searched by its modifiers (from the game data's tiers, or read from the copy), not by a name or a base type alone. */
+const byRolls = (card: MarketCardData): boolean => !card.searchName && !card.spread && (!card.trade || (!!card.trade.fromText && card.trade.rarity !== "magic" && card.trade.tier === undefined));
+
+/** A search that found so many with so few filters that its cheapest listings are not this item's price. */
+function broad(card: MarketCardData, found: { total: number; searched?: SearchStep["searched"] }): boolean {
+  if (!byRolls(card) || found.total <= BROAD_TOTAL) return false;
+  // A weapon's DPS sums up its damage rolls. A defence minimum is mostly the base, so it does not count.
+  if (Object.keys(found.searched?.equipment ?? {}).some((k) => k.endsWith("dps"))) return false;
+  return (found.searched?.rows.length ?? card.rows.filter((r) => r.need === "must").length) <= FEW_FILTERS;
+}
+
+/** What a search asked for, in words, or undefined for one that asked for nothing to say. */
+function searchedFor(card: MarketCardData, searched: SearchStep["searched"]): SearchedFor | undefined {
+  return !searched || card.searchName || card.trade ? undefined : inWords(card, searched);
+}
+
+function inWords(card: MarketCardData, searched: NonNullable<SearchStep["searched"]>): SearchedFor | undefined {
+  const parts = [...searched.rows.map(describeFilter), ...Object.entries(searched.equipment ?? {}).map(([k, v]) => ({ text: `${trimNum(v)}+ ${EQUIPMENT_WORDS[k] ?? k}`, numbers: [trimNum(v)] }))];
+  if (!parts.length) return undefined;
+  const slot = card.slot.toLowerCase();
+  return { noun: slot.endsWith("s") ? slot : `${slot}s`, filters: listed(parts.map((p) => p.text)), numbers: parts.flatMap((p) => p.numbers) };
+}
+
+const listed = (words: string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]!);
+
+/** Why there is no price: what was searched, and that it found too much to say anything. */
+function couldNotNarrow(card: MarketCardData, found: { total: number; searched?: SearchStep["searched"] }): string {
+  const count = found.total >= SITE_CAP ? `over ${SITE_CAP.toLocaleString("en-US")}` : found.total.toLocaleString("en-US");
+  const searched = found.searched && inWords(card, found.searched);
+  const what = searched ? `${count} similar ${searched.noun} match a search on ${searched.filters}` : `the search matched ${count} items`;
+  return `couldn't narrow the price down: ${what}, too many to say what this one is worth`;
 }
 
 /** Several fetched listings ask in one currency that has no rate: say what they ask, in it. Or, with no name or no agreement, why there is no price. */
@@ -232,8 +290,7 @@ function sameCurrency(listings: Listing[], asked: number, converted: number, hel
   const high = sorted[sorted.length - 1]!;
   if (low <= 0 || high / low > SCATTERED) return { kind: "none", settled: true, reason: `the ${amounts.length} listings asking in ${plural(name)} are priced too far apart to price from` };
   const num = (n: number): string => String(Math.round(n * 100) / 100);
-  const unit = (n: number): string => (n === 1 ? name : plural(name));
-  const ask = num(low) === num(high) ? `${num(low)} ${unit(low)}` : `${num(low)} to ${num(high)} ${plural(name)}`;
+  const ask = num(low) === num(high) ? askText({ amount: low, currency: name }) : `${num(low)} to ${num(high)} ${currencyName(name, high)}`;
   const who = amounts.length === asked ? "All" : amounts.length * 2 > asked ? "Most" : "Some";
   return {
     kind: "asking",
@@ -261,6 +318,9 @@ export function priceText(o: PriceOutcome): string | undefined {
   return undefined;
 }
 
+/** The listings' currency is the answer's: the model converts nothing by itself (decision 0027). */
+export const KEEP_CURRENCY = "State each price in the currency given here: never convert it or add an equivalent in another, unless the player asks for one.";
+
 /** What the model's price_check result says about a price, so it can state it and nothing else. */
 export function estimateFacts(outcome: PriceOutcome): string[] {
   if (outcome.kind === "estimate") {
@@ -268,14 +328,14 @@ export function estimateFacts(outcome: PriceOutcome): string[] {
     return [
       `Estimate from ${e.used} similar listings on the trade site (${outcome.league}${outcome.loosened ? ", a looser search: some listings are worse items than this one" : ""}${outcome.estimate.ignoredCorruption ? ", ignoring corruption" : ""}): ${outcome.headline}`,
       `${outcome.detail}${e.bait ? ` ${e.bait} suspiciously cheap listing${e.bait === 1 ? " was" : "s were"} ignored.` : ""}`,
-      `This is the only price you may state: it is the app's, from real listings. Asking prices run above what items sell for, and the estimate already allows for that.${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
+      `This is the only price you may state: it is the app's, from real listings, a competitive price to sell fast (at or near the cheapest comparable listings), not what most of them ask. ${KEEP_CURRENCY}${e.glut ? " Many of the cheapest listings sit unsold at the floor: say that it may not sell even at that price." : ""}${e.confidence === "low" ? " It is a rough guess: say so." : ""}`,
     ];
   }
   if (outcome.kind === "asking" && outcome.spread) {
     return [
-      `Asking prices of listings on the trade site (${outcome.league}), a sample spread across the cheapest ones, in Exalted: ${outcome.headline}`,
+      `Asking prices of listings on the trade site (${outcome.league}), a sample spread across the cheapest ones: ${outcome.headline}`,
       outcome.detail,
-      "These are the only prices you may state, and only as asking prices of listings, never as what it sells for or is worth. Say where they come from (a sample across the cheapest listings, not all of them) when asked.",
+      "These are the only prices you may state, and only as asking prices of listings, never as what it sells for or is worth. To sell fast means pricing near the bottom, not the middle. " + KEEP_CURRENCY + " Say where they come from (a sample across the cheapest listings, not all of them) when asked.",
     ];
   }
   if (outcome.kind === "asking") {

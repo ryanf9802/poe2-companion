@@ -141,6 +141,31 @@
     ]
   },
   {
+    "id": "meta-build-shockwaves",
+    "category": "meta",
+    "question": "so for the meta titan earthshatter+sunder build, I just acquired earthshatter and wont be able to get sunder for a bit. earthshatter feels incredibly weak - I see most of the damage comes from the shockwaves triggered by warcries but this sucks - how are most people triggering the shockwaves without warcries?",
+    "source": "maintainer report 2026-12-29 (real failure, #152)",
+    "gameVersion": "1.0",
+    "notes": "The app answered from the wiki excerpts and offered to search the web. It must search, not offer. The premise that people skip warcries may be wrong; saying so from a source is a good answer.",
+    "checks": [
+      {
+        "type": "webSearchUsed",
+        "label": "searched the web"
+      },
+      {
+        "type": "maxSearches",
+        "n": 2
+      },
+      {
+        "type": "judge",
+        "rubric": "Answers how players using this build trigger Earthshatter's shockwaves before they have Sunder (or says, from what it read, that they use warcries). It does not offer to search or ask whether it should."
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ]
+  },
+  {
     "id": "meta-search-off",
     "category": "meta",
     "question": "what's the best class at the moment",

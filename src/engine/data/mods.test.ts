@@ -58,7 +58,7 @@ describe("the mods table", () => {
 });
 
 const dir = new URL("../../../data/", import.meta.url);
-const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 6;
+const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 7;
 if (real) describe("the real data", () => {
   const t = new GameTables(JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile);
   it("has movement speed on boots as a prefix, six tiers with their values", () => {

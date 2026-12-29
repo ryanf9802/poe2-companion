@@ -1,6 +1,6 @@
-import { roundPrice } from "../trade/estimate";
+import { askText, roundPrice, type Ask } from "../trade/estimate";
 import { NOT_LISTED } from "../trade/answer";
-import type { PriceOutcome } from "../trade/service";
+import { KEEP_CURRENCY, type PriceOutcome } from "../trade/service";
 import type { CategoryPrices } from "../exchange";
 import type { NamedCheck } from "./byname";
 import { categoryGap, summariseCategory, tradeSample, type Category, type CategoryMemberValue } from "./category";
@@ -116,6 +116,8 @@ export interface RankRow {
   name: string;
   /** In Exalted: the exchange's value, an estimate, or the middle of what listings ask. Undefined: no price (and `reason` says why). */
   exalted?: number;
+  /** From listings: what that listing asks, in its own currency. This is what is shown; `exalted` only orders the rows. */
+  ask?: Ask;
   /** A glut: this is the most it is worth, and it may not sell. */
   atMost?: boolean;
   /** Where the number comes from, in a few words. */
@@ -160,9 +162,10 @@ async function priceEntry(e: RankEntry, deps: RankDeps, blocked: { reason?: stri
   const o = await pending;
   if (o.kind === "estimate") {
     const glut = o.estimate.glut;
-    return row({ exalted: glut ? glut.top : o.estimate.price, atMost: !!glut, source: `listings, ${glut ? "at most, may not sell" : "estimate"}${o.cached ? ", saved" : ""}` });
+    const ask = glut ? glut.topAsk : o.estimate.asks?.price;
+    return row({ exalted: glut ? glut.top : o.estimate.price, ...(ask ? { ask } : {}), atMost: !!glut, source: `listings, ${glut ? "at most, may not sell" : "estimate"}${o.cached ? ", saved" : ""}` });
   }
-  if (o.kind === "asking" && o.spread && o.median !== undefined) return row({ exalted: o.median, source: `asking prices, middle of the sample${o.cached ? ", saved" : ""}` });
+  if (o.kind === "asking" && o.spread && o.median !== undefined) return row({ exalted: o.median, ...(o.medianAsk ? { ask: o.medianAsk } : {}), source: `asking prices, middle of the sample${o.cached ? ", saved" : ""}` });
   if (o.kind === "asking") return row({ reason: `listings ask in a currency with no Exalted rate (${upTo(o.headline).toLowerCase()})` });
   if (o.kind === "none") {
     if (o.retryAfter) blocked.reason = `the trade site is rate limiting this app, try again in ${o.retryAfter} seconds`;
@@ -268,6 +271,11 @@ export function showValue(exalted: number, divine?: number): { text: string; num
   return { text: `${exalted < 1 ? "under 1" : `about ${trim(ex)}`} Exalted`, numbers: exalted < 1 ? ["1", trim(ex)] : [trim(ex)] };
 }
 
+/** A row's price: what its listing asks, or the exchange's value. */
+function rowValue(row: RankRow, divine?: number): { text: string; numbers: string[] } {
+  return row.ask ? { text: `about ${askText(row.ask)}`, numbers: [trim(row.ask.amount)] } : showValue(row.exalted!, divine);
+}
+
 export interface RankingShown {
   /** The bold line, without the bold marks: "Highest: Omen of X, about 12 Exalted." */
   headline: string;
@@ -320,7 +328,7 @@ export function showRanking(r: Ranking): RankingShown {
       lines.push(`| - | ${cell(row.name)} | no price | ${cell(row.reason ?? "unknown")} |`);
       continue;
     }
-    const v = showValue(row.exalted, r.divine);
+    const v = rowValue(row, r.divine);
     numbers.push(...v.numbers);
     const where = categoryDetail(row, r.divine);
     numbers.push(...where.numbers);
@@ -333,7 +341,7 @@ export function showRanking(r: Ranking): RankingShown {
   if (!priced.length) headline = `No prices: none of the ${r.rows.length} could be priced.`;
   else {
     const top = priced[0]!;
-    const v = showValue(top.exalted!, r.divine);
+    const v = rowValue(top, r.divine);
     const tied = priced.length > 1 && priced[1]!.exalted === top.exalted ? " (tied)" : "";
     if (top.category) {
       const d = categoryDetail(top, r.divine);
@@ -344,7 +352,7 @@ export function showRanking(r: Ranking): RankingShown {
   const missing = r.rows.length - priced.length;
   const counts = priced.length ? `${priced.length} of ${r.rows.length} priced${missing ? `: the others have no price, as their rows say` : ""}.` : "";
   const cut = r.cut ? ` Only the first ${r.rows.length} are priced; ${r.cut} more ${r.cut === 1 ? "was" : "were"} left out.` : "";
-  const unit = priced.length ? " All prices are in Exalted, from the exchange's rates and the trade site's listings; asking prices run above what items sell for." : "";
+  const unit = priced.length ? " Prices from the trade site's listings are in the currency they ask, the exchange's in Exalted; rows are ordered by their worth. Asking prices run above what items sell for." : "";
   const medians = kinds ? " Categories are compared on the median of their members, so one rare expensive member does not decide it; each row lists its top members." : "";
   numbers.push(String(priced.length), String(r.rows.length), ...(r.cut ? [String(r.cut)] : []));
   return { headline, table: lines.join("\n"), note: `${counts}${cut}${unit}${medians}`.trim(), numbers };
@@ -359,14 +367,15 @@ export function rankingText(s: RankingShown): string {
 export function rankingFacts(r: Ranking, s: RankingShown): string {
   const lines = r.rows.map((row, i) => {
     if (row.exalted === undefined) return `- ${row.name}: no price (${row.reason}).`;
-    const v = showValue(row.exalted, r.divine);
+    const v = rowValue(row, r.divine);
     return `${priced(r, i)}. ${row.name}: ${row.atMost ? "at most " : ""}${v.text} (${categoryDetail(row, r.divine).text.replace(/\.$/, "")}).`;
   });
   return [
-    `Ranking of ${r.rows.length} things by value, ${r.order} first, every price in Exalted:`,
+    `Ranking of ${r.rows.length} things by value, ${r.order} first:`,
     ...lines,
     s.note,
     `These are the only prices you may state, and only for the item they are listed under. The app puts the table in your answer by itself: do not repeat it or list every row. Start your answer with exactly this bold line, then answer what was asked from the ranking: **${s.headline}**`,
+    KEEP_CURRENCY,
     "An asking price is what sellers ask, not what an item sells for. Never state a price for a row with no price, and never guess a value.",
   ].join("\n");
 }

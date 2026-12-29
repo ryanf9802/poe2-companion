@@ -47,6 +47,7 @@ Notes:
 | `npm run wiki` | Build the wiki index and patch notes (`--notes-only` for just the notes) |
 | `npm run eval`, `eval:app` | Run the eval cases; see below. Costs money |
 | `npm run report -- <zip>` | Print a readable timeline from a problem report; see below |
+| `npm run voice:bench` | Measure speech recognition on the questions in `evals/voice/`; see below |
 | `npm run costs` | Print what answers cost, averaged by model, from the app's cost log |
 | `npm run dist`, `dist:dir` | Build the installer, or just the unpacked app; see [releasing.md](releasing.md) |
 
@@ -67,6 +68,12 @@ Game numbers live in `data/` (gitignored, built or downloaded, never hand-writte
 `npm run test:app` runs the real app and panel in a hidden window with a simulated cursor, hotkey, game focus and item copy ([`src/app/testPlatform.ts`](../src/app/testPlatform.ts)). It needs the files in `data/`. Run it after changing anything in `src/app/` and look at the screenshots in `app-test-out/` (gitignored). The README screenshots in [`docs/images/`](images/) come from there; they use test data only.
 
 Never test by sending real mouse or keyboard input or by taking window focus: someone may be playing on the same machine. The test can't cover how PoE2 itself reacts to the copy keypress, so ask for an in-game check of that.
+
+## Voice
+
+Hold-to-talk and the mic button ([decision 0034](decisions/0034-voice-input.md)): the page records ([`voice.ts`](../src/app/renderer/voice.ts), [`microphone.ts`](../src/app/renderer/microphone.ts)), main runs whisper.cpp ([`src/app/voice/`](../src/app/voice/)), and the text rules are in [`src/engine/voice/`](../src/engine/voice/). The app keeps the engine and model in `voice/` in its data folder. The app test uses a pretend microphone and engine; `APP_TEST_ONLY=voice npm run test:app` runs just those checks.
+
+`npm run voice:bench` (needs `npm run data`) speaks each question of [`evals/voice/questions.json`](../evals/voice/questions.json) with Windows' text to speech into a file, never aloud, and runs whisper.cpp on it with each model, with and without the hint and the name correction. It downloads about 700 MB into `voice-cache/` (gitignored) and costs nothing. To measure real speech, record each question as `<id>.wav` (16-bit PCM) in a folder and pass `--recordings <folder>`; `--models`, `--threads` and `--verbose` narrow or explain a run. To collect real recordings, run the app from source with `POE2C_VOICE_KEEP=<folder>` set: each spoken question is saved there as a WAV (rename them to the question ids for `--recordings`). `--previews` measures instead what the preview shown while talking costs the processor.
 
 ## Problem reports
 

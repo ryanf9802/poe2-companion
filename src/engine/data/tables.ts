@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 6;
+export const TABLE_SCHEMA = 7;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -49,10 +49,12 @@ export const TABLE_DEFS = {
   skills: {
     about:
       "Every released skill gem, spirit gem and support gem, one row each (tiers such as Brutality II are separate rows). Unused, removed and test gems are already left out.",
-    summary: ["kind", "color", "attribute", "tags"],
+    summary: ["kind", "tier", "color", "attribute", "tags"],
     fields: {
       name: s("Gem name, with its tier for supports (Efficiency II)"),
       kind: s('"skill", "spirit" (a meta gem, which reserves Spirit to work, such as Cast on Critical) or "support". Skills with a reservation, like banners and heralds, are "skill"'),
+      tier: n("Lowest level of uncut gem that cuts it: answers 'what level gem do I need for X'. Not the gem's level or a character level"),
+      cutFrom: s("The uncut gem and level that cut it. Empty (like tier) when none does: it comes from elsewhere"),
       lineage: b("A lineage support gem"),
       source: s('"gem" (a gem that drops or is bought), "ascendancy" (granted by an ascendancy), "item" (granted by a unique item), "triggered" (only triggered by something) or "weapon" (a weapon\'s basic attack)'),
       color: s("red, green, blue or white"),
