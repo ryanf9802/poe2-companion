@@ -947,6 +947,8 @@ export function buildGameTables(raw: RawExport, gameVersion: string, source: str
       atlas_passives: buildAtlasPassives(raw, dropped.atlas_passives),
       items: buildItems(raw, keywordNames, dropped.items),
       mods: buildMods(raw, gameVersion, dropped.mods),
+      // Filled from the wiki when the tables are loaded (uncutGems.ts).
+      uncut_gems: [],
     },
     ...(trees.passive || trees.atlas ? { trees } : {}),
     dropped,
