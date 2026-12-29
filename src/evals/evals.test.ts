@@ -369,8 +369,8 @@ describe("command line", () => {
       expect(md).toContain("# Eval report (fake provider");
       expect(md).toContain("Accuracy");
       const json = JSON.parse(await readFile(path.join(dir, "report.json"), "utf8")) as { run: { attempts: unknown[] } };
-      expect(json.run.attempts).toHaveLength(16);
-      expect(lines.join("\n")).toContain("8 cases × 1 model × 2 runs = 16 answers");
+      expect(json.run.attempts).toHaveLength(22);
+      expect(lines.join("\n")).toContain("11 cases × 1 model × 2 runs = 22 answers");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
