@@ -203,5 +203,44 @@ export function statesHowItWorks(text: string): boolean {
 /** Asked once, when the wiki had little on a league or quest-item question (or the answer says it couldn't find it) and the web search wasn't used. */
 export const WEB_THIN_NUDGE = "The wiki had little on this, and the web search is available. Search the web now for it (the current league's content is new and the wiki is thin on it). Then answer from what you read, naming the sources. Don't say how it works or what to do from memory: if the search finds nothing either, say plainly what isn't known. What the player tells you about their own game stands.";
 
+// Meta questions and offers to search (decision 0021, amended for #152). What players commonly do is never on the wiki, so a
+// model that answers from it, or offers to search instead of searching, has not answered.
+
+const META: RegExp[] = [
+  // "the meta build", "what's meta for Titan"; a "meta gem" or "meta skill" is a game mechanic.
+  /\bmeta\b(?![\s-]*(?:gems?|skills?)\b)/,
+  /\b(?:most|other) (?:people|players)\b/,
+  /\b(?:how|what|which|why) (?:(?:do|are|does|is|would) )?(?:people|players|everyone|everybody)\b/,
+  /\b(?:everyone|everybody)(?:'s| is| seems to be)? (?:playing|using|running|doing|taking|picking|building|going)\b/,
+  /\bpeople (?:are )?(?:usually |normally |mostly |generally )?(?:playing|using|running)\b/,
+  /\b(?:popular|most (?:used|played|picked)|tier list)\b/,
+];
+
+/** "How are most people triggering it", "what's the meta Titan build": a question about what players or builds commonly do. */
+export function isMetaQuestion(question: string): boolean {
+  const q = question.toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, " ");
+  return META.some((re) => re.test(q));
+}
+
+const OFFERS_SEARCH: RegExp[] = [
+  // "I can search the web for that", "I could look up guides".
+  /\bi (?:can|could)(?!')\b[^.?!\n]{0,40}\b(?:search|look\b|check)[^.?!\n]{0,40}\b(?:web|online|internet|guides?|builds?)\b/,
+  // "want me to search?", "shall I look it up?"
+  /\b(?:want me to|would you like me to|shall i|should i)\b[^.?!\n]{0,20}\b(?:search|look (?:it|that|this|them) up)\b/,
+  /\bif you(?:'d| would)? (?:want|like),? i (?:can|could) (?:search|look)\b/,
+  /\bi (?:can|could) (?:search|look (?:it|that|this|them) up)\b[^.?!\n]{0,60}\bif you(?:'d| would)? (?:want|like)\b/,
+  // "I haven't read which warcries the meta build uses". Not "your build": that is the player's own, which no search has.
+  /\bi (?:haven't|have not|didn't|did not) (?:read|check(?:ed)?|search(?:ed)?|looked? (?:at|up|into))\b(?:(?!\byour\b)[^.\n]){0,80}\b(?:meta|builds?|guides?|web|online)\b/,
+];
+
+/** An answer that offers to search, or says it hasn't read what is online, instead of having searched. */
+export function offersToSearch(text: string): boolean {
+  const t = text.toLowerCase().replace(/[’]/g, "'").replace(/\*\*/g, "");
+  return OFFERS_SEARCH.some((re) => re.test(t));
+}
+
+/** Asked once, when a meta question was answered with no web search, or an answer offered to search instead of searching. */
+export const WEB_META_NUDGE = "You haven't searched the web yet, and the web search is available. This needs it: search now, without asking or offering first. Then answer from what you read, naming the sources. If the search finds nothing, say plainly what isn't known. What the player tells you about their own game stands.";
+
 /** Asked once, when the answer says it couldn't find something and then says how it works or what to do, with no source for that. */
 export const UNSOURCED_NUDGE = "You said you couldn't find this, and then said what to do or how it works. No source you read says that. Take out every step, rule or \"you can\" that no source gave, and say plainly what isn't known (and, if the web search is off in Settings, that the player can turn it on there). What the player tells you about their own game stands.";

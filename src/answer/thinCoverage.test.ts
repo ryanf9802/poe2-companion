@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runLoop } from "./loop";
 import { answer } from "./pipeline";
-import { isCurrentContentQuestion, isQuestItemFacts, statesHowItWorks, THIN_PAGE_CHARS, UNSOURCED_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
+import { isCurrentContentQuestion, isMetaQuestion, isQuestItemFacts, offersToSearch, WEB_META_NUDGE, statesHowItWorks, THIN_PAGE_CHARS, UNSOURCED_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
 import { ScriptedProvider } from "./providers/scripted";
 import { TOOLS } from "./tools";
 import { analyzeItem } from "../engine/analyze";
@@ -157,6 +157,62 @@ describe("thin coverage with the web search off", () => {
     expect((await runLoop({ ...base, provider: plain, thin })).rounds).toBe(2);
     const noItem = new ScriptedProvider([read, { text: "**You can drop it.**" }]);
     expect((await runLoop({ ...base, provider: noItem, thin: { current: true, names: [] } })).rounds).toBe(2);
+  });
+});
+
+describe("meta questions and offers to search (#152)", () => {
+  const reported = "so for the meta titan earthshatter+sunder build, I just acquired earthshatter and wont be able to get sunder for a bit. earthshatter feels incredibly weak - I see most of the damage comes from the shockwaves triggered by warcries but this sucks - how are most people triggering the shockwaves without warcries?";
+  const offer = "**Not confirmed: I haven't found how the meta build gets shockwaves without warcries.**\n\nI haven't read which warcries or setups the meta Titan build uses. I can search the web for that if you want.";
+  const searched = { text: "**Most use Infernal Cry.**", usage: { searches: 1 } };
+
+  it("classifies questions about what players and builds commonly do", () => {
+    for (const q of [reported, "what's meta for titan right now?", "how do people level this", "what do people use for mana", "is everyone playing Sunder", "what's the most popular ascendancy", "what are most players doing about this", "Titan tier list?"]) expect(isMetaQuestion(q), q).toBe(true);
+  });
+
+  it("leaves mechanic questions alone", () => {
+    for (const q of ["how does Earthshatter work", "what is a meta gem", "how do meta skills gain energy", "does the aura affect everyone in my party", "what triggers Earthshatter's shockwaves", "can two people use the same waypoint"]) expect(isMetaQuestion(q), q).toBe(false);
+  });
+
+  it("finds offers to search and admissions that nothing online was read, and not the web being off", () => {
+    for (const t of [offer, "I can search the web for that if you want.", "Want me to search for it?", "If you'd like, I can look that up.", "I haven't checked any build guides."]) expect(offersToSearch(t), t).toBe(true);
+    for (const t of ["I can't search the web for this. You can turn it on in Settings.", "You can search the Market for one.", "I haven't checked your build.", "**Yes.** Warcries trigger the shockwaves."]) expect(offersToSearch(t), t).toBe(false);
+  });
+
+  it("asks a meta question answered without the web to search, however much the wiki covered", async () => {
+    outputs.read_wiki_page = "Earthshatter\n".padEnd(1500, "x");
+    try {
+      const provider = new ScriptedProvider([read, { text: "**Warcries.**" }, searched]);
+      const r = await runLoop({ ...base, provider, webSearch: web, meta: true });
+      expect(r.rounds).toBe(3);
+      expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: WEB_META_NUDGE });
+      expect(r.text).toBe(searched.text);
+    } finally {
+      outputs.read_wiki_page = STUB;
+    }
+  });
+
+  it("asks an answer that offers to search to search, before the unsourced check", async () => {
+    const provider = new ScriptedProvider([{ text: `${offer}\n\nYou can use a warcry.` }, searched]);
+    const r = await runLoop({ ...base, provider, webSearch: web, thin: { current: false, names: [] } });
+    expect(provider.requests[1]!.messages.at(-1)).toEqual({ role: "user", text: WEB_META_NUDGE });
+    expect(r.warnings).toEqual(["offered to search instead of searching; asked again"]);
+  });
+
+  it("asks once, not with the web off, after a search, or after a price tool", async () => {
+    const twice = new ScriptedProvider([{ text: offer }, { text: offer }]);
+    expect((await runLoop({ ...base, provider: twice, webSearch: web, meta: true })).rounds).toBe(2);
+    const off = new ScriptedProvider([{ text: offer }]);
+    expect((await runLoop({ ...base, provider: off, meta: true })).rounds).toBe(1);
+    const done = new ScriptedProvider([searched]);
+    expect((await runLoop({ ...base, provider: done, webSearch: web, meta: true })).rounds).toBe(1);
+    const priced = new ScriptedProvider([{ toolCalls: [{ name: "currency_rate", input: {} }] }, { text: "**1 Divine = 143 Exalted.**" }]);
+    expect((await runLoop({ ...base, provider: priced, webSearch: web, meta: true })).rounds).toBe(2);
+  });
+
+  it("answer() flags the reported question", async () => {
+    const p = new ScriptedProvider([{ text: "**Warcries.**" }, searched]);
+    await answer({ provider: p, run, history: [], question: reported, webSearch: web });
+    expect(p.requests[1]!.messages.at(-1)).toEqual({ role: "user", text: WEB_META_NUDGE });
   });
 });
 
