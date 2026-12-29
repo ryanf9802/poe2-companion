@@ -45,6 +45,13 @@ describe("running the game data tool", () => {
     expect(await call({ table: "skills", name: "efficiency 2" })).toContain("Supported Skills have 40% less Cost");
   });
 
+  it("says a gem's tier and which uncut gem cuts it", async () => {
+    const boneshatter = await call({ table: "skills", name: "Boneshatter" });
+    expect(boneshatter).toContain("tier: 1\ncutFrom: Uncut Skill Gem of level 1 or higher");
+    expect(await call({ table: "skills", name: "War Banner" })).toContain("cutFrom: Uncut Spirit Gem of level 4 or higher");
+    expect(GAME_DATA_TOOL.description).toContain("what level gem do I need for X");
+  });
+
   it("accepts the loose shapes a model sends: one condition, fields as a string", async () => {
     const text = await call({ table: "areas", where: { field: "act", op: "equals", value: 5 }, fields: "name, level", limit: 2 });
     expect(text).toContain("name | level");

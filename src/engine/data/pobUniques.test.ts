@@ -68,7 +68,7 @@ describe("a unique block", () => {
 
 describe("uniques in the tables", () => {
   const tables = new GameTables({
-    schema: 6,
+    schema: 7,
     gameVersion: "1.0.0.5",
     source: "t",
     builtAt: "x",
@@ -93,7 +93,7 @@ describe("uniques in the tables", () => {
 });
 
 const dir = new URL("../../../data/", import.meta.url);
-const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 6;
+const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 7;
 if (real) describe("the real data", () => {
   const file = JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile;
   const t = new GameTables(file);

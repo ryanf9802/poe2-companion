@@ -382,9 +382,15 @@ export function buildSkills(raw: RawExport, drops: Drops): Row[] {
     const sp1 = pl1?.reservations?.spirit;
     const sp20 = pl20?.reservations?.spirit;
     const reservation = spiritStatic !== undefined ? `${fmt(spiritStatic)} Spirit` : costText("Spirit", sp1, sp20);
+    // crafting_level is the lowest level of uncut gem that cuts the gem; 0 for the ones no uncut gem gives. Persistent buffs, meta
+    // or not, take an Uncut Spirit Gem (the export's gem_type only marks meta gems, so the tags decide).
+    const tier = gem.crafting_level > 0 ? gem.crafting_level : null;
+    const uncut = kind === "support" ? "Support" : gem.tags.includes("persistent") && gem.tags.includes("buff") ? "Spirit" : "Skill";
     const row: Row = {
       name: gem.base_item.display_name.trim(),
       kind,
+      tier,
+      cutFrom: tier ? `Uncut ${uncut} Gem of level ${tier} or higher` : null,
       lineage: !!gem.is_lineage,
       source: gemSource(id),
       color: COLORS[gem.color] ?? gem.color,
