@@ -6,7 +6,7 @@ import { deriveFacets, FACET_BY_ID, keystoneFacet, labelOf, weaponFacetsOf, type
 import { judgePassive, totalOf, type Verdict } from "./match";
 import { readStat } from "./stats";
 
-// The passives that fit a build, worked out in code (decision 0029): the build's facets, every notable and keystone judged against them,
+// The passives that fit a build, worked out in code (decision 0032): the build's facets, every notable and keystone judged against them,
 // the matches grouped by where they sit in the tree and priced in points from the class start, and the player's ascendancy ranked on its own.
 // The model is given the result to explain; it never searches 2,480 passives by keyword.
 

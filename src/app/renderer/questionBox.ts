@@ -117,27 +117,43 @@ export function setSegs(el: HTMLElement, segs: readonly Seg[], info: (id: string
   el.replaceChildren(...nodes.filter((n) => n.nodeType !== Node.TEXT_NODE || (n as Text).data));
 }
 
-/** Which visual line of how many the caret is on, for the arrow keys' "can't move further". */
-export function caretLine(el: HTMLElement): { line: number; lines: number; collapsed: boolean } {
+/** The token a DOM node is in, if any. */
+const tokenOf = (n: Node | null): HTMLElement | null => ((n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>(".tok") as HTMLElement | null) ?? null;
+
+/**
+ * Make sure the selection is somewhere the box can edit: inside it, and never inside a token (a token is one character; the browser can't edit its
+ * insides, and with the selection there, or outside the box, Ctrl+A selects the whole page and Backspace does nothing). Outside the box the caret goes
+ * to `fallback` (where it last was); inside a token, a caret goes before it and a range takes it whole. Returns true if it changed anything.
+ */
+export function sanitizeSelection(el: HTMLElement, fallback: Sel): boolean {
   const s = window.getSelection();
-  const collapsed = !s || s.isCollapsed;
-  const style = getComputedStyle(el);
-  const lineHeight = parseFloat(style.lineHeight) || 20;
-  const padTop = parseFloat(style.paddingTop) || 0;
-  const padBottom = parseFloat(style.paddingBottom) || 0;
-  const lines = Math.max(1, Math.round((el.scrollHeight - padTop - padBottom) / lineHeight));
-  if (!s || !s.rangeCount || !el.contains(s.anchorNode)) return { line: 0, lines, collapsed };
-  const range = s.getRangeAt(0).cloneRange();
-  range.collapse(false);
-  let rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
-  // A caret between a token and the edge can report no rectangle: ask the element next to it.
-  if ((!rect || (!rect.height && !rect.top)) && range.startContainer instanceof Element) {
-    const near = range.startContainer.childNodes[Math.max(0, range.startOffset - 1)] ?? range.startContainer.childNodes[range.startOffset];
-    if (near instanceof Element) rect = near.getBoundingClientRect();
+  if (!s || !s.rangeCount || !s.anchorNode || !s.focusNode || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) {
+    writeSel(el, fallback);
+    return true;
   }
-  if (!rect || (!rect.height && !rect.top)) return { line: 0, lines, collapsed };
-  const top = el.getBoundingClientRect().top + padTop - el.scrollTop;
-  return { line: Math.max(0, Math.round((rect.top + rect.height / 2 - top - lineHeight / 2) / lineHeight)), lines, collapsed };
+  const a = tokenOf(s.anchorNode);
+  const f = tokenOf(s.focusNode);
+  if (!a && !f) return false;
+  const pa = posOf(el, s.anchorNode, s.anchorOffset);
+  const pf = posOf(el, s.focusNode, s.focusOffset);
+  const start = Math.min(pa, pf);
+  let end = Math.max(pa, pf);
+  // A point inside a token is the position before it. A caret there stays before it; a range takes the token whole.
+  if (!s.isCollapsed) {
+    if (a && f && a === f) end = start + 1;
+    else if (pa >= pf ? a : f) end += 1;
+  }
+  writeSel(el, { start, end });
+  return true;
+}
+
+/** Select everything in the box, tokens included. */
+export function selectAll(el: HTMLElement): void {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const s = window.getSelection();
+  s?.removeAllRanges();
+  s?.addRange(range);
 }
 
 /** Keep the caret on screen in a box that scrolls. */

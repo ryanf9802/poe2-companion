@@ -32,15 +32,16 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 ## What it does
 
 - **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. Over an item, the item goes into your question as a token; press it over more items to ask about several at once ("is [A] better than [B]?"). Type, press Enter, read.
+- **Speak instead of typing.** Hold `` ` `` and talk; let go and your words are in the question box. See [Voice](#voice).
 - **Item cards.** See each mod's tier, its roll and the best single upgrade. Works without an AI key: press Enter on an empty box.
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level, and says what to loosen if nothing turns up. Hover the item you want to replace first and the minimums start above its own stats. It does not show prices for gear.
-- **Price check.** Hover an item, click **Price check** (Ctrl+P) and get the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search. It shows no price for gear; for currency it shows the live exchange rate. Works without an AI key.
+- **Price check.** Hover an item, press the hotkey, and type **price check**, **pc**, **how much is this worth** or similar. The answer, in the conversation like any other, is the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search (for currency, the live exchange rate). It needs no AI key: a plain price request never goes to the model. A question that asks more ("is it worth using?") goes to the model, which can still price check as part of its answer.
 - **Live currency rates.** "How many Exalted is a Divine?" is answered from the Currency Exchange totals GGG publishes, with the age of the figure.
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
-- **Always back where you left off.** Closing the panel loses nothing: the hotkey or the icon brings back the same conversation, anything you typed, with its items and the caret where it was, and where you had scrolled, even an answer that was still on its way. Press **Ctrl+N** for a new thread. Hover another item mid-conversation and it goes into your next question; a question with no item in it is about the latest ones.
-- **History and threads.** Every question is saved, with the item it was about. Pick one in History (a click, or arrows and Enter) and you are back in the question box with that thread resumed, its answers and numbers intact.
+- **A new thread per press, the last ones one arrow away.** Each press of the hotkey opens a fresh thread, unless you left a question half-typed: then it reopens that thread with your draft just as it was. To go back, press the hotkey, then **Up**: with the question box empty, Up and Down step through your earlier threads in place (the box says "Thread 2 of 14"), and what you type continues the thread you are looking at. An answer that finished while the panel was closed is what the next press shows. **Shift+Enter** adds a new line; Enter sends. Clicking the icon brings back exactly what you had. Press **Ctrl+N** for a new thread any time. Hover another item mid-conversation and it goes into your next question; a question with no item in it is about the latest ones.
+- **History and threads.** Every question is saved, with the item it was about. Pick one in History (a click, or arrows and Enter), or press Up in an empty box, and you are back in the question box with that thread resumed, its answers and numbers intact.
 - **The companion icon.** A small round icon at the edge of the screen shows when it is thinking, and when an answer is ready. Click it to open the panel. Drag it where you like.
 
 ### Questions to try
@@ -60,13 +61,22 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 3. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
 4. Hover an item and press `` ` `` (the key under Esc). The panel opens with the item in your question. Press **Enter** with only the item in the box to see its card and the best upgrade. That works with no AI key.
 5. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
-6. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Opening it again brings back what you had.
+6. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Press the hotkey and then **Up** to be back in your last thread.
 
 **Updates** install by themselves. When a new version is out, the app downloads it and restarts into it once the game is closed and the panel is not in use. Your settings and history stay. Until then the panel shows "Update ready" with a **Restart now** button.
 
 **Uninstall** from Windows Settings, Apps. Your settings, history and key stay in `%APPDATA%\poe2-companion`; delete that folder too if you want them gone.
 
 To run it from source instead, see [docs/development.md](docs/development.md).
+
+### Voice
+
+Hold `` ` `` (or your hotkey) while you talk, then let go. When you pause while talking, a greyed preview of what it has heard so far shows in the box. When you let go, what you said appears there as normal text, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
+
+- The first time, the app downloads about **70 MB** (the speech program [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and an English speech model) and shows "Getting voice ready…". Nothing is downloaded if you never use voice.
+- It runs **on your PC**, on the processor only, at low priority. Until your first spoken question the microphone only opens once you have held the key a moment, so a tap never touches it (start speaking a moment after pressing that first time). After that it opens as the key goes down, so your first word is caught, and after a quick tap the sound is thrown away at once. Your audio is not sent anywhere and not kept. The words are only sent to an AI provider if you press Enter, like anything you type.
+- English only. Game names are usually spelt right, not always: read it before sending.
+- Windows may ask you to allow desktop apps to use the microphone (Settings, Privacy, Microphone). Clicking into the game closes the panel and drops what you were saying.
 
 ### Optional: an AI key for written answers
 
@@ -85,11 +95,12 @@ poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). I
 
 - reads the **clipboard** after sending **one** copy keypress (Ctrl+C) for each press of the hotkey,
 - reads the game's **log file** (`Client.txt`) for your character, level, area and game version,
+- opens your **microphone** only while the hotkey is down or the mic button is on, and turns the sound into text on your PC,
 - draws its own windows.
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
 
-What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
+What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, the voice files the first time you speak (from GitHub and Hugging Face), and GGG's public exchange totals.
 
 What stays on your PC, in the app's data folder (`%APPDATA%\poe2-companion`): your settings, your build line, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 

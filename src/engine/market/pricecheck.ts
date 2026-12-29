@@ -7,7 +7,8 @@ import { CURRENCY_NAMES, estimateFacts, plural, type PriceOutcome } from "../tra
 import type { ParsedGem } from "../gem/types";
 import { gemCard, normalCard, notTradable, stackableCard, textCard } from "./otheritems";
 import type { MarketCardData, MarketRow } from "./types";
-import { MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
+import { ATTACK_FLAT, average, FLAT_CATEGORY, FALLBACK_FILTERS, KEPT_WHEN_LOW, MAX_FILTERS, START_FILTERS, weightOf } from "./weights";
+import { categoryFor } from "../trade/query";
 
 export { MAX_FILTERS, START_FILTERS };
 
@@ -29,7 +30,82 @@ function lowTier(tier: number, count: number): boolean {
 }
 
 const SINGLE_ELEMENT = /\bto (fire|cold|lightning) resistance$/i;
+
+/** The share of the item's own total elemental resistance the search asks for, and the looser one. */
+export const RESIST_SHARE = [0.9, 0.8];
+/** Below this total (about one good line) the resistances stay single lines; from it they are priced as one total, the way players price a ring or a body armour. */
+const RESIST_TOTAL_MIN = 80;
+
+/** What one resistance line adds to the total elemental resistance: "all Elemental" three times, "Fire and Cold" twice, a single one once. */
+function elementalShare(text: string): number {
+  if (/\bto all Elemental Resistances?$/i.test(text)) return 3;
+  const m = /\bto ((?:fire|cold|lightning)(?: and (?:fire|cold|lightning))?) resistances?$/i.exec(text);
+  return m ? m[1]!.split(" and ").length : 0;
+}
+
+/**
+ * The item's total elemental resistance, as the trade site's pseudo total counts it: every implicit, explicit, fractured, desecrated or crafted line
+ * (a rune doesn't count). Chaos resistance is not elemental and stays a line of its own.
+ */
+export function totalElementalResistance(mods: readonly ParsedMod[]): number {
+  let total = 0;
+  for (const m of mods) {
+    if (m.unrevealed || !["implicit", "explicit", "fractured", "desecrated", "crafted"].includes(m.kind)) continue;
+    const share = elementalShare(m.text);
+    const value = m.values[0];
+    if (share && value !== undefined) total += share * value;
+  }
+  return total;
+}
 const round = (n: number): number => Math.round(n * 100) / 100;
+
+const LIFE_LINE = /^\+?#? to maximum Life$/i;
+const CHAOS_LINE = /\bto chaos resistance$/i;
+const ATTRIBUTE_LINE = /\bto (all attributes|(?:strength|dexterity|intelligence)(?: and (?:strength|dexterity|intelligence))?)$/i;
+const ATTRIBUTES = ["Strength", "Dexterity", "Intelligence"];
+/** A total the trade site has as one pseudo stat, added up over the item's modifiers. */
+interface Total {
+  /** The end of the site's pseudo stat text. */
+  text: string;
+  value: number;
+  /** The lines it replaces in the search. */
+  covers: RegExp;
+}
+
+/** Every implicit and explicit kind of modifier that counts towards a total (a rune doesn't). */
+const countedMods = (mods: readonly ParsedMod[]): ParsedMod[] => mods.filter((m) => !m.unrevealed && ["implicit", "explicit", "fractured", "desecrated", "crafted"].includes(m.kind));
+
+/**
+ * The item's life, chaos resistance and attribute totals, as the site's pseudo stats add them up. "to all Attributes" counts once
+ * towards each attribute, so a total of attributes counts it three times; several attributes are one total, one attribute its own.
+ */
+export function itemTotals(mods: readonly ParsedMod[]): Total[] {
+  let life = 0;
+  let chaos = 0;
+  const attributes = new Map<string, number>();
+  let all = 0;
+  for (const m of countedMods(mods)) {
+    for (const text of [m.text, ...(m.extraLines ?? [])]) {
+      const value = textSlots(text)[0]?.[0];
+      if (value === undefined) continue;
+      const template = displayText(text);
+      if (LIFE_LINE.test(template)) life += value;
+      else if (CHAOS_LINE.test(template)) chaos += value;
+      const hit = ATTRIBUTE_LINE.exec(template);
+      if (!hit) continue;
+      if (/all/i.test(hit[1]!)) all += value;
+      else for (const a of hit[1]!.split(/ and /i)) attributes.set(a.toLowerCase(), (attributes.get(a.toLowerCase()) ?? 0) + value);
+    }
+  }
+  const out: Total[] = [];
+  if (life) out.push({ text: "total maximum Life", value: life, covers: LIFE_LINE });
+  if (chaos) out.push({ text: "total to Chaos Resistance", value: chaos, covers: CHAOS_LINE });
+  const named = ATTRIBUTES.filter((a) => attributes.has(a.toLowerCase()));
+  const sum = named.reduce((s, a) => s + attributes.get(a.toLowerCase())!, 0) + all * ATTRIBUTES.length;
+  if (named.length > 1 || all) out.push({ text: "total to Attributes", value: sum, covers: ATTRIBUTE_LINE });
+  else if (named.length === 1) out.push({ text: `total to ${named[0]}`, value: sum, covers: ATTRIBUTE_LINE });
+  return out;
+}
 
 interface Line {
   /** What to type in the Market: the mod's text with #. */
@@ -45,9 +121,25 @@ interface Line {
   twoNumbers: boolean;
   /** The roll as written, for a line with two numbers. */
   shown: string;
+  /** Set when `value` is an average: the two numbers as the item shows them. */
+  roll?: string;
+  /** A line with two numbers, as the site compares it: the average of the roll, of the tier's range and of the next tier down's low ends. */
+  averaged?: { value: number; range?: [number, number]; lowerTierMin?: number; roll: string };
+  /** A desecrated or fractured modifier. */
+  kind?: "desecrated" | "fractured";
 }
 
 const words = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+function averagedOf(slots: Array<[number, number]>, def: Array<[number, number]>, lower: Array<[number, number]>): NonNullable<Line["averaged"]> {
+  const [a, b] = [slots[0]![0], slots[1]![0]];
+  return {
+    value: average(a, b),
+    ...(def.length === 2 ? { range: [average(def[0]![0], def[1]![0]), average(def[0]![1], def[1]![1])] as [number, number] } : {}),
+    ...(lower.length === 2 ? { lowerTierMin: average(lower[0]![0], lower[1]![0]) } : {}),
+    roll: `Adds ${a} to ${b}`,
+  };
+}
 
 /** The lines of one modifier that can be searched, or named when they have two numbers. */
 function linesOf(r: ModReport): Line[] {
@@ -80,6 +172,8 @@ function linesOf(r: ModReport): Line[] {
       tierCount,
       twoNumbers: slots.length > 1,
       shown: words(line),
+      ...(slots.length === 2 ? { averaged: averagedOf(slots, defSlots, lowerSlots) } : {}),
+      ...(m.kind === "desecrated" || m.kind === "fractured" ? { kind: m.kind } : {}),
     };
   });
 }
@@ -200,8 +294,8 @@ function magicCard(report: ItemReport): PriceCheck {
  * The rule. For each searchable modifier line of a rare item:
  * - the minimum is the lower bound of the tier it rolled in (so an item that rolled the same tier or better matches, and never one below the item's own roll);
  * - its value is the weight of its kind (life, speed, skill levels and weapon damage over resistances over the rest, filler nothing) times how high its tier is (T1 = 1, falling to 0 at the bottom of the ladder);
- * - low tiers (lower half of the ladder) and filler are left out, but named;
- * - the best two start the search, up to three more wait under "Too many results? Add:";
+ * - filler is left out, and low tiers (lower half of the ladder) too unless there is room and they still matter (KEPT_WHEN_LOW), but named;
+ * - the best START_FILTERS start the search (a life, chaos resistance or attribute line counts into the site's total for it), the rest wait under "Too many results? Add:";
  * - of several elemental resistances only the best starts the search, and a total of all of them is offered as one filter (wording unverified).
  */
 export function priceCheck(report: ItemReport): PriceCheck {
@@ -243,19 +337,80 @@ export function priceCheck(report: ItemReport): PriceCheck {
   const twoNumber: string[] = [];
   const leftOutAll: string[] = [];
   const leftOut = { push: (t: string): void => void (leftOutAll.includes(t) || leftOutAll.push(t)) };
-  const candidates: Array<Line & { mod: ModReport; score: number }> = [];
-  const lowTiers: Array<Line & { mod: ModReport; score: number; entry: string }> = [];
-  for (const l of lines) {
+  const candidates: Array<Line & { mod: ModReport; score: number; pseudo?: boolean }> = [];
+  const lowTiers: Array<Line & { mod: ModReport; score: number; entry: string; pseudo?: boolean }> = [];
+  const category = categoryFor(report.base.itemClass) ?? "";
+  const gear = /^(accessory|armour)\./.test(category);
+  // Resistances on jewellery and armour are priced as one total across implicit, explicit and desecrated lines (how players price them), not line by line.
+  const resistTotal = gear ? totalElementalResistance(item.mods) : 0;
+  const pricedAsTotal = resistTotal >= RESIST_TOTAL_MIN;
+  const flatSlot = FLAT_CATEGORY.test(category);
+  if (pricedAsTotal) {
+    const own = Math.floor(resistTotal * RESIST_SHARE[0]!);
+    candidates.push({
+      text: "total Elemental Resistance",
+      key: "pseudo",
+      value: resistTotal,
+      range: [own, resistTotal],
+      lowerTierMin: Math.floor(resistTotal * RESIST_SHARE[1]!),
+      tier: 0,
+      tierCount: 0,
+      twoNumbers: false,
+      shown: `${resistTotal}% total Elemental Resistance`,
+      mod: lines.find((l) => elementalShare(l.text) > 0)?.mod ?? lines[0]!.mod,
+      score: 4.5 * Math.min(1, resistTotal / 100),
+      pseudo: true,
+    });
+    notes.push(`Resistances are searched as one total (${resistTotal}% elemental across the implicit and every modifier), not line by line.`);
+  }
+  // Life, chaos resistance and attributes on gear are searched as the site's totals: the implicit and every modifier together.
+  const totals = gear ? itemTotals(item.mods) : [];
+  for (const t of totals) {
+    const parts = lines.filter((l) => t.covers.test(l.text) && l.tierCount);
+    if (!parts.length) continue;
+    const weight = weightOf(t.text, category);
+    if (!weight) continue;
+    // As good as its best line's tier.
+    const best = parts.reduce((a, b) => ((b.tierCount - b.tier + 1) / b.tierCount > (a.tierCount - a.tier + 1) / a.tierCount ? b : a));
+    const own = Math.floor(t.value * RESIST_SHARE[0]!);
+    const row = {
+      text: t.text,
+      key: "pseudo",
+      value: t.value,
+      range: [own, t.value] as [number, number],
+      lowerTierMin: Math.floor(t.value * RESIST_SHARE[1]!),
+      tier: 0,
+      tierCount: 0,
+      twoNumbers: false,
+      shown: `${t.value} ${t.text}`,
+      mod: best.mod,
+      score: weight * ((best.tierCount - best.tier + 1) / best.tierCount),
+      pseudo: true,
+    };
+    if (lowTier(best.tier, best.tierCount)) lowTiers.push({ ...row, entry: "" });
+    else candidates.push(row);
+  }
+  // A line a total stands for is not searched on top of it.
+  const totalled = (text: string): boolean => totals.some((t) => t.covers.test(text) && (candidates.some((c) => c.pseudo && c.text === t.text) || lowTiers.some((c) => c.pseudo && c.text === t.text)));
+
+  for (const line of lines) {
+    if (totalled(line.text)) continue;
+    if (pricedAsTotal && (elementalShare(line.text) > 0 || elementalShare(line.shown) > 0)) continue;
+    let l = line;
     if (l.twoNumbers) {
-      twoNumber.push(`${l.shown}${l.tierCount ? ` (T${l.tier} of ${l.tierCount})` : ""}`);
-      continue;
+      // Flat damage added to attacks, on the slots priced on it, is searched like any other line, on the average of its two numbers.
+      if (!(flatSlot && ATTACK_FLAT.test(l.text) && l.averaged)) {
+        twoNumber.push(`${l.shown}${l.tierCount ? ` (T${l.tier} of ${l.tierCount})` : ""}`);
+        continue;
+      }
+      l = { ...l, ...l.averaged };
     }
     if (l.value === undefined) continue;
     if (!l.tierCount || !l.range) {
       leftOut.push(`${displayText(l.shown)} (tier not found in the game data)`);
       continue;
     }
-    const weight = weightOf(l.text);
+    const weight = weightOf(l.text, category);
     if (weight === 0) {
       leftOut.push(`${l.text} (filler)`);
       continue;
@@ -276,17 +431,28 @@ export function priceCheck(report: ItemReport): PriceCheck {
   if (!candidates.length && !metrics && lowTiers.length) {
     fellBack = true;
     lowTiers.sort((a, b) => b.score - a.score);
-    for (const c of lowTiers.slice(0, START_FILTERS)) {
+    for (const c of lowTiers.slice(0, FALLBACK_FILTERS)) {
       candidates.push(c);
-      leftOutAll.splice(leftOutAll.indexOf(c.entry), 1);
+      if (c.entry) leftOutAll.splice(leftOutAll.indexOf(c.entry), 1);
     }
   }
+  // With room left in the first search, a low roll of something that still matters is better than not asking for it.
+  lowTiers.sort((a, b) => b.score - a.score);
+  for (const c of lowTiers) {
+    if (candidates.length >= START_FILTERS) break;
+    if (!KEPT_WHEN_LOW.test(c.text) || candidates.includes(c)) continue;
+    candidates.push(c);
+    if (c.entry) leftOutAll.splice(leftOutAll.indexOf(c.entry), 1);
+  }
+  candidates.sort((a, b) => b.score - a.score);
 
   // Of several single elemental resistances, the best starts the search; a total covers them all. The others wait behind the rest.
   const resists = candidates.filter((c) => SINGLE_ELEMENT.test(c.text));
   const final = [...candidates.filter((c) => !SINGLE_ELEMENT.test(c.text) || c === resists[0]), ...resists.slice(1)];
 
   const rows: MarketRow[] = final.slice(0, MAX_FILTERS).map((c, i) => ({
+    ...(c.kind ? { kind: c.kind } : {}),
+    ...(c.pseudo ? { pseudo: true } : {}),
     text: c.text,
     min: Math.min(c.range![0], c.value!),
     need: i < START_FILTERS ? "must" : "nice",
@@ -296,13 +462,14 @@ export function priceCheck(report: ItemReport): PriceCheck {
     tier: c.tier,
     tierCount: c.tierCount,
     range: c.range!,
+    ...(c.roll ? { roll: c.roll } : {}),
     ...(c.lowerTierMin !== undefined && c.lowerTierMin < Math.min(c.range![0], c.value!) ? { lowerMin: c.lowerTierMin } : {}),
   }));
   for (const c of final.slice(MAX_FILTERS)) leftOut.push(`${c.text} (T${c.tier} of ${c.tierCount}, fewer filters work better)`);
 
   // After a fall-back the total counts every resistance on the item, so it can stand in when no single modifier is found on the site.
   const pseudoParts = (fellBack ? [...candidates, ...lowTiers.filter((c) => !candidates.includes(c))] : candidates).filter((c) => SINGLE_ELEMENT.test(c.text));
-  const pseudo = pseudoParts.length >= 2 ? { text: "total Elemental Resistance", min: round(pseudoParts.reduce((s, c) => s + Math.min(c.range![0], c.value!), 0)) } : undefined;
+  const pseudo = !pricedAsTotal && pseudoParts.length >= 2 ? { text: "total Elemental Resistance", min: round(pseudoParts.reduce((s, c) => s + Math.min(c.range![0], c.value!), 0)) } : undefined;
 
   if (fellBack) notes.push("No modifier is in the top half of its tiers, so the search starts from its best ones: expect broad results.");
   else if (!rows.length) notes.push("No modifier in the top half of its tiers, so there is little to search on beyond the base type.");
@@ -373,11 +540,14 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
       slot: "Unique",
       category: playerClass(report.base?.itemClass ?? item.itemClass),
       searchName: item.name ?? item.baseType,
+      // The same unique sells very differently on another base, so the search names the base too (without a name line there is only the base).
+      ...(item.name ? { searchType: item.baseType } : {}),
       base: { label: item.baseType, from: "this item" },
       ...(facts.length ? { facts } : {}),
       rows,
       ...(leftOut.length ? { leftOut } : {}),
       ...(twoNumber.length ? { twoNumber } : {}),
+      ...(rolls.length && !good.length && !twoNumber.length ? { lowRolls: true } : {}),
       loosen,
     },
   };
@@ -385,8 +555,11 @@ function uniqueCard(report: ItemReport, base: CardBase, facts: string[]): PriceC
 
 /** The card as plain text for the model, with the rule that it never gives a price. */
 export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome): string {
+  return [`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`, ...priceLines(c, outcome)].join("\n");
+}
+
+function priceLines(c: MarketCardData, outcome?: PriceOutcome): string[] {
   const out: string[] = [];
-  out.push(`Price check of ${c.name} (game ${c.gameVersion}). The app draws the card when your answer has this line on its own line: [[market:${id}]]. The card holds every number and what to do when there are too many or no results: don't repeat them.`);
   if (outcome?.kind === "estimate" || outcome?.kind === "asking") out.push(...estimateFacts(outcome));
   else {
     out.push("The app knows no price: never state, estimate or compare one, and never say what is for sale.");
@@ -396,14 +569,15 @@ export function priceFacts(c: MarketCardData, id: string, outcome?: PriceOutcome
   if (c.trade?.type) out.push(`Search by the base type or name "${c.trade.type}".`);
   for (const f of c.facts ?? []) out.push(`Item: ${f}.`);
   for (const r of c.rows) {
-    const range = r.range ? `, rolled ${r.current} of ${r.range[0]}\u2013${r.range[1]}` : "";
+    const rolled = r.roll ? `rolled ${r.roll}, average ${r.current}` : `rolled ${r.current}`;
+    const range = r.pseudo ? `, ${r.current} in total on this item` : r.range ? `, ${rolled} of ${r.range[0]}\u2013${r.range[1]}` : "";
     out.push(`- ${r.text}: search ${r.negative ? "at most" : "at least"} ${r.min}${r.tierCount ? ` (T${r.tier} of ${r.tierCount})` : ""}${range}; ${r.need === "must" ? "valuable, a starting filter" : "valuable, added only when there are too many results"}`);
   }
   if (c.pseudo) out.push(`A total "${c.pseudo.text}" of at least ${c.pseudo.min} covers the resistances (wording not verified; the card says so).`);
   for (const t of c.twoNumber ?? []) out.push(`Rolls with two numbers, so no minimum: ${t}. Valuable if high; the card names it.`);
   for (const l of c.leftOut ?? []) out.push(`Filler or low tier, left out: ${l}`);
   for (const n of c.notes) out.push(`Note: ${n}`);
-  return out.join("\n");
+  return out;
 }
 
 /** The sentence a price check of something that has no card gives, for the model. */
@@ -420,34 +594,60 @@ export function priceHeadline(c: MarketCardData): string {
     return starts.length ? `Search ${what} with ${starts.join(" and ")}.` : `Search ${what}.`;
   }
   if (c.searchName) return c.rows.length ? `Search "${c.searchName}" by name, then add its best roll.` : `Search "${c.searchName}" by name.`;
-  const starts = c.rows.filter((r) => r.need === "must").map((r) => r.text.replace(/[+#%]/g, "").replace(/\s+/g, " ").trim().replace(/^to /i, ""));
+  // A total reads as what it totals: "total maximum Life" is "maximum Life" (the resistance total keeps its name).
+  const starts = c.rows.filter((r) => r.need === "must").map((r) => r.text.replace(/[+#%]/g, "").replace(/\s+/g, " ").trim().replace(/^total (?=maximum|to )/i, "").replace(/^to /i, ""));
   if (!starts.length) return "Nothing stands out to search on.";
-  return `Start with ${starts.join(" and ")}.`;
+  return `Start with ${starts.length > 2 ? `${starts.slice(0, -1).join(", ")} and ${starts.at(-1)}` : starts.join(" and ")}.`;
 }
 
 // ---------- the question that is only a price check ----------
 
-const PRICE_QUESTIONS: RegExp[] = [
-  /^(please )?(price ?check|pc)( (this|it|that))?( please)?$/,
-  /^price (this|it|that)( please)?$/,
-  /^(what'?s|what is|whats) (this|it|that) worth$/,
-  /^how much is (this|it|that)( worth)?$/,
-  /^is (this|it|that) worth anything$/,
-  /^what can i sell (this|it|that) for$/,
+/** "this", "it", "that", "these": what a price request points at (the item itself comes from the question's tokens, or the thread). */
+const IT = "(?:this|it|that|this one|that one|this item|these|them|those|its)";
+const PRICE_WORD = "(?:price|cost|value|worth)";
+/**
+ * A typed price request, by its words with the items taken out of them: the whole text must be one of these shapes, with nothing else asked
+ * ("is it worth using?", "what's this worth to my build", "how much damage" are not: they go to the model, which has the price_check tool
+ * for the mixed ones such as "price check this and tell me if I should use it"). Matched after the text is lowercased and its punctuation removed.
+ */
+const PRICE_REQUESTS: RegExp[] = [
+  // "price check", "pc", "p/c", "pricecheck", "price", "value", "worth", "estimated cost", each optionally "this".
+  new RegExp(`^(?:please )?(?:price ?check|pricecheck|pc|p/c|price|value|cost|(?:est(?:imated|imate)?) (?:cost|price|value|worth))(?: ${IT})?(?: please)?$`),
+  // Just "worth?" (not "worth it?", which asks whether it is worthwhile).
+  /^(?:please )?worth$/,
+  // "price this", "value it", "appraise this".
+  new RegExp(`^(?:please )?(?:price|value|appraise|check the price of|price up) ${IT}(?: please)?$`),
+  // "what's this worth", "what is the price", "whats its value".
+  new RegExp(`^(?:please )?(?:what'?s|what is|whats) (?:${IT}|the|its|it'?s) ?(?:${IT})? ?${PRICE_WORD}(?: of ${IT})?$`),
+  // "how much", "how much is this", "how much is this worth", "how much does it cost".
+  new RegExp(`^(?:please )?how much(?: (?:is|are|does|would|will|do))?(?: ${IT})?(?: (?:worth|cost|go for|sell for|be worth))?$`),
+  // "how much should I sell it for", "how much can I get for this", "how much do I ask for it".
+  new RegExp(`^(?:please )?how much (?:should|can|could|do|would) i (?:sell|list|price|ask for|get for|get|ask)(?: ${IT})?(?: for)?$`),
+  // "what can I sell this for", "what could I get for it".
+  new RegExp(`^(?:please )?what (?:can|could|should) i (?:sell|list|get for|get|ask for|price)(?: ${IT})?(?: for)?$`),
+  // "is this worth anything", "is it worth much", "is this worth selling".
+  new RegExp(`^(?:please )?is ${IT} worth (?:anything|something|much|a lot|selling|listing)$`),
 ];
 
-/**
- * Is the whole question just a price check ("price check?", "what's this worth")? Strict on purpose: anything more
- * ("is this worth equipping", "what's this worth for my build", "price check and is it better than mine") goes to the model.
- */
+/** Is the whole question just a price request ("price check", "pc", "how much is this worth")? Pass the question's own words, without its items. */
 export function isPriceQuestion(question: string): boolean {
   const q = question
     .toLowerCase()
     .replace(/[\u2019`]/g, "'")
-    .replace(/[?!.,]+/g, " ")
+    .replace(/[?!.,;:]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return PRICE_QUESTIONS.some((re) => re.test(q));
+  return !!q && PRICE_REQUESTS.some((re) => re.test(q));
+}
+
+/**
+ * The items a pure price request checks, in order: every item the question holds (so "pc [a] [b]" checks both), or with none the thread's latest
+ * item (the one added last). Refs, in the order they should be answered.
+ */
+export function priceTargets(held: readonly string[], addedLast: string | undefined): string[] {
+  const own = held.filter((r, i) => held.indexOf(r) === i);
+  if (own.length) return own;
+  return addedLast ? [addedLast] : [];
 }
 
 export interface InstantPrice {
@@ -472,6 +672,9 @@ export function gemPriceCheck(gem: ParsedGem, gameVersion: string): PriceCheck {
 }
 
 export const gemPriceAnswer = (gem: ParsedGem, gameVersion: string): InstantPrice => answerOf(gemPriceCheck(gem, gameVersion));
+
+/** The answer of a check by name (no item): the headline and the card, or the currency to look up, or the plain sentence. */
+export const namedAnswer = (r: PriceCheck): InstantPrice => answerOf(r);
 
 function answerOf(r: PriceCheck): InstantPrice {
   if ("card" in r) return { text: `**${priceHeadline(r.card)}**\n\n[[market:p1]]`, components: { "market:p1": r.card } };

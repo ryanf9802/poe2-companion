@@ -1,7 +1,7 @@
 import { labelOf } from "./facets";
 import type { AscendancyPick, BuildPassives, Cluster, Pick } from "./passives";
 
-// The build advice as text for the model (decision 0029): the same facts for the tool's answer and for the first message, the second one
+// The build advice as text for the model (decision 0032): the same facts for the tool's answer and for the first message, the second one
 // shorter. Every number in it was counted in code.
 
 export interface RenderOptions {

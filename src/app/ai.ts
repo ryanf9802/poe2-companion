@@ -9,7 +9,7 @@ import { answer, AnswerError, type AnswerOptions, type AnswerResult } from "../a
 import { playerModel, resolveModel } from "../answer/models";
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
-import type { MarketCardData } from "../engine/market";
+import { nameContext, type MarketCardData, type RankingShown } from "../engine/market";
 import { runBuildTool } from "../answer/buildAdvice";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
@@ -46,6 +46,8 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
   index?: GameDataIndex;
   /** The conversation's items by ref, for the Market tools and price checks (the default is the item added last in the latest question that had items). */
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
+  /** The refs of the items of the latest question that had items, for a ranking of all of them. */
+  itemRefs?: () => string[];
 }
 
 /** The item the conversation is about (the one added last), for the build advice: a weapon among them only counts when the build names none. */
@@ -74,9 +76,10 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
     void appendCost(costFile(), makeRecord({ model, usage: r.usage, lookups: r.lookups.length, rounds: r.rounds, ms: r.ms, item: !!(o.items?.length || o.latest?.length), failed, stalls: r.stalls })).catch((err) => log("costLogFailed", err instanceof Error ? err : { error: String(err) }));
   };
   try {
-    const { onLookup, gameVersion: _gameVersion, index, item, ...rest } = o;
+    const { onLookup, gameVersion: _gameVersion, index, item, itemRefs, ...rest } = o;
     void _gameVersion;
     const marketCards = new Map<string, MarketCardData>();
+    const ranks: RankingShown[] = [];
     const result = await answer({
       ...rest,
       freshness,
@@ -88,9 +91,10 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, build: tables && ((input) => runBuildTool(tables, { tables, profile: getProfile(), question: o.question, prior: (o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), items: pickedItems(item) }, input)), playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate } }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, build: tables && ((input) => runBuildTool(tables, { tables, profile: getProfile(), question: o.question, prior: (o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), items: pickedItems(item) }, input)), playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
+      ranks,
       gameDataVersion: tables?.gameVersion,
       ...(tables ? { knownName: (n: string) => tables.hasName(n) } : {}),
       onTool: (info) => log("lookup", info),

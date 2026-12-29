@@ -40,7 +40,7 @@ export type CheckSpec = Base &
     /** The answer names at least one notable passive whose `access` isn't this (so an answer that names only the passives of one access fails). */
     | { type: "notablesBeyond"; access: string }
     /**
-     * The answer names at least `min` of the passives the app's shortlist offers for this case's build (decision 0029), counted in code from the
+     * The answer names at least `min` of the passives the app's shortlist offers for this case's build (decision 0032), counted in code from the
      * game data. With `focus`, the shortlist is the one for that focus ("damage", "defence" or a mechanic).
      */
     | { type: "passivesFromShortlist"; min: number; focus?: string; limit?: number }

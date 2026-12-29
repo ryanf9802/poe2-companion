@@ -4,6 +4,9 @@ import path from "node:path";
 import { jsLiteral } from "./jsLiteral";
 import { makeReportClipboard } from "./report/reportClipboard";
 import type { Platform } from "./platform";
+import { pressTracker, type PressTracker } from "./press";
+import { DownloadError } from "./voice/message";
+import type { Transcriber, VoiceProgress } from "./voice/transcriber";
 
 /**
  * The simulated desktop for the app test (scripts/app-test), used only with POE2C_APP_TEST set.
@@ -49,7 +52,45 @@ const simClipboard = makeReportClipboard({
   },
   sequence: () => clipSeq,
 });
-let input: { shouldFire: () => boolean; onHotkey: () => void; onEscape: () => void } | undefined;
+let input: { shouldFire: () => boolean; keys: PressTracker; onEscape: () => void } | undefined;
+
+// The stand-in for the speech engine: no download, no process, no audio read. A test sets what it "hears" and how it behaves.
+const voice = {
+  text: "what is this worth",
+  /** What it hears for previews, one per request, the last repeating. Empty: `text` then too. */
+  partials: [] as string[],
+  heard: 0,
+  /** Ms the pretend first-use download takes (0: the engine is ready). */
+  downloadMs: 0,
+  /** Ms a transcription takes. */
+  transcribeMs: 50,
+  /** `download`: getting ready fails; `transcribe`: the engine fails. */
+  fail: "" as "" | "download" | "transcribe",
+  calls: [] as { bytes: number; prompt: string; preview: boolean }[],
+};
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function testTranscriber(): Transcriber {
+  return {
+    async prepare(onProgress: (p: VoiceProgress) => void) {
+      if (voice.fail === "download") throw new DownloadError(new Error("Download failed: HTTP 503"));
+      const ms = voice.downloadMs;
+      for (let step = 0; ms && step < 10 && voice.downloadMs; step++) {
+        onProgress({ stage: "downloading", fraction: step / 10 });
+        await wait(ms / 10);
+      }
+      voice.downloadMs = 0;
+    },
+    async transcribe(wav, prompt, options) {
+      const preview = !!options?.preview;
+      voice.calls.push({ bytes: wav.length, prompt, preview });
+      const partial = preview && voice.partials.length ? voice.partials[Math.min(voice.heard++, voice.partials.length - 1)] : undefined;
+      await wait(voice.transcribeMs);
+      if (voice.fail === "transcribe") throw new Error("the engine refused the audio (HTTP 500)");
+      return partial ?? voice.text;
+    },
+    stop: () => undefined,
+  };
+}
 
 export const testAiOn = (): boolean => scriptedAi;
 
@@ -144,13 +185,18 @@ export const testPlatform: Platform = {
       await simClipboard.restore(held);
     }
   },
-  startInput: (shouldFire, onHotkey, onEscape) => {
-    input = { shouldFire, onHotkey, onEscape };
+  startInput: (shouldFire, hotkey, onEscape) => {
+    input = { shouldFire, keys: pressTracker(hotkey), onEscape };
   },
   stopInput: () => {
     input = undefined;
   },
+  transcriber: testTranscriber,
 };
+
+/** The visible panel's rectangle (the box inside the panel window), when the app says where it is: what a test means by the panel's bounds. */
+let visibleRect: (() => { x: number; y: number; width: number; height: number }) | undefined;
+export const setVisibleRectProvider = (fn: typeof visibleRect): void => void (visibleRect = fn);
 
 export type Command = { id: number; cmd: string; arg?: string; x?: number; y?: number };
 
@@ -185,6 +231,9 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "reply": // the next answer the scripted model gives
         replies.push(c.arg ?? "");
         return true;
+      case "replyClear": // drop scripted answers no question has used
+        replies.length = 0;
+        return true;
       case "prompt":
         return lastPrompt;
       case "replyDelay": // the scripted model takes this many ms to start answering
@@ -196,6 +245,23 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return js(`(() => { const parts = ${jsLiteral(c.arg)}.split("+"); const key = parts.pop();
           const ev = new KeyboardEvent("keydown", { key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), bubbles: true, cancelable: true });
           (document.activeElement ?? document).dispatchEvent(ev); return ev.defaultPrevented; })()`);
+      case "realKey": {
+        // A real key event through Chromium's own input path, into the panel's page only (never the operating system's keyboard): "ctrl+a", "shift+Enter", "Backspace", "ArrowUp", or a character.
+        const parts = (c.arg ?? "").split("+");
+        const key = parts.pop() || "+";
+        const modifiers = parts.map((m) => (m === "ctrl" ? "control" : m)) as ("shift" | "control" | "alt")[];
+        // Electron's names for the arrow keys.
+        const keyCode = key.length === 1 ? key.toUpperCase() : ({ ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" } as Record<string, string>)[key] ?? key;
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+        if (key.length === 1 && !modifiers.includes("control") && !modifiers.includes("alt")) win.webContents.sendInputEvent({ type: "char", keyCode: key, modifiers });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+        await new Promise((r) => setTimeout(r, 60));
+        return true;
+      }
+      case "mouseMove": // a mouse move at a point of the panel page, as the operating system forwards it (even while the window ignores the mouse)
+        win.webContents.sendInputEvent({ type: "mouseMove", x: c.x ?? 0, y: c.y ?? 0 });
+        await new Promise((r) => setTimeout(r, 80));
+        return true;
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
       case "scroll": // scroll the conversation to its top or bottom
@@ -203,9 +269,21 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
       case "slowGame":
         slowGame = c.arg === "on";
         return true;
-      case "hotkey":
-        if (input?.shouldFire()) input.onHotkey();
+      case "hotkey": // a tap
+        input?.keys.down(input.shouldFire);
+        input?.keys.up();
         return true;
+      case "keyDown": // the hotkey goes down and stays down; sent again, it is the key repeating
+        input?.keys.down(input.shouldFire);
+        return true;
+      case "keyUp":
+        input?.keys.up();
+        return true;
+      case "voice": // how the pretend speech engine behaves: a JSON patch of { text, partials, downloadMs, transcribeMs, fail }
+        Object.assign(voice, JSON.parse(c.arg ?? "{}"), { heard: 0 });
+        return true;
+      case "voiceCalls":
+        return voice.calls;
       case "escape": // reaches the panel page only when the panel has focus; the key hook always sees it
         if (active === "panel") await js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
         input?.onEscape();
@@ -253,14 +331,16 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
           ...state(),
           active,
           text: await js(`document.body.innerText.replace(/\\s+/g, " ").trim()`),
-          contentHeight: await js("document.body.scrollHeight"),
+          // The visible panel's height and the box's place in it (the window is taller than the panel and the panel sits at one edge of it).
+          contentHeight: await js("Math.ceil(document.getElementById('root').getBoundingClientRect().height)"),
           ...((await js(`(() => { const r = document.getElementById("root"); const t = document.getElementById("thread"); const q = document.getElementById("question");
-            const qb = q && q.getBoundingClientRect(); const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
+            const qb = q && q.getBoundingClientRect(); const rt = r.getBoundingClientRect().top; const h = document.getElementById("moreHint"); const cs = getComputedStyle(r);
             return { rootOpen: r.classList.contains("open"), rootOpacity: Number(cs.opacity), rootTransform: cs.transform,
               thread: t ? { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight, scrollTop: t.scrollTop } : null,
-              inputTop: qb ? qb.top : null, inputBottom: qb ? qb.bottom : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
+              inputTop: qb ? qb.top - rt : null, inputBottom: qb ? qb.bottom - rt : null, inputFocused: document.activeElement === q, boxHeight: qb ? qb.height : null, boxText: window.__box ? window.__box.text() : null, tokens: q ? [...q.querySelectorAll(".tok")].map((t) => ({ name: t.textContent, cls: t.className, w: t.getBoundingClientRect().width, h: t.getBoundingClientRect().height })) : [], moreHint: !!h && !h.hidden, ready: r.dataset.ready,
               sourceLinks: [...document.querySelectorAll(".sources button")].map((b) => b.textContent), sourceText: [...document.querySelectorAll(".sources")].map((s) => s.textContent).join(" | ") }; })()`)) as object),
-          bounds: win.getBounds(),
+          bounds: visibleRect?.() ?? win.getBounds(),
+          windowBounds: win.getBounds(),
           workArea: screen.getDisplayMatching(win.getBounds()).workArea,
         };
       case "layout": // where everything is, for the checks that nothing runs off the panel

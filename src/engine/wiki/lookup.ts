@@ -158,6 +158,22 @@ export class WikiLookup {
     return row?.id ? { id: row.id, name: decode(row.name) } : undefined;
   }
 
+  /** Item names by the game's ids (the other way round from itemId). */
+  async itemNames(ids: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const clean = [...new Set(ids)].filter((id) => /^[\w/]+$/.test(id));
+    if (!clean.length) return out;
+    const body = await this.input.client.query({
+      action: "cargoquery",
+      tables: "items",
+      fields: "name,metadata_id=id",
+      where: `metadata_id IN (${clean.map((id) => `"${id}"`).join(",")})`,
+      limit: String(Math.min(500, clean.length * 2)),
+    });
+    for (const row of (body.cargoquery ?? []) as { title: { name: string; id: string } }[]) if (row.title.id && !out.has(row.title.id)) out.set(row.title.id, decode(row.title.name));
+    return out;
+  }
+
   private checkTable(table: string): void {
     if (!Object.hasOwn(WIKI_TABLES, table)) throw new Error(`Unknown table "${table}". Tables: ${Object.keys(WIKI_TABLES).join(", ")}`);
   }

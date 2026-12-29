@@ -1,7 +1,7 @@
 import { FACET_BY_ID, labelOf, type BuildFacets } from "./facets";
 import { GATES, readStat, normalise, type StatRead } from "./stats";
 
-// Does a stat, and so a passive or a modifier, work for a build? Scored by one rule that can be said in a sentence (decision 0029): each facet a
+// Does a stat, and so a passive or a modifier, work for a build? Scored by one rule that can be said in a sentence (decision 0032): each facet a
 // stat is about that the build has adds that facet's weight (half when the build only implies it); a stat that needs a facet the build
 // lacks, in a respect of the build that is known, does nothing for it and is left out; generic stats (life, resistances, attributes) are
 // defence or utility and never score as synergy.

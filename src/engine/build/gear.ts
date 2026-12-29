@@ -3,7 +3,7 @@ import type { BuildFacets } from "./facets";
 import { judgeStat } from "./match";
 import { readStat } from "./stats";
 
-// Modifiers on an item that do nothing for the build (decision 0029): the same reading of stat ids as for passives, applied to the
+// Modifiers on an item that do nothing for the build (decision 0032): the same reading of stat ids as for passives, applied to the
 // modifiers of an item the player attached. Only what the build's own facts rule out is reported: a bonus to evasion with Iron Reflexes,
 // physical damage on a build that deals none, a spell modifier on an attack build. Flat added damage is real damage and never reported.
 

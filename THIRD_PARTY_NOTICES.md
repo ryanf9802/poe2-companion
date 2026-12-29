@@ -4,7 +4,7 @@ poe2c is not affiliated with or endorsed by Grinding Gear Games. Path of Exile i
 
 ## Path of Building (PoE2)
 
-The effect text of passive skills (and whether a passive is only available to the Oracle ascendancy) is read at build time from the passive tree data of Path of Building for Path of Exile 2, <https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2> (`src/TreeData/<version>/tree.lua`). Path of Building is released under the MIT licence:
+The base type, source and modifier text of unique items is read at build time, as text, from the unique item files of the same project (`src/Data/Uniques/*.lua`; the item data in them is (c) Grinding Gear Games), and the effect text of passive skills (and whether a passive is only available to the Oracle ascendancy) is read at build time from the passive tree data of Path of Building for Path of Exile 2, <https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2> (`src/TreeData/<version>/tree.lua`). Path of Building is released under the MIT licence:
 
 ```
 MIT License
@@ -29,6 +29,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## whisper.cpp and its speech model
+
+Voice input downloads, on first use, the official build of whisper.cpp (<https://github.com/ggml-org/whisper.cpp>, MIT licence, copyright (c) 2023-2026 The ggml authors) and an English Whisper model converted for it (<https://huggingface.co/ggerganov/whisper.cpp>, MIT licence; Whisper is by OpenAI, also MIT). Neither is shipped with the app.
 
 ## repoe-fork/poe2
 

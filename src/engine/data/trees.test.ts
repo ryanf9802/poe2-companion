@@ -239,7 +239,7 @@ describe("the first search and items", () => {
 
 const dir = new URL("../../../data/", import.meta.url);
 const real = existsSync(new URL("game-tables.json", dir)) && (JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile).trees !== undefined;
-describe.skipIf(!real)("the real trees", () => {
+if (real) describe("the real trees", () => {
   const f = JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile;
   const real = new GameTables(f);
   it("has Vaal Artefacts with its effect, under its choice, and every Master at Arms passive in one answer", () => {

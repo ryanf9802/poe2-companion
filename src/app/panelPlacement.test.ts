@@ -78,3 +78,29 @@ describe("growing", () => {
     expect(panelTopFor(960, icon(0, 100), area)).toBe(72);
   });
 });
+
+describe("the edge nearest the icon holds still at every height the cap allows", () => {
+  const a = { x: 0, y: 0, width: 2048, height: 1152 };
+  it("grows down from an icon in the upper half", () => {
+    for (const y of [30, 301, 433, 500]) {
+      const i = icon(66, y);
+      const room = a.y + a.height - 8 - Math.round(y / 4) * 4;
+      const tops = new Set<number>();
+      for (let h = 140; h <= Math.min(room, 921); h += 4) tops.add(panelTopFor(h, i, a));
+      expect(tops.size, `icon at ${y}`).toBe(1);
+    }
+  });
+  it("grows up from an icon in the lower half", () => {
+    for (const y of [600, 732, 900, 1090]) {
+      const i = icon(66, y);
+      const room = Math.round((y + i.height) / 4) * 4 - a.y;
+      const bottoms = new Set<number>();
+      for (let h = 140; h <= Math.min(room, 921); h += 4) bottoms.add(panelTopFor(h, i, a) + h);
+      expect(bottoms.size, `icon at ${y}`).toBe(1);
+    }
+  });
+  it("puts the held edge on a whole step, so a fractional scale rounds it the same at every height", () => {
+    expect(panelTopFor(300, icon(0, 301), a) % 4).toBe(0);
+    expect((panelTopFor(300, icon(0, 901), a) + 300) % 4).toBe(0);
+  });
+});

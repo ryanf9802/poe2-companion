@@ -10,10 +10,8 @@ import {
   moveHighlight,
   noItems,
   normalizeThreads,
-  freshRecall,
-  recallEntries,
-  recallNewer,
-  recallOlder,
+  stepThread,
+  threadPosition,
   relativeTime,
   threadLabel,
   type Thread,
@@ -214,20 +212,6 @@ describe("a thread with several items is saved and loaded as it is", () => {
   });
 });
 
-describe("recallEntries", () => {
-  it("is newest first across threads, without duplicates, with each question's items", () => {
-    let t = addTurn([], { id: "a" }, turn("old", 1));
-    t = addTurn(t, { id: "b", items: [sword] }, { ...turn("[Sword] mid", 2), segs: [{ item: "item1" }, { t: " mid" }], items: [{ ref: "item1", at: 2 }] });
-    t = addTurn(t, { id: "a" }, turn("new", 3));
-    t = addTurn(t, { id: "b" }, turn("old", 4));
-    const list = recallEntries(t);
-    expect(list.map((e) => e.q)).toEqual(["old", "new", "[Sword] mid"]);
-    expect(list[2]).toEqual({ q: "[Sword] mid", segs: [{ item: "item1" }, { t: " mid" }], items: [sword], held: [{ ref: "item1", at: 2 }] });
-    expect(list[0]!.segs).toEqual([{ t: "old" }]);
-    expect(recallEntries(t, 2).map((e) => e.q)).toEqual(["old", "new"]);
-  });
-});
-
 describe("filterThreads", () => {
   const threads = addTurn(addTurn([], { id: "a", items: [{ ref: "item1", name: "Gale Blade", rarity: "Rare" }] }, turn("Is this good?", 1, "Fine for mapping.")), { id: "b" }, turn("How does armour work?", 2, "Reduces physical damage."));
   it("matches questions, answers and item names, case-insensitively, all words", () => {
@@ -241,28 +225,36 @@ describe("filterThreads", () => {
   });
 });
 
-describe("recall cursor", () => {
-  const qs = ["newest", "middle", "oldest"];
-  it("walks back, stops at the oldest, and returns to the preserved draft", () => {
-    let r = freshRecall();
-    let res = recallOlder(r, qs, "my draft");
-    expect(res.value).toBe("newest");
-    res = recallOlder(res.recall, qs, "newest");
-    expect(res.value).toBe("middle");
-    res = recallOlder(res.recall, qs, "middle");
-    res = recallOlder(res.recall, qs, "oldest");
-    expect(res.value).toBe("oldest");
-    res = recallNewer(res.recall, qs);
-    expect(res.value).toBe("middle");
-    res = recallNewer(res.recall, qs);
-    res = recallNewer(res.recall, qs);
-    expect(res.value).toBe("my draft");
-    expect(res.recall.index).toBe(-1);
-    r = res.recall;
-    expect(recallNewer(r, qs).value).toBeUndefined();
+describe("Up and Down between threads", () => {
+  const ids = ["newest", "middle", "oldest"];
+  it("goes back with Up, one thread at a time, and stops at the oldest", () => {
+    expect(stepThread(ids, undefined, "ArrowUp")).toEqual({ to: "newest" });
+    expect(stepThread(ids, "newest", "ArrowUp")).toEqual({ to: "middle" });
+    expect(stepThread(ids, "middle", "ArrowUp")).toEqual({ to: "oldest" });
+    expect(stepThread(ids, "oldest", "ArrowUp")).toBeUndefined();
   });
-  it("does nothing with no history", () => {
-    expect(recallOlder(freshRecall(), [], "x").value).toBeUndefined();
+  it("comes forward with Down and ends on the fresh thread, where Down does nothing", () => {
+    expect(stepThread(ids, "oldest", "ArrowDown")).toEqual({ to: "middle" });
+    expect(stepThread(ids, "newest", "ArrowDown")).toEqual({ to: "fresh" });
+    expect(stepThread(ids, undefined, "ArrowDown")).toBeUndefined();
+  });
+  it("treats a thread that isn't saved yet as the fresh one, and does nothing with no history", () => {
+    expect(stepThread(ids, "unsaved", "ArrowUp")).toEqual({ to: "newest" });
+    expect(stepThread([], undefined, "ArrowUp")).toBeUndefined();
+  });
+  it("says where a thread stands", () => {
+    expect(threadPosition(ids, "middle")).toBe(1);
+    expect(threadPosition(ids, undefined)).toBe(-1);
+  });
+});
+
+describe("a turn the model reads differently from the player", () => {
+  it("is told its context, and the screen keeps the answer", () => {
+    const withContext: Thread[] = addTurn([], { id: "a" }, { ...turn("Price check: x", 1, "**List it for 3.**"), context: "Price check facts" });
+    const msgs = contextTurns(withContext[0], () => ({ ref: "item1", name: "x", at: 0, facts: "", compact: "" }));
+    expect(msgs.at(-1)).toEqual({ role: "assistant", content: "Price check facts" });
+    expect(withContext[0]!.turns[0]!.a).toBe("**List it for 3.**");
+    expect(normalizeThreads({ threads: [JSON.parse(JSON.stringify(withContext[0]))] })[0]!.turns[0]!.context).toBe("Price check facts");
   });
 });
 

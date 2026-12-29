@@ -13,7 +13,7 @@ import { runChecks, type Subject } from "./checks";
 import { buildCaseContext } from "./engine";
 import type { EvalCase } from "./types";
 
-// The build-advice cases (decision 0029) need the real tables and modifier data (npm run data), which CI doesn't have: with them, each case's
+// The build-advice cases (decision 0032) need the real tables and modifier data (npm run data), which CI doesn't have: with them, each case's
 // correct example passes every scored check and its wrong example fails one, so a case can't pass or fail by the wording of a check alone.
 const dataDir = path.resolve(import.meta.dirname, "../../data");
 const real = ["game-tables.json", "game-data.json"].every((f) => existsSync(path.join(dataDir, f)));

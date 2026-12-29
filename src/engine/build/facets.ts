@@ -1,4 +1,4 @@
-// What a build is made of, worked out in code from what the app knows (decision 0029): the build line the player wrote, the skills it
+// What a build is made of, worked out in code from what the app knows (decision 0032): the build line the player wrote, the skills it
 // names, the weapon or shield attached to a question, the ascendancy, and the keystones the build line names. Every facet records where it
 // came from, so an answer can say why a passive was picked. The model never decides which facets a build has.
 

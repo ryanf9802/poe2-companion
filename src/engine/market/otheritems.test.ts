@@ -160,7 +160,7 @@ describe("a rare with no modifier in the top half of its tiers", () => {
 
   it("with no DPS or defence to compare on, starts from its best one or two anyway, and says so", () => {
     const c = ring(["+12 to maximum Life", "+6% to Fire Resistance", "+7% to Cold Resistance"]);
-    expect(c.rows.filter((r) => r.need === "must").map((r) => r.text)).toEqual(["+# to maximum Life", "+#% to Fire Resistance"]);
+    expect(c.rows.filter((r) => r.need === "must").map((r) => r.text)).toEqual(["total maximum Life", "+#% to Fire Resistance"]);
     expect(c.leftOut?.join(" ")).not.toMatch(/Life.*low tier/);
     expect(c.leftOut?.join(" ")).toMatch(/Cold Resistance.*low tier/);
     expect(c.notes.join(" ")).toMatch(/starts from its best ones/);
@@ -170,7 +170,7 @@ describe("a rare with no modifier in the top half of its tiers", () => {
 
   it("is unchanged when a modifier is in the top half", () => {
     const c = ring(["+85 to maximum Life", "+6% to Fire Resistance"]);
-    expect(c.rows.map((r) => r.text)).toEqual(["+# to maximum Life"]);
+    expect(c.rows.map((r) => r.text)).toEqual(["total maximum Life"]);
     expect(c.notes.join(" ")).not.toMatch(/starts from its best ones/);
   });
 

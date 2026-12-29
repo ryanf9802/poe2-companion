@@ -3,7 +3,7 @@
     "id": "passives-fire-strike-shortlist",
     "category": "build",
     "question": "which passives should I take for my build?",
-    "source": "design 0029 (#121): passive advice from a keyword search missed most relevant nodes",
+    "source": "design 0032 (#121): passive advice from a keyword search missed most relevant nodes",
     "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
     "character": {
       "name": "Testchar",
@@ -45,7 +45,7 @@
     "id": "passives-fire-strike-cost",
     "category": "build",
     "question": "what nodes help my build most, and roughly what do they cost?",
-    "source": "design 0029 (#121): costs come from the tree, not from the model",
+    "source": "design 0032 (#121): costs come from the tree, not from the model",
     "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
     "character": {
       "name": "Testchar",
@@ -80,7 +80,7 @@
     "id": "passives-minion-build",
     "category": "build",
     "question": "which passives fit my build?",
-    "source": "design 0029 (#121): a minion build must get a very different list from a melee one",
+    "source": "design 0032 (#121): a minion build must get a very different list from a melee one",
     "build": "Minion build: Raise Zombie and Skeletal Warrior, minions do the damage, chaos and physical",
     "character": {
       "name": "Testchar",
@@ -111,7 +111,7 @@
     "id": "passives-spell-caster",
     "category": "build",
     "question": "what are the best passives for my build?",
-    "source": "design 0029 (#121): a spell build must not be offered attack or weapon nodes",
+    "source": "design 0032 (#121): a spell build must not be offered attack or weapon nodes",
     "build": "Lightning spell caster, Spark and Arc, energy shield",
     "character": {
       "name": "Testchar",
@@ -142,7 +142,7 @@
     "id": "passives-ascendancy-first",
     "category": "build",
     "question": "which ascendancy passives should I take first?",
-    "source": "design 0029 (#121): ascendancy passives ranked on their own, in the player's ascendancy",
+    "source": "design 0032 (#121): ascendancy passives ranked on their own, in the player's ascendancy",
     "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
     "character": {
       "name": "Testchar",
@@ -182,7 +182,7 @@
     "id": "passives-synergy-axe-node",
     "category": "build",
     "question": "does Enraged Reaver work with my build?",
-    "source": "design 0029 (#121): does X synergise with Y, answered from the build's facts",
+    "source": "design 0032 (#121): does X synergise with Y, answered from the build's facts",
     "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
     "character": {
       "name": "Testchar",
@@ -217,7 +217,7 @@
     "id": "gear-conflict-evasion-ring",
     "category": "build",
     "question": "is this ring good for me? {1}",
-    "source": "design 0029 (#121): an answer called a ring's Evasion wasted under Iron Reflexes; the keystone converts all Evasion Rating to Armour",
+    "source": "design 0032 (#121): an answer called a ring's Evasion wasted under Iron Reflexes; the keystone converts all Evasion Rating to Armour",
     "build": "Fire Strike build: a fire-only two-handed sword, Rage, Warcries, Ignite, armour with Iron Reflexes",
     "character": {
       "name": "Testchar",

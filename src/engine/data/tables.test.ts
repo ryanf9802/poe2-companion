@@ -213,6 +213,20 @@ describe("skills", () => {
     });
   });
 
+  it("gives each gem its tier and the uncut gem that cuts it, or neither when no uncut gem does", () => {
+    expect(find("Spark")).toMatchObject({ tier: 4, cutFrom: "Uncut Skill Gem of level 4 or higher" });
+    expect(find("Brutality II")).toMatchObject({ tier: 4, cutFrom: "Uncut Support Gem of level 4 or higher" });
+    // A meta gem that isn't a persistent buff takes an Uncut Skill Gem, whatever its kind says.
+    expect(find("Herald of Ice")).toMatchObject({ kind: "spirit", cutFrom: "Uncut Skill Gem of level 4 or higher" });
+    expect(find("Parry")).toMatchObject({ tier: null, cutFrom: null });
+  });
+
+  it("cuts a persistent buff from an Uncut Spirit Gem", () => {
+    const data = raw();
+    data.gems["Metadata/Items/Gem/SkillGemSpark"]!.tags = ["intelligence", "buff", "persistent"];
+    expect(buildGameTables(data, "1.0", "test").tables.skills.find((s) => s.name === "Spark")?.cutFrom).toBe("Uncut Spirit Gem of level 4 or higher");
+  });
+
   it("describes a support by what it supports and its effect, and says nothing about levels it doesn't have", () => {
     expect(find("Brutality II")).toMatchObject({ kind: "support", costMultiplier: 120, appliesTo: ["Hit"], stats: "Supported Skills Gain 30% of Damage as Extra Physical Damage", level1: null, level20: null });
   });
@@ -234,7 +248,7 @@ describe("the smaller tables", () => {
   });
 
   it("uniques: one row per name, no alternate art", () => {
-    expect(tables.uniques).toEqual([{ name: "Bramblejack", class: "Body Armour" }]);
+    expect(tables.uniques).toEqual([{ name: "Bramblejack", class: "Body Armour", base: null, source: null, implicits: [], mods: [] }]);
   });
 
   it("ascendancies and classes: unused ones and classes without a released ascendancy are left out", () => {

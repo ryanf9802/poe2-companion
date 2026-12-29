@@ -6,7 +6,7 @@ import { buildPassives, facetsFor, namedIn, weaponOf, type BuildInputs } from ".
 import { renderBuildPassives } from "../engine/build/render";
 import type { Profile } from "../engine/profile";
 
-// What the model is told about the build's passives and about gear that doesn't fit the build (decision 0029): worked out in code, from the
+// What the model is told about the build's passives and about gear that doesn't fit the build (decision 0032): worked out in code, from the
 // player's profile and what they wrote, then given to the model to explain. Shared by the app and the eval runner.
 
 /** The most characters of passive shortlist the first message carries (about 900 tokens). */
@@ -61,7 +61,7 @@ export function inputsFrom(i: Pick<BuildAdviceInput, "profile" | "question" | "p
   };
 }
 
-/** The tables carry the stat ids this needs (a file built before decision 0029 doesn't). */
+/** The tables carry the stat ids this needs (a file built before decision 0032 doesn't). */
 const hasStatIds = (tables: GameTables): boolean => tables.rows("passives").some((r) => Array.isArray(r.statIds) && r.statIds.length > 0);
 
 /**

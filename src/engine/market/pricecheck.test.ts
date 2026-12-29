@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeItem } from "../analyze";
 import { parseItem } from "../item/parse";
-import { isPriceQuestion, priceAnswer, priceCheck, priceHeadline, withoutValueJudgements, type PriceCheck } from "./pricecheck";
+import { isPriceQuestion, priceAnswer, priceCheck, priceHeadline, priceTargets, withoutValueJudgements, type PriceCheck } from "./pricecheck";
 import { PRICE_BOW, PRICE_CURRENCY, PRICE_GEM, PRICE_HELM, PRICE_MAGIC, PRICE_NORMAL, PRICE_QUEST, PRICE_UNIQUE, priceIndex } from "./pricefixtures";
 import type { MarketCardData } from "./types";
 
@@ -15,19 +15,19 @@ const card = (text: string): MarketCardData => {
 describe("price check of a rare", () => {
   const c = card(PRICE_HELM);
 
-  it("starts with two filters, then lists the rest under 'add', five at most", () => {
+  it("starts with as much of the item as can be searched at once, up to four filters", () => {
     expect(c.rows.map((r) => [r.text, r.need])).toEqual([
-      ["+# to maximum Life", "must"],
+      ["total maximum Life", "must"],
       ["+#% to Fire Resistance", "must"],
-      ["+#% to Cold Resistance", "nice"],
+      ["+#% to Cold Resistance", "must"],
     ]);
   });
 
   it("asks for the lower bound of the tier the item rolled in, never above its own roll", () => {
     // life 75 is in 70-79; fire 37 in 35-39; cold 27 in 25-29
-    expect(c.rows.map((r) => [r.min, r.current])).toEqual([[70, 75], [35, 37], [25, 27]]);
+    expect(c.rows.map((r) => [r.min, r.current])).toEqual([[67, 75], [35, 37], [25, 27]]);
     for (const r of c.rows) expect(r.min).toBeLessThanOrEqual(r.current!);
-    expect(c.rows[0]).toMatchObject({ basis: "item", tier: 2, tierCount: 5, range: [70, 79] });
+    expect(c.rows[0]).toMatchObject({ basis: "item", pseudo: true, range: [67, 75] });
   });
 
   it("leaves out low tiers and filler, and says so", () => {
@@ -40,7 +40,7 @@ describe("price check of a rare", () => {
   });
 
   it("says what to loosen first, without going below the next tier", () => {
-    expect(c.loosen).toEqual(['Lower "+#% to Fire Resistance" to 25', 'Drop "+#% to Fire Resistance"']);
+    expect(c.loosen).toEqual(['Lower "+#% to Cold Resistance" to 15', 'Drop "+#% to Cold Resistance"']);
   });
 
   it("shows the item's defences and names the base", () => {
@@ -49,7 +49,7 @@ describe("price check of a rare", () => {
 
   it("puts everything on the card and stays small", () => {
     expect(JSON.stringify(c).length).toBeLessThan(2500);
-    expect(priceHeadline(c)).toBe("Start with maximum Life and Fire Resistance.");
+    expect(priceHeadline(c)).toBe("Start with maximum Life, Fire Resistance and Cold Resistance.");
   });
 
   it("notes a corrupted item, and offers to include uncorrupted ones when nothing is found", () => {
@@ -89,6 +89,12 @@ describe("price check of a unique", () => {
     expect(c.twoNumber).toEqual(["Adds 3 to 5 Fire Damage"]);
   });
 
+  it("marks a unique whose every variable roll is low, and no other", () => {
+    const low = PRICE_UNIQUE.replace("+20(15-25)", "+16(15-25)").replace("10(5-15)%", "6(5-15)%").replace("{ Unique Modifier }\nAdds 3 to 5 Fire Damage\n", "");
+    expect(card(low)).toMatchObject({ rows: [], lowRolls: true });
+    expect(c.lowRolls).toBeUndefined();
+  });
+
   it("without ranges (a plain copy) it is the name alone, and says how to get more", () => {
     const plain = card(PRICE_UNIQUE.replace(/\(\d+-\d+\)/g, "").replace(/\{ Unique Modifier \}\n/g, ""));
     expect(plain.rows).toEqual([]);
@@ -121,24 +127,51 @@ describe("what can't be price checked this way", () => {
   });
 });
 
-describe("isPriceQuestion", () => {
-  it("accepts a question that is only a price question", () => {
-    for (const q of ["price check", "Price check?", "price check this", "pc", "PC!", "price this", "what's this worth", "Whats this worth?", "what\u2019s this worth", "how much is this", "how much is this worth?", "is this worth anything", "what can I sell this for?", "price check please"]) {
+describe("isPriceQuestion: a typed price request, by its own words (the items taken out)", () => {
+  it("accepts the ways a player asks for a price", () => {
+    for (const q of [
+      "price check", "pc", "price?", "price", "estimated cost?", "how much is this worth", "how much", "what's it worth", "worth?", "value?",
+      "what's this worth", "how much should I sell it for", "what can I sell this for", "is this worth anything", "pricecheck", "p/c",
+      // more of the same shapes
+      "Price check?", "price check this", "PC!", "price this", "Whats this worth?", "what\u2019s this worth", "how much is this", "how much is it?",
+      "how much does this cost", "what is it worth", "what's the price", "what's its value", "whats it worth?", "price check please", "please pc",
+      "is it worth anything?", "how much can I get for this", "what could I get for it", "how much do I ask for it", "estimated price", "est value?",
+      "how much are these worth", "pc this", "value", "cost?", "price check it", "what can i sell it for", "appraise this",
+    ]) {
       expect(isPriceQuestion(q), q).toBe(true);
     }
   });
 
-  it("sends everything else to the model", () => {
-    for (const q of ["is this worth equipping", "how much dps is this", "what's this worth for my build", "price check and is it better than mine", "is this better than mine", "how much is this worth to me in dps", "what is a price check", "pc build", ""]) {
+  it("sends every other question to the model", () => {
+    for (const q of [
+      "is it worth using?", "is this worth equipping", "worth upgrading to?", "is it worth it to craft on", "what's this worth to my build",
+      "how much damage", "how much life", "how much more dps", "price check this and tell me if I should use it",
+      // more of the same kind
+      "is this better than mine", "how much dps is this", "what's this worth for my build", "price check and is it better than mine",
+      "how much is this worth to me in dps", "what is a price check", "pc build", "", "   ", "?", "is this worth upgrading", "how much armour",
+      "how much does this cost to craft", "what can I sell this for if I corrupt it", "worth it?", "is it worth crafting", "price of living",
+      "how much should I invest", "should I sell this", "what's the best price check tool",
+    ]) {
       expect(isPriceQuestion(q), q).toBe(false);
     }
+  });
+});
+
+describe("priceTargets: which items a price request checks", () => {
+  it("is every item the question holds, in order, each once", () => {
+    expect(priceTargets(["item2", "item1"], "item3")).toEqual(["item2", "item1"]);
+    expect(priceTargets(["item1", "item1", "item2"], undefined)).toEqual(["item1", "item2"]);
+  });
+  it("is the latest item of the thread when the question holds none, and nothing when there is none", () => {
+    expect(priceTargets([], "item3")).toEqual(["item3"]);
+    expect(priceTargets([], undefined)).toEqual([]);
   });
 });
 
 describe("priceAnswer", () => {
   it("is the headline and the card's marker, or a plain sentence, or the currency to look up", () => {
     const rare = priceAnswer(analyzeItem(parseItem(PRICE_HELM), priceIndex));
-    expect(rare.text).toBe("**Start with maximum Life and Fire Resistance.**\n\n[[market:p1]]");
+    expect(rare.text).toBe("**Start with maximum Life, Fire Resistance and Cold Resistance.**\n\n[[market:p1]]");
     expect(Object.keys(rare.components)).toEqual(["market:p1"]);
     expect(priceAnswer(analyzeItem(parseItem(PRICE_MAGIC), priceIndex)).text).toBe('**Search "Iron Hat" with maximum Life.**\n\n[[market:p1]]');
     expect(priceAnswer(analyzeItem(parseItem(PRICE_CURRENCY), priceIndex)).currency).toEqual({ name: "Divine Orb", amount: 3 });

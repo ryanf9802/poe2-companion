@@ -1,4 +1,4 @@
-// Reading a passive's stat ids (decision 0029): which build facets a stat is about. The export gives each passive its stat ids
+// Reading a passive's stat ids (decision 0032): which build facets a stat is about. The export gives each passive its stat ids
 // (`fire_damage_+%`, `warcry_speed_+%`, `area_of_effect_+%_if_enemy_stunned_with_two_handed_melee_weapon_recently`). Their words are mapped
 // to facets by the explicit table below, and the same table reads the effect text for a passive that has no ids. Nothing here is a model.
 

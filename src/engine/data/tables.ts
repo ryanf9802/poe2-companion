@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 6;
+export const TABLE_SCHEMA = 8;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -49,10 +49,13 @@ export const TABLE_DEFS = {
   skills: {
     about:
       "Every released skill gem, spirit gem and support gem, one row each (tiers such as Brutality II are separate rows). Unused, removed and test gems are already left out.",
-    summary: ["kind", "color", "attribute", "tags"],
+    summary: ["kind", "tier", "color", "attribute", "tags"],
     fields: {
       name: s("Gem name, with its tier for supports (Efficiency II)"),
       kind: s('"skill", "spirit" (a meta gem, which reserves Spirit to work, such as Cast on Critical) or "support". Skills with a reservation, like banners and heralds, are "skill"'),
+      tier: n("Lowest level of uncut gem that cuts it: answers 'what level gem do I need for X'. Not the gem's level or a character level"),
+      cutFrom: s("The uncut gem and level that cut it. Empty (like tier) when none does: it comes from elsewhere"),
+      characterLevel: n("Character level needed to use it at gem level = tier (wiki's Gemcutting page); higher gem levels need more. Empty: not known"),
       lineage: b("A lineage support gem"),
       source: s('"gem" (a gem that drops or is bought), "ascendancy" (granted by an ascendancy), "item" (granted by a unique item), "triggered" (only triggered by something) or "weapon" (a weapon\'s basic attack)'),
       color: s("red, green, blue or white"),
@@ -107,11 +110,15 @@ export const TABLE_DEFS = {
     },
   },
   uniques: {
-    about: "Unique items: names and item classes only (the game data holds no mods or base types for them; use the wiki for those).",
-    summary: ["class"],
+    about: "Unique items: base type, source and the current version's modifiers with ranges, as (120-160)% (from Path of Building's item data). Variant lines end [Variant].",
+    summary: ["class", "base", "mods"],
     fields: {
       name: s("Name"),
       class: s("Item class, such as Body Armour or Ring"),
+      base: s("Base type, such as Iron Cuirass"),
+      source: s('League or drop source, such as "League: Dawn of the Hunt"'),
+      implicits: l("Implicit modifiers"),
+      mods: l("Explicit modifiers, with ranges"),
       removed: s("Version it was removed in; empty if obtainable"),
       removedNote: s("The patch notes line that says so"),
     },
@@ -186,6 +193,22 @@ export const TABLE_DEFS = {
       removedNote: s("The line that says so"),
     },
   },
+  mods: {
+    about:
+      "Every modifier an item can roll (prefixes, suffixes, desecrated), one row per tier: prefix or suffix, the item classes it rolls on, its tier on each (T1 best), the level it needs, its value range. All spawn weights are equal (no odds); no essence or corrupted modifiers. For \"prefix or suffix\", \"which slots\", \"highest tier\", \"what rolls on X\": filter classes with contains.",
+    summary: ["generation", "level", "text", "tiers"],
+    fields: {
+      name: s("The affix's name, such as Runner's"),
+      id: s("The game's id for it"),
+      text: s("What it does, with the range of its values, such as 10% increased Movement Speed"),
+      generation: s('"prefix" or "suffix"'),
+      kind: s('"normal" or "desecrated" (a desecrated modifier from the Abyss)'),
+      level: n("Modifier level the item level must reach for it to roll"),
+      classes: l("Item classes it can roll on (Boots, Gloves, Amulet, Body Armour, One Hand Sword...)"),
+      tiers: l('Its tier on each class, such as "Boots T2 of 6"'),
+      groups: l("Its modifier groups: an item can't have two modifiers of one group"),
+    },
+  },
   classes: {
     about: "The player classes with their starting attributes and ascendancies. Classes that have no released ascendancy are left out.",
     summary: ["strength", "dexterity", "intelligence", "ascendancies"],
@@ -217,8 +240,19 @@ export interface GameTablesFile {
   dropped: Record<string, Record<string, number>>;
   /** The passive tree and atlas tree as graphs, for routes (src/engine/data/trees.ts). */
   trees?: { passive?: StoredTree; atlas?: StoredTree };
+  /** Where the uniques' modifier text came from (decision 0022): for the build log and the tests. */
+  uniqueText?: UniqueTextReport;
   /** Where the passives' effect text came from (decision 0022), for the build log and the tests. Absent in files built before. */
   passiveText?: PassiveTextReport;
+}
+
+export interface UniqueTextReport {
+  /** Uniques Path of Building's files hold, and how many of them the export has too. */
+  pob: number;
+  matched: number;
+  /** Path of Building uniques the export doesn't list (not added: the export decides which exist). */
+  notInExport: string[];
+  note?: string;
 }
 
 export interface PassiveTextReport {

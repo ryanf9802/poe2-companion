@@ -45,7 +45,7 @@ describe("priceCurrency", () => {
   it("with lookups on, it is priced from a trade search by name", async () => {
     const listings: Listing[] = Array.from({ length: 6 }, (_, i) => ({ id: `l${i}`, price: { amount: 3, currency: "exalted" }, stackSize: 1 }));
     const r = await priceCurrency(base(RUNE), notListed, service(listings));
-    expect(r.text).toMatch(/^\*\*List it for about 6 Exalted\.\*\*/);
+    expect(r.text).toMatch(/^\*\*List it for about 6 Exalted to sell fast\.\*\*/);
     expect(r.components["market:p1"]).toMatchObject({ collapsed: true });
   });
 

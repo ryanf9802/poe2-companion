@@ -38,6 +38,8 @@ describe("buildMessages", () => {
 
   it("keeps the system prompt's rules about tools and sources", () => {
     expect(SYSTEM_PROMPT).toContain("always use currency_rate");
+    expect(SYSTEM_PROMPT).toContain("call market_movers first");
+    expect(SYSTEM_PROMPT).toContain("don't apologise and don't recap");
     expect(SYSTEM_PROMPT).toContain("Never name a source you didn't read");
   });
 });
@@ -87,7 +89,7 @@ describe("answer", () => {
     expect(r.lookups).toHaveLength(1);
     expect(seen).toEqual(['Searching the wiki for "sword"']);
     expect(provider.requests[0]!.system).toBe(systemPromptFor(false));
-    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate", "search_patch_notes"]);
+    expect(provider.requests[0]!.tools.map((t) => t.name)).toEqual(["search_wiki", "read_wiki_page", "query_wiki_table", "list_table_fields", "currency_rate", "market_movers", "search_patch_notes"]);
   });
 
   it("keeps what was spent when it fails", async () => {

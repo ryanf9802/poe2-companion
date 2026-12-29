@@ -1,6 +1,6 @@
 import { directionsNudge, inventedDirections } from "./directions";
 import { nodeNamesNudge } from "./nodeNames";
-import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, offersToSearch, WEB_META_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
 import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
@@ -9,6 +9,9 @@ import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Pr
 export const MAX_LOOKUP_ROUNDS = 6;
 /** Times a provider may pause a long turn (a web search running long) before we stop carrying it on. */
 export const MAX_PAUSES = 5;
+
+/** Prices come from the app's own tools: a web search is never asked for after one of these. */
+const PRICE_TOOLS = /^(?:price_check|market_filters|currency_rate|market_movers)$/;
 
 export interface LookupTrace {
   name: string;
@@ -39,6 +42,23 @@ export interface LoopOptions {
    * search made, is asked once to search the web first.
    */
   webIfUnconfirmed?: boolean;
+  /**
+   * A question about what players or builds commonly do (isMetaQuestion): with the web search offered, an answer made with no search is
+   * asked once to search. Any question's answer that offers to search instead of searching is asked the same (decision 0021).
+   */
+  meta?: boolean;
+  /**
+   * Thin coverage (decision 0021, amended for #108). When nothing the model read covers the question (src/answer/lookupKind.ts: wikiCovers) and
+   * it is about current league content (`current`), an answer made with no web search is asked once to search the web, if it is offered.
+   * Otherwise (any question), an answer that says it couldn't find something and then says how it works or what to do is asked once to take
+   * that out.
+   */
+  thin?: {
+    /** The question is about the current league or holds a quest item. */
+    current: boolean;
+    /** The names of the items it is about: what the model read has to mention one of them. */
+    names: string[];
+  };
   /** A direction in the answer ("northeast", "top-left") that no source the model read gives: asked once to remove it (src/answer/directions.ts). */
   checkDirections?: boolean;
   /** A passive or atlas tree question: an answer with no game data lookup is asked once to make one (a web search alone is not enough). */
@@ -98,6 +118,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let pauses = 0;
   let nudged = false;
   let webNudged = false;
+  let thinNudged = false;
   let ordinaryNudged = false;
   let dataNudged = false;
   let namesChecked = false;
@@ -152,6 +173,18 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         messages.push(message, { role: "user", text: GAME_DATA_NUDGE });
         continue;
       }
+      // Before the other checks of the wording: with the web offered and unused, searching is the fix, not rewording (#152).
+      if (o.webSearch && !webNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches) {
+        const priced = lookups.some((l) => PRICE_TOOLS.test(l.name));
+        const offered = offersToSearch(message.text);
+        if (offered || (o.meta && !priced)) {
+          webNudged = true;
+          warnings.push(offered ? "offered to search instead of searching; asked again" : "meta question answered without the web; asked again");
+          o.onLookup?.("Searching the web");
+          messages.push(message, { role: "user", text: WEB_META_NUDGE });
+          continue;
+        }
+      }
       if (o.checkDirections && !directionsChecked && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches) {
         directionsChecked = true;
         const invented = inventedDirections(message.text, JSON.stringify([...messages, ...lookups.map((l) => l.output)]));
@@ -185,6 +218,26 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
         o.onLookup?.("Searching the web");
         messages.push(message, { role: "user", text: WEB_NUDGE });
         continue;
+      }
+      if (o.thin && !thinNudged && reply.stop === "answered" && !message.toolCalls.length && !webResults.size && !usage.searches && !lookups.some((l) => PRICE_TOOLS.test(l.name))) {
+        const couldnt = COULDNT_CONFIRM.test(message.text);
+        const covered = wikiCovers(lookups, o.thin.names);
+        // Not when the screen-location rule above already asked for the web.
+        if (!covered && !webNudged && o.webSearch && o.thin.current) {
+          thinNudged = true;
+          warnings.push("wiki coverage thin without the web; asked again");
+          o.onLookup?.("Searching the web");
+          messages.push(message, { role: "user", text: WEB_THIN_NUDGE });
+          continue;
+        }
+        // A quest item is the report's case: nothing says what it allows, so steps and rules are unsourced even with no admission.
+        if (!covered && (couldnt || o.thin.names.length > 0) && statesHowItWorks(message.text)) {
+          thinNudged = true;
+          warnings.push("said it couldn't find it, then said how it works; asked again");
+          o.onLookup?.("Checking the answer");
+          messages.push(message, { role: "user", text: UNSOURCED_NUDGE });
+          continue;
+        }
       }
       if (!message.toolCalls.length || (reply.stop !== "wants_tools" && reply.stop !== "paused") || round >= MAX_LOOKUP_ROUNDS) {
         return { text: message.text, usage, rounds, lookups, stop: reply.stop, webResults: [...webResults.values()], warnings, stalls, stallInfo };

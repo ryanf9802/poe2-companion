@@ -24,7 +24,7 @@ export const STALE_MS = 5 * 60_000;
 
 export const isItem = (s: Seg): s is { item: string } => "item" in s;
 
-/** Empty text dropped, neighbouring text joined, non-breaking spaces and line breaks turned into spaces. */
+/** Empty text dropped, neighbouring text joined, non-breaking spaces turned into spaces, and line breaks (Shift+Enter) kept as one \n each. */
 export function normalize(segs: readonly Seg[]): Seg[] {
   const out: Seg[] = [];
   for (const s of segs) {
@@ -32,7 +32,7 @@ export function normalize(segs: readonly Seg[]): Seg[] {
       out.push({ item: s.item });
       continue;
     }
-    const t = s.t.replace(/[\u00a0\u200b]/g, (c) => (c === "\u200b" ? "" : " ")).replace(/\s*[\r\n]+\s*/g, " ");
+    const t = s.t.replace(/[\u00a0\u200b]/g, (c) => (c === "\u200b" ? "" : " ")).replace(/\r\n?/g, "\n");
     if (!t) continue;
     const last = out.at(-1);
     if (last && !isItem(last)) last.t += t;
@@ -132,6 +132,18 @@ export function addItemAt(segs: readonly Seg[], sel: Sel, id: string, plan: Extr
   return { segs: splice(segs, range.start, range.end, insert), sel: { start: caret, end: caret } };
 }
 
+/** Words put in at the caret (what was spoken): the text to insert, spaced off its neighbours, and the box as it is after. */
+export function wordsAt(segs: readonly Seg[], sel: Sel, words: string): { text: string; segs: Seg[]; sel: Sel } {
+  const start = Math.min(sel.start, sel.end);
+  const end = Math.max(sel.start, sel.end);
+  const { before, after } = around(segs, start, end);
+  const pre = before === "" || /\s$/.test(before) ? "" : " ";
+  const post = after === "" || /^[\s.,;:!?)\]]/.test(after) ? "" : " ";
+  const text = `${pre}${words}${post}`;
+  const caret = start + text.length;
+  return { text, segs: splice(segs, start, end, [{ t: text }]), sel: { start: caret, end: caret } };
+}
+
 /** A question cut to `max` characters for a line of the panel, never in the middle of an item's name: "[Name]" goes whole or not at all. */
 export function shortText(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -166,15 +178,6 @@ export function mapItems(segs: readonly Seg[], to: (id: string) => string | unde
     const mapped = to(s.item);
     return mapped ? { item: mapped } : { t: fallback(s.item) };
   }));
-}
-
-/**
- * Arrow keys belong to recall only when the caret can't move further: on the first line for Up, the last for Down, nothing selected.
- * `line` counts from 0 among `lines` visual lines of the box.
- */
-export function arrowTakenByRecall(key: "ArrowUp" | "ArrowDown", line: number, lines: number, collapsed: boolean): boolean {
-  if (!collapsed) return false;
-  return key === "ArrowUp" ? line <= 0 : line >= lines - 1;
 }
 
 /** The ids of the items Ctrl+N keeps: copied during this opening and still in the box, in the box's order. */
