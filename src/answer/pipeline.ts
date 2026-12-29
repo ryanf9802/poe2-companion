@@ -5,7 +5,7 @@ import { findMarkers } from "../engine/markers";
 import { splitSources } from "../engine/wiki/lookup";
 import { LoopError, runLoop, type LoopOptions, type LookupTrace, type LoopResult } from "./loop";
 import { unknownNodeNames } from "./nodeNames";
-import { isCurrentContentQuestion, isInstilRecommendation, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
+import { isCurrentContentQuestion, isInstilRecommendation, isMetaQuestion, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
@@ -205,6 +205,7 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       ...(lookup === "tree" && o.knownName ? { checkNames: (text: string, wiki: string[], web: boolean) => unknownNodeNames(text, o.knownName!, wiki, web) } : {}),
       considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
+      meta: lookup !== "price" && !o.review && isMetaQuestion(o.question),
       thin: lookup === "price" || o.review ? undefined : thinCheck(o),
       tools: (o.tools ?? TOOLS).filter((t) => lookup !== "price" || t.name !== "price_check"),
       run: o.run,
