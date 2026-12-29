@@ -5,6 +5,7 @@ import type { ComponentData } from "../engine/components";
 import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
+import type { VoiceProgress } from "./voice/transcriber";
 
 export interface PanelSettings {
   hotkey: string;
@@ -58,6 +59,10 @@ interface Common {
   build: string;
   /** The app's version and its update state (#94). */
   update: UpdateView;
+  /** App test only: record from a pretend microphone, never a real one. */
+  fakeMic?: boolean;
+  /** Development only: recordings are being saved for the bench. */
+  keepVoice?: boolean;
 }
 
 export type PanelState =
@@ -86,6 +91,23 @@ const api = {
   onConceal: (cb: () => void) => {
     ipcRenderer.on("conceal", () => cb());
   },
+  /**
+   * The hotkey went down ("arm", with when: the microphone opens), is being held ("start"), was let go ("stop"), or it was only a tap ("discard").
+   */
+  onVoice: (cb: (command: "arm" | "discard" | "start" | "stop", at?: number) => void) => {
+    ipcRenderer.on("voice", (_e, command: "arm" | "discard" | "start" | "stop", at?: number) => cb(command, at));
+  },
+  onVoiceProgress: (cb: (progress: VoiceProgress) => void) => {
+    ipcRenderer.on("voice:progress", (_e, progress: VoiceProgress) => cb(progress));
+  },
+  /** Get the speech engine ready (downloading it the first time). */
+  voicePrepare: (): Promise<Result> => ipcRenderer.invoke("voice:prepare"),
+  /** A 16 kHz mono WAV as text. `ids`: the items in the box, for their names. */
+  voiceTranscribe: (wav: Uint8Array, ids: string[]): Promise<Result & { text?: string }> => ipcRenderer.invoke("voice:transcribe", wav, ids),
+  /** The recording so far as text, for the preview while the player talks. */
+  voicePreview: (wav: Uint8Array, ids: string[]): Promise<{ ok: boolean; text?: string }> => ipcRenderer.invoke("voice:preview", wav, ids),
+  /** Development only (see `keepVoice`): save a recording. */
+  voiceKeep: (wav: Uint8Array) => ipcRenderer.send("voice:keep", wav),
   onAnswer: (cb: (event: AnswerEvent) => void) => {
     ipcRenderer.on("answer", (_e, event) => cb(event));
   },

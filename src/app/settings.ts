@@ -15,6 +15,8 @@ export interface Settings {
   showCompanionIcon: boolean;
   /** Where the icon was left, relative to a display's work area (see companionIconLogic). Unset means the default spot. */
   companionIconPos?: { display: number; fx: number; fy: number };
+  /** The player has spoken a question that was written down: from then on the microphone opens as the hotkey goes down (decision 0034). Absent until then. */
+  voiceUsed?: boolean;
   /** Let the model search the web for meta questions (decision 0021). Searches are billed to the player's own key. */
   webSearch: boolean;
   /** Searches allowed per question. No setting in the panel: edit settings.json. Unset means the default in models.json. */

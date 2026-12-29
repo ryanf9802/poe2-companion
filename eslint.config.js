@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["node_modules/", "dist/", "out/", "release/", "data/"] },
+  { ignores: ["node_modules/", "dist/", "out/", "release/", "data/", "voice-cache/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

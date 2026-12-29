@@ -592,13 +592,13 @@ async function tradeChecks(): Promise<void> {
   await newThread();
   await send("tradeScenario", { arg: "normal" });
   await send("ask", { arg: "price check on irradiated tablets?" });
-  await sleep(900);
+  await sleep(1300);
   l = await look();
   check("price check on irradiated tablets, with no item, is answered from the name: the spread of asking prices", /price check on irradiated tablets/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /asking prices, not what it sells for/.test(l.text) && !/I can't price/.test(l.text), l.text.slice(0, 500));
   await click(".mkt-fold summary");
   check("and the card is the search by its type", /Irradiated Tablet/.test((await look()).text), (await look()).text.slice(0, 500));
   await send("ask", { arg: "how much is Bramblejack worth" });
-  await sleep(900);
+  await sleep(1300);
   l = await look();
   check("a unique by name gets the same: a spread, with the count listed", /Bramblejack/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /of 30 listed|all \d+ listed/.test(l.text), l.text.slice(-400));
   await send("ai", { arg: "on" });
@@ -1169,7 +1169,7 @@ async function rankChecks(): Promise<void> {
   await send("box", { arg: "clear" });
   for (const t of [omen("Omen of Whittling"), omen("Omen of Light"), `Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 2/20`]) await add(t);
   await send("ask", { arg: "which of these is worth the most" });
-  await sleep(900);
+  await sleep(1300);
   const cur = await table();
   check("with AI off, currency is ranked from the exchange with no trade request", cur.length === 3 && /Divine/.test(cur[0]![1]!) && cur.every((r) => /exchange rate/.test(r[3]!)) && (await calls()).searches === 0, { cur, calls: await calls() });
   await shot("rank-currency-ai-off");
@@ -1615,7 +1615,7 @@ async function sweepChecks(): Promise<void> {
   // The update line above the conversation takes its own height: the panel grows by it and nothing overflows.
   const before = (await look()).bounds.height;
   await send("evalJs", { arg: `(() => { const u = document.getElementById("update"); u.innerHTML = "Update ready · restart to install it"; u.hidden = false; return true; })()` });
-  await sleep(900);
+  await sleep(1300);
   const lay = await send<LayoutLook>("layout");
   const after = (await look()).bounds.height;
   const barH = await send<number>("evalJs", { arg: `document.getElementById("update").offsetHeight` });
@@ -1703,7 +1703,7 @@ async function panelFlowChecks(): Promise<void> {
   await send("reply", { arg: "**Late answer.**" });
   await send("ask", { arg: "flow late question" });
   await send("clickGame");
-  await sleep(1800);
+  await sleep(1600);
   await send("replyDelay", { arg: "0" });
   await press();
   l = await look();
@@ -2085,7 +2085,7 @@ async function draftChecks(): Promise<void> {
   await send("ask", { arg: "draft unseen question" });
   await box("type:half a thought");
   await send("clickGame");
-  await sleep(1800);
+  await sleep(1600);
   await send("replyDelay", { arg: "0" });
   await press();
   l = await look();
@@ -2283,7 +2283,241 @@ async function frameChecks(): Promise<void> {
   await sleep(300);
 }
 
+/** Voice input (decision 0034): a tap is as before, a held key records, and the words land in the box. The microphone and the engine are pretend. */
+async function voiceChecks(): Promise<void> {
+  console.log("\nVoice input");
+  const js = <T = unknown>(code: string) => send<T>("evalJs", { arg: code });
+  const mic = () => js<{ open: number; opened: number }>("({ open: __mic.open, opened: __mic.opened })");
+  const setMic = (patch: string) => js(`Object.assign(__mic, ${patch}), true`);
+  const engine = (patch: Record<string, unknown>) => send("voice", { arg: JSON.stringify(patch) });
+  const line = () => js<string>(`(() => { const l = document.getElementById("voiceLine"); return l && !l.hidden ? l.textContent : ""; })()`);
+  const copies = async () => (await send<{ keys: number }>("copies")).keys;
+  const boxText = async () => (await look()).boxText ?? "";
+  /** The panel closed, the box empty, the game active, this item (or nothing) under the cursor. */
+  const ready = async (item: string | undefined) => {
+    await send("replyClear");
+    await send("box", { arg: "clear" });
+    await sleep(100);
+    await send("clickGame");
+    await sleep(400);
+    await send("hover", { x: 300, y: 800, ...(item ? { arg: item } : {}) });
+  };
+  const hold = async (ms = 600) => {
+    await send("keyDown");
+    await sleep(ms);
+  };
+  const release = async (ms = 500) => {
+    await send("keyUp");
+    await sleep(ms);
+  };
+  await send("ai", { arg: "on" });
+  await engine({ text: "is this worth selling", downloadMs: 0, transcribeMs: 50, fail: "" });
+
+  // A tap is what it always was.
+  await ready(RARE_HELM);
+  const turns = () => send<number>("count", { arg: "#thread .qa" });
+  await send("keyDown");
+  await sleep(120);
+  await release();
+  let l = await look();
+  check("a tap by someone who has never used voice never opens the microphone", l.open && l.inputFocused && /^\[Doom Crown\]\s*$/.test(l.boxText ?? "") && (await mic()).opened === 0 && (await line()) === "" && (await send<unknown[]>("voiceCalls")).length === 0, [l.boxText, await mic(), await line()]);
+
+  // A hold: one copy, the indicator, repeats ignored, the words beside the item.
+  await ready(RARE_HELM);
+  const before = await copies();
+  const openedBefore = (await mic()).opened;
+  await send("keyDown");
+  await sleep(150);
+  check("before the first use, nothing records until the key has been held a moment", (await mic()).opened === openedBefore && (await line()) === "", [await mic(), await line()]);
+  await sleep(350);
+  for (let i = 0; i < 5; i++) await send("keyDown");
+  await sleep(150);
+  check("held: the microphone is open and the panel says so", (await mic()).open === 1 && /Listening… release the key/.test(await line()) && (await mic()).opened === openedBefore + 1, [await mic(), await line()]);
+  check("one copy keypress for the whole hold, repeats and all", (await copies()) === before + 1, [before, await copies()]);
+  await shot("voice-listening");
+  await release(700);
+  l = await look();
+  check("released: the words are in the box after the item, the microphone closed", /^\[Doom Crown\] is this worth selling$/.test((l.boxText ?? "").trim()) && (await mic()).open === 0 && (await line()) === "", [l.boxText, await mic(), await line()]);
+  check("nothing was sent", (await turns()) === 0, await turns());
+  const calls = await send<{ bytes: number; prompt: string }[]>("voiceCalls");
+  const final = calls.at(-1)!;
+  check("the engine got a WAV with the silence cut and a hint naming the item", final.bytes > 20_000 && final.bytes < 40_000 && /Doom Crown, Gallant Helm\. Okay, here it is\.$/.test(final.prompt) && /Exalted Orb/.test(final.prompt), calls);
+  await shot("voice-heard");
+  await send("box", { arg: "command:undo" });
+  await sleep(150);
+  check("Ctrl+Z takes the spoken words out again", /^\[Doom Crown\]$/.test((await boxText()).trim()), await boxText());
+
+  // While the key is held, each pause in the talking shows what has been said so far in the box, greyed, after the item.
+  const preview = () => js<{ text: string; style: string; color: string }>(`(() => { const q = document.getElementById("question"); const s = getComputedStyle(q, "::after"); return { text: q.getAttribute("data-preview") ?? "", style: s.fontStyle, color: s.color }; })()`);
+  await engine({ text: "does this beat my current helmet", partials: ["does this", "does this beat my"] });
+  await setMic("{ talkMs: 800, pauseMs: 700 }");
+  await ready(RARE_HELM);
+  type Call = { preview: boolean };
+  const calls_ = () => send<Call[]>("voiceCalls");
+  const start = (await calls_()).length;
+  await hold(1900);
+  let p = await preview();
+  check("held: at the first pause a greyed, italic preview shows after the item, outside the content", p.text === "does this" && p.style === "italic" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
+  await sleep(1400);
+  p = await preview();
+  check("and it grows at the next pause", p.text === "does this beat my", p);
+  await shot("voice-preview");
+  await engine({ transcribeMs: 800, partials: ["does this beat my"] });
+  await release(200);
+  p = await preview();
+  check("released: the preview stays, marked as finishing, until the words arrive", p.text === "does this beat my …" && /^\[Doom Crown\]$/.test((await boxText()).trim()), [p, await boxText()]);
+  await shot("voice-preview-finishing");
+  await sleep(1500);
+  check("then the final words are real text and the preview is gone", (await preview()).text === "" && /^\[Doom Crown\] does this beat my current helmet$/.test((await boxText()).trim()), [await preview(), await boxText()]);
+  const made = (await calls_()).slice(start);
+  check("one preview per pause, then one final at full quality", made.length === 3 && made.slice(0, -1).every((c) => c.preview) && !made.at(-1)!.preview, made);
+
+  // Talking without a pause gets one anyway, after about two seconds; silence afterwards asks for nothing more.
+  await engine({ text: "is this worth selling", partials: ["is this"], transcribeMs: 50 });
+  await setMic("{ talkMs: undefined, quietAfterMs: 2500 }");
+  await ready(undefined);
+  const before_ = (await calls_()).length;
+  await hold(1500);
+  check("talking nonstop: nothing yet after a second and a half", (await calls_()).length === before_);
+  await sleep(1300);
+  check("but a preview at about two seconds", (await calls_()).length === before_ + 1 && (await preview()).text === "is this", await preview());
+  await sleep(1600);
+  check("the pause after it adds at most one more, and silence none", (await calls_()).length <= before_ + 2, (await calls_()).length - before_);
+  await release(600);
+  await setMic("{ quietAfterMs: undefined }");
+
+  // A preview still on its way at the release never lands.
+  await engine({ transcribeMs: 1500, partials: ["stale words"] });
+  await ready(undefined);
+  await hold(2500);
+  await release(3500);
+  check("a slow preview answering after the release is dropped: the final wins", (await preview()).text === "" && (await boxText()) === "is this worth selling", [await preview(), await boxText()]);
+  await engine({ partials: [], transcribeMs: 50 });
+
+  // Words have been written down: from here the microphone opens with the key, so the first word isn't lost.
+  await ready(undefined);
+  const used = (await mic()).opened;
+  await send("keyDown");
+  await sleep(150);
+  check("after the first use it opens as the key goes down, with nothing shown", (await mic()).open === 1 && (await mic()).opened === used + 1 && (await line()) === "", [await mic(), await line()]);
+  const heardBefore = (await send<unknown[]>("voiceCalls")).length;
+  await release();
+  check("and a tap closes it again with nothing done", (await mic()).open === 0 && (await boxText()) === "" && (await send<unknown[]>("voiceCalls")).length === heardBefore, [await mic(), await boxText()]);
+  check("the first use is remembered", (JSON.parse(readFileSync(path.join(userData, "settings.json"), "utf8")) as { voiceUsed?: boolean }).voiceUsed === true);
+
+  // First use of the engine: getting it.
+  await ready(undefined);
+  await engine({ downloadMs: 3000 });
+  await hold(900);
+  check("on first use it says it is getting ready, with progress, while listening", /Listening.*Getting voice ready… \d+%/.test(await line()), await line());
+  await shot("voice-getting-ready-listening");
+  const quietCalls = (await send<unknown[]>("voiceCalls")).length;
+  await sleep(2000);
+  check("no previews are asked for while the engine is not ready", (await send<unknown[]>("voiceCalls")).length === quietCalls && (await preview()).text === "");
+  await release(400);
+  check("after the release it still says so", /^Getting voice ready… \d+%$/.test(await line()), await line());
+  await shot("voice-getting-ready");
+  await sleep(3000);
+  check("and the words land once it is ready", (await boxText()).trim() === "is this worth selling" && (await line()) === "", [await boxText(), await line()]);
+
+  // While the engine writes.
+  await ready(undefined);
+  await engine({ transcribeMs: 1200 });
+  await hold();
+  await release(300);
+  check("while the engine works it says so", (await line()) === "Writing it down…", await line());
+  await sleep(1300);
+  await engine({ transcribeMs: 50 });
+
+  // Failures: a plain line, and typing still works.
+  await ready(undefined);
+  await engine({ fail: "download" });
+  await hold(800);
+  check("a failed download says so plainly and closes the microphone", /Couldn't download the voice files/.test(await line()) && (await mic()).open === 0, [await line(), await mic()]);
+  await release();
+  await send("box", { arg: "type:typed instead" });
+  check("and typing still works", (await boxText()) === "typed instead", await boxText());
+  await shot("voice-download-failed");
+  await engine({ fail: "transcribe" });
+  await ready(undefined);
+  await hold();
+  await release(700);
+  check("a failed engine says so plainly", /Voice input didn't work/.test(await line()), await line());
+  await shot("voice-engine-failed");
+  await engine({ fail: "" });
+  await setMic("{ silent: true }");
+  await ready(undefined);
+  await hold();
+  const sent = (await send<unknown[]>("voiceCalls")).length;
+  await release(600);
+  check("silence is not sent to the engine", /Didn't catch that/.test(await line()) && (await send<unknown[]>("voiceCalls")).length === sent && (await boxText()) === "", [await line(), await boxText()]);
+  await setMic("{ silent: false, broken: true }");
+  await ready(undefined);
+  await hold();
+  check("no microphone is said so", /No microphone/.test(await line()), await line());
+  await release();
+  await setMic("{ broken: false }");
+
+  // Closing the panel drops the recording.
+  await ready(undefined);
+  await hold();
+  await send("escape");
+  await sleep(300);
+  check("Esc while recording closes the microphone", (await mic()).open === 0 && settled(await look(), false), await mic());
+  await release();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  check("and nothing of it lands later", (await boxText()) === "", await boxText());
+
+  // The mic button.
+  await ready(undefined);
+  await press();
+  await click("#mic");
+  await sleep(300);
+  check("the mic button starts recording", (await mic()).open === 1 && /click the mic again/.test(await line()), await line());
+  await shot("voice-mic-button");
+  await click("#mic");
+  await sleep(500);
+  check("and a second click ends it", (await mic()).open === 0 && (await boxText()) === "is this worth selling", await boxText());
+  await send("box", { arg: "clear" });
+  await setMic("{ quietAfterMs: 700 }");
+  await click("#mic");
+  await sleep(3200);
+  check("it also ends when the talking stops", (await mic()).open === 0 && (await boxText()) === "is this worth selling", [await mic(), await boxText()]);
+  await setMic("{ quietAfterMs: undefined }");
+
+  // Holding with the panel already focused and the cursor away, over nothing: a tap closes it as before, a hold talks to it.
+  await ready(undefined);
+  await press();
+  await send("hover", { x: 1700, y: 900 });
+  await hold(700);
+  l = await look();
+  check("held over nothing with the panel focused: it stays up and records", l.open && (await mic()).open === 1, [l.open, await mic()]);
+  await release(600);
+  l = await look();
+  check("and the words land", l.open && l.boxText === "is this worth selling", [l.open, l.boxText]);
+  await send("box", { arg: "clear" });
+  await send("keyDown");
+  await sleep(80);
+  await release(500);
+  check("a tap there still closes it", settled(await look(), false), await look());
+
+  // Over the panel the press closes it, held or not.
+  await ready(undefined);
+  await press();
+  await overPanel();
+  const opened = (await mic()).opened;
+  await hold();
+  check("held over the panel: it closes and the microphone is never opened", settled(await look(), false) && (await mic()).opened === opened && (await mic()).open === 0, await mic());
+  await release();
+}
+
 async function main(): Promise<void> {
+  if (process.env.APP_TEST_ONLY === "voice") {
+    await start();
+    await voiceChecks();
+    return;
+  }
   if (process.env.APP_TEST_ONLY === "trade") {
     await start();
     await tradeChecks();
@@ -2336,7 +2570,7 @@ async function main(): Promise<void> {
       await send("chord", { arg: "ctrl+h" });
       await sleep(400);
       await click(`.hrow[data-id="${id}"]`);
-      await sleep(900);
+      await sleep(1300);
       const l = await send<unknown>("layout");
       console.log(JSON.stringify(l, null, 1).slice(0, 3500));
       await shot("real-thread-resumed");
@@ -2917,6 +3151,7 @@ async function main(): Promise<void> {
   await panelFlowChecks();
   await draftChecks();
   await priceRequestChecks();
+  await voiceChecks();
 
   // Back to the state the icon checks expect: a fresh app with the panel open on the gear view.
   await stop();

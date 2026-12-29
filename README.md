@@ -32,6 +32,7 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 ## What it does
 
 - **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. Over an item, the item goes into your question as a token; press it over more items to ask about several at once ("is [A] better than [B]?"). Type, press Enter, read.
+- **Speak instead of typing.** Hold `` ` `` and talk; let go and your words are in the question box. See [Voice](#voice).
 - **Item cards.** See each mod's tier, its roll and the best single upgrade. Works without an AI key: press Enter on an empty box.
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level, and says what to loosen if nothing turns up. Hover the item you want to replace first and the minimums start above its own stats. It does not show prices for gear.
 - **Price check.** Hover an item, press the hotkey, and type **price check**, **pc**, **how much is this worth** or similar. The answer, in the conversation like any other, is the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search (for currency, the live exchange rate). It needs no AI key: a plain price request never goes to the model. A question that asks more ("is it worth using?") goes to the model, which can still price check as part of its answer.
@@ -68,6 +69,15 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 
 To run it from source instead, see [docs/development.md](docs/development.md).
 
+### Voice
+
+Hold `` ` `` (or your hotkey) while you talk, then let go. When you pause while talking, a greyed preview of what it has heard so far shows in the box. When you let go, what you said appears there as normal text, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
+
+- The first time, the app downloads about **70 MB** (the speech program [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and an English speech model) and shows "Getting voice ready…". Nothing is downloaded if you never use voice.
+- It runs **on your PC**, on the processor only, at low priority. Until your first spoken question the microphone only opens once you have held the key a moment, so a tap never touches it (start speaking a moment after pressing that first time). After that it opens as the key goes down, so your first word is caught, and after a quick tap the sound is thrown away at once. Your audio is not sent anywhere and not kept. The words are only sent to an AI provider if you press Enter, like anything you type.
+- English only. Game names are usually spelt right, not always: read it before sending.
+- Windows may ask you to allow desktop apps to use the microphone (Settings, Privacy, Microphone). Clicking into the game closes the panel and drops what you were saying.
+
 ### Optional: an AI key for written answers
 
 Without a key you get item cards, the best upgrade and price checks. To ask free-form questions, add a key in **Settings**. **Haiku is the default and the cheapest**:
@@ -85,11 +95,12 @@ poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). I
 
 - reads the **clipboard** after sending **one** copy keypress (Ctrl+C) for each press of the hotkey,
 - reads the game's **log file** (`Client.txt`) for your character, level, area and game version,
+- opens your **microphone** only while the hotkey is down or the mic button is on, and turns the sound into text on your PC,
 - draws its own windows.
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
 
-What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, and GGG's public exchange totals.
+What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, the voice files the first time you speak (from GitHub and Hugging Face), and GGG's public exchange totals.
 
 What stays on your PC, in the app's data folder (`%APPDATA%\poe2-companion`): your settings, your build line, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 
