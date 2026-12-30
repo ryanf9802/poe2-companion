@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ItemReport, ModReport } from "../engine/analyze";
 import { fixtureTables } from "../engine/build/fixture";
+import { emptyMemory, rememberedSkills, type MemoryFile } from "../engine/memory";
 import { createProfile } from "../engine/profile";
 import { asksForPassiveAdvice, buildFactsFor, inputsFrom, runBuildTool, SHORTLIST_CHARS } from "./buildAdvice";
 import { buildMessages } from "./prompt";
@@ -109,5 +110,23 @@ describe("in the prompt", () => {
     expect(last).toContain("<build_facts>\nPassives that fit this build: Blazing Test\n</build_facts>");
     expect(last.indexOf("<build_facts>")).toBeLessThan(last.indexOf("Question: which passives?"));
     expect((buildMessages({ history: [], question: "hi" }).at(-1) as { text: string }).text).not.toContain("build_facts");
+  });
+});
+
+describe("skills on file in memory", () => {
+  const day = 86_400_000;
+  const skill = (name: string, learnedAt: number) => ({ section: "skills", key: name.toLowerCase(), name, supports: [], supportsAt: { learnedAt }, value: name, learnedAt, source: "told", quote: name });
+  const file = { ...emptyMemory(), characters: { Test: { name: "Test", className: "Testmaster", entries: { "skills:cinder slash": skill("Cinder Slash", 40 * day), "skills:old one": skill("Old One", 0) } } } } as unknown as MemoryFile;
+  const skills = rememberedSkills(file, 40 * day, "Test");
+
+  it("are used by the shortlist in the first message, like the ones the build line names, unless too old", () => {
+    expect(skills).toEqual(["Cinder Slash"]);
+    expect(rememberedSkills(file, 40 * day, "Someone else")).toEqual([]);
+    expect(inputsFrom({ profile, skills, question: "what passives should I take?" }).skills).toEqual(["Cinder Slash"]);
+    const ask = { tables, profile, build: "two-handed sword", question: "what passives should I take for my build?" };
+    const without = buildFactsFor(ask)!;
+    const withSkills = buildFactsFor({ ...ask, skills })!;
+    expect(without).not.toContain("Cinder Slash");
+    expect(withSkills).toContain("Cinder Slash");
   });
 });

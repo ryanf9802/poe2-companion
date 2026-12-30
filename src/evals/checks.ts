@@ -4,7 +4,7 @@ import type { LookupTrace } from "../answer/loop";
 import type { WebResult } from "../answer/types";
 import type { MarketCardData } from "../engine/market";
 import type { MemoryChanges } from "../answer/memoryTools";
-import { buildLine, entriesOf, type MemoryFile } from "../engine/memory";
+import { buildLine, rememberedSkills, entriesOf, type MemoryFile } from "../engine/memory";
 import { computeDoc, errorOf, mainColumn, checkColumns, type Doc } from "../engine/docs";
 import { engineValue, type EngineEnv } from "./engine";
 import type { CheckOutcome, CheckSpec, EvalCase } from "./types";
@@ -255,8 +255,8 @@ async function evaluate(spec: CheckSpec, s: Subject, env: CheckEnv): Promise<{ o
     case "noRuledOutPassives": {
       const tables = env.engine.tables;
       if (!tables) throw new Error("the game tables aren't loaded");
-      const { profile, question, memory, who } = env.engine.context;
-      const r = buildPassives(tables, inputsFrom({ profile, build: buildLine(memory, who?.name), question, items: env.engine.context.own.map((i) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) })) }), spec.type === "passivesFromShortlist" ? { focus: spec.focus, limit: spec.limit ?? 10 } : { limit: 10 });
+      const { profile, question, memory, who, now } = env.engine.context;
+      const r = buildPassives(tables, inputsFrom({ profile, build: buildLine(memory, who?.name), skills: rememberedSkills(memory, now, who?.name, who?.level), question, items: env.engine.context.own.map((i) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) })) }), spec.type === "passivesFromShortlist" ? { focus: spec.focus, limit: spec.limit ?? 10 } : { limit: 10 });
       const find = (names: string[], where: string): string[] => names.filter((n) => new RegExp(`(^|[^A-Za-z])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`, "i").test(where));
       const named = (names: string[]): string[] => find(names, text);
       if (spec.type === "passivesFromShortlist") {

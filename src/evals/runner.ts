@@ -1,7 +1,7 @@
 import { costOf } from "../answer/cost";
 import { ModelTimeoutError, TIMEOUT_MESSAGE, type StallInfo } from "../answer/providers/watchdog";
 import { itemTerms } from "../answer/context";
-import { buildLine, type MemoryFile } from "../engine/memory";
+import { buildLine, rememberedSkills, type MemoryFile } from "../engine/memory";
 import { followUpHints } from "../answer/followUp";
 import { reviewFor } from "../answer/review";
 import { forgemarkFacts } from "../answer/forgemark";
@@ -229,6 +229,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     tables: cfg.env.tables,
     profile: ctx.profile,
     build: buildLine(ctx.memory, ctx.who?.name),
+    skills: rememberedSkills(ctx.memory, ctx.now, ctx.who?.name, ctx.who?.level),
     question: c.question.replace(/\{\d+\}/g, "").replace(/\s+/g, " ").trim() || ctx.question,
     prior: (c.history ?? []).map((t) => t.q),
     items: [...new Set([...ctx.own, ...ctx.latest])].map((i) => ({ ref: i.ref, name: i.name, ...(i.report ? { report: i.report } : {}) })),

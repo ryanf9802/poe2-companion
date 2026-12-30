@@ -1,6 +1,7 @@
 import { BUILD_KEYS, entryId, type Entry, type MemoryFile } from "./types";
 import { MAX_TEXT, cleanText } from "./validate";
 import { entriesOf } from "./store";
+import { tierOf } from "./age";
 
 /** An old one-line build text as a Build "archetype" entry. It was the player's own words, so it is its own quote. */
 export function buildEntryFromText(text: string, learnedAt: number, level?: number): Entry | undefined {
@@ -31,4 +32,14 @@ export function buildLine(file: MemoryFile, characterName?: string): string | un
   const entries = entriesOf(file, characterName !== undefined ? { scope: "character", name: characterName } : { scope: "unassigned" });
   const values = BUILD_KEYS.map((k) => entries[`build:${k}`]?.value).filter((v): v is string => !!v);
   return values.length ? values.join(", ") : undefined;
+}
+
+/**
+ * The names of the skills on file for the character being played (or for what no character owns), for the build advice. An entry too old to
+ * use gives nothing away, as in the prompt.
+ */
+export function rememberedSkills(file: MemoryFile, now: number, characterName?: string, level?: number): string[] {
+  const entries = entriesOf(file, characterName !== undefined ? { scope: "character", name: characterName } : { scope: "unassigned" });
+  const current = level ?? (characterName !== undefined ? file.characters[characterName]?.level : undefined);
+  return [...new Set(Object.values(entries).flatMap((e) => (e.section === "skills" && tierOf(e, now, current) !== "old" ? [e.name] : [])))];
 }

@@ -20,7 +20,7 @@ import { aiIsOff, providerFor } from "./aiGate";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
 import { getProfile } from "./profile";
-import { buildLine } from "../engine/memory";
+import { buildLine, rememberedSkills } from "../engine/memory";
 import { currentCharacter, getMemory } from "./memory";
 import { getSettings } from "./settings";
 import { getPatchNotes } from "./patchNotes";
@@ -134,7 +134,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, build: tables && ((input) => runBuildTool(tables, { tables, profile: getProfile(), build: buildLine(getMemory(), currentCharacter()?.name), question: o.question, prior: (o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), items: pickedItems(item) }, input)), memory, filters, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered }, docs: docBackend }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, build: tables && ((input) => runBuildTool(tables, { tables, profile: getProfile(), build: buildLine(getMemory(), currentCharacter()?.name), skills: rememberedSkills(getMemory(), o.now ?? Date.now(), currentCharacter()?.name, currentCharacter()?.level), question: o.question, prior: (o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), items: pickedItems(item) }, input)), memory, filters, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks, remembered }, docs: docBackend }),
       tools: toolsFor(!!tables, !!index, !!memory, !!filters, !!docBackend),
       marketCards,
       ranks,

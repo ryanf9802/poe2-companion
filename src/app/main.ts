@@ -46,7 +46,7 @@ import { factsForGem, getProfile, loadProfile, peekGem, refreshFromLog } from ".
 import { currentCharacter, forget, getMemory, loadMemory, memoryOn, memoryScreen, playAs, promptMemory, setMemory, syncCharacter, type ForgetRequest } from "./memory";
 import { classInfoFrom } from "../answer/memoryPlaces";
 import { autoSave, correctMemoryClaims, describeChanges, memoryRefs, mergedUndo, newChanges, rememberedBaseline, runMemoryTool, type MemoryBackend } from "../answer/memoryTools";
-import { buildLine, undoRemember, type UndoRemember } from "../engine/memory";
+import { buildLine, rememberedSkills, undoRemember, type UndoRemember } from "../engine/memory";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testAiOn, testPlatform, registerSideWindow, takeDocCall, setFilterFacts, takeFilterCall, takeMemoryCall } from "./testPlatform";
@@ -1274,6 +1274,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       tables: gameTables(),
       profile: getProfile(),
       build: buildLine(getMemory(), currentCharacter()?.name),
+      skills: rememberedSkills(getMemory(), platform.now(), currentCharacter()?.name, currentCharacter()?.level),
       question: asked.typed || question,
       prior: earlier.filter((t) => t.role === "user").map((t) => t.content),
       items: [...new Set([...asked.own, ...asked.latest].map((i) => i.ref))].map((ref) => readOf(ref)),

@@ -42,6 +42,8 @@ export interface BuildAdviceInput {
   profile?: Profile;
   /** What the player said about their build (from memory, decision 0030), as one line of their own words. */
   build?: string;
+  /** The names of the skills on file in memory (decision 0030), used like the ones the build line names. */
+  skills?: string[];
   /** The question as the player wrote it (items as [item1: Name]). */
   question: string;
   /** What the player said earlier in the conversation. */
@@ -51,11 +53,12 @@ export interface BuildAdviceInput {
 }
 
 /** The inputs of the build advice, from the profile and what the player has said. */
-export function inputsFrom(i: Pick<BuildAdviceInput, "profile" | "build" | "question" | "prior" | "items">): BuildInputs {
+export function inputsFrom(i: Pick<BuildAdviceInput, "profile" | "build" | "skills" | "question" | "prior" | "items">): BuildInputs {
   const c = i.profile?.character;
   const weapons = (i.items ?? []).flatMap((it) => (it.report ? [weaponOf({ name: it.name, itemClass: it.report.item.itemClass, report: it.report })] : [])).filter((w): w is NonNullable<typeof w> => !!w);
   return {
     ...(i.build ? { build: i.build } : {}),
+    ...(i.skills?.length ? { skills: i.skills } : {}),
     ...(c?.className ? { className: c.className } : {}),
     ...(c?.ascendancy ? { ascendancy: c.ascendancy } : {}),
     question: [...(i.prior ?? []), i.question].join("\n"),
@@ -104,10 +107,10 @@ export function runBuildTool(tables: GameTables, base: BuildAdviceInput, input: 
   const check = Array.isArray(input.passives) ? input.passives.filter((s): s is string => typeof s === "string" && !!s.trim()) : typeof input.passives === "string" ? input.passives.split(",").map((s) => s.trim()).filter(Boolean) : [];
   const limit = typeof input.limit === "number" ? Math.max(1, Math.min(10, Math.round(input.limit))) : 5;
   const focus = typeof input.focus === "string" ? input.focus : undefined;
-  // A skill the caller names is in the build for this answer: the player's own skills (from the build line) stay.
+  // A skill the caller names is in the build for this answer: the player's own skills (from the build line and memory) stay.
   const known = tables.rows("skills").map((s) => String(s.name).toLowerCase());
   const unknown = skills.filter((s) => !known.includes(s.toLowerCase()));
-  const r = buildPassives(tables, { ...inputs, skills }, { focus, limit, check });
+  const r = buildPassives(tables, { ...inputs, skills: [...(inputs.skills ?? []), ...skills] }, { focus, limit, check });
   const text = renderBuildPassives(r, { maxChars: 7000, version: tables.gameVersion });
   return unknown.length ? `${text}\nNo skill is named ${unknown.map((s) => `"${s}"`).join(", ")}: it was left out.` : text;
 }
