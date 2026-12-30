@@ -14,6 +14,7 @@ The companion always needs a model.
 
 - "Off (no AI)", the engine-only answers for players without a key, and the gate that enforced "off" are removed. A saved "off" becomes the default model when settings load.
 - While no provider has a usable key, the hotkey and the companion icon open a one-screen setup in the panel (provider, key, where to get one, model, **Check and start**) in place of the question box. No item is copied and no question or price check runs.
+- With no key, setup also opens by itself when the app starts, without taking focus from the game, so a new player needn't find the hotkey first.
 - The key is checked with the provider's model list, which costs nothing, and stored encrypted as before. Settings keeps its key management; removing the last key brings setup back.
 - If the chosen model's provider has no key but another has, the app moves to that provider's model at startup and when a key is removed.
 - The engine still does the exact work: its tools are the model's tools, and item cards, plain price requests and rankings are still answered by the app without a model call, once set up.

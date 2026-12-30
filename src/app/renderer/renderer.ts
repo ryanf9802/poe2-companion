@@ -806,7 +806,8 @@ function renderSetup(): void {
   const msg = $("setupMsg");
   const listModelsOf = (): void => {
     const mine = models.filter((m) => m.provider === provider());
-    $("setupModel").innerHTML = mine.map((m) => `<option value="${esc(m.id)}"${m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("");
+    const pick = mine.find((m) => m.id === settings.model) ?? mine.find((m) => m.providerDefault);
+    $("setupModel").innerHTML = mine.map((m) => `<option value="${esc(m.id)}"${m === pick ? " selected" : ""}>${esc(m.label)}</option>`).join("");
     keyField.placeholder = keyPlaceholder(provider());
   };
   listModelsOf();

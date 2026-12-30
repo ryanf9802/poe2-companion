@@ -517,6 +517,21 @@ function openSetup(): void {
 }
 
 /**
+ * At launch with no key, setup opens by itself, so a new player needn't find the hotkey first. Over the game it takes no focus and stays
+ * until it is clicked or closed (moving the cursor doesn't dismiss it); otherwise it opens focused, as a second launch does.
+ */
+function openSetupAtStart(): void {
+  if (!setupNeeded() || panelOpen()) return;
+  const overGame = platform.gameIsForeground();
+  log("setupAtStart", { overGame });
+  if (!overGame) return openSetup();
+  platform.rememberGameWindow();
+  sendState({ kind: "setup" });
+  showPanel(false);
+  stopCursorWatch();
+}
+
+/**
  * The conversation on screen ends and the next question starts a thread of its own (saved only once something is asked). An answer still on its way is
  * saved to its own thread and never reaches the panel again.
  */
@@ -608,7 +623,7 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
   logGameWindow();
   // Nothing to copy an item for until there is a model: the press only opens and closes setup.
   if (setupNeeded()) {
-    if (panelOpen()) hidePanel();
+    if (panelOpen() && platform.panelFocused(win)) hidePanel();
     else openSetup();
     return;
   }
@@ -1398,9 +1413,9 @@ app.whenReady().then(async () => {
     { press: (kind) => void onHotkey(kind), holdStart: startTalking, holdEnd: stopTalking },
     // The game still receives the key.
     () => {
-      // Esc in the game usually closes the Market: the card has done its job.
-      if (marketPin && panelOpen() && inUse()) {
-        log("escape", { market: true });
+      // Esc in the game usually closes the Market: the card has done its job. It also puts away a setup that opened by itself.
+      if ((marketPin || setupNeeded()) && panelOpen() && inUse()) {
+        log("escape", { market: marketPin });
         hidePanel();
         return;
       }
@@ -1410,6 +1425,8 @@ app.whenReady().then(async () => {
     layoutPanel();
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
+  // Registered after createWindow's own handler, which makes the window transparent.
+  win.once("ready-to-show", openSetupAtStart);
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, threads: listThreads().length, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {

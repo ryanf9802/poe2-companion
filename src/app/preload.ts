@@ -24,6 +24,8 @@ export interface ModelChoice {
   id: string;
   label: string;
   provider: "anthropic" | "openai";
+  /** Setup preselects it for its provider. */
+  providerDefault?: boolean;
 }
 
 export interface AnswerEvent {

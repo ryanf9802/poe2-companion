@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MODEL_ID, resolveModel } from "../answer/models";
+import { DEFAULT_MODEL_ID } from "../answer/models";
 import type { ProviderId } from "../answer/types";
 import { needsSetup, usableModelId } from "./setup";
 
@@ -22,7 +22,7 @@ describe("setup gating", () => {
   });
 
   it("moves to a provider that has a key", () => {
-    expect(resolveModel(usableModelId(DEFAULT_MODEL_ID, keys("openai"))).provider).toBe("openai");
+    expect(usableModelId(DEFAULT_MODEL_ID, keys("openai"))).toBe("gpt-5-mini");
     expect(usableModelId("gpt-5", keys("anthropic"))).toBe(DEFAULT_MODEL_ID);
   });
 });

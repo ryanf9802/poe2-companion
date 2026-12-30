@@ -2453,10 +2453,25 @@ async function firstRunChecks(): Promise<void> {
   const keyFiles = () => readdirSync(userData).filter((f) => f.endsWith("-key.bin"));
   const setKeyField = (value: string) => send("evalJs", { arg: `(document.getElementById("setupKey").value = ${JSON.stringify(value)}, true)` });
   const setupShown = async () => (await send<number>("count", { arg: "#setupKey" })) === 1 && (await send<number>("count", { arg: "#question" })) === 0;
+  env.POE2C_APP_TEST_ACTIVE = "other";
   await start();
+  delete env.POE2C_APP_TEST_ACTIVE;
+  let l = await look();
+  check("at launch with another window in front, setup opens by itself, focused", settled(l, true) && l.active === "panel" && (await setupShown()), l);
+  await stop();
+  await start();
+  l = await look();
+  check("at launch over the game, setup opens by itself and the game keeps focus", settled(l, true) && l.active === "game" && l.clickable && (await setupShown()), l);
+  await shot("setup-at-launch");
+  await send("hover", { x: 1800, y: 50 });
+  await sleep(600);
+  check("moving the cursor away doesn't dismiss it", (await look()).open);
+  await send("escape");
+  await sleep(300);
+  check("Esc in the game puts it away", !(await look()).open);
   await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
   await press();
-  let l = await look();
+  l = await look();
   check("the hotkey opens setup, focused, in place of the question box", l.open && l.active === "panel" && (await setupShown()) && /Set up poe2c/.test(l.text) && /Get a key/.test(l.text) && /Check and start/.test(l.text), l.text.slice(0, 500));
   check("no item is copied before there is a model", (await send<{ keys: number }>("copies")).keys === 0);
   const model = () => send<string>("evalJs", { arg: `document.getElementById("setupModel").value` });
@@ -2477,7 +2492,7 @@ async function firstRunChecks(): Promise<void> {
   check("a refused key says so in plain words and keeps setup up", /That didn't work: The provider didn't accept it/.test(l.text) && (await setupShown()) && keyFiles().length === 0, { text: l.text.slice(0, 600), files: keyFiles() });
   await shot("setup-refused");
   await send("evalJs", { arg: `(() => { const s = document.getElementById("setupProvider"); s.value = "openai"; s.dispatchEvent(new Event("change")); return true; })()` });
-  check("choosing OpenAI lists its models", (await model()) === "gpt-5", await model());
+  check("choosing OpenAI preselects its cheaper model", (await model()) === "gpt-5-mini", await model());
   await send("evalJs", { arg: `(() => { const s = document.getElementById("setupProvider"); s.value = "anthropic"; s.dispatchEvent(new Event("change")); return true; })()` });
 
   const key = "sk-ant-made-up-for-the-app-test-1111";
@@ -2522,6 +2537,7 @@ async function firstRunChecks(): Promise<void> {
 
 async function main(): Promise<void> {
   await firstRunChecks();
+  if (process.env.APP_TEST_ONLY === "setup") return;
   if (process.env.APP_TEST_ONLY === "voice") {
     await start();
     await voiceChecks();

@@ -9,11 +9,11 @@ export const PROVIDER_IDS: readonly ProviderId[] = ["anthropic", "openai"];
 export const needsSetup = (hasKey: (provider: ProviderId) => boolean): boolean => !PROVIDER_IDS.some(hasKey);
 
 /**
- * The model to answer with: the chosen one when its provider has a key, else the default (or the first listed) of a provider that does.
+ * The model to answer with: the chosen one when its provider has a key, else the default (or that provider's default) of one that does.
  * With no key at all the chosen one stays.
  */
 export function usableModelId(chosen: string, hasKey: (provider: ProviderId) => boolean): string {
   if (hasKey(playerModel(chosen).provider)) return chosen;
   const keyed = listModels().filter((m) => hasKey(m.provider));
-  return (keyed.find((m) => m.id === DEFAULT_MODEL_ID) ?? keyed[0])?.id ?? chosen;
+  return (keyed.find((m) => m.id === DEFAULT_MODEL_ID) ?? keyed.find((m) => m.providerDefault) ?? keyed[0])?.id ?? chosen;
 }

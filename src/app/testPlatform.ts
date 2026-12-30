@@ -21,7 +21,8 @@ let hovered: string | undefined;
 /** The game answers the copy only after the app stopped waiting for it. */
 let slowGame = false;
 /** Which window the simulated player is typing into. */
-let active: "game" | "panel" | "other" = "game";
+// A test can start the app with something other than the game in front.
+let active: "game" | "panel" | "other" = process.env.POE2C_APP_TEST_ACTIVE === "other" ? "other" : "game";
 let gameWindowKnown = false;
 /** Extra time the simulated game takes to answer the copy keypress. */
 let copyDelay = 0;
