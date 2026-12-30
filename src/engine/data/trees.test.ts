@@ -74,6 +74,21 @@ describe("passive rows beyond notables and keystones", () => {
     const found = choiceOptions({ passives: r.passives as unknown as RawTree["passives"], groups: r.passiveGroups as never, roots: [1, 2] });
     expect([...found]).toEqual([[33, 32], [34, 32]]);
   });
+  it("treats a passive's variants as its picks, though they aren't placed in the tree", () => {
+    const r = raw();
+    const passives = r.passives as unknown as RawTree["passives"];
+    passives["32"]!.variants = [35];
+    passives["35"] = node(35, "Pick Banner", { ascendancy: "Alpha1", is_notable: true }) as never;
+    r.pob = { version: "1_0", nodes: {}, options: { "35": "Grants Skill: Banner" } };
+    const built = buildGameTables(r, "1.0.0.1", "test");
+    expect(built.tables.passives.find((p) => p.name === "Pick Banner")).toMatchObject({ parent: "Pick", text: "Grants Skill: Banner" });
+    expect(built.tables.passives.find((p) => p.name === "Pick")!.options).toEqual(["Pick Banner", "Pick Left", "Pick Right"]);
+    const t = new GameTables(built);
+    const route = t.query({ route: { from: "Smith", to: "Pick Banner" } });
+    expect(route).toContain("Pick Banner is picked at Pick");
+    expect(route).toContain("counting the target: 2");
+    expect(t.query({ table: "passives", name: "Pick Banner" })).toContain("Cost: 2 ascendancy points");
+  });
 });
 
 describe("what the lists mean", () => {
@@ -245,12 +260,15 @@ if (real) describe("the real trees", () => {
   it("has Vaal Artefacts with its effect, under its choice, and every Master at Arms passive in one answer", () => {
     expect(real.query({ table: "passives", name: "Vaal Artefacts" })).toContain("Life Leech recovers based on your Fire damage as well as Physical damage");
     const asc = real.query({ table: "passives", where: [{ field: "ascendancy", op: "equals", value: "Master at Arms" }] });
-    expect(asc).toContain("35 rows");
+    expect(asc).toContain("44 rows");
     expect(real.query({ route: { from: "Duelist", to: "Vaal Artefacts" } })).toContain("counting the target: 4 (5 passives, 1 of them free)");
     expect(real.query({ route: { from: "Duelist", to: "Weapon Mastery: Malice" } })).toContain("counting the target: 2 (3 passives, 1 of them free)");
     for (const n of ["Vaal Artefacts", "Karui Artefacts", "Maraketh Artefacts", "Warband: Training", "Weapon Mastery: Malice"]) expect(asc).toContain(n);
     expect(asc).not.toContain("INCOMPLETE");
-    expect(f.tables.passives.find((r) => r.name === "Lessons in War")!.options).toHaveLength(12);
+    // The three warbands picked at Lessons in War, and the twelve passives they reveal.
+    expect(f.tables.passives.find((r) => r.name === "Lessons in War")!.options).toHaveLength(15);
+    expect(f.tables.passives.find((r) => r.name === "Redblade")).toMatchObject({ parent: "Lessons in War", text: expect.stringContaining("Grants Skill") });
+    expect(real.query({ route: { from: "Duelist", to: "Redblade" } })).toContain("Redblade is picked at Lessons in War");
   });
   it("keeps the notable and keystone counts the evals expect", () => {
     expect(real.countWhere("passives", [{ field: "kind", op: "equals", value: "keystone" }])).toBe(38);

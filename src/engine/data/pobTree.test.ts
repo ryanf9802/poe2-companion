@@ -9,7 +9,7 @@ const LUA = `return {
   nodes={
     ${node(36408, "oracle_duration_physical6", "Deadly Thorns", 'stats={ [1]="35% increased Physical Damage" }, unlockConstraint={ ascendancy="Oracle", nodes={ [1]=5571 } },')}
     ${node(64240, "physical37", "Battle Fever", 'stats={ [1]="4% increased Skill Speed", [2]="25% increased Physical Damage" },')}
-    ${node(1, "choice1", "Bannerlord", 'options={ [1]={ name="Of the Karui", stats={ [1]="Grants Skill: Karui Standard" } }, [2]={ name="Of the Vaal", stats={ [1]="Grants Skill: Vaal Standard" } } },')}
+    ${node(1, "choice1", "Bannerlord", 'options={ [1]={ effectId=77, name="Of the Karui", stats={ [1]="Grants Skill: Karui Standard" } }, [2]={ name="Of the Vaal", stats={ [1]="Grants Skill: Vaal Standard" } } },')}
     ${node(2, "needs_nodes", "Master of the Arena", 'stats={ [1]="Become a Master" }, unlockConstraint={ nodes={ [1]=3 } },')}
     ${node(3, "empty", "No Text")}
     ${filler}
@@ -33,6 +33,10 @@ describe("the Path of Building tree", () => {
 
   it("lists the options of a choice passive that has no stats of its own", () => {
     expect(tree.nodes.choice1!.text).toBe("Choose one of: Of the Karui: Grants Skill: Karui Standard / Of the Vaal: Grants Skill: Vaal Standard");
+  });
+
+  it("keeps each pick's own text by its id", () => {
+    expect(tree.options).toEqual({ "77": "Grants Skill: Karui Standard" });
   });
 
   it("refuses a file that isn't a tree", () => {

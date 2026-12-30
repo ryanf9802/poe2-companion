@@ -708,10 +708,11 @@ export function buildAscendancyTables(
     // rebuilt from item modifiers, else none. The export decides which passives exist.
     const pob = p.id ? raw.pob?.nodes[p.id] : undefined;
     const rebuilt = passiveText(p.stats, templates);
+    const pobText = pob?.text || raw.pob?.options?.[String(p.hash)];
     let text = "";
-    if (pob?.text) {
-      if (pobAgrees(pob.text, p.stats)) {
-        text = pob.text;
+    if (pobText) {
+      if (pobAgrees(pobText, p.stats)) {
+        text = pobText;
         report.fromPob++;
       } else report.disagreements++;
     }
