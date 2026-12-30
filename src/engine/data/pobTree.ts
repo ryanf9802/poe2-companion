@@ -19,6 +19,8 @@ export interface PobTree {
   version: string;
   /** By the passive's id, which is the export's `id`. */
   nodes: Record<string, PobNode>;
+  /** The effect text of a choice's picks, by the pick's hash in the export (`effectId` here). The tree has no node of its own for them. */
+  options?: Record<string, string>;
 }
 
 /** The tree folder for a game version: "1.0.0.4" -> "1_0" (a tree is made per major and minor version). */
@@ -63,14 +65,20 @@ export function readPobTree(lua: string, version: string): PobTree {
   const nodes = asTable(root?.nodes);
   if (!nodes) throw new Error("Path of Building tree has no nodes");
   const out: Record<string, PobNode> = {};
+  const options: Record<string, string> = {};
   for (const n of Object.values(nodes)) {
     const node = asTable(n);
+    for (const v of Object.values(asTable(node?.options) ?? {})) {
+      const option = asTable(v);
+      const text = lines(option?.stats).join("; ");
+      if (typeof option?.effectId === "number" && text) options[String(option.effectId)] = text;
+    }
     if (!node || typeof node.stringId !== "string") continue;
     const lock = asTable(node.unlockConstraint);
     out[node.stringId] = { text: nodeText(node), oracle: lock?.ascendancy === "Oracle" };
   }
   if (Object.keys(out).length < 500) throw new Error(`Path of Building tree has only ${Object.keys(out).length} passives`);
-  return { version, nodes: out };
+  return { version, nodes: out, options };
 }
 
 const nums = (text: string): number[] => (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);

@@ -25,6 +25,8 @@ export interface RawTreeNode {
   is_atlas_root?: boolean;
   is_free?: boolean;
   atlas_subtree?: { id?: string };
+  /** The picks of a choice, by hash. They are passives of their own in the export, but are not placed in the tree. */
+  variants?: number[];
 }
 
 export interface RawTree {
