@@ -4,6 +4,8 @@
 - **Date:** 2026-12-21
 - **Builds on:** [0026](0026-price-check.md), [0027](0027-price-estimate.md), [0018](0018-currency-rates.md)
 
+> Superseded in part by [0035](0035-model-required.md): the app always needs a model, so what is said here about working without a key or with AI off no longer applies.
+
 ## Context
 
 "Which of these is worth the most?" over several items never got a straight answer. The model called `price_check` on a few at once, some were rate limited, and the answer opened with one item's headline ("Worth 1 Exalted at most") because a single check's headline and numbers were forced onto the whole answer; the other items' prices were then removed by the stated-price filter, which knew only the first result's numbers.

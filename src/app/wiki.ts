@@ -17,10 +17,6 @@ export async function loadWikiIndex(): Promise<void> {
   else console.log("No wiki index (run `npm run wiki` to build one). Answers won't cite the wiki.");
 }
 
-export function wikiReady(): boolean {
-  return search !== undefined;
-}
-
 /** Game version the wiki index reflects (newest version page when it was built), if known. */
 export function wikiVersion(): string | undefined {
   return search?.meta.latestVersion;
