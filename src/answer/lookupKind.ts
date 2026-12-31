@@ -54,6 +54,41 @@ export function isPushback(question: string, history: readonly Pick<Turn, "role"
 /** An answer that says it couldn't find or confirm something. */
 export const COULDNT_CONFIRM = /\b(?:couldn'?t|could not|can'?t|cannot|can not|unable to|not able to|didn'?t|did not|don'?t|do not|no source|no page|nothing)\b[^.\n]{0,80}\b(?:confirm|find|verify|locate|say|know|show|list|state|mention)|\b(?:isn'?t|not|un)\s?(?:confirmed|documented|verified)\b/i;
 
+export const BUILD_SEARCH_NUDGE =
+  'Before saying that, search the player\'s build: call build with section "search" and the word you couldn\'t settle as filter. Then answer the question again from what it finds, without mentioning this note.';
+
+export const UNCHECKED_NUDGE =
+  "You said you hadn't checked something. Check it now with your tools: the build tool for anything about the player's build (the whole section, such as every jewel or all passives), the game data or wiki for anything else. Then answer the question again, without mentioning this note.";
+
+/** An answer disowning knowledge of something: searched for in the player's build before it is allowed to stand. */
+const CANT_SEE = /\bcan(?:'?t|not)\s+see\b|\bdisregard\b/i;
+/** An answer admitting it left something unread, or judging from a part of it. */
+const UNCHECKED = /\b(?:didn['’]?t|did not|haven['’]?t|have not)\s+(?:\w+\s+)?(?:check|look(?:ed)?\s+(?:at|into|up|through)|look|review|see)(?:ed|n)?\b|\brests\s+on\s+(?:this|that)\s+one\b|\b(?:I(?:'ve)?\s+)?only\s+(?:looked\s+at|checked|reviewed)\b/i;
+
+/** The sections of the build a disclaimer names, each with whether a lookup of it covers the whole of what is named. */
+const NAMED: Array<{ names: RegExp; covers: (section: string, filter: string) => boolean }> = [
+  { names: /\bjewels?\b/i, covers: (s, f) => s === "items" && (!f || /jewel/i.test(f)) },
+  { names: /\b(?:tree|passives?|notables?|keystones?|ascendancy)\b/i, covers: (s, f) => s === "passives" && !f },
+  { names: /\b(?:gear|items?|weapons?|rings?|amulet|helmet|gloves|boots|belt|armour)\b/i, covers: (s) => s === "items" },
+  { names: /\b(?:skills?|supports?|gems?)\b/i, covers: (s) => s === "skills" },
+  { names: /\bconfig\b/i, covers: (s) => s === "config" },
+];
+
+/**
+ * What to send back to the model when its answer disowns something it could have looked up, or undefined when the answer stands.
+ * `personal`: the question is about the player's own build.
+ */
+export function buildNudge(answer: string, lookups: ReadonlyArray<{ name: string; input: Record<string, unknown> }>, personal: boolean): string | undefined {
+  const ran = lookups.filter((l) => l.name === "build").map((l) => ({ section: String(l.input.section), filter: typeof l.input.filter === "string" ? l.input.filter.trim() : "" }));
+  // The sentences that admit it: what else the answer talks about says nothing of what was left unread.
+  const unchecked = answer.split(/(?<=[.!?])\s+|\n+/).filter((line) => UNCHECKED.test(line));
+  if (unchecked.length) {
+    const named = NAMED.filter((n) => unchecked.some((line) => n.names.test(line)));
+    return !named.length || named.some((n) => !ran.some((l) => n.covers(l.section, l.filter))) ? UNCHECKED_NUDGE : undefined;
+  }
+  return personal && (COULDNT_CONFIRM.test(answer) || CANT_SEE.test(answer)) && !ran.some((l) => l.section === "search") ? BUILD_SEARCH_NUDGE : undefined;
+}
+
 /** True when an earlier question of the thread asked where something is shown on screen: a pushback is then about that. */
 export function threadIsAboutScreen(history: readonly Pick<Turn, "role" | "content">[]): boolean {
   return history.some((t) => t.role === "user" && isScreenLocationQuestion(t.content));

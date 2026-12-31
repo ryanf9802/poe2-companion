@@ -37,6 +37,7 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level, and says what to loosen if nothing turns up. Hover the item you want to replace first and the minimums start above its own stats. It does not show prices for gear.
 - **Price check.** Hover an item, press the hotkey, and type **price check**, **pc**, **how much is this worth** or similar. The answer, in the conversation like any other, is the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search (for currency, the live exchange rate). A plain price request is answered by the app and never goes to the model. A question that asks more ("is it worth using?") goes to the model, which can still price check as part of its answer.
 - **Live currency rates.** "How many Exalted is a Divine?" is answered from the Currency Exchange totals GGG publishes, with the age of the figure.
+- **Knows your build, if you use Path of Building.** Import your character in Path of Building (PoE2) and save it: poe2c finds the build that matches the character you are playing and says which one it used and how old it is. No PoB? Paste a PoB code in Settings. PoB is optional, and poe2c only reads its files.
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
 - **Meta questions with web search.** "What's the best class right now?" can search the web (Anthropic models only, optional, limited to 2 searches per question). Answers separate usage numbers from tier-list opinion and say how recent the pages are.
@@ -70,6 +71,10 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 
 To run it from source instead, see [docs/development.md](docs/development.md).
 
+### Using Path of Building (optional)
+
+With [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), poe2c knows your skills, gear and passives. Open **Settings** and follow the four steps under **Path of Building**: install it (one button downloads its own installer from GitHub and opens it), open it, import your character and save with **Ctrl+S**. The step that shows the build in use ticks itself. After switching character, import the new one and save: poe2c picks it up, or choose a build by hand under **Build**. Import and save again when your gear changes: change area in game first, because GGG's character data usually only updates then, so an import straight after a swap can still have the old gear. Settings says when the build looks old. Without PoB, paste a PoB code in the same place.
+
 ### Voice
 
 Hold `` ` `` (or your hotkey) while you talk, then let go. When you pause while talking, a greyed preview of what it has heard so far shows in the box. When you let go, what you said appears there as normal text, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
@@ -96,14 +101,15 @@ poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). I
 
 - reads the **clipboard** after sending **one** copy keypress (Ctrl+C) for each press of the hotkey,
 - reads the game's **log file** (`Client.txt`) for your character, level, area and game version,
+- reads your saved builds in **Path of Building (PoE2)**'s folder, if you have one, and never writes there,
 - opens your **microphone** only while the hotkey is down or the mic button is on, and turns the sound into text on your PC,
 - draws its own windows.
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
 
-What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, the voice files the first time you speak (from GitHub and Hugging Face), and GGG's public exchange totals.
+What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, an outline of your Path of Building build or pasted code if there is one, and whatever of it the model looks up to answer (never your account details), your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, the voice files the first time you speak (from GitHub and Hugging Face), Path of Building's installer if you press the button for it (from GitHub), and GGG's public exchange totals.
 
-What stays on your PC, in the app's data folder (`%APPDATA%\poe2-companion`): your settings, your build line, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
+What stays on your PC, in the app's data folder (`%APPDATA%\poe2-companion`): your settings, your build line, a PoB code you pasted, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 
 ## FAQ
 

@@ -6,11 +6,14 @@ import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
 import type { VoiceProgress } from "./voice/transcriber";
+import type { PobStatus } from "./pob";
 
 export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
   showCompanionIcon: boolean;
+  /** A portable Path of Building's folder. */
+  pobFolder?: string;
   /** Search the web for meta questions. */
   webSearch: boolean;
   /** Experimental: estimate gear prices from the trade site (off by default). */
@@ -59,6 +62,8 @@ interface Common {
   compatNotice?: string;
   /** The player's one-line build description; empty when not set. */
   build: string;
+  /** A build from Path of Building, or a pasted code, is being sent with questions. */
+  pobInUse: boolean;
   /** The app's version and its update state (#94). */
   update: UpdateView;
   /** App test only: record from a pretend microphone, never a real one. */
@@ -148,6 +153,23 @@ const api = {
   newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
+  /** Which Path of Building build is used, after looking again. */
+  pobStatus: (): Promise<PobStatus> => ipcRenderer.invoke("pob:status"),
+  /** While the Path of Building section is on screen, main sends its state again as it changes. */
+  pobWatch: (on: boolean) => ipcRenderer.send("pob:watch", on),
+  onPobUpdate: (cb: (status: PobStatus) => void) => {
+    ipcRenderer.on("pob:update", (_e, status: PobStatus) => cb(status));
+  },
+  onPobInUse: (cb: (inUse: boolean) => void) => {
+    ipcRenderer.on("pob:inUse", (_e, inUse: boolean) => cb(inUse));
+  },
+  /** Keep to one build, or "" to go back to choosing automatically. */
+  pobChoose: (key: string): Promise<PobStatus> => ipcRenderer.invoke("pob:choose", key),
+  pobInstall: () => ipcRenderer.send("pob:install"),
+  pobRunInstaller: () => ipcRenderer.send("pob:runInstaller"),
+  pobOpen: () => ipcRenderer.send("pob:open"),
+  /** Keep a pasted PoB code; an empty one removes it. */
+  pobCode: (code: string): Promise<PobStatus & { problem?: string }> => ipcRenderer.invoke("pob:code", code),
   /** An update is ready: restart into it now. */
   installUpdate: () => ipcRenderer.send("installUpdate"),
   /** Main asks for the unsent text just before an update restarts the app. */

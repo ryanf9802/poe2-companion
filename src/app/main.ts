@@ -10,6 +10,7 @@ import type { PromptItem } from "../answer/prompt";
 import { nameRefs, refStreamer } from "../answer/refNames";
 import { finishAnswer } from "../answer/pipeline";
 import { placeHint, placeLine } from "../engine/place";
+import { withBuild } from "../engine/pob";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
@@ -40,9 +41,10 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
+import { characterLevel, pobCard, pobMatches, pobInUse, pobPinned, profileForModel, refreshPob, registerPob, stopPobWatch } from "./pob";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
-import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
+import { buildLookups, isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
 import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries, rankingRequest, rankingText, showRanking, withRanking, type RankEntry, type RankingShown, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
@@ -239,7 +241,7 @@ function createWindow(): BrowserWindow {
   w.on("blur", () => {
     const ours = handingBack;
     handingBack = false;
-    if (!ours && !marketPin) hidePanel(false);
+    if (!ours && !marketPin && !pobPinned()) hidePanel(false);
   });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
@@ -309,6 +311,7 @@ function showPanel(focus: boolean, clickable = true): void {
   handingBack = false;
   const wasOpen = panelVisible;
   log("showPanel", { focus, wasOpen });
+  stopPobWatch();
   if (closeTimer) clearTimeout(closeTimer);
   closeTimer = undefined;
   if (!wasOpen) {
@@ -345,6 +348,7 @@ function hidePanel(returnFocus = true): void {
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
   marketPin = false;
+  stopPobWatch();
   noticeSeen();
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
@@ -391,7 +395,7 @@ const aiState = () => ({ settings: getSettings(), aiReady: aiConfigured(), needs
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, ...aiState(), models: listModels(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, ...aiState(), models: listModels(), build: getBuild(), pobInUse: pobInUse(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -640,6 +644,8 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
   busy = true;
   pressCanTalk = true;
   pressedAt = Date.now();
+  // The build as PoB last saved it (decision 0036), in the background.
+  void refreshPob();
   try {
     const started = Date.now();
     const press = ++pressId;
@@ -1188,8 +1194,8 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   const names = [...asked.own, ...asked.latest].map((i) => i.name);
   log("ask", { question: question.slice(0, 120), thread: threadId, items: asked.held.length, latest: asked.latest.length });
   try {
-    // Where the player is, from the log as it is now (decision 0023).
-    await refreshFromLog();
+    // Where the player is, from the log as it is now (decision 0023), and their build as PoB last saved it (decision 0036).
+    await Promise.all([refreshFromLog(), refreshPob()]);
     const place = currentPlace(getProfile()?.character?.name);
     log("place", { id: place?.id ?? null, level: place?.level ?? null });
     // The item's name and base type are weaker search hints beside the question itself.
@@ -1202,7 +1208,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return { ref, name: t.name, ...(t.text && readCached(t.text)?.report ? { report: readCached(t.text)!.report } : {}) };
     };
     const review = index
-      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: getProfile()?.build, level: getProfile()?.character?.level, place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
+      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: profileForModel()?.build, level: characterLevel(), place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
       : undefined;
     const crowded = asked.held.length >= 4;
     let terms = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref)).flatMap(itemTerms);
@@ -1246,7 +1252,8 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
-      character: characterText(getProfile()),
+      character: withBuild(characterText(profileForModel()), pobCard()),
+      buildMatches: pobMatches(asked.typed || question),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
@@ -1267,11 +1274,12 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     // In the app test the model is a script.
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
     let finished;
+    let looked: string[] = [];
     if (platform.simulated) {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
       const scriptedRanks: RankingShown[] = [];
-      const level = () => getProfile()?.character?.level;
+      const level = characterLevel;
       const call = takeMarketCall();
       let priced = false;
       let lastEstimate: ReturnType<typeof estimateInResult>;
@@ -1295,7 +1303,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       const card = [...cards.values()].find((c) => c.name);
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
       if (scriptedRanks.length) finished.text = withRanking(withoutValueJudgements(finished.text, scriptedRanks.at(-1)!.headline, { numbers: scriptedRanks.at(-1)!.numbers }), scriptedRanks.at(-1)!);
-    } else finished = await ask(options);
+    } else {
+      finished = await ask(options);
+      looked = buildLookups(finished.lookups);
+    }
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
     currentSources = sources;
@@ -1303,7 +1314,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     // Saved to its own thread even if the player has since started another: only the panel forgets it.
-    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}), ...(looked.length ? { lookups: looked } : {}) });
     send({ type: "done" });
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
@@ -1404,6 +1415,7 @@ app.whenReady().then(async () => {
   // The engine never outlives the app.
   app.on("will-quit", () => voice.stop());
   registerReport(platform, () => currentThreadId);
+  registerPob(platform, (status) => win?.webContents.send("pob:update", status), (inUse) => win?.webContents.send("pob:inUse", inUse));
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
   // Both only count while the game or the panel is the active window; the keys work normally everywhere else.
@@ -1414,7 +1426,7 @@ app.whenReady().then(async () => {
     // The game still receives the key.
     () => {
       // Esc in the game usually closes the Market: the card has done its job. It also puts away a setup that opened by itself.
-      if ((marketPin || setupNeeded()) && panelOpen() && inUse()) {
+      if ((marketPin || setupNeeded() || pobPinned()) && panelOpen() && inUse()) {
         log("escape", { market: marketPin });
         hidePanel();
         return;

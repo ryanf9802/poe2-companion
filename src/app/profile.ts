@@ -19,6 +19,10 @@ const tail = new LogTail();
 let profile: Profile | undefined;
 let logPath: string | undefined;
 
+/** When the game last connected to its login server, as far as the log has been read (decision 0036). Not stored. */
+let loginAt: number | undefined;
+export const getLoginAt = (): number | undefined => loginAt;
+
 export function getProfile(): Profile | undefined {
   return profile;
 }
@@ -99,8 +103,10 @@ async function readLog(): Promise<void> {
     if (!read) return;
     await feedPlace(read, tail, logPath);
     if (!read.text) return;
+    const events = parseLogText(read.text);
+    for (const e of events) if (e.type === "login") loginAt = Math.max(loginAt ?? 0, e.at);
     const before = profile;
-    profile = applyLogEvents(profile, parseLogText(read.text));
+    profile = applyLogEvents(profile, events);
     if (profile !== before) {
       if (profile?.character?.name !== before?.character?.name) log("character", { from: before?.character?.name ?? null, to: profile?.character?.name ?? null });
       await persist();
