@@ -295,6 +295,10 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
+      case "pobChoose": // the build whose name starts with arg, in Settings' list
+        return js(`(() => { const s = document.getElementById("pobChoice"); const o = [...s.options].find((o) => o.text.startsWith(${jsLiteral(c.arg)})); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event("change")); return true; })()`);
+      case "pobPaste": // arg typed into Settings' PoB code field, and used
+        return js(`(() => { document.getElementById("pobPaste").open = true; document.getElementById("pobCode").value = ${jsLiteral(c.arg)}; document.getElementById("pobSave").click(); return true; })()`);
       case "scroll": // scroll the conversation to its top or bottom
         return js(`(() => { const t = document.getElementById("thread"); if (!t) return false; t.scrollTop = ${jsLiteral(c.arg)} === "top" ? 0 : t.scrollHeight; return true; })()`);
       case "slowGame":

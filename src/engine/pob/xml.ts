@@ -16,9 +16,21 @@ function attributes(text: string): Record<string, string> {
   return out;
 }
 
+/** The text without its comments. An unclosed one takes the rest with it, and none is left, not even one pieced together by removing another. */
+export function stripComments(text: string): string {
+  let out = text;
+  for (let start = out.indexOf("<!--"); start >= 0; ) {
+    const end = out.indexOf("-->", start + 4);
+    out = end < 0 ? out.slice(0, start) : out.slice(0, start) + out.slice(end + 3);
+    // What stood before and after the comment may now read as a new one.
+    start = out.indexOf("<!--", Math.max(0, start - 3));
+  }
+  return out;
+}
+
 /** The document's root element, or undefined when the text isn't a whole document (every element it opens must be closed). */
 export function parseXml(text: string): XmlNode | undefined {
-  const source = text.replace(/<!--.*?-->/gs, "");
+  const source = stripComments(text);
   const token = /([^<]*)<([?/]?)([\w:]+)([^>]*?)([?/]?)>/y;
   const top: XmlNode = { elem: "", attrib: {}, children: [] };
   const stack = [top];

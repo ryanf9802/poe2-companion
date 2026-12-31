@@ -12,7 +12,7 @@ import { itemLines } from "./lines";
 import { lookUpBuild, sumStats } from "./lookup";
 import { buildIndex, buildMatches, searchBuild } from "./search";
 import { chooseBuild, fits, staleReason, type Choice, type FoundBuild } from "./select";
-import { composeXml, parseXml } from "./xml";
+import { composeXml, parseXml, stripComments } from "./xml";
 
 // huntress-ritualist and warrior-warbringer are real Path of Building for PoE2 builds (see THIRD_PARTY_NOTICES.md); titan-slam is
 // written by hand in the shape PoB saves, with the numbers and sections a real save has.
@@ -81,6 +81,16 @@ describe("reading a PoB build", () => {
     expect(parseXml(`<a b="&lt;x&gt;">y &amp; z</a>`)).toEqual({ elem: "a", attrib: { b: "<x>" }, children: ["y & z"] });
     const node = parseXml(titan)!;
     expect(parseXml(composeXml(node))).toEqual(node);
+  });
+
+  it("leaves no comment behind, nested, unclosed or pieced together", () => {
+    expect(stripComments("a<!-- one -->b<!--\ntwo\n-->c")).toBe("abc");
+    expect(stripComments("a<!-- <!-- nested --> -->b")).toBe("a -->b");
+    expect(stripComments("a<!-- never closed <b/>")).toBe("a");
+    expect(stripComments("a<!<!-- x -->-- y -->b")).toBe("ab");
+    expect(stripComments("<<!---->!-- z")).toBe("");
+    expect(parseXml("<a><!-- <b> -->c</a>")).toEqual({ elem: "a", attrib: {}, children: ["c"] });
+    expect(parseXml("<a><!-- </a>")).toBeUndefined();
   });
 
   it("shows an item's lines without PoB's bookkeeping or the server's id, with tags, ranges and the chosen variant only", () => {

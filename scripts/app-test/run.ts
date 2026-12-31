@@ -3151,7 +3151,7 @@ async function main(): Promise<void> {
   check("the model gets the build card in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nBuild from the PoB build "Sunder", saved just now: Duelist \/ Master at Arms, level 59\./.test(pobPrompt) && /Skills: [^\n]*Sunder/.test(pobPrompt) && /in the build tool/.test(pobPrompt), pobPrompt.slice(0, 900));
   await click("#qSettings");
   const paste = async (code: string): Promise<string> => {
-    await send("evalJs", { arg: `document.getElementById("pobPaste").open = true; document.getElementById("pobCode").value = ${JSON.stringify(code)}; document.getElementById("pobSave").click(); true` });
+    await send("pobPaste", { arg: code });
     return settingsText();
   };
   check("a link is not fetched", /doesn't open links/.test(await paste("https://pobb.in/abc")));
@@ -3186,7 +3186,7 @@ async function main(): Promise<void> {
   await click("#qSettings");
   check("Settings shows it in use", /Build in use: "Titan" \u00b7 Titan 42/.test(await settingsText()));
   const choose = async (label: string): Promise<string> => {
-    await send("evalJs", { arg: `(() => { const s = document.getElementById("pobChoice"); s.value = [...s.options].find((o) => o.text.startsWith(${JSON.stringify(label)})).value; s.dispatchEvent(new Event("change")); return true; })()` });
+    await send("pobChoose", { arg: label });
     return settingsText();
   };
   check("a build can be chosen by hand", /Build in use: "Sunder" \u00b7 Master at Arms 59/.test(await choose("Sunder")));
