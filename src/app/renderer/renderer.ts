@@ -24,7 +24,7 @@ import { looksLikeBuildStatement } from "../../engine/profile/buildHint";
 import { updateBar, versionLine } from "./updateText";
 import { voiceInput, type VoiceStatus } from "./voice";
 import { pretendMic, realMic } from "./microphone";
-import type { AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import type { AiState, AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
 
 declare global {
   interface Window {
@@ -44,8 +44,8 @@ let settings: PanelSettings = { hotkey: "`", showDetails: false, showCompanionIc
 let models: ModelChoice[] = [];
 let build = "";
 let aiReady = false;
-let wikiReady = false;
-let view: "ask" | "settings" | "history" | "report" | undefined;
+let setupNeeded = false;
+let view: "ask" | "setup" | "settings" | "history" | "report" | undefined;
 /**
  * What the page knows of each item it has shown: in the box, in the conversation, in a resumed thread. An item is its id (main's registry);
  * the box's own content is the DOM while the box is on screen, and `boxSegs` and `boxSel` otherwise.
@@ -291,7 +291,7 @@ function refreshBox(): void {
   if (!el) return;
   const segs = readSegs(el);
   el.classList.toggle("blank", !hasContent(el));
-  el.dataset.placeholder = hasItemTarget() ? (aiReady ? "Ask, or Enter for details" : "Enter for details, or search the wiki") : aiReady ? "Ask a question" : "Search the wiki";
+  el.dataset.placeholder = hasItemTarget() ? "Ask, or Enter for details" : "Ask a question";
   refreshAbout(segs);
   markSelected(el);
 }
@@ -467,6 +467,8 @@ document.addEventListener("selectionchange", () => {
 });
 
 function renderAsk(): void {
+  // No model yet: every way to the question box leads to setup.
+  if (setupNeeded) return renderSetup();
   view = "ask";
   histView = undefined;
   header.hidden = true;
@@ -476,7 +478,6 @@ function renderAsk(): void {
     <div class="voice" id="voiceLine" hidden></div>
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button></div>
     <div class="about" id="about" hidden></div>
-    ${settings.aiOff ? `<div class="hint" style="margin-top:6px">AI is off. <button class="linkbtn" id="aiOn">Turn AI on</button> to ask questions in your own words.</div>` : !aiReady && !wikiReady ? `<div class="hint" style="margin-top:6px">AI answers are off. To ask questions in your own words, add an API key in <button class="linkbtn" id="toSettings">Settings</button>. It's optional.</div>` : ""}
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
     <div id="threadbar"></div></div>
@@ -489,8 +490,6 @@ function renderAsk(): void {
   $("qHist").onclick = () => void openHistoryView();
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
-  document.getElementById("toSettings")?.addEventListener("click", () => void openSettingsView());
-  document.getElementById("aiOn")?.addEventListener("click", () => void turnAiOn());
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
   thread = $("thread");
   const box = $("question");
@@ -762,24 +761,94 @@ function askState(): PanelState | undefined {
   return state ? ({ ...state, kind: "ask" } as PanelState) : undefined;
 }
 
-const AI_OFF = "__ai_off";
-
-/** New AI settings, also in the states the box comes back to (they carry the settings they were sent with). */
-function adoptAi(res: { settings: PanelSettings; aiReady: boolean }): void {
+/** New AI settings, also in the states other views come back to (they carry what they were sent with). */
+function adoptAi(res: AiState): void {
   settings = res.settings;
   aiReady = res.aiReady;
-  if (state) state = { ...state, settings, aiReady };
-  if (returnTo) returnTo = { ...returnTo, settings, aiReady };
+  setupNeeded = res.needsSetup;
+  const ai = { settings, aiReady, needsSetup: setupNeeded };
+  if (state) state = { ...state, ...ai };
+  if (returnTo) returnTo = { ...returnTo, ...ai };
+  if (histFrom) histFrom = { ...histFrom, ...ai };
 }
 
-/** The link in the box when AI is off: back to AI with the model used before. */
-async function turnAiOn(): Promise<void> {
-  adoptAi(await window.panel.saveSettings({ aiOff: false }));
-  if (view === "ask") {
-    thread = undefined;
-    syncBox();
-    renderAsk();
-  }
+// ---------- setup: the first run, before there is a model (decision 0035) ----------
+
+const PROVIDER_LABELS: Record<ModelChoice["provider"], string> = { anthropic: "Anthropic (Claude)", openai: "OpenAI" };
+const keyPlaceholder = (p: ModelChoice["provider"]): string => (p === "openai" ? "sk-…" : "sk-ant-…");
+
+function renderSetup(): void {
+  view = "setup";
+  histView = undefined;
+  thread = undefined;
+  header.hidden = false;
+  header.className = "";
+  header.innerHTML = `<div class="title"><div class="name">Set up poe2c</div><div class="sub">One key, then you're ready</div></div><button class="icon" id="close" title="Close (Esc)">×</button>`;
+  $("close").onclick = () => window.panel.hide();
+  content.className = "";
+  const chosen = models.find((m) => m.id === settings.model);
+  const providers = [...new Set(models.map((m) => m.provider))].sort((a) => (a === "anthropic" ? -1 : 1));
+  content.innerHTML = `<div class="settings setup">
+    <div class="hint">poe2c answers with an AI model, using your own API key. The provider account needs some credit; an answer usually costs about a cent or less.</div>
+    <h2>Provider</h2>
+    <div class="row"><select id="setupProvider">${providers.map((p) => `<option value="${p}"${p === (chosen?.provider ?? "anthropic") ? " selected" : ""}>${PROVIDER_LABELS[p]}</option>`).join("")}</select></div>
+    <h2>API key</h2>
+    <input type="password" id="setupKey" autocomplete="off" />
+    <div class="hint" style="margin-top:4px"><button class="linkbtn" id="setupGetKey" style="text-decoration:underline">Get a key</button> from your account there. It is stored encrypted on this PC.</div>
+    <h2>Model</h2>
+    <div class="row"><select id="setupModel"></select></div>
+    <div class="row"><button class="btn" id="setupStart">Check and start</button></div>
+    <div class="hint no" id="setupMsg"></div>
+  </div>`;
+  const provider = (): ModelChoice["provider"] => $<HTMLSelectElement>("setupProvider").value as ModelChoice["provider"];
+  const keyField = $<HTMLInputElement>("setupKey");
+  const start = $<HTMLButtonElement>("setupStart");
+  const msg = $("setupMsg");
+  const listModelsOf = (): void => {
+    const mine = models.filter((m) => m.provider === provider());
+    const pick = mine.find((m) => m.id === settings.model) ?? mine.find((m) => m.providerDefault);
+    $("setupModel").innerHTML = mine.map((m) => `<option value="${esc(m.id)}"${m === pick ? " selected" : ""}>${esc(m.label)}</option>`).join("");
+    keyField.placeholder = keyPlaceholder(provider());
+  };
+  listModelsOf();
+  $("setupProvider").onchange = () => {
+    listModelsOf();
+    keyField.value = "";
+    msg.textContent = "";
+  };
+  $("setupGetKey").onclick = () => window.panel.openLink(KEY_PAGES[provider()]);
+  const submitKey = async (): Promise<void> => {
+    const key = keyField.value.trim();
+    if (start.disabled) return;
+    if (!key) {
+      msg.textContent = "Paste your API key first.";
+      return;
+    }
+    const model = $<HTMLSelectElement>("setupModel").value;
+    start.disabled = true;
+    msg.className = "hint";
+    msg.textContent = "Checking key…";
+    const res = await window.panel.setKey(key, provider());
+    if (!res.ok) {
+      start.disabled = false;
+      msg.className = "hint no";
+      msg.textContent = `That didn't work: ${res.message ?? "unknown error"}`;
+      return;
+    }
+    adoptAi(await window.panel.saveSettings({ model }));
+    if (state && view === "setup") {
+      // Draw the question box from scratch, ready to type in.
+      view = undefined;
+      render({ ...state, kind: "ask" } as PanelState);
+      root.dataset.ready = "1";
+      window.panel.focus();
+      focusBox();
+    }
+  };
+  start.onclick = () => void submitKey();
+  keyField.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") void submitKey();
+  });
 }
 
 async function openSettingsView(): Promise<void> {
@@ -822,14 +891,14 @@ function renderSettings(message = ""): void {
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
-    <h2>AI answers (optional)</h2>
-    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${!settings.aiOff && m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}<option value="${AI_OFF}"${settings.aiOff ? " selected" : ""}>Off (no AI)</option></select></div>` : ""}
-    ${settings.aiOff ? `<div class="hint">Nothing is sent to an AI provider. Item cards, price checks, wiki and game data lookups and history still work. Your key stays saved.</div>` : `<label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>`}
-    ${settings.aiOff ? "" : aiReady
+    <h2>AI model</h2>
+    ${models.length ? `<div class="row"><select id="model" title="The model that answers questions">${models.map((m) => `<option value="${esc(m.id)}"${m.id === settings.model ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></div>` : ""}
+    <label class="check" title="Lets the model look up what people are playing. Searches are billed to your API key."><input type="checkbox" id="webSearch" ${settings.webSearch ? "checked" : ""}/> Search the web for meta questions</label>
+    ${aiReady
       ? `<div class="row"><span class="ok">On</span><button class="btn" id="removeKey">Remove key</button></div>`
-      : `<div class="hint" style="margin-bottom:6px">Item cards, the best upgrade and price checks work without a key. To ask questions in your own words, paste ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
+      : `<div class="hint" style="margin-bottom:6px">This model needs ${modelProvider() === "openai" ? "an OpenAI" : "an Anthropic"} API key.
            <button class="linkbtn" id="getKey" style="text-decoration:underline">Get a key</button> from your account there; the account needs some credit, and an answer costs about a cent or less. The key is checked, then stored encrypted on this PC.</div>
-         <div class="row"><input type="password" id="apiKey" placeholder="${modelProvider() === "openai" ? "sk-…" : "sk-ant-…"}" /><button class="btn" id="saveKey">Save</button></div>`}
+         <div class="row"><input type="password" id="apiKey" placeholder="${keyPlaceholder(modelProvider())}" /><button class="btn" id="saveKey">Save</button></div>`}
     <div class="hint" id="costLine" style="margin-top:6px"></div>
     <details class="experimental"${settings.tradeLookups ? " open" : ""}>
       <summary>Experimental</summary>
@@ -850,10 +919,7 @@ function renderSettings(message = ""): void {
     if (el) el.textContent = line;
   });
   document.getElementById("model")?.addEventListener("change", async (e) => {
-    const value = (e.target as HTMLSelectElement).value;
-    // "Off (no AI)" keeps the model chosen before, so choosing a model again goes back to it.
-    const res = await window.panel.saveSettings(value === AI_OFF ? { aiOff: true } : { model: value, aiOff: false });
-    adoptAi(res);
+    adoptAi(await window.panel.saveSettings({ model: (e.target as HTMLSelectElement).value }));
     renderSettings();
   });
   const keyEl = $("key");
@@ -910,12 +976,11 @@ function renderSettings(message = ""): void {
     if (!value) return;
     $("msg").textContent = "Checking key…";
     const res = await window.panel.setKey(value, modelProvider());
-    if (res.ok) aiReady = true;
-    renderSettings(res.ok ? "AI answers are on." : `That key didn't work: ${res.message ?? "unknown error"}`);
+    adoptAi(res);
+    renderSettings(res.ok ? "Key saved." : `That key didn't work: ${res.message ?? "unknown error"}`);
   });
   document.getElementById("removeKey")?.addEventListener("click", async () => {
-    await window.panel.clearKey(modelProvider());
-    aiReady = false;
+    adoptAi(await window.panel.clearKey(modelProvider()));
     renderSettings("Key removed.");
   });
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
@@ -1233,13 +1298,14 @@ function render(next: PanelState): void {
   settings = next.settings;
   build = next.build;
   aiReady = next.aiReady;
+  setupNeeded = next.needsSetup;
   models = next.models;
-  wikiReady = next.wikiReady;
   compat.textContent = next.compatNotice ?? "";
   compat.hidden = !next.compatNotice;
   showUpdateBar(next);
+  if (next.kind === "setup" && view === "setup") return;
   // Already on the question box: leave it exactly as it is (the conversation, an answer arriving, scroll, unsent text).
-  if (next.kind === "ask" && view === "ask") {
+  if (next.kind === "ask" && view === "ask" && !setupNeeded) {
     updatePlaceholder();
     return;
   }
@@ -1254,7 +1320,8 @@ function render(next: PanelState): void {
     openReportView();
     return;
   }
-  renderAsk();
+  if (next.kind === "setup") renderSetup();
+  else renderAsk();
 }
 
 function setNotice(text: string): void {
@@ -1311,7 +1378,8 @@ window.panel.onItem((info, n) => {
 });
 window.panel.onFocusInput(() => {
   root.dataset.ready = "1";
-  focusBox();
+  if (view === "setup") document.getElementById("setupKey")?.focus();
+  else focusBox();
 });
 window.panel.onReveal((origin, anchor) => {
   root.style.setProperty("--ox", `${origin.x}px`);
@@ -1440,7 +1508,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   // Quick access from the keyboard, while the panel has focus (never a global hotkey).
-  if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey) {
+  if (e.ctrlKey && !e.altKey && !e.metaKey && !recordingKey && view !== "setup") {
     const k = e.key.toLowerCase();
     const run = k === "h" ? () => void openHistoryView() : k === "," ? () => void openSettingsView() : k === "n" ? () => void newThread() : undefined;
     if (run) {

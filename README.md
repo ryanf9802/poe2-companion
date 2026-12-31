@@ -33,9 +33,9 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 
 - **One hotkey.** Press `` ` `` (the key under Esc) in game. A question box opens next to a small icon. Over an item, the item goes into your question as a token; press it over more items to ask about several at once ("is [A] better than [B]?"). Type, press Enter, read.
 - **Speak instead of typing.** Hold `` ` `` and talk; let go and your words are in the question box. See [Voice](#voice).
-- **Item cards.** See each mod's tier, its roll and the best single upgrade. Works without an AI key: press Enter on an empty box.
+- **Item cards.** See each mod's tier, its roll and the best single upgrade. Press Enter with only the item in the box; the card comes from the app, not the model.
 - **Market filters.** Say what you need ("I need a new helmet") and get a card with the stats to type into the in-game Market, each with a Copy button. It picks a sensible minimum for your level, and says what to loosen if nothing turns up. Hover the item you want to replace first and the minimums start above its own stats. It does not show prices for gear.
-- **Price check.** Hover an item, press the hotkey, and type **price check**, **pc**, **how much is this worth** or similar. The answer, in the conversation like any other, is the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search (for currency, the live exchange rate). It needs no AI key: a plain price request never goes to the model. A question that asks more ("is it worth using?") goes to the model, which can still price check as part of its answer.
+- **Price check.** Hover an item, press the hotkey, and type **price check**, **pc**, **how much is this worth** or similar. The answer, in the conversation like any other, is the one or two stats worth searching for, with looser minimums than the game's own Shift+Alt+click search (for currency, the live exchange rate). A plain price request is answered by the app and never goes to the model. A question that asks more ("is it worth using?") goes to the model, which can still price check as part of its answer.
 - **Live currency rates.** "How many Exalted is a Divine?" is answered from the Currency Exchange totals GGG publishes, with the age of the figure.
 - **Knows your zone.** It reads your game log to see where you are, so "where do I go next?" or "who is the boss here?" needs no explanation.
 - **Patch notes.** "Was Snipe nerfed?" is answered from the official notes, with the version. When a wiki page is older than the patch, the notes win.
@@ -59,9 +59,10 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 1. Download **`poe2c-Setup-<version>.exe`** from the [latest release](https://github.com/ryanf9802/poe2-companion/releases/latest) and run it. There are no questions: it installs for your Windows user (no admin needed) and starts the app. It lives in the tray, next to the clock; quit it from there.
 2. Windows may show **"Windows protected your PC"**. This is because the installer isn't signed (a certificate costs money, and this is a free hobby project). Click **More info**, then **Run anyway**.
 3. In Path of Exile 2, set the display mode to **Windowed Fullscreen** (Options, Graphics). An overlay can't draw over exclusive fullscreen.
-4. Hover an item and press `` ` `` (the key under Esc). The panel opens with the item in your question. Press **Enter** with only the item in the box to see its card and the best upgrade. That works with no AI key.
-5. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
-6. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Press the hotkey and then **Up** to be back in your last thread.
+4. The first time the app starts, its panel opens and asks for your AI key (see [Your AI key](#your-ai-key)): choose a provider, paste the key and press **Check and start**. Nothing else works until this is done.
+5. Hover an item and press `` ` ``. The panel opens with the item in your question. Press **Enter** with only the item in the box to see its card and the best upgrade.
+6. The hotkey only works while the game or the panel is the active window, and other apps still get the key as usual. The game sees it too, so if you use that key in game, change it in **Settings** (the gear in the panel, or the tray icon).
+7. Press **Ctrl+H** for history, **Ctrl+,** for settings and **Ctrl+N** for a new thread. **Esc**, the hotkey with the cursor over the panel, or clicking back into the game closes the panel. Press the hotkey and then **Up** to be back in your last thread.
 
 **Updates** install by themselves. When a new version is out, the app downloads it and restarts into it once the game is closed and the panel is not in use. Your settings and history stay. Until then the panel shows "Update ready" with a **Restart now** button.
 
@@ -78,13 +79,13 @@ Hold `` ` `` (or your hotkey) while you talk, then let go. When you pause while 
 - English only. Game names are usually spelt right, not always: read it before sending.
 - Windows may ask you to allow desktop apps to use the microphone (Settings, Privacy, Microphone). Clicking into the game closes the panel and drops what you were saying.
 
-### Optional: an AI key for written answers
+### Your AI key
 
-Without a key you get item cards, the best upgrade and price checks. To ask free-form questions, add a key in **Settings**. **Haiku is the default and the cheapest**:
+poe2c answers with an AI model, using your own API key. The app sets this up in the panel the first time you open it. **Haiku is the default and the cheapest**:
 
 - **Anthropic** (default model: Claude Haiku 5.5; Claude Sonnet 5.5 is a choice for harder questions). You supply your own key from the [Anthropic console](https://console.anthropic.com). OpenAI keys also work.
-- Settings has a **Get a key** link to the provider's key page. The account needs some credit; if the key is wrong or the credit runs out, the answer says so in plain words.
-- To stop using AI without deleting the key, choose **Off (no AI)** at the bottom of the model list in Settings: nothing is then sent to an AI provider, item cards, price checks, wiki and game data lookups and history still work, your key stays saved, and choosing a model again turns AI back on.
+- **Get a key** links to the provider's key page. The account needs some credit; if the key is wrong or the credit runs out, the app says so in plain words.
+- To change the model or replace the key later, use **Settings**.
 - The key is checked once, then stored encrypted by Windows on your PC. It never goes into a log or a file you could share.
 - **Cost.** Measured over the project's test questions, an answer costs about **$0.001 on Haiku** and **$0.013 on Sonnet**. Answers that search the web use more tokens, and Anthropic bills the searches themselves separately, which the app does not count yet. Settings shows what you spent today and over 30 days (tokens only).
 - Turn off "Search the web for meta questions" in Settings if you never want searches.

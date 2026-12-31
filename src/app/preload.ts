@@ -17,8 +17,6 @@ export interface PanelSettings {
   tradeLookups: boolean;
   /** The model that answers (an id from the app's model list). */
   model: string;
-  /** "Off (no AI)" is chosen: the model above is kept for when AI is turned on again. */
-  aiOff?: boolean;
 }
 
 /** A model the player can pick in Settings. */
@@ -26,6 +24,8 @@ export interface ModelChoice {
   id: string;
   label: string;
   provider: "anthropic" | "openai";
+  /** Setup preselects it for its provider. */
+  providerDefault?: boolean;
 }
 
 export interface AnswerEvent {
@@ -49,9 +49,11 @@ export interface Peek {
 }
 
 interface Common {
+  /** The chosen model's provider has a key. */
   aiReady: boolean;
+  /** No provider has a key: the panel shows setup instead of the question box. */
+  needsSetup: boolean;
   models: ModelChoice[];
-  wikiReady: boolean;
   settings: PanelSettings;
   /** One line shown under the header when the app and the game are out of step; absent otherwise. */
   compatNotice?: string;
@@ -68,10 +70,17 @@ interface Common {
 export type PanelState =
   /** `fresh`: the hotkey opened the panel on a new thread: whatever the page held of the last one is let go. */
   | (Common & { kind: "ask"; fresh?: boolean })
+  | (Common & { kind: "setup" })
   | (Common & { kind: "settings" })
   | (Common & { kind: "report" });
 
 type Result = { ok: boolean; message?: string };
+/** The AI settings after a change to them or to a key. */
+export interface AiState {
+  settings: PanelSettings;
+  aiReady: boolean;
+  needsSetup: boolean;
+}
 
 const api = {
   onState: (cb: (state: PanelState) => void) => {
@@ -129,8 +138,8 @@ const api = {
   resize: (height: number) => ipcRenderer.send("resize", height),
   /** The cursor is over the visible panel (true) or not: the window ignores the mouse, and so lets the game have it, everywhere else. */
   capture: (on: boolean) => ipcRenderer.send("capture", on),
-  setKey: (key: string, provider: string): Promise<Result> => ipcRenderer.invoke("setKey", key, provider),
-  clearKey: (provider: string): Promise<Result> => ipcRenderer.invoke("clearKey", provider),
+  setKey: (key: string, provider: string): Promise<Result & AiState> => ipcRenderer.invoke("setKey", key, provider),
+  clearKey: (provider: string): Promise<Result & AiState> => ipcRenderer.invoke("clearKey", provider),
   costSummary: (): Promise<string> => ipcRenderer.invoke("costSummary"),
   historyThreads: (): Promise<Thread[]> => ipcRenderer.invoke("history:threads"),
   /** Up and Down between threads: the one on screen (null: a new one) and the saved ones' ids, most recently updated first. */
@@ -152,7 +161,7 @@ const api = {
   reportSave: (note: string, about?: { question?: string; error?: string }): Promise<ReportResult> => ipcRenderer.invoke("report:save", { note, about }),
   reportCopy: (): Promise<boolean> => ipcRenderer.invoke("report:copy"),
   reportShow: () => ipcRenderer.send("report:show"),
-  saveSettings: (patch: Partial<PanelSettings>): Promise<Result & { settings: PanelSettings; aiReady: boolean }> =>
+  saveSettings: (patch: Partial<PanelSettings>): Promise<Result & AiState> =>
     ipcRenderer.invoke("saveSettings", patch),
 };
 

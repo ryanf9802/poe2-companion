@@ -6,6 +6,8 @@ import type { PressHandlers } from "./press";
 import { MODEL, ENGINE, ENGINE_FILES } from "./voice/pins";
 import { whisperTranscriber, type Transcriber } from "./voice/transcriber";
 import path from "node:path";
+import { checkKey } from "../answer/providers";
+import type { ProviderId } from "../answer/types";
 import { reportClipboard } from "./report/realClipboard";
 
 /**
@@ -42,10 +44,13 @@ export interface Platform {
   showFile(file: string): void;
   /** The speech engine (decision 0034). Nothing is downloaded or started until it is first used. */
   transcriber(): Transcriber;
+  /** Check an API key with the provider, at no cost. Throws when it is rejected. */
+  checkKey(provider: ProviderId, key: string, baseUrl?: string): Promise<void>;
 }
 
 export const realPlatform: Platform = {
   simulated: false,
+  checkKey,
   cursor: () => screen.getCursorScreenPoint(),
   now: () => Date.now(),
   gameIsForeground,

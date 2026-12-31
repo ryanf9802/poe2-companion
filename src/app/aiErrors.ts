@@ -16,6 +16,6 @@ export function friendlyAiError(err: unknown, checking = false): string | undefi
     return checking ? "The provider didn't accept it. Check that you copied the whole key." : "The provider didn't accept your API key. Check it in Settings.";
   if (status === 429 || /rate_limit/i.test(what)) return "The provider says there are too many requests right now. Wait a minute and try again.";
   if ((status !== undefined && status >= 500) || /overloaded/i.test(what)) return "The AI service is having trouble. Try again in a moment.";
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|connection error|network/i.test(what)) return "Couldn't reach the AI service. Check your internet connection.";
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|connection error|timed out|network/i.test(what)) return "Couldn't reach the AI service. Check your internet connection.";
   return undefined;
 }

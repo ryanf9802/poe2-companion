@@ -85,7 +85,6 @@ export async function layoutScenario(t: LayoutContext, o: LayoutOptions): Promis
   };
   await placeIcon(t, o.anchor);
   await t.startFresh();
-  await send("ai", { arg: "on" });
   await send("hover", { x: 1500, y: 900 });
   await press();
   await t.askScripted("how does intimidate work?", "**It debuffs enemies.**\n\n- A short answer.");
@@ -171,7 +170,6 @@ export async function sweepScenario(t: LayoutContext, o: { anchor: "bottom" | "t
   console.log(`\nAnswer length sweep, ${name}`);
   await placeIcon(t, o.anchor);
   await t.startFresh();
-  await send("ai", { arg: "on" });
   await send("hover", { x: 1500, y: 900 });
   await press();
   const settle = async (): Promise<number> => {
@@ -229,7 +227,6 @@ export async function capScenario(t: LayoutContext, o: { tag: string; cap: numbe
   const name = `${o.tag}, main caps the panel at ${o.cap}`;
   console.log(`\nA lower cap than the page expects, ${name}`);
   await t.startFresh();
-  await send("ai", { arg: "on" });
   await send("panelCap", { arg: String(o.cap) });
   await send("hover", { x: 1500, y: 900 });
   await press();

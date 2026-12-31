@@ -1,4 +1,4 @@
-import { screen, type BrowserWindow } from "electron";
+import { app, screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { jsLiteral } from "./jsLiteral";
@@ -21,16 +21,15 @@ let hovered: string | undefined;
 /** The game answers the copy only after the app stopped waiting for it. */
 let slowGame = false;
 /** Which window the simulated player is typing into. */
-let active: "game" | "panel" | "other" = "game";
+// A test can start the app with something other than the game in front.
+let active: "game" | "panel" | "other" = process.env.POE2C_APP_TEST_ACTIVE === "other" ? "other" : "game";
 let gameWindowKnown = false;
 /** Extra time the simulated game takes to answer the copy keypress. */
 let copyDelay = 0;
 /** How many copy keypresses were sent, and how many reached a window that is not the game (and so copied nothing). */
 let copyKeys = 0;
 let copyMisses = 0;
-// A scripted stand-in for the model, so the app test covers the whole ask path without a key or a network call.
-// It can only be switched on by a test command, and test commands only exist when POE2C_APP_TEST is set.
-let scriptedAi = false;
+// A scripted stand-in for the model, so the app test covers the whole ask path without a real key or a network call.
 const replies: string[] = [];
 let lastPrompt = "";
 /** How long the scripted model waits before it answers: a slow model, for the panel's "Still working...". */
@@ -92,8 +91,6 @@ function testTranscriber(): Transcriber {
   };
 }
 
-export const testAiOn = (): boolean => scriptedAi;
-
 /** Stand-in for the model call: streams the next scripted reply (or "**OK.**") and remembers what it was told. */
 export async function scriptedAnswer(messages: ReadonlyArray<{ role: string; text?: string }>, onText: (delta: string) => void): Promise<string> {
   lastPrompt = messages[messages.length - 1]?.text ?? "";
@@ -151,6 +148,11 @@ async function simulatedCopy(onLate?: (text: string) => void): Promise<string | 
 
 export const testPlatform: Platform = {
   simulated: true,
+  // Any made-up key is accepted, but one containing "bad" is refused the way a provider refuses one.
+  checkKey: async (_provider, key) => {
+    await wait(50);
+    if (key.includes("bad")) throw Object.assign(new Error("401 invalid x-api-key"), { status: 401, name: "AuthenticationError", type: "authentication_error" });
+  },
   cursor: () => ({ ...cursor }),
   now: () => Date.now() + clockOffset,
   gameIsForeground: () => active === "game",
@@ -219,14 +221,14 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "copies": // copy keypresses sent so far, and those that went to a window other than the game
         return { keys: copyKeys, misses: copyMisses };
+      case "quit": // a normal exit: Chromium writes what it holds (the key that unlocks saved API keys, for one), which a kill loses
+        setTimeout(() => app.quit(), 50);
+        return true;
       case "advance": // move the clock on by this many minutes
         clockOffset += Number(c.arg ?? 0) * 60_000;
         return clockOffset;
       case "copyDelay":
         copyDelay = Number(c.arg ?? 0);
-        return true;
-      case "ai": // use the scripted model
-        scriptedAi = c.arg !== "off";
         return true;
       case "reply": // the next answer the scripted model gives
         replies.push(c.arg ?? "");

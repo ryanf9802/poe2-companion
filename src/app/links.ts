@@ -5,7 +5,7 @@ import { EXCHANGE_DOCS } from "../engine/exchange";
 
 const WIKI = /^https:\/\/www\.poe2wiki\.net\/wiki\//;
 
-/** Where a player gets an API key: the two pages Settings links to. */
+/** Where a player gets an API key: the two pages setup and Settings link to. */
 export const KEY_PAGES: Record<"anthropic" | "openai", string> = { anthropic: "https://console.anthropic.com/settings/keys", openai: "https://platform.openai.com/api-keys" };
 
 export function linkAllowed(url: unknown, attached: ReadonlySet<string>): url is string {

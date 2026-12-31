@@ -23,14 +23,14 @@ import { downloadGameData, latestUpstreamVersion } from "../engine/data/download
 import type { GameData } from "../engine/data/types";
 import { gemProblemLog, looksLikeGem, parseGem } from "../engine/gem/parse";
 import { parseItem } from "../engine/item/parse";
-import { isProvider } from "../answer/models";
+import { isProvider, PROVIDER_NAMES } from "../answer/models";
 import { compactReport, summarizeReport } from "../engine/summary";
 import { WIKI_ATTRIBUTION } from "../engine/wiki/context";
 import { WIKI_BASE } from "../engine/wiki/types";
 import { attachedUrls, linkAllowed } from "./links";
 import { ask, aiConfigured, buildMessages, costFile, currentModel } from "./ai";
-import { aiIsOff } from "./aiGate";
-import { clearApiKey, loadStoredKeys, setApiKey } from "./keys";
+import { needsSetup, usableModelId } from "./setup";
+import { clearApiKey, hasCredentials, loadStoredKeys, setApiKey } from "./keys";
 import { compatPromptNote, compatReport, dataLagsGame, detectedGameVersion, refreshGameVersion, setDataRefreshing, setDataVersion } from "./compat";
 import { AutoHide, distanceTo } from "./autoHide";
 import { addedLast, bringIn, contextTurns, itemsOf, noItems, type ThreadItem, type ThreadItems, type TurnItem } from "./history";
@@ -41,7 +41,7 @@ import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
 import { realPlatform } from "./platform";
-import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testAiOn, testPlatform } from "./testPlatform";
+import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
 import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
 import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries, rankingRequest, rankingText, showRanking, withRanking, type RankEntry, type RankingShown, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
@@ -56,7 +56,7 @@ import { installNow, noteStart, noticeSeen, startAutoUpdate, updateMenu, updateV
 import { saveSession, takeSession, type SavedSession } from "./resumeSession";
 import { checkPanelDrift, panelSize, panelVisibleHeight, panelVisibleRect, placePanelWindow, requestPanelHeight, setPanelWindowHeight } from "./panelSize";
 import { noteAnswer, panelArea, panelGrowsUp, panelPlacementNow, panelRoom, panelSpot, startCompanionIcon, stopCompanionIcon } from "./companionIcon";
-import { loadWikiIndex, lookupBackends, wikiContextFor, wikiReady, wikiSearchEngine } from "./wiki";
+import { loadWikiIndex, lookupBackends, wikiContextFor, wikiSearchEngine } from "./wiki";
 import { getPatchNotes, loadNotes, startNotesUpdates } from "./patchNotes";
 import { isChangeQuestion, patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import { testMode } from "./testMode";
@@ -377,14 +377,21 @@ function stopCursorWatch(): void {
   watchTimer = undefined;
 }
 
-/** AI answers are available: a key, or in the app test the scripted model, and the player hasn't turned AI off. */
-function aiOn(): boolean {
-  return !aiIsOff() && (aiConfigured() || (platform.simulated && testAiOn()));
+/** No provider has a key yet: setup is all the panel offers (decision 0035). */
+const setupNeeded = (): boolean => needsSetup(hasCredentials);
+
+/** Move off a model whose provider has no key when another provider has one (after loading, or removing a key). */
+async function adoptUsableModel(): Promise<void> {
+  const model = usableModelId(getSettings().model, hasCredentials);
+  if (model !== getSettings().model) await saveSettings({ model }).catch((err: unknown) => log("saveSettingsFailed", errorInfo(err)));
 }
+
+/** What the panel needs to know after a change to the AI settings or a key. */
+const aiState = () => ({ settings: getSettings(), aiReady: aiConfigured(), needsSetup: setupNeeded() });
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, aiReady: aiOn(), models: listModels(), wikiReady: wikiReady(), settings: getSettings(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, ...aiState(), models: listModels(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -496,10 +503,32 @@ function captureItem(text: string): void {
  * Without focus by default, so the game can still receive the copy keypress.
  */
 function openAsk(focus = false, fresh = false): void {
+  if (setupNeeded()) return openSetup();
   if (fresh) startFreshThread();
   sendState({ kind: "ask", ...(fresh ? { fresh: true } : {}) });
   syncMarketPin();
   showPanel(focus, focus);
+}
+
+/** The setup view, focused: the player types or pastes a key into it. */
+function openSetup(): void {
+  sendState({ kind: "setup" });
+  showPanel(true);
+}
+
+/**
+ * At launch with no key, setup opens by itself, so a new player needn't find the hotkey first. Over the game it takes no focus and stays
+ * until it is clicked or closed (moving the cursor doesn't dismiss it); otherwise it opens focused, as a second launch does.
+ */
+function openSetupAtStart(): void {
+  if (!setupNeeded() || panelOpen()) return;
+  const overGame = platform.gameIsForeground();
+  log("setupAtStart", { overGame });
+  if (!overGame) return openSetup();
+  platform.rememberGameWindow();
+  sendState({ kind: "setup" });
+  showPanel(false);
+  stopCursorWatch();
 }
 
 /**
@@ -592,6 +621,12 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
   log("hotkey", ctx);
   platform.rememberGameWindow();
   logGameWindow();
+  // Nothing to copy an item for until there is a model: the press only opens and closes setup.
+  if (setupNeeded()) {
+    if (panelOpen() && platform.panelFocused(win)) hidePanel();
+    else openSetup();
+    return;
+  }
   const focused = panelOpen() && platform.panelFocused(win);
   if (focused && cursorOverPanel()) {
     hidePanel();
@@ -852,6 +887,7 @@ function targetOf(ids: unknown): Captured | undefined {
 }
 
 ipcMain.handle("peek", (_e, ids: unknown) => {
+  if (setupNeeded()) return null;
   const c = targetOf(ids);
   const read = c && readCached(c.text);
   if (!c || !read) return null;
@@ -894,25 +930,26 @@ ipcMain.on("openSettings", () => sendState({ kind: "settings" }));
 ipcMain.handle("setKey", async (_e, key: string, provider?: string) => {
   try {
     const id = provider && isProvider(provider) ? provider : currentModel().provider;
-    await setApiKey(id, key, getSettings().openaiBaseUrl);
-    return { ok: true };
+    await setApiKey(id, key, getSettings().openaiBaseUrl, platform.checkKey);
+    return { ok: true, ...aiState() };
   } catch (err) {
     log("setKeyFailed", errorInfo(err));
-    return { ok: false, message: friendlyAiError(err, true) ?? (err instanceof Error ? err.message : String(err)) };
+    return { ok: false, message: friendlyAiError(err, true) ?? (err instanceof Error ? err.message : String(err)), ...aiState() };
   }
 });
 ipcMain.handle("clearKey", async (_e, provider?: string) => {
   await clearApiKey(provider && isProvider(provider) ? provider : currentModel().provider);
-  return { ok: true };
+  await adoptUsableModel();
+  return { ok: true, ...aiState() };
 });
 ipcMain.handle("saveSettings", async (_e, patch: Partial<Settings>) => {
   log("saveSettings", { keys: Object.keys(patch) });
   if (patch.hotkey !== undefined && patch.hotkey !== registeredHotkey) {
     const result = applyHotkey(patch.hotkey);
-    if (!result.ok) return { ok: false, message: result.message, settings: getSettings(), aiReady: aiOn() };
+    if (!result.ok) return { ok: false, message: result.message, ...aiState() };
   }
-  const settings = await saveSettings(patch);
-  return { ok: true, settings, aiReady: aiOn() };
+  await saveSettings(patch);
+  return { ok: true, ...aiState() };
 });
 // The quiet cost line in Settings: what answers cost today and over the last 30 days.
 ipcMain.handle("costSummary", async () => formatCostLine(summarizeRecent(await readCosts(costFile()))));
@@ -1001,7 +1038,7 @@ async function priced(first: InstantPrice, name: string, rarity: string, lookup:
 
 /**
  * A typed price request ("price check", "pc", "how much is this worth", with an item in the question or in the thread): a turn of the thread, answered
- * by the engine with no model and no key, as the Price check button once did. The turn shows the player's own words. Each item the question holds is
+ * by the engine with no model, as the Price check button once did. The turn shows the player's own words. Each item the question holds is
  * checked in order; with none, the thread's latest item. Each gets its card (market:p1, market:p2, ...).
  */
 async function instantPriceCheck(event: { sender: Electron.WebContents }, asked: Asked, question?: string, qid?: number): Promise<void> {
@@ -1123,6 +1160,7 @@ const turnOf = (a: Asked) => (a.held.length ? { segs: a.segs, items: a.held } : 
 ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   const segs = cleanSegs(raw);
   if (!segs.length) return;
+  if (setupNeeded()) return openSetup();
   currentThreadId ??= newThreadId();
   const threadId = currentThreadId;
   const asked = askedWith(segs);
@@ -1185,12 +1223,8 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     const forged = forgemarkFacts({ question: searchText, prior: hints.prior, itemTexts: heldTexts, tables: gameTables(), index });
     if (forged) gameData = { text: `${gameData?.text ?? ""}${gameData ? "\n\n" : ""}${forged}`, entries: gameData?.entries ?? [], version: gameData?.version ?? gameTables()?.gameVersion ?? "" };
     log("wiki", { pages: wiki?.sources.map((s) => s.title) ?? [], gameData: gameData?.entries.map((e) => e.name) ?? [], notes: isChangeQuestion(question) ? (patchNotes ? "searched" : "none") : "skipped" });
-    if (!aiOn()) {
-      const dataSource = gameData ? [{ title: `Game data ${gameData.version}`, url: "" }] : [];
-      if (wiki || gameData) send({ type: "sources", sources: [...dataSource, ...(wiki?.sources ?? [])], attribution: wiki?.attribution });
-      // No AI key: show what the game data holds on a name in the question, else the best wiki excerpt itself.
-      send({ type: "delta", text: gameData?.text ?? wiki?.excerpt ?? "Nothing on the wiki or in the game data matched that." });
-      send({ type: "done" });
+    if (!aiConfigured()) {
+      send({ type: "error", text: `There is no ${PROVIDER_NAMES[currentModel().provider]} API key. Add one in Settings, or choose another model there.` });
       return;
     }
     const items = refItems();
@@ -1230,10 +1264,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       item: pick,
       itemRefs: () => threadItems.latest.map((l) => l.ref),
     };
-    // In the app test the model is a script; this branch can't run otherwise (testAiOn is only set by a test command).
+    // In the app test the model is a script.
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
     let finished;
-    if (platform.simulated && testAiOn()) {
+    if (platform.simulated) {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
       const scriptedRanks: RankingShown[] = [];
@@ -1339,6 +1373,7 @@ app.whenReady().then(async () => {
     if (copied.length) console.log(`Seeded ${copied.join(", ")} from the installer.`);
   }
   await Promise.all([loadStoredKeys(), loadSettings(), loadHistory(), loadProfile(), loadWikiIndex(), loadGameTables(), loadNotes()]);
+  await adoptUsableModel();
   // The wiki pages of gems the game can't give any more stay out of search results unless a question names them (decision 0022).
   whenTablesLoaded((t) => wikiSearchEngine()?.setRemoved(t?.removedEntries() ?? []));
   restoredSession = await takeSession(app.getPath("userData"), (id) => !!getThread(id));
@@ -1378,9 +1413,9 @@ app.whenReady().then(async () => {
     { press: (kind) => void onHotkey(kind), holdStart: startTalking, holdEnd: stopTalking },
     // The game still receives the key.
     () => {
-      // Esc in the game usually closes the Market: the card has done its job.
-      if (marketPin && panelOpen() && inUse()) {
-        log("escape", { market: true });
+      // Esc in the game usually closes the Market: the card has done its job. It also puts away a setup that opened by itself.
+      if ((marketPin || setupNeeded()) && panelOpen() && inUse()) {
+        log("escape", { market: marketPin });
         hidePanel();
         return;
       }
@@ -1390,6 +1425,8 @@ app.whenReady().then(async () => {
     layoutPanel();
     win?.webContents.send("reveal", panelOrigin, panelAnchor);
   } });
+  // Registered after createWindow's own handler, which makes the window transparent.
+  win.once("ready-to-show", openSetupAtStart);
   log("ready", { hotkey: registeredHotkey, ok: hotkey.ok, threads: listThreads().length, game: detectedGameVersion() ?? null, logs: logDir() });
   console.log(hotkey.ok ? `Ready. In PoE2, hover an item and press ${registeredHotkey}.` : `Hotkey problem: ${hotkey.message} Change it in Settings (tray icon).`);
   try {
