@@ -3178,6 +3178,8 @@ async function main(): Promise<void> {
   await sleep(300);
   await send("hover", { x: 300, y: 800 });
   await press();
+  // In a thread of its own, so the block is in the message just sent.
+  await newThread();
   await askScripted("what am i playing", "**OK.**");
   const switched = await send<string>("prompt");
   check("a build saved since the last login is used for a character the log hasn't named", /Build from the PoB build "Titan"[^\n]*Warrior \/ Titan, level 42\./.test(switched) && /The game log last saw Nadoros/.test(switched) && !/Character: Nadoros/.test(switched), switched.slice(0, 900));
