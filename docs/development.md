@@ -84,6 +84,8 @@ npm run eval -- --fake                          # scripted model: free, tests th
 
 The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (`npm run eval`) or from the app's saved key (`npm run eval:app`). `--max-cost` (default $1.00) stops the run before it passes the limit. Other options: `--runs`, `--parallel`, `--judge`, `--tools record|replay`, `--list`; see `--help`.
 
+**Run `eval:app` from your own terminal.** A terminal inside a packaged (MSIX or Store) app, such as the Claude desktop app, gets its own copy of files under `%APPDATA%` once one of its processes writes them. Its copy of the app's `Local State` holds a different encryption key, so the saved key can't be decrypted and `eval:app` says so. The copy is under `%LOCALAPPDATA%\Packages\<app>\LocalCache\Roaming\poe2-companion`; deleting its `Local State` from your own terminal lets that app see the real one again.
+
 ## Costs
 
 Measured in evals, an answer costs about $0.001 on Claude Haiku 5.5 and $0.013 on Claude Sonnet 5.5. Answers that search the web cost more, and the search fee is billed separately and not yet counted (`searchPerK` in `src/answer/models.json`). Every answer in the app writes a record (no question text) to `costs.jsonl` in the app's data folder; Settings shows today and the last 30 days. Prices live in `src/answer/models.json`.
