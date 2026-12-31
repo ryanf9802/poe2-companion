@@ -17,6 +17,7 @@ describe("the build tool", () => {
 
   it("comes with the rules about looking things up, only then", () => {
     expect(systemPromptFor(true, true, false, true)).toContain("Never say you can't see");
+    expect(systemPromptFor(true, true, false, true)).toContain("change area in game, import again in PoB and save");
     expect(systemPromptFor(true, true)).not.toContain("Path of Building). The <character>");
   });
 });

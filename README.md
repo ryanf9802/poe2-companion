@@ -73,7 +73,7 @@ To run it from source instead, see [docs/development.md](docs/development.md).
 
 ### Using Path of Building (optional)
 
-With [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), poe2c knows your skills, gear and passives. Open **Settings** and follow the four steps under **Path of Building**: install it (one button downloads its own installer from GitHub and opens it), open it, import your character and save with **Ctrl+S**. The step that shows the build in use ticks itself. After switching character, import the new one and save: poe2c picks it up, or choose a build by hand under **Build**. Import and save again when your gear changes; Settings says when the build looks old. Without PoB, paste a PoB code in the same place.
+With [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), poe2c knows your skills, gear and passives. Open **Settings** and follow the four steps under **Path of Building**: install it (one button downloads its own installer from GitHub and opens it), open it, import your character and save with **Ctrl+S**. The step that shows the build in use ticks itself. After switching character, import the new one and save: poe2c picks it up, or choose a build by hand under **Build**. Import and save again when your gear changes: change area in game first, because GGG's character data usually only updates then, so an import straight after a swap can still have the old gear. Settings says when the build looks old. Without PoB, paste a PoB code in the same place.
 
 ### Voice
 

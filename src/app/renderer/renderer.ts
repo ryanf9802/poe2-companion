@@ -1024,7 +1024,7 @@ function renderSettings(message = ""): void {
 /** The steps in PoB's own words (its Build.lua and ImportTab.lua). */
 function pobHow(character: string | undefined): string {
   const b = (t: string): string => `<b>${esc(t)}</b>`;
-  return `In Path of Building: ${b("Import/Export Build")} → ${b("Authorize with Path of Exile")} (your browser opens; ${b("Start")} if it asks for your realm) → under ${b("Choose character to import data from:")} pick ${character ? b(character) : "your character"} → ${b("Passive Tree and Jewels")} → ${b("Items and Skills")} → ${b("Ctrl+S")} to save.`;
+  return `In Path of Building: ${b("Import/Export Build")} → ${b("Authorize with Path of Exile")} (your browser opens; ${b("Start")} if it asks for your realm) → under ${b("Choose character to import data from:")} pick ${character ? b(character) : "your character"} → ${b("Passive Tree and Jewels")} → ${b("Items and Skills")} → ${b("Ctrl+S")} to save. Changed gear? Change area in game first (the data usually only updates then), then import again and save.`;
 }
 
 /** The Path of Building checklist in Settings (decision 0036). */

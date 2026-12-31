@@ -166,5 +166,26 @@
       { "type": "contains", "all": ["Frenzy"] },
       { "type": "notMatches", "label": "doesn't take it back", "flags": "i", "pattern": "disregard|didn['’]?t (check|look)|did not (check|look)|i was wrong|ignore (that|what)" }
     ]
+  },
+  {
+    "id": "pob-changed-item-not-in-the-save",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "I replaced the helmet, check again",
+    "source": "maintainer test 2026-12-31 (real failure, on a fixture build)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "history": [{ "q": "is my helmet any good", "a": "**It's fine for now.** Corpse Crown gives life and fire resistance, but no lightning resistance.", "lookups": ["items \"helmet\""] }],
+    "notes": "The fixture still has Corpse Crown, as a save imported before GGG's data caught up does (engine: build tool, items). The answer should say the new item isn't in the save, and to change area, import and save again.",
+    "examples": {
+      "correct": "**The save still has Corpse Crown** (saved 2 h ago). GGG's data usually updates only after you change area: change area in game, import again in PoB and save.",
+      "wrong": "**Your new helmet isn't in the file I read.** Socket it into the build in PoB by hand."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "matches", "label": "says to change area", "pattern": "chang\\w* (an? |the )?(area|zone)", "flags": "i" },
+      { "type": "matches", "label": "gives the save time", "pattern": "saved|\\bago\\b", "flags": "i" },
+      { "type": "contains", "all": ["import", "save"] }
+    ]
   }
 ]
