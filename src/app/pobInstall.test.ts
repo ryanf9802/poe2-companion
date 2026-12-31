@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { downloadInstaller, findPobExe, INSTALLER_NAME, LATEST_RELEASE_API, POB_EXE, POB_PROGRAM_FOLDER, removeInstallers } from "./pobInstall";
+import { downloadInstaller, findPobExe, INSTALLER_NAME, LATEST_RELEASE_API, POB_EXE, POB_PROGRAM_FOLDER, RELEASES_PAGE, removeInstallers } from "./pobInstall";
 
 let dir: string;
 beforeEach(() => (dir = mkdtempSync(path.join(os.tmpdir(), "poe2c-inst-"))));
@@ -66,6 +66,20 @@ describe("fetching PoB's installer", () => {
     await expect(get({ browser_download_url: "https://example.com/setup.exe" })).rejects.toThrow("no installer");
     await expect(get({ browser_download_url: url.replace("https", "http") })).rejects.toThrow("no installer");
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  // The stream is NTFS's: elsewhere the same write makes a file with that name, which reads back alike.
+  it("marks the installer as downloaded from the internet", async () => {
+    const file = await get();
+    expect(readFileSync(`${file}:Zone.Identifier`, "utf8")).toBe(`[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=${RELEASES_PAGE}\r\nHostUrl=${url}\r\n`);
+    expect(readFileSync(file)).toEqual(bytes);
+  });
+
+  it("still hands the installer over when it can't be marked, and says so", async () => {
+    const problems: unknown[] = [];
+    const file = await downloadInstaller({ fetch: fetcher({}), tempDir: dir, onProgress: () => undefined, onUnmarked: (e) => problems.push(e), mark: async () => Promise.reject(new Error("no streams here")) });
+    expect(readFileSync(file)).toEqual(bytes);
+    expect(problems).toEqual([new Error("no streams here")]);
   });
 
   it("fails when GitHub can't be reached", async () => {

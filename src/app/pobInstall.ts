@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 // Finding an installed Path of Building, and fetching its installer when the player asks (decision 0036). No Electron here.
@@ -74,10 +74,25 @@ export async function removeInstallers(tempDir: string): Promise<void> {
 }
 
 /**
+ * Mark a file as downloaded from the internet, as a browser does, so Windows SmartScreen and antivirus check it: an NTFS
+ * alternate data stream beside its contents.
+ */
+export async function markFromInternet(file: string, referrer: string, url: string): Promise<void> {
+  await writeFile(`${file}:Zone.Identifier`, `[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=${referrer}\r\nHostUrl=${url}\r\n`);
+}
+
+/**
  * Download the latest release's Windows installer from the official repository, over HTTPS, and check it against the SHA-256
  * GitHub publishes for it. Throws, leaving nothing behind, when anything is off.
  */
-export async function downloadInstaller(o: { fetch: (url: string, init?: RequestInit) => Promise<Response>; tempDir: string; onProgress: (percent: number) => void }): Promise<string> {
+export async function downloadInstaller(o: {
+  fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  tempDir: string;
+  onProgress: (percent: number) => void;
+  /** The file couldn't be marked as from the internet. It is still handed over. */
+  onUnmarked?: (error: unknown) => void;
+  mark?: typeof markFromInternet;
+}): Promise<string> {
   const headers = { "User-Agent": "poe2c", Accept: "application/vnd.github+json" };
   const api = await o.fetch(LATEST_RELEASE_API, { headers });
   if (!api.ok) throw new Error(`GitHub answered ${api.status}`);
@@ -110,6 +125,7 @@ export async function downloadInstaller(o: { fetch: (url: string, init?: Request
       await handle.close();
     }
     if (hash.digest("hex") !== sha) throw new Error("the download doesn't match its checksum");
+    await (o.mark ?? markFromInternet)(file, RELEASES_PAGE, url).catch((err: unknown) => o.onUnmarked?.(err));
     return file;
   } catch (err) {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);

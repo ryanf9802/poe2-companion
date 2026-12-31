@@ -162,6 +162,7 @@ async function installPob(): Promise<void> {
     installer = await downloadInstaller({
       fetch: platform!.fetch,
       tempDir: paths.tempDir,
+      onUnmarked: (err) => log("pobInstallerUnmarked", errorInfo(err)),
       onProgress: (percent) => {
         install = { state: "downloading", percent };
         if (percent > shown) {
