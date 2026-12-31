@@ -2,6 +2,7 @@ import { writeFile, rename, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { UPSTREAM } from "./download";
 import type { GameTablesFile } from "./tables";
+import { downloadPobJewelNodes } from "./pobJewels";
 import { downloadPobTree } from "./pobTree";
 import { downloadPobUniques } from "./pobUniques";
 import { buildGameTables, validateGameTables, type RawExport } from "./tablesBuild";
@@ -39,8 +40,9 @@ export async function downloadRawExport(upstream = UPSTREAM): Promise<{ raw: Raw
   // Effect text for passives from Path of Building's tree (decision 0022). Optional: without it the build uses the old wording.
   const pob = await downloadPobTree(version.trim(), { "User-Agent": USER_AGENT });
   const pobUniques = await downloadPobUniques(version.trim(), { "User-Agent": USER_AGENT });
+  const jewels = await downloadPobJewelNodes({ "User-Agent": USER_AGENT });
   return {
-    raw: { pobUniques: pobUniques.uniques, pobUniquesNote: pobUniques.note, areas, gems, skills, keywords, augments, baseNames: bases, uniques, ascendancies, characters, passives: tree.passives, passiveGroups: tree.groups, passiveRoots: tree.roots, atlas, mods, pob: pob.tree ?? null, pobNote: pob.note },
+    raw: { pobJewelNodes: jewels.nodes, pobJewelNote: jewels.note, pobUniques: pobUniques.uniques, pobUniquesNote: pobUniques.note, areas, gems, skills, keywords, augments, baseNames: bases, uniques, ascendancies, characters, passives: tree.passives, passiveGroups: tree.groups, passiveRoots: tree.roots, atlas, mods, pob: pob.tree ?? null, pobNote: pob.note },
     version: version.trim(),
   };
 }

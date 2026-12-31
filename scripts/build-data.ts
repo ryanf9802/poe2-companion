@@ -49,6 +49,7 @@ async function main(): Promise<void> {
   console.log(`  uncut gems: ${uncut} drop levels from the wiki's uncut gem pages${uncut ? "" : " (no wiki index, or their tables could not be read)"}`);
   const ut = tables.uniqueText;
   if (ut) console.log(`  uniques: modifier text for ${ut.matched} of ${tables.tables.uniques.length} from Path of Building (${ut.pob} there; ${ut.notInExport.length} not in the export)${ut.note ? `; ${ut.note}` : ""}`);
+  console.log(`  jewels: ${tables.tables.mods.filter((r) => String(r.classes).includes("Jewel")).length} modifier rows${tables.jewelNote ? `; ${tables.jewelNote}` : ""}`);
   const pt = tables.passiveText;
   if (pt) console.log(`  passives: effect text for ${pt.total - pt.none} of ${pt.total} (${pt.fromPob} from Path of Building tree ${pt.pobVersion ?? "-"}, ${pt.rebuilt} rebuilt from item mods, ${pt.none} none; ${pt.disagreements} where its numbers differ from the export's)${pt.note ? `; ${pt.note}` : ""}`);
   for (const [table, rules] of Object.entries(tables.dropped)) {

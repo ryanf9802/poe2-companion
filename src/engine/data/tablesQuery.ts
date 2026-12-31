@@ -389,7 +389,10 @@ export class GameTables {
             : // A choice option always shows its choice: "which one is it part of" must never be left to guess.
               table === "passives" && matched.some((r) => r.parent)
               ? [...def.summary, "parent"]
-              : def.summary),
+              : // Jewel modifiers show which jewel colours roll them.
+                table === "mods" && matched.some((r) => r.bases)
+                ? [...def.summary, "bases"]
+                : def.summary),
         ];
     const explicit = !!input.fields?.length;
     let sorted = matched;

@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 9;
+export const TABLE_SCHEMA = 10;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -196,7 +196,7 @@ export const TABLE_DEFS = {
   },
   mods: {
     about:
-      "Every modifier an item can roll (prefixes, suffixes, desecrated), one row per tier: prefix or suffix, the item classes it rolls on, its tier on each (T1 best), the level it needs, its value range. All spawn weights are equal (no odds); no essence or corrupted modifiers. For \"prefix or suffix\", \"which slots\", \"highest tier\", \"what rolls on X\": filter classes with contains.",
+      "Every modifier an item can roll (prefixes, suffixes, desecrated), one row per tier: prefix or suffix, the item classes it rolls on, its tier on each (T1 best), the level it needs, its value range. All spawn weights are equal (no odds); no essence or corrupted modifiers. Jewels are classes \"Jewel\", \"Time-Lost Jewel\". For \"prefix or suffix\", \"which slots\", \"highest tier\", \"what rolls on X\": filter classes with contains.",
     summary: ["generation", "level", "text", "tiers"],
     fields: {
       name: s("The affix's name, such as Runner's"),
@@ -207,6 +207,7 @@ export const TABLE_DEFS = {
       level: n("Modifier level the item level must reach for it to roll"),
       classes: l("Item classes it can roll on (Boots, Gloves, Amulet, Body Armour, One Hand Sword...)"),
       tiers: l('Its tier on each class, such as "Boots T2 of 6"'),
+      bases: l("Jewels: bases that roll it"),
       groups: l("Its modifier groups: an item can't have two modifiers of one group"),
     },
   },
@@ -259,6 +260,8 @@ export interface GameTablesFile {
   uniqueText?: UniqueTextReport;
   /** Where the passives' effect text came from (decision 0022), for the build log and the tests. Absent in files built before. */
   passiveText?: PassiveTextReport;
+  /** Why Path of Building couldn't say which passives the Time-Lost jewel modifiers go to, when it couldn't. */
+  jewelNote?: string;
 }
 
 export interface UniqueTextReport {

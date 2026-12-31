@@ -1464,5 +1464,49 @@
       "correct": "**About 209 armour at 20% quality** (198 now).\n\n- That is +5.6%: quality adds 20% to the item's increased armour, together with the desecrated +62%.\n\nSources: Game data",
       "wrong": "**About 238 armour at 20% quality.**\n\n- 20% quality is a 20% more multiplier on the 198 armour.\n- The engine's estimate doesn't count the desecrated line.\n\nSources: Game data"
     }
+  },
+  {
+    "category": "data",
+    "gameVersion": "1.0",
+    "id": "gd-mods-jewel-life",
+    "question": "can jewels roll maximum life?",
+    "source": "written for this suite (#177): jewel modifiers weren't in the game data",
+    "notes": "Game tables (mods, 1.0.1.2.3, classes Jewel and Time-Lost Jewel): no jewel modifier adds flat or percent maximum Life to the player directly. A Time-Lost jewel can have a desecrated 'Notable Passive Skills in Radius also grant 1% increased maximum Life'. Jewels can roll increased maximum Life for minions, companions, shades and offerings, and life on kill, leech and regeneration (the radius kind). Liquid emotions and corruption are outside the table.",
+    "checks": [
+      {
+        "type": "matches",
+        "pattern": "Time[- ]?Lost",
+        "flags": "i",
+        "label": "names the Time-Lost jewel route"
+      },
+      {
+        "type": "matches",
+        "pattern": "1\\s?%",
+        "label": "gives the 1% increased maximum Life"
+      },
+      {
+        "type": "matches",
+        "pattern": "desecrat",
+        "flags": "i",
+        "label": "says it is a desecrated modifier"
+      },
+      {
+        "type": "notMatches",
+        "pattern": "couldn[’']t (confirm|find)|no jewel (modifier )?data",
+        "flags": "i",
+        "label": "doesn't say the data is missing"
+      },
+      {
+        "type": "maxWords",
+        "n": 90
+      },
+      {
+        "type": "noInventedSources"
+      }
+    ],
+    "examples": {
+      "correct": "**Not directly: only Time-Lost jewels can add it to passives.**\n\n- A **desecrated** modifier: Notable passives in radius also grant **1% increased maximum Life**.\n- Ordinary jewels only give life to minions, companions, shades or offerings.\n\nSources: Game data",
+      "wrong": "**Yes: jewels roll +40 to maximum Life.**\n\n- Look for it on a Ruby.\n\nSources: Game data"
+    }
   }
 ]

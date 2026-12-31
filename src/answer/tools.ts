@@ -5,7 +5,7 @@ import { describeMovers, describeRate, MOVER_DAYS, type CategoryPrices, type Exc
 import type { ItemReport } from "../engine/analyze";
 import type { PriceOutcome } from "../engine/trade/service";
 import { categoryDetail, rankEntries, rankingFacts, showRanking, showValue, type RankEntry, type RankingShown } from "../engine/market/compare";
-import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type Category, type ItemCheck, type MarketCardData, type NameContext, type PriceCheck } from "../engine/market";
+import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planJewelMarket, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type Category, type ItemCheck, type MarketCardData, type NameContext, type PriceCheck } from "../engine/market";
 import type { ParsedGem } from "../engine/gem/types";
 import type { PickedItem } from "./context";
 import { NOT_LISTED } from "../engine/trade/answer";
@@ -163,7 +163,7 @@ export const MARKET_TOOL: ToolDef = {
   parameters: {
     type: "object",
     properties: {
-      slot: str('One of helmet, bodyArmour, gloves, boots, amulet, ring, belt, weapon, offhand. Leave out when an item is attached and the player wants a better one of that kind.'),
+      slot: str('One of helmet, bodyArmour, gloves, boots, amulet, ring, belt, weapon, offhand, jewel (or "time-lost jewel", or a jewel base such as "emerald"). Leave out when an item is attached and the player wants a better one of that kind.'),
       item_class: str('Only for a weapon or off-hand with no item attached, or when no slot fits: the kind of item, e.g. "Bow", "Two Hand Sword", "Shield"'),
       stats: { type: "array", items: { type: "string" }, description: 'The stats to ask for, 3 to 5, most important first, in plain words ("life", "fire resistance", "movement speed") or as the app lists them. Leave out to use the app\'s default order for the slot.' },
       budget_amount: { type: "number", description: "Only if the player gave a price limit: the number" },
@@ -388,17 +388,17 @@ async function finishPriceCheck(backend: MarketBackend, currency: ((name: string
 }
 
 /** One market_filters call: makes a card, keeps it for the marker, and returns the facts for the model. */
-export function runMarketTool(backend: MarketBackend, input: Record<string, unknown>): string {
+export function runMarketTool(backend: MarketBackend, input: Record<string, unknown>, tables?: GameTables): string {
   const slot = typeof input.slot === "string" ? input.slot.trim() : "";
   const stats = Array.isArray(input.stats) ? input.stats.filter((s): s is string => typeof s === "string") : typeof input.stats === "string" ? input.stats.split(",") : [];
   const amount = typeof input.budget_amount === "number" ? input.budget_amount : undefined;
   const currency = typeof input.budget_currency === "string" ? input.budget_currency : "";
   const { report, label, note } = itemFor(backend, input.item);
-  const plan = planMarket(
-    { ...(slot ? { slot } : {}), itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined },
-    { index: backend.index, level: backend.level?.(), baseline: baselineOf(report, label) },
-  );
-  if ("error" in plan) throw new Error(`${plan.error} Kinds of item: ${marketClasses(backend.index).join(", ")}.`);
+  const request = { ...(slot ? { slot } : {}), itemClass: typeof input.item_class === "string" ? input.item_class : undefined, stats, budget: amount && currency ? { amount, currency } : undefined };
+  const context = { index: backend.index, level: backend.level?.(), baseline: baselineOf(report, label) };
+  // Jewels aren't in the modifier data the other kinds come from: theirs are in the game tables.
+  const plan = planJewelMarket(request, context, tables) ?? planMarket(request, context);
+  if ("error" in plan) throw new Error(`${plan.error} Kinds of item: ${marketClasses(backend.index).join(", ")}, Jewel.`);
   const id = `m${backend.cards.size + 1}`;
   backend.cards.set(id, plan.card);
   return note + marketFacts(plan, id);
@@ -466,7 +466,7 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       }
       case "market_filters": {
         if (!market) throw new Error("The modifier data isn't loaded on this PC.");
-        return runMarketTool(market, input);
+        return runMarketTool(market, input, tables);
       }
       case "query_game_data": {
         if (!tables) throw new Error("The game data isn't available on this PC. Use the wiki tools.");

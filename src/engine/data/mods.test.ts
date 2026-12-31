@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
+import { TABLE_SCHEMA } from "./tables";
 import { describe, expect, it } from "vitest";
 import { buildGameTables, type RawExport } from "./tablesBuild";
 import type { GameTablesFile } from "./tables";
 import { GameTables } from "./tablesQuery";
+import { parseJewelNodes } from "./pobJewels";
 
 // The modifiers table (decision 0022): one row per modifier tier, with its item classes and its tier on each.
 
@@ -57,8 +59,46 @@ describe("the mods table", () => {
   });
 });
 
+describe("jewel modifiers", () => {
+  const jewel = (name: string, tags: string[]) => ({ domain: "misc", release_state: "released", name, item_class: "Jewel", tags });
+  const jm = (tags: string[], text: string, domain = "misc", generation = "prefix") => ({ domain, generation_type: generation, type: text, groups: [text], required_level: 1, spawn_weights: [...tags.map((tag) => ({ tag, weight: 1 })), { tag: "default", weight: 0 }], stats: [], text, name: "Vivid" });
+  const r = raw();
+  Object.assign(r.baseNames, {
+    ruby: jewel("Ruby", ["jewel", "strjewel", "default"]),
+    lost: jewel("Time-Lost Ruby", ["jewel", "str_radius_jewel", "radius_jewel", "default"]),
+    unique: { ...jewel("Timeless Jewel", ["jewel", "strjewel"]), release_state: "unique_only" },
+  });
+  Object.assign(r.mods, {
+    A: jm(["strjewel"], "(5-10)% increased [Armour]"),
+    B: jm(["str_radius_jewel"], "(1-2)% increased [Armour]"),
+    C: jm(["str_radius_jewel"], "1% increased maximum Life", "desecrated"),
+    D: jm(["radius_jewel"], "Upgrades Radius to Large"),
+    E: jm(["strjewel"], "Disabled", "misc"),
+  });
+  (r.mods as never as Record<string, { spawn_weights: Array<{ weight: number }> }>).E!.spawn_weights[0]!.weight = 0;
+  r.pobJewelNodes = { B: 1, C: 2 };
+  const rows = buildGameTables(r, "1.0.0.1", "t").tables.mods;
+  const row = (id: string) => rows.find((x) => x.id === id)!;
+  it("gives them the shape of the other modifiers, with the jewel bases that roll them", () => {
+    expect(row("A")).toMatchObject({ generation: "prefix", kind: "normal", level: 1, classes: ["Jewel"], tiers: ["Jewel T1 of 1"], bases: ["Ruby"], text: "(5-10)% increased Armour" });
+    expect(rows.some((x) => x.id === "E")).toBe(false);
+  });
+  it("says a Time-Lost modifier goes to passives in the radius, but not for one that changes the jewel itself", () => {
+    expect(row("B")).toMatchObject({ classes: ["Time-Lost Jewel"], text: "Small Passive Skills in Radius also grant (1-2)% increased Armour" });
+    expect(row("C")).toMatchObject({ kind: "desecrated", text: "Notable Passive Skills in Radius also grant 1% increased maximum Life" });
+    expect(row("D").text).toBe("Upgrades Radius to Large");
+  });
+  it("doesn't guess the passive kind without Path of Building", () => {
+    const bare = buildGameTables({ ...r, pobJewelNodes: null }, "1.0.0.1", "t").tables.mods.find((x) => x.id === "B")!;
+    expect(bare.text).toBe("Passive Skills in Radius also grant (1-2)% increased Armour");
+  });
+  it("reads Path of Building's node types as text", () => {
+    expect(parseJewelNodes('\t["X"] = { type = "Prefix", nodeType = 2, level = 1 },\n\t["Y"] = { type = "Suffix" },')).toEqual({ X: 2 });
+  });
+});
+
 const dir = new URL("../../../data/", import.meta.url);
-const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 7;
+const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === TABLE_SCHEMA;
 if (real) describe("the real data", () => {
   const t = new GameTables(JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile);
   it("has movement speed on boots as a prefix, six tiers with their values", () => {
@@ -72,6 +112,16 @@ if (real) describe("the real data", () => {
     const text = t.query({ table: "mods", where: [{ field: "text", op: "contains", value: "to Strength" }, { field: "classes", op: "equals", value: "Amulet" }] });
     expect(text).toContain("of the Brute");
     expect(text).toContain("suffix");
+  });
+  it("has the jewel modifiers", () => {
+    const life = t.query({ table: "mods", where: [{ field: "classes", op: "contains", value: "Jewel" }, { field: "text", op: "contains", value: "maximum Life" }] });
+    expect(life).toContain("Notable Passive Skills in Radius also grant 1% increased maximum Life");
+    expect(life).toContain("Minions have (8-12)% increased maximum Life");
+    expect(life).not.toContain("to maximum Life");
+    const jewels = t.rows("mods").filter((r) => r.bases);
+    expect(jewels.length).toBeGreaterThan(300);
+    expect(jewels.filter((r) => String(r.text).startsWith("Passive Skills in Radius"))).toEqual([]);
+    expect(new Set(jewels.flatMap((r) => r.bases as string[])).size).toBe(8);
   });
   it("is the same size as the game's modifier data minus what rolls nowhere", () => {
     expect(t.count("mods")).toBeGreaterThan(1400);
