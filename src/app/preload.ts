@@ -6,11 +6,14 @@ import type { Thread } from "./history";
 import type { ItemInfo, Seg } from "./question";
 import type { UpdateView } from "./updateLogic";
 import type { VoiceProgress } from "./voice/transcriber";
+import type { PobStatus } from "./pob";
 
 export interface PanelSettings {
   hotkey: string;
   showDetails: boolean;
   showCompanionIcon: boolean;
+  /** A portable Path of Building's folder. */
+  pobFolder?: string;
   /** Search the web for meta questions. */
   webSearch: boolean;
   /** Experimental: estimate gear prices from the trade site (off by default). */
@@ -148,6 +151,10 @@ const api = {
   newThread: (): Promise<string[]> => ipcRenderer.invoke("thread:new"),
   historyResume: (id: string): Promise<Thread | null> => ipcRenderer.invoke("history:resume", id),
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
+  /** Which Path of Building build is used, after looking again. */
+  pobStatus: (): Promise<PobStatus> => ipcRenderer.invoke("pob:status"),
+  /** Keep a pasted PoB code; an empty one removes it. */
+  pobCode: (code: string): Promise<PobStatus & { problem?: string }> => ipcRenderer.invoke("pob:code", code),
   /** An update is ready: restart into it now. */
   installUpdate: () => ipcRenderer.send("installUpdate"),
   /** Main asks for the unsent text just before an update restarts the app. */

@@ -25,6 +25,7 @@ import { updateBar, versionLine } from "./updateText";
 import { voiceInput, type VoiceStatus } from "./voice";
 import { pretendMic, realMic } from "./microphone";
 import type { AiState, AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import type { PobStatus } from "../pob";
 
 declare global {
   interface Window {
@@ -888,6 +889,14 @@ function renderSettings(message = ""): void {
     <h2>Your build</h2>
     <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
     <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
+    <div class="hint" id="pobStatus" style="margin-top:8px">Looking for Path of Building builds…</div>
+    <div class="row" style="margin-top:4px"><input type="text" id="pobCode" placeholder="Or paste a PoB code" autocomplete="off" spellcheck="false" /><button class="btn" id="pobSave">Use</button></div>
+    <button class="linkbtn" id="pobRemove" hidden>Remove pasted code</button>
+    <details class="experimental"${settings.pobFolder ? " open" : ""}>
+      <summary>Portable Path of Building</summary>
+      <input type="text" id="pobFolder" placeholder="The folder you unzipped it to" autocomplete="off" spellcheck="false" value="${esc(settings.pobFolder ?? "")}" title="${esc(settings.pobFolder ?? "")}" />
+      <div class="hint">Only for the portable version: an installed Path of Building is found by itself. poe2c only reads it.</div>
+    </details>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
@@ -957,6 +966,7 @@ function renderSettings(message = ""): void {
       buildField.blur();
     }
   });
+  wirePob();
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -984,6 +994,37 @@ function renderSettings(message = ""): void {
     renderSettings("Key removed.");
   });
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
+}
+
+/** The Path of Building lines of Settings (decision 0036). */
+function wirePob(): void {
+  const show = (s: PobStatus & { problem?: string }): void => {
+    const line = document.getElementById("pobStatus");
+    if (!line) return;
+    line.textContent = s.problem ? `${s.problem} ${s.text}` : s.text;
+    $("pobRemove").hidden = !s.hasCode;
+  };
+  const code = $<HTMLInputElement>("pobCode");
+  const use = async (): Promise<void> => {
+    if (!code.value.trim()) return;
+    const res = await window.panel.pobCode(code.value);
+    if (!res.problem) code.value = "";
+    show(res);
+  };
+  $("pobSave").onclick = () => void use();
+  code.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") void use();
+  });
+  $("pobRemove").onclick = async () => show(await window.panel.pobCode(""));
+  const folder = $<HTMLInputElement>("pobFolder");
+  folder.addEventListener("change", async () => {
+    // Windows' "Copy as path" puts quotes around it.
+    folder.value = folder.value.trim().replace(/^"(.*)"$/, "$1");
+    folder.title = folder.value;
+    settings = (await window.panel.saveSettings({ pobFolder: folder.value })).settings;
+    show(await window.panel.pobStatus());
+  });
+  void window.panel.pobStatus().then(show);
 }
 
 // ---------- history: thread display, stepping between threads, history view ----------

@@ -10,6 +10,7 @@ import type { PromptItem } from "../answer/prompt";
 import { nameRefs, refStreamer } from "../answer/refNames";
 import { finishAnswer } from "../answer/pipeline";
 import { placeHint, placeLine } from "../engine/place";
+import { withBuild } from "../engine/pob";
 import { listModels } from "../answer/models";
 import { summarizeRecent, formatCostLine } from "../answer/cost";
 import { readCosts } from "../answer/costLog";
@@ -40,6 +41,7 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
+import { pobStatus, pobSummary, refreshPob, removePobCode, savePobCode } from "./pob";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
 import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
@@ -640,6 +642,8 @@ async function onHotkey(kind: Promise<PressKind>): Promise<void> {
   busy = true;
   pressCanTalk = true;
   pressedAt = Date.now();
+  // The build as PoB last saved it (decision 0036), in the background.
+  void refreshPob();
   try {
     const started = Date.now();
     const press = ++pressId;
@@ -906,6 +910,16 @@ ipcMain.on("focus", () => {
   if (win) platform.focusPanel(win);
 });
 ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
+ipcMain.handle("pob:status", () => pobStatus());
+ipcMain.handle("pob:code", async (_e, text: unknown) => {
+  try {
+    const problem = typeof text === "string" && text.trim() ? await savePobCode(text) : (await removePobCode(), undefined);
+    return { ...(problem ? { problem } : {}), ...(await pobStatus()) };
+  } catch (err) {
+    log("pobCodeFailed", errorInfo(err));
+    return { problem: "Couldn't save the code.", ...(await pobStatus()) };
+  }
+});
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 /** What the app test's simulated player copied: the test never touches the real clipboard. */
@@ -1188,8 +1202,8 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
   const names = [...asked.own, ...asked.latest].map((i) => i.name);
   log("ask", { question: question.slice(0, 120), thread: threadId, items: asked.held.length, latest: asked.latest.length });
   try {
-    // Where the player is, from the log as it is now (decision 0023).
-    await refreshFromLog();
+    // Where the player is, from the log as it is now (decision 0023), and their build as PoB last saved it (decision 0036).
+    await Promise.all([refreshFromLog(), refreshPob()]);
     const place = currentPlace(getProfile()?.character?.name);
     log("place", { id: place?.id ?? null, level: place?.level ?? null });
     // The item's name and base type are weaker search hints beside the question itself.
@@ -1246,7 +1260,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
-      character: characterText(getProfile()),
+      character: withBuild(characterText(getProfile()), pobSummary()),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,

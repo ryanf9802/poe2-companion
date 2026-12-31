@@ -170,6 +170,11 @@ export class GameTables {
 
   private readonly trees: { passive?: TreeRoutes; atlas?: TreeRoutes } = {};
 
+  /** A passive of the passive tree by its id there (the export's `hash`, which Path of Building saves too). */
+  passiveNode(hash: number): TreeNode | undefined {
+    return this.trees.passive?.nodes.get(hash);
+  }
+
   constructor(
     file: GameTablesFile,
     private readonly extras?: TableExtras,

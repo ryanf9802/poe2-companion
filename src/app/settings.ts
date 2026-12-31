@@ -26,6 +26,8 @@ export interface Settings {
    * document and whose terms of use don't allow. Read at every request, so changing it needs no restart.
    */
   tradeLookups: boolean;
+  /** A portable Path of Building's folder, read besides the one in Documents (decision 0036). Unset for an installed one. */
+  pobFolder?: string;
   /** The model that answers: an id from src/answer/models.json. */
   model: string;
   /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */

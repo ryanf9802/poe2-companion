@@ -15,6 +15,8 @@ if (testUserData) app.setPath("userData", testUserData);
  * release's seed data sits in resources/seed. Development: everything stays in the repo folder.
  */
 export const paths = {
+  /** The Documents folder, where Path of Building keeps builds (wherever Windows has moved it). The app test has its own. */
+  documentsDir: testUserData ? path.join(testUserData, "Documents") : app.getPath("documents"),
   /** Bundled code and assets: `out/`, `assets/`. Readable in both modes. */
   appDir,
   /** Game data and wiki index, writable. */

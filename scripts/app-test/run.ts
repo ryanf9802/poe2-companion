@@ -5,6 +5,7 @@
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -3075,6 +3076,50 @@ async function main(): Promise<void> {
   check("another start leaves the kept copy alone", readFileSync(oldFile, "utf8") === oldText);
   writeFileSync(profileFile, serialize(setBuild(createProfile("Nadoros", "Master at Arms", 59), "Armour/evasion Duelist, physical melee")));
   await start();
+
+  console.log("\nThe build from Path of Building");
+  // PoB's folder inside the test's own Documents, never the real one. A real PoB build, with the class and level of the logged character.
+  const pobBuild = readFileSync(path.join(root, "src/engine/pob/fixtures/warrior-warbringer.xml"), "utf8").replace('ascendClassName="Warbringer"', 'ascendClassName="Master at Arms"').replace('className="Warrior" level="100"', 'className="Duelist" level="59"');
+  const pobDir = path.join(userData, "Documents", "Path of Building (PoE2)");
+  const settingsText = async (): Promise<string> => {
+    await sleep(400);
+    return (await look()).text;
+  };
+  const toPob = () => send("evalJs", { arg: `document.getElementById("pobStatus").scrollIntoView({ block: "center" }); true` });
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await click("#qSettings");
+  check("with no PoB, Settings says no build was found", /No Path of Building build found/.test(await settingsText()));
+  await toPob();
+  await shot("settings-pob-none");
+  await click("#back");
+  mkdirSync(path.join(pobDir, "Builds"), { recursive: true });
+  writeFileSync(path.join(pobDir, "Builds", "Sunder.xml"), pobBuild);
+  await askScripted("which support should i use", "**OK.**");
+  const pobPrompt = await send<string>("prompt");
+  check("the model gets the saved build in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nFrom the PoB build "Sunder", saved just now\./.test(pobPrompt) && /Sunder \(level 19\) \[main\] supported by /.test(pobPrompt), pobPrompt.slice(0, 700));
+  await click("#qSettings");
+  check("Settings says which build is used and how old it is", /Using the PoB build "Sunder" \(Master at Arms 59\), saved just now\./.test(await settingsText()));
+  await toPob();
+  await shot("settings-pob-build");
+  const paste = async (code: string): Promise<string> => {
+    await send("evalJs", { arg: `document.getElementById("pobCode").value = ${JSON.stringify(code)}; document.getElementById("pobSave").click(); true` });
+    return settingsText();
+  };
+  check("a link is not fetched", /doesn't open links/.test(await paste("https://pobb.in/abc")));
+  check("something else is refused", /isn't a Path of Building \(PoE2\) code/.test(await paste("not a code")));
+  await shot("settings-pob-bad-code");
+  const shareCode = deflateSync(pobBuild).toString("base64url");
+  check("a pasted code is decoded and used, being the newest", /Using a PoB code you pasted \(Master at Arms 59\), pasted just now\./.test(await paste(shareCode)));
+  await toPob();
+  await shot("settings-pob-code");
+  await click("#pobRemove");
+  check("removing it goes back to the saved build", /Using the PoB build "Sunder"/.test(await settingsText()));
+  await send("evalJs", { arg: `document.getElementById("pobFolder").closest("details").open = true; document.getElementById("pobFolder").scrollIntoView({ block: "center" }); true` });
+  await shot("settings-pob-portable");
+  await send("escape");
+  await sleep(300);
+  rmSync(pobDir, { recursive: true, force: true });
 
   console.log("\nWhere the player is");
   // The simulated log, with the real clock so "entered 4 min ago" can be checked. Decision 0023.
