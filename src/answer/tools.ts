@@ -163,7 +163,7 @@ export const MARKET_TOOL: ToolDef = {
   parameters: {
     type: "object",
     properties: {
-      slot: str('One of helmet, bodyArmour, gloves, boots, amulet, ring, belt, weapon, offhand, jewel (or "time-lost jewel", or a jewel base such as "emerald"). Leave out when an item is attached and the player wants a better one of that kind.'),
+      slot: str('One of helmet, bodyArmour, gloves, boots, amulet, ring, belt, weapon, offhand, jewel, time-lost jewel. Leave out when an item is attached and the player wants a better one of that kind.'),
       item_class: str('Only for a weapon or off-hand with no item attached, or when no slot fits: the kind of item, e.g. "Bow", "Two Hand Sword", "Shield"'),
       stats: { type: "array", items: { type: "string" }, description: 'The stats to ask for, 3 to 5, most important first, in plain words ("life", "fire resistance", "movement speed") or as the app lists them. Leave out to use the app\'s default order for the slot.' },
       budget_amount: { type: "number", description: "Only if the player gave a price limit: the number" },

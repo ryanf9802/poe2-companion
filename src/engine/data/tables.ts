@@ -196,18 +196,18 @@ export const TABLE_DEFS = {
   },
   mods: {
     about:
-      "Every modifier an item can roll (prefixes, suffixes, desecrated), one row per tier: prefix or suffix, the item classes it rolls on, its tier on each (T1 best), the level it needs, its value range. All spawn weights are equal (no odds); no essence or corrupted modifiers. Jewels are classes \"Jewel\", \"Time-Lost Jewel\". For \"prefix or suffix\", \"which slots\", \"highest tier\", \"what rolls on X\": filter classes with contains.",
+      "Every modifier an item can roll (prefixes, suffixes, desecrated), one row per tier: prefix or suffix, the item classes it rolls on, its tier on each (T1 best), the level it needs, its value range. All spawn weights are equal (no odds); no essence or corrupted modifiers. For \"prefix or suffix\", \"which slots\", \"highest tier\", \"what rolls on X\": filter classes with contains.",
     summary: ["generation", "level", "text", "tiers"],
     fields: {
       name: s("The affix's name, such as Runner's"),
       id: s("The game's id for it"),
       text: s("What it does, with the range of its values, such as 10% increased Movement Speed"),
       generation: s('"prefix" or "suffix"'),
-      kind: s('"normal" or "desecrated" (a desecrated modifier from the Abyss)'),
+      kind: s('"normal" or "desecrated" (from the Abyss)'),
       level: n("Modifier level the item level must reach for it to roll"),
-      classes: l("Item classes it can roll on (Boots, Gloves, Amulet, Body Armour, One Hand Sword...)"),
+      classes: l("Classes it rolls on (Boots, Gloves, Jewel, Time-Lost Jewel...)"),
       tiers: l('Its tier on each class, such as "Boots T2 of 6"'),
-      bases: l("Jewels: bases that roll it"),
+      bases: l("Jewel colours"),
       groups: l("Its modifier groups: an item can't have two modifiers of one group"),
     },
   },
