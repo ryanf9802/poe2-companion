@@ -18,13 +18,19 @@ const root = process.env.POE2C_ROOT ?? path.resolve(path.dirname(process.argv[1]
 void app.whenReady().then(async () => {
   let code = 1;
   try {
-    const { loadStoredKeys, keyFor } = await import("../src/app/keys");
+    const { loadStoredKeys, keyFor, keyLoadError } = await import("../src/app/keys");
+    const { undecryptableKeyMessage, privateCopies } = await import("../src/evals/savedKey");
     const { runCli } = await import("../src/evals/cli");
     if (!argv.includes("--fake") && !argv.includes("--help") && !argv.includes("--list") && !argv.includes("--dry-run")) await loadStoredKeys();
     code = await runCli(argv, {
       root,
       appVersion: app.getVersion(),
-      keyFor,
+      keyFor: (provider) => {
+        const key = keyFor(provider);
+        const why = keyLoadError(provider);
+        if (!key && why) throw new Error(undecryptableKeyMessage(provider, why, privateCopies(process.env.LOCALAPPDATA)));
+        return key;
+      },
       keyHelp: () => "Save one in the app's Settings (choose the model first), or set an environment variable.",
       print: (line) => console.log(line),
     });

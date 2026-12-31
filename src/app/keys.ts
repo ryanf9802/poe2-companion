@@ -14,18 +14,33 @@ const FILES: Record<ProviderId, string> = { anthropic: "anthropic-key.bin", open
 const ENV: Record<ProviderId, string[]> = { anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], openai: ["OPENAI_API_KEY"] };
 
 const stored: Partial<Record<ProviderId, string>> = {};
+/** Why a saved key couldn't be decrypted: the error message only. */
+const failed: Partial<Record<ProviderId, string>> = {};
 
 const keyFile = (provider: ProviderId): string => path.join(app.getPath("userData"), FILES[provider]);
 
 /** Load the keys saved from the panel, if any. */
 export async function loadStoredKeys(): Promise<void> {
   for (const provider of Object.keys(FILES) as ProviderId[]) {
+    delete stored[provider];
+    delete failed[provider];
+    let saved: Buffer;
     try {
-      stored[provider] = safeStorage.decryptString(await readFile(keyFile(provider)));
+      saved = await readFile(keyFile(provider));
     } catch {
-      delete stored[provider];
+      continue; // no key saved
+    }
+    try {
+      stored[provider] = safeStorage.decryptString(saved);
+    } catch (err) {
+      failed[provider] = err instanceof Error ? err.message : String(err);
     }
   }
+}
+
+/** Set when a key is saved but the last load couldn't decrypt it. */
+export function keyLoadError(provider: ProviderId): string | undefined {
+  return failed[provider];
 }
 
 /** The key to use: a saved one, else an environment variable. Undefined lets the SDK look for its own credentials. */
@@ -40,12 +55,14 @@ export async function setApiKey(provider: ProviderId, key: string, baseUrl?: str
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage isn't available on this system.");
   await writeFile(keyFile(provider), safeStorage.encryptString(trimmed));
   stored[provider] = trimmed;
+  delete failed[provider];
 }
 
 export async function clearApiKey(provider: ProviderId): Promise<void> {
   forgetClients();
   await unlink(keyFile(provider)).catch(() => undefined);
   delete stored[provider];
+  delete failed[provider];
 }
 
 /** True when credentials exist: a saved key, an API key env var, or (Anthropic) an `ant auth login` profile. The app test ignores the machine's own profile. */
