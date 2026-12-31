@@ -47,7 +47,7 @@
     "question": "is this worth wearing?",
     "source": "written for this suite",
     "item": "fixture:RARE_SWORD_ADVANCED",
-    "build": "Lightning Arrow bow build, evasion",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Lightning Arrow bow build, evasion", "daysAgo": 2 }] },
     "character": {
       "name": "Brannoch",
       "className": "Ranger",

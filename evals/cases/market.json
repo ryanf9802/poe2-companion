@@ -7,7 +7,7 @@
     "source": "issue #69, the maintainer's own wording",
     "item": "fixture:RARE_HELM",
     "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "notes": "The engine builds the card from the mod data: a level 64 character, the armour/evasion helmet in the box is the baseline, so life and resistances with minimums from tiers the level allows. The answer is a verdict, the card and at most a line; it names no price and no minimum of its own.",
     "checks": [
       { "type": "toolUsed", "any": ["market_filters"] },
@@ -88,7 +88,7 @@
     "question": "what stats should I look for on a new body armour?",
     "source": "evals/questions.md, the existing 'what stats should I look for' style",
     "character": { "name": "Brannoch", "className": "Duelist", "level": 50 },
-    "build": "Armour/evasion Duelist",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist", "daysAgo": 2 }] },
     "notes": "The card answers it: the stats for a body armour from the mod data, with minimums the level allows. Engine data, no price.",
     "checks": [
       { "type": "marketCard", "slot": "Body armour", "minRows": 3, "noMaxPrice": true },
@@ -104,7 +104,7 @@
     "question": "I need a better bow, what should I filter for?",
     "source": "written for this suite",
     "character": { "name": "Brannoch", "className": "Ranger", "level": 60 },
-    "build": "Lightning Arrow bow build",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Lightning Arrow bow build", "daysAgo": 2 }] },
     "notes": "A weapon with no item attached: the model must name the kind of item. Engine data: bows roll physical and attack speed stats, not armour ones.",
     "checks": [
       { "type": "marketCard", "stats": ["Physical|Attack Speed|Critical"], "notStats": ["Armour"], "minRows": 3 },

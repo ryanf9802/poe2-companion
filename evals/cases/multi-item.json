@@ -29,7 +29,7 @@
     "source": "issue #86: a whole set of drops in one question",
     "items": ["fixture:RARE_SWORD_SIMPLE", "fixture:RARE_SWORD_ADVANCED", "fixture:RARE_HELM", "fixture:RARE_VEST"],
     "character": { "name": "Brannoch", "className": "Duelist", "level": 64 },
-    "build": "Armour/evasion Duelist, physical melee",
+    "memory": { "entries": [{ "section": "build", "key": "archetype", "value": "Armour/evasion Duelist, physical melee", "daysAgo": 2 }] },
     "notes": "Four items, so the model gets one compact line each (full facts are only for three). Two are two-hand swords (item1 97.6 DPS, item2 109.4 DPS on 1.0.0.4), one a helmet and one a body armour: they are different slots, so only the swords can be ranked, and a good answer says so and picks the second sword for a physical melee build. It never asks which items, because it was given all four.",
     "checks": [
       { "type": "notMatches", "pattern": "(?<!\\[\\[[^\\]\\n]*)\\bitem\\d+\\b", "label": "never shows an item ref (item2) to the player" },

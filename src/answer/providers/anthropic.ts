@@ -136,9 +136,10 @@ export class AnthropicProvider implements Provider {
       max_tokens: req.maxTokens,
       system: [{ type: "text", text: system, ...(capabilities.caching ? { cache_control: { type: "ephemeral" } } : {}) }],
       tools: [...req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })), ...(search ? [webSearchTool(search)] : [])],
-      tool_choice: { type: req.allowTools ? "auto" : "none" },
-      ...(this.effort && req.effort ? { output_config: { effort: req.effort } } : {}),
-      ...(this.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
+      tool_choice: req.forceTool ? { type: "tool", name: req.forceTool } : { type: req.allowTools ? "auto" : "none" },
+      // A forced tool call is a plain structured-output call: no effort setting (which can switch thinking on, and thinking can't be combined with a forced tool) and no fallbacks.
+      ...(this.effort && req.effort && !req.forceTool ? { output_config: { effort: req.effort } } : {}),
+      ...(this.fallbacks && !req.forceTool ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
       messages: search || !req.webSearch ? messages : withoutSearch(messages),
     } as Params;
   }

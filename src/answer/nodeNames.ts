@@ -1,3 +1,4 @@
+import { STAND_ALONE } from "./lookupKind";
 // A check on the passive and atlas node names in an answer (decision 0022). A model that read a web guide or an old wiki page names nodes the
 // current tree doesn't have ("Pathkeepers", "Reverse Transcription"). A name is flagged only when all three hold: the question is about a tree, the
 // answer sets the name off as a node name (bold, or a list item that opens with it), no table has it, and a web or wiki result the model read has it.
@@ -31,5 +32,5 @@ export function unknownNodeNames(answer: string, known: (name: string) => boolea
 }
 
 export function nodeNamesNudge(names: string[]): string {
-  return `These names aren't in the current tree: ${names.join(", ")}. A web page or wiki page may have given them, and the game data (the current tree) has no node with those names. Remove them from your answer, or say plainly that they are from an older version of the tree. Name current nodes from the game data instead. Keep the rest of the answer.`;
+  return `These names aren't in the current tree: ${names.join(", ")}. A web page or wiki page may have given them, and the game data (the current tree) has no node with those names. Remove them from your answer, or say plainly that they are from an older version of the tree. Name current nodes from the game data instead. Keep the rest of the answer.${STAND_ALONE}`;
 }
