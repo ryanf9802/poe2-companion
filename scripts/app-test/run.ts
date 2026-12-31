@@ -3148,7 +3148,7 @@ async function main(): Promise<void> {
   await press();
   await askScripted("which support should i use", "**OK.**");
   const pobPrompt = await send<string>("prompt");
-  check("the model gets the saved build in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nFrom the PoB build "Sunder", saved just now\./.test(pobPrompt) && /Sunder \(level 19\) \[main\] supported by /.test(pobPrompt), pobPrompt.slice(0, 700));
+  check("the model gets the build card in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nBuild from the PoB build "Sunder", saved just now: Duelist \/ Master at Arms, level 59\./.test(pobPrompt) && /Sunder \[main\]/.test(pobPrompt) && /in the build tool/.test(pobPrompt), pobPrompt.slice(0, 900));
   await click("#qSettings");
   const paste = async (code: string): Promise<string> => {
     await send("evalJs", { arg: `document.getElementById("pobPaste").open = true; document.getElementById("pobCode").value = ${JSON.stringify(code)}; document.getElementById("pobSave").click(); true` });
@@ -3162,6 +3162,36 @@ async function main(): Promise<void> {
   await shot("settings-pob-code");
   await click("#pobRemove");
   check("removing it goes back to the saved build", /Build in use: "Sunder"/.test(await settingsText()));
+  // Another character, imported and saved after going back to character select: the log hasn't named them (no level-up yet).
+  const stampNow = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const logStamp = `${stampNow.getFullYear()}/${two(stampNow.getMonth() + 1)}/${two(stampNow.getDate())} ${two(stampNow.getHours())}:${two(stampNow.getMinutes())}:${two(stampNow.getSeconds())}`;
+  appendFileSync(env.POE2_CLIENT_LOG!, `${logStamp} 1234567 abc [INFO Client 1] Connected to lon01.login.pathofexile2.com in 12ms.\n`);
+  const otherFile = path.join(pobDir, "Builds", "Titan.xml");
+  writeFileSync(otherFile, readFileSync(path.join(root, "src/engine/pob/fixtures/titan-slam.xml"), "utf8"));
+  // Saved after the login line, whose stamp has no milliseconds.
+  const later = new Date(Date.now() + 2000);
+  utimesSync(otherFile, later, later);
+  await send("escape");
+  await sleep(300);
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await askScripted("what am i playing", "**OK.**");
+  const switched = await send<string>("prompt");
+  check("a build saved since the last login is used for a character the log hasn't named", /Build from the PoB build "Titan"[^\n]*Warrior \/ Titan, level 42\./.test(switched) && /The game log last saw Nadoros/.test(switched) && !/Character: Nadoros/.test(switched), switched.slice(0, 900));
+  await click("#qSettings");
+  check("Settings shows it in use", /Build in use: "Titan" \u00b7 Titan 42/.test(await settingsText()));
+  const choose = async (label: string): Promise<string> => {
+    await send("evalJs", { arg: `(() => { const s = document.getElementById("pobChoice"); s.value = [...s.options].find((o) => o.text.startsWith(${JSON.stringify(label)})).value; s.dispatchEvent(new Event("change")); return true; })()` });
+    return settingsText();
+  };
+  check("a build can be chosen by hand", /Build in use: "Sunder" \u00b7 Master at Arms 59/.test(await choose("Sunder")));
+  await toPob();
+  await shot("settings-pob-chosen");
+  check("and Automatic goes back", /Build in use: "Titan"/.test(await choose("Automatic")));
+  rmSync(otherFile, { force: true });
   // The question box asks for no build line while a PoB build is in use.
   const reopenBox = async (): Promise<number> => {
     await send("escape");

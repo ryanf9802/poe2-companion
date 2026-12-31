@@ -83,7 +83,7 @@ export class PobFiles {
         if (seen.has(file.toLowerCase())) continue;
         seen.add(file.toLowerCase());
         const entry = await this.read(file);
-        if (entry?.build) out.push({ name: path.relative(folder, file).replace(/\\/g, "/").replace(/\.xml$/i, ""), pasted: false, savedAt: entry.mtime, build: entry.build });
+        if (entry?.build) out.push({ key: file, name: path.relative(folder, file).replace(/\\/g, "/").replace(/\.xml$/i, ""), pasted: false, savedAt: entry.mtime, build: entry.build });
       }
     }
     return out;

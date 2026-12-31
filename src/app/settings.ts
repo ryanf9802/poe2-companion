@@ -28,6 +28,8 @@ export interface Settings {
   tradeLookups: boolean;
   /** A portable Path of Building's folder, read besides the one in Documents (decision 0036). Unset for an installed one. */
   pobFolder?: string;
+  /** The build the player chose in Settings: its file, or "pasted". Unset for automatic (decision 0036). */
+  pobBuild?: string;
   /** The model that answers: an id from src/answer/models.json. */
   model: string;
   /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */

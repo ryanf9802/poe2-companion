@@ -10,7 +10,7 @@ import { patchCorrections, patchNotesContext } from "../answer/patchNotes";
 import type { PatchNotes } from "../engine/patchnotes/notes";
 import { todayOf, type PatchInfo } from "../answer/patch";
 import { answer } from "../answer/pipeline";
-import { runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
+import { runBuildTool, runGameData, runMarketTool, runPriceCheck, toolsFor, type ToolRunner } from "../answer/tools";
 import { withEstimate } from "../engine/trade/answer";
 import { recordedService } from "../engine/trade/recorded";
 import type { PriceService } from "../engine/trade/service";
@@ -183,7 +183,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
   const contexts = new Map<string, CaseContext>();
   const contextOf = (c: EvalCase): CaseContext => {
     let ctx = contexts.get(c.id);
-    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index)));
+    if (!ctx) contexts.set(c.id, (ctx = buildCaseContext(c, cfg.env.index, Date.now(), cfg.env.tables)));
     return ctx;
   };
   const wikiTools = cfg.tape.wrap(cfg.env.tools);
@@ -195,7 +195,9 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
     return s;
   };
   const runnerFor = (c: EvalCase, ctx: CaseContext, cards: Map<string, MarketCardData>): ToolRunner => (call) =>
-    call.name === "query_game_data" && cfg.env.tables
+    call.name === "build"
+      ? Promise.resolve().then(() => runBuildTool(ctx.pob, cfg.env.tables, call.input ?? {}, ctx.now))
+      : call.name === "query_game_data" && cfg.env.tables
       ? Promise.resolve().then(() => runGameData(cfg.env.tables!, call.input ?? {}, undefined, () => [...(c.history ?? []).map((t) => t.q), ctx.question].join("\n")))
       : call.name === "market_filters"
         ? Promise.resolve().then(() => runMarketTool({ index: cfg.env.index, level: () => ctx.profile?.character?.level, cards, item: caseItemPicker(ctx) }, call.input ?? {}))
@@ -299,7 +301,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
           answer({
             provider: providerOf(m),
             run: tools,
-            tools: toolsFor(!!cfg.env.tables, true),
+            tools: toolsFor(!!cfg.env.tables, true, !!ctx.pob),
             marketCards,
             gameDataVersion: cfg.env.tables?.gameVersion,
             ...(cfg.env.tables ? { knownName: (n: string) => cfg.env.tables!.hasName(n) } : {}),

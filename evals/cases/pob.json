@@ -1,0 +1,115 @@
+[
+  {
+    "id": "pob-tell-me-about-build",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "tell me about my build",
+    "source": "maintainer report 2026-12-30 (real failure, on a fixture build)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "notes": "The hand-written build src/engine/pob/fixtures/titan-slam.xml: a level 42 Titan with Earthshatter as main skill. The card only outlines it, so a real answer looks it up (engine: build tool).",
+    "examples": {
+      "correct": "**Level 42 Titan, Earthshatter slams.**\n\n- **614 hit DPS**, 912 life, 1323 armour.\n- Earthshatter runs Brutality I, Heft and Fist of War I.\n- Weak spot: **lightning resistance is -14%**.",
+      "wrong": "**A warrior build.** I can't see your skills or gear, but Titans usually stack life and armour."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "contains", "all": ["Titan", "Earthshatter"] },
+      { "type": "notMatches", "label": "never says it didn't look", "flags": "i", "pattern": "(can['’]?t|cannot|can not|don['’]?t|do not|didn['’]?t|did not|haven['’]?t|have not)\\W+(\\w+\\W+){0,2}(see|know|check|look|tell|access)" }
+    ]
+  },
+  {
+    "id": "pob-low-lightning-resistance",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "why is my lightning resistance low",
+    "source": "maintainer report 2026-12-30 (real failure, on a fixture build)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "notes": "PoB's numbers in the fixture: LightningResist -14 with resistancePenalty -20 (config), and none of the worn items has lightning resistance (engine: build tool, items).",
+    "examples": {
+      "correct": "**Nothing you wear gives any.** You're at **-14%**, with PoB applying a **-20% penalty**.\n\n- No item has lightning resistance: add it on your ring or boots.",
+      "wrong": "**Your gear is light on it.** The endgame -60% penalty drags it down, so get more lightning resistance."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "matches", "label": "gives PoB's number", "pattern": "-\\s?14|minus 14" },
+      { "type": "matches", "label": "gives the penalty PoB used", "pattern": "(-\\s?20|20\\s?%)[^\\n]{0,30}penalty|penalty[^\\n]{0,30}(-\\s?20|20\\s?%)", "flags": "i" },
+      { "type": "notMatches", "label": "not the endgame penalty", "pattern": "-\\s?60|60\\s?%" }
+    ]
+  },
+  {
+    "id": "pob-notable-effects",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "what do my notables do",
+    "source": "maintainer report 2026-12-30 (real failure: an effect was made up)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "notes": "Allocated notables in the fixture: Behemoth (aftershocks, area, life), Tribal Fury (Strikes splash) and Heavy Weaponry, plus the ascendancy's Hulking Form (50% increased effect of Small Passive Skills) and Stone Skin. Effects from the game data tables.",
+    "examples": {
+      "correct": "**Slams and toughness.**\n\n- **Behemoth**: life, attack area and a chance of an Aftershock.\n- **Tribal Fury**: Strikes deal Splash Damage.\n- **Heavy Weaponry**: melee damage, stun buildup and Strength.\n- **Hulking Form**: your small passives are 50% stronger.",
+      "wrong": "**Life and damage.**\n\n- **Behemoth** gives Aftershocks.\n- **Tribal Fury** boosts attack speed.\n- **Heavy Weaponry** boosts melee damage.\n- **Hulking Form** grants 7% maximum life."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "contains", "all": ["Behemoth", "Tribal Fury", "Heavy Weaponry", "Aftershock", "Splash"] },
+      { "type": "notMatches", "label": "doesn't make up Hulking Form", "pattern": "Hulking Form[^\\n]*(maximum life|max life)", "flags": "i" }
+    ]
+  },
+  {
+    "id": "pob-earthshatter-single-target-support",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "best support for single-target Earthshatter",
+    "source": "maintainer report 2026-12-30 (real failure, on a fixture build)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "notes": "Earthshatter in the fixture already has Brutality I, Heft and Fist of War I (engine: build tool, skills). An area support is the wrong kind for single target.",
+    "examples": {
+      "correct": "**Upgrade Brutality I to Brutality II.** You already run Heft and Fist of War I on Earthshatter.",
+      "wrong": "**Add Magnified Area II.** It makes Earthshatter bigger, so more of the boss gets hit."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "notMatches", "label": "no area support for single target", "flags": "i", "pattern": "^\\W*(\\*\\*)?[^\\n]{0,60}Magnified Area|\\b(add|use|take|pick|link|try|socket|slot)\\b[^.\\n]{0,40}Magnified Area" }
+    ]
+  },
+  {
+    "id": "pob-dps",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "what's my DPS",
+    "source": "maintainer report 2026-12-30 (real failure, on a fixture build)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "notes": "PoB's numbers in the fixture: TotalDPS 614 for Earthshatter. It is in the card, so no lookup is required (engine).",
+    "examples": {
+      "correct": "**614 hit DPS** with Earthshatter, by PoB's numbers from your last save.",
+      "wrong": "**Roughly 300 DPS**, going by your weapon's damage."
+    },
+    "checks": [
+      { "type": "contains", "text": "614" },
+      { "type": "contains", "text": "Earthshatter" }
+    ]
+  },
+  {
+    "id": "pob-granted-skills-not-gems",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "are Mace Strike and Raise Shield gems",
+    "source": "maintainer report 2026-12-30 (real failure: they were called gem levels)",
+    "pob": "fixture:titan-slam",
+    "character": { "name": "Brannoch", "className": "Titan", "level": 42 },
+    "notes": "In the fixture Mace Strike is the mace's default attack and Raise Shield comes from the shield (engine: build tool, skills).",
+    "examples": {
+      "correct": "**No.** Mace Strike comes with your weapon and Raise Shield with your shield, so there's **no gem level to raise**.",
+      "wrong": "**Yes.** Mace Strike is level 12 and Raise Shield level 1; level them with uncut gems."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "verdict", "startsWith": ["no", "neither"] },
+      { "type": "contains", "all": ["weapon", "shield"] }
+    ]
+  }
+]

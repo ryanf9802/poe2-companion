@@ -1,7 +1,8 @@
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, ipcMain } from "electron";
-import { ageText, buildSummary, chooseBuild, decodeCode, looksLikeLink, readBuild, staleReason, type FoundBuild } from "../engine/pob";
+import { ageText, buildCard, buildData, chooseBuild, decodeCode, looksLikeLink, PASTED_KEY, readBuild, staleReason, type Choice, type FoundBuild } from "../engine/pob";
+import type { Profile } from "../engine/profile";
 import { gameTables } from "./gameTables";
 import { log } from "./log";
 import type { Platform } from "./platform";
@@ -9,8 +10,8 @@ import { downloadInstaller, findPobExe, RELEASES_PAGE, removeInstallers } from "
 import { errorInfo } from "./report/errorInfo";
 import { paths } from "./paths";
 import { PobFiles, POB_FOLDER } from "./pobFiles";
-import { getProfile } from "./profile";
-import { getSettings } from "./settings";
+import { getLoginAt, getProfile } from "./profile";
+import { getSettings, saveSettings } from "./settings";
 
 // The player's build from Path of Building, or from a code they pasted (decision 0036). Read on the hotkey press and before a
 // question; on a timer only while Settings shows the Path of Building section.
@@ -29,7 +30,7 @@ async function pasted(): Promise<FoundBuild | undefined> {
     const [text, info] = await Promise.all([readFile(codeFile(), "utf8"), stat(codeFile())]);
     const xml = decodeCode(text);
     const build = xml ? readBuild(xml) : undefined;
-    return build && { name: "", pasted: true, savedAt: info.mtimeMs, build };
+    return build && { key: PASTED_KEY, name: "", pasted: true, savedAt: info.mtimeMs, build };
   } catch {
     return undefined;
   }
@@ -58,15 +59,30 @@ export function refreshPob(): Promise<void> {
   return reading;
 }
 
-const current = (): FoundBuild | undefined => chooseBuild(found, getProfile()?.character);
+const current = (): Choice | undefined => chooseBuild(found, { character: getProfile()?.character, loginAt: getLoginAt(), chosen: getSettings().pobBuild });
+
+/** The build in use, for the build tool. */
+export const pobChoice = current;
 
 /** Whether a build is being sent to the model, as of the last look: the panel then stops asking for one. */
 export const pobInUse = (): boolean => !!current();
 
-/** What the model is told about the build, or nothing when there is none that fits. */
-export function pobSummary(): string | undefined {
-  const f = current();
-  return f && buildSummary(f, (id) => gameTables()?.passiveNode(id), Date.now());
+/** The build card for the <character> block, or nothing when there is no build. */
+export function pobCard(): string | undefined {
+  const choice = current();
+  return choice && buildCard(choice, buildData(gameTables()), Date.now(), getProfile()?.character);
+}
+
+/**
+ * The logged character, or nothing when the build in use is another one's (the player switched and the log hasn't named them
+ * yet): the player's build line and the logged class and level then belong to someone else.
+ */
+export const profileForModel = (): Profile | undefined => (current()?.switched ? undefined : getProfile());
+
+/** The level to work with: the build's when the player has switched character. */
+export function characterLevel(): number | undefined {
+  const choice = current();
+  return choice?.switched ? choice.found.build.level : getProfile()?.character?.level;
 }
 
 export interface PobStatus {
@@ -82,6 +98,9 @@ export interface PobStatus {
   build?: { title: string; className: string; level: number; age: string; pasted: boolean; stale?: string };
   /** Why there is no build in use. */
   note: string;
+  /** The builds that can be chosen, newest first, and the chosen one's key ("" for automatic). */
+  choices: Array<{ key: string; label: string }>;
+  chosen: string;
   hasCode: boolean;
   install: InstallState;
 }
@@ -115,13 +134,16 @@ export async function pobStatus(): Promise<PobStatus> {
   await refreshPob();
   const program = await exe();
   const hasCode = found.some((f) => f.pasted);
-  const f = current();
+  const choice = current();
+  const f = choice?.found;
   const c = getProfile()?.character;
   const stale = f && staleReason(f, c, Date.now());
   const none =
     found.length && c
-      ? `${found.length === 1 ? "1 build found, but it doesn't match" : `${found.length} builds found, but none matches`} ${c.name} (${c.ascendancy ?? c.className} ${c.level}). Import the character again and save.`
+      ? `${found.length === 1 ? "1 build found, but it doesn't match" : `${found.length} builds found, but none matches`} ${c.name} (${c.ascendancy ?? c.className} ${c.level}). Import the character again and save, or choose a build below.`
       : "No saved build yet.";
+  const about = (b: FoundBuild): string => `${b.build.ascendancy || b.build.className} ${b.build.level}`;
+  const chosen = getSettings().pobBuild;
   return {
     found: !!program || (await hasUserFolder()),
     canOpen: !!program,
@@ -129,6 +151,8 @@ export async function pobStatus(): Promise<PobStatus> {
     ...(c ? { character: c.name } : {}),
     ...(f ? { build: { title: f.pasted ? "the code you pasted" : f.name, className: f.build.ascendancy || f.build.className, level: f.build.level, age: ageText(f.savedAt, Date.now()), pasted: f.pasted, ...(stale ? { stale } : {}) } } : {}),
     note: f ? "" : none,
+    choices: [...found].sort((a, b) => b.savedAt - a.savedAt).map((b) => ({ key: b.key, label: `${b.pasted ? "Pasted code" : b.name} (${about(b)})` })),
+    chosen: chosen && found.some((b) => b.key === chosen) ? chosen : "",
     hasCode,
     install,
   };
@@ -205,6 +229,10 @@ export function registerPob(on: Platform, toPanel: (status: PobStatus) => void, 
   });
   ipcMain.on("pob:install", () => void installPob());
   ipcMain.on("pob:runInstaller", () => void runInstaller().then(push));
+  ipcMain.handle("pob:choose", async (_e, key: unknown) => {
+    await saveSettings({ pobBuild: typeof key === "string" && key ? key : undefined });
+    return pobStatus();
+  });
   ipcMain.on("pob:open", () => {
     void exe().then(async (program) => {
       if (!program) return;
@@ -231,6 +259,8 @@ async function savePobCode(text: string): Promise<string | undefined> {
   const xml = decodeCode(code);
   if (!xml || !readBuild(xml)) return "That isn't a Path of Building (PoE2) code.";
   await writeFile(codeFile(), code);
+  // Pasting a code is asking for it: an earlier choice of another build ends.
+  await saveSettings({ pobBuild: undefined });
   return undefined;
 }
 

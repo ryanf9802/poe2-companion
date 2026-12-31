@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Titan" characterLevelAutoMode="false" className="Warrior" level="42" mainSocketGroup="1" targetVersion="0_1" viewMode="IMPORT">
+		<PlayerStat stat="AverageDamage" value="721.4"/>
+		<PlayerStat stat="Speed" value="0.8512"/>
+		<PlayerStat stat="CritChance" value="5"/>
+		<PlayerStat stat="HitChance" value="88"/>
+		<PlayerStat stat="TotalDPS" value="614.0"/>
+		<PlayerStat stat="CombinedDPS" value="614.0"/>
+		<PlayerStat stat="FullDPS" value="0"/>
+		<PlayerStat stat="Str" value="142"/>
+		<PlayerStat stat="ReqStr" value="96"/>
+		<PlayerStat stat="Dex" value="31"/>
+		<PlayerStat stat="ReqDex" value="0"/>
+		<PlayerStat stat="Int" value="22"/>
+		<PlayerStat stat="ReqInt" value="0"/>
+		<PlayerStat stat="Life" value="912"/>
+		<PlayerStat stat="Mana" value="184"/>
+		<PlayerStat stat="Spirit" value="30"/>
+		<PlayerStat stat="SpiritUnreserved" value="0"/>
+		<PlayerStat stat="EnergyShield" value="0"/>
+		<PlayerStat stat="Armour" value="1323"/>
+		<PlayerStat stat="Evasion" value="91"/>
+		<PlayerStat stat="EffectiveBlockChance" value="28"/>
+		<PlayerStat stat="FireResist" value="38"/>
+		<PlayerStat stat="FireResistOverCap" value="0"/>
+		<PlayerStat stat="ColdResist" value="12"/>
+		<PlayerStat stat="LightningResist" value="-14"/>
+		<PlayerStat stat="ChaosResist" value="0"/>
+		<PlayerStat stat="TotalEHP" value="2104.7"/>
+		<PlayerStat stat="PhysicalMaximumHitTaken" value="1511"/>
+		<PlayerStat stat="FireMaximumHitTaken" value="1452"/>
+		<PlayerStat stat="ColdMaximumHitTaken" value="1023"/>
+		<PlayerStat stat="LightningMaximumHitTaken" value="792"/>
+		<PlayerStat stat="ChaosMaximumHitTaken" value="900"/>
+		<PlayerStat stat="EffectiveMovementSpeedMod" value="1.1"/>
+	</Build>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="resistancePenalty" number="-20"/>
+			<Input boolean="true" name="conditionEnemyHeavyStunned"/>
+			<Placeholder name="enemyLevel" number="42"/>
+		</ConfigSet>
+	</Config>
+	<Import exportParty="false" lastAccountHash="not-a-real-hash" lastCharacterHash="not-a-real-hash-either" lastRealm="PC"/>
+	<Items activeItemSet="1" weaponSet="1">
+		<Item id="1">
+			Rarity: RARE
+Doom Breaker
+Marauding Mace
+Unique ID: 0123456789abcdef
+Item Level: 40
+Quality: 12
+Sockets: S
+Rune: Greater Iron Rune
+LevelReq: 36
+Implicits: 1
+{enchant}{rune}25% increased Physical Damage
+82% increased Physical Damage
+Adds 11 to 20 Physical Damage
++44 to Accuracy Rating
+		</Item>
+		<Item id="2">
+			Rarity: RARE
+Gloom Ward
+Braced Tower Shield
+Item Level: 38
+Implicits: 0
+42% increased Armour
++55 to maximum Life
++18% to Fire Resistance
+		</Item>
+		<Item id="3">
+			Rarity: RARE
+Corpse Crown
+Soldier Greathelm
+Item Level: 39
+Implicits: 0
++48 to maximum Life
++21% to Fire Resistance
++16 to Strength
+		</Item>
+		<Item id="4">
+			Rarity: RARE
+Rune Shell
+Champion Cuirass
+Item Level: 41
+Implicits: 0
++71 to maximum Life
+35% increased Armour
+{desecrated}+19% to Cold Resistance
+		</Item>
+		<Item id="5">
+			Rarity: RARE
+Bramble Loop
+Ruby Ring
+Item Level: 37
+Implicits: 1
+{range:0.5}+(20-30)% to Fire Resistance
++25 to maximum Life
++13% to Cold Resistance
+		</Item>
+		<Item id="6">
+			Rarity: MAGIC
+Stalwart Stride Greaves of the Lizard
+Implicits: 0
+10% increased Movement Speed
+8.1 Life Regeneration per second
+		</Item>
+		<ItemSet id="1" weaponSet="1">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="2" name="Weapon 2"/>
+			<Slot itemId="3" name="Helmet"/>
+			<Slot itemId="4" name="Body Armour"/>
+			<Slot itemId="5" name="Ring 1"/>
+			<Slot itemId="6" name="Boots"/>
+		</ItemSet>
+	</Items>
+	<Notes>
+		^7Lightning resistance next, then a better mace.
+	</Notes>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1">
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemEarthshatter" level="11" nameSpec="Earthshatter" quality="0" skillId="EarthshatterPlayer"/>
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemBrutalityI" level="1" nameSpec="Brutality I" quality="0" skillId="SupportBrutalityIPlayer"/>
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemHeft" level="1" nameSpec="Heft" quality="0" skillId="SupportHeftPlayer"/>
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemFistofWarI" level="1" nameSpec="Fist of War I" quality="0" skillId="SupportFistofWarIPlayer"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1">
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemLeapSlam" level="10" nameSpec="Leap Slam" quality="0" skillId="LeapSlamPlayer"/>
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemMagnifiedAreaI" level="1" nameSpec="Magnified Area I" quality="0" skillId="SupportMagnifiedAreaIPlayer"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1">
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemInfernalCry" level="9" nameSpec="Infernal Cry" quality="0" skillId="InfernalCryPlayer"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" slot="Weapon 1" source="Default Attack">
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemPlayerDefaultMaceStrike" level="12" nameSpec="Mace Strike" quality="0" skillId="MaceStrikePlayer"/>
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemRapidAttacksI" level="1" nameSpec="Rapid Attacks I" quality="0" skillId="SupportRapidAttacksIPlayer"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" slot="Weapon 2" source="Item:2:Gloom Ward, Braced Tower Shield">
+				<Gem count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemShieldBlock" level="1" nameSpec="Raise Shield" quality="0" skillId="RaiseShieldPlayer"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="30115,24807,5642,750,41512,32349,6839,7204,3165,7793,8854,1887,976,7218,13075" treeVersion="1_0">
+			<Overrides>
+				<AttributeOverride dexNodes="" intNodes="" strNodes="7218,13075"/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>

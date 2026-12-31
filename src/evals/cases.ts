@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import * as gemFixtures from "../engine/gem/fixtures";
@@ -55,6 +56,16 @@ export function resolveItem(text: string, where = "item"): string {
   return value;
 }
 
+/** The XML of a case's "pob": a fixture build, read from the repo the run was started in. */
+export function resolvePob(text: string, where = "pob"): string {
+  const name = /^fixture:([\w-]+)$/.exec(text)?.[1];
+  try {
+    return readFileSync(path.join("src", "engine", "pob", "fixtures", `${name}.xml`), "utf8");
+  } catch {
+    return fail(where, `unknown PoB fixture "${text}"`);
+  }
+}
+
 export function validateCase(raw: unknown, file: string): EvalCase {
   const c = raw as Partial<EvalCase> & Record<string, unknown>;
   const where = `${file}: case "${String(c?.id ?? "?")}"`;
@@ -79,6 +90,7 @@ export function validateCase(raw: unknown, file: string): EvalCase {
     }
   }
   if (c.area !== undefined && (typeof c.area?.id !== "string" || !c.area.id || !Number.isInteger(c.area.level) || (c.area.before ?? []).some((b) => typeof b?.id !== "string"))) fail(where, '"area" needs an "id" and an integer "level"');
+  if (c.pob !== undefined) resolvePob(c.pob, where);
   if (c.item !== undefined) resolveItem(c.item, where);
   if (c.items !== undefined && (!Array.isArray(c.items) || !c.items.length || c.items.length > 24 || c.items.some((i) => typeof i !== "string"))) fail(where, '"items" must be a list of 1 to 24 item texts');
   for (const i of c.items ?? []) resolveItem(i, where);

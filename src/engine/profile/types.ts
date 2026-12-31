@@ -45,4 +45,9 @@ export interface PresenceEvent {
   type: "presence";
   name: string;
 }
-export type LogEvent = LevelEvent | PresenceEvent;
+/** The game connected to its login server. */
+export interface LoginEvent {
+  type: "login";
+  at: number;
+}
+export type LogEvent = LevelEvent | PresenceEvent | LoginEvent;

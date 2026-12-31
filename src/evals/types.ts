@@ -80,6 +80,8 @@ export interface EvalCase {
   items?: string[];
   /** The player's one-line build. */
   build?: string;
+  /** A Path of Building build the player has: "fixture:NAME" for src/engine/pob/fixtures/NAME.xml. */
+  pob?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */

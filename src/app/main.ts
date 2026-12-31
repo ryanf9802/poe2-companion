@@ -41,7 +41,7 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
-import { pobInUse, pobPinned, pobSummary, refreshPob, registerPob, stopPobWatch } from "./pob";
+import { characterLevel, pobCard, pobInUse, pobPinned, profileForModel, refreshPob, registerPob, stopPobWatch } from "./pob";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
 import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
@@ -1208,7 +1208,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       return { ref, name: t.name, ...(t.text && readCached(t.text)?.report ? { report: readCached(t.text)!.report } : {}) };
     };
     const review = index
-      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: getProfile()?.build, level: getProfile()?.character?.level, place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
+      ? reviewFor({ held: asked.held.map((h) => readOf(h.ref)), thread: threadItems.items.map((i) => readOf(i.ref)), question: asked.typed, previous: earlier.filter((t) => t.role === "user").map((t) => t.content), build: profileForModel()?.build, level: characterLevel(), place: place && { act: place.act, level: place.level }, index, tables: gameTables() })
       : undefined;
     const crowded = asked.held.length >= 4;
     let terms = review || crowded ? [] : textsOf((asked.held.length ? asked.held : threadItems.latest).slice(0, 3).map((h) => h.ref)).flatMap(itemTerms);
@@ -1252,7 +1252,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       wiki: wiki?.text,
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
-      character: withBuild(characterText(getProfile()), pobSummary()),
+      character: withBuild(characterText(profileForModel()), pobCard()),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
@@ -1277,7 +1277,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
       const scriptedRanks: RankingShown[] = [];
-      const level = () => getProfile()?.character?.level;
+      const level = characterLevel;
       const call = takeMarketCall();
       let priced = false;
       let lastEstimate: ReturnType<typeof estimateInResult>;

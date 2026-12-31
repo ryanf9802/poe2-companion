@@ -163,6 +163,8 @@ const api = {
   onPobInUse: (cb: (inUse: boolean) => void) => {
     ipcRenderer.on("pob:inUse", (_e, inUse: boolean) => cb(inUse));
   },
+  /** Keep to one build, or "" to go back to choosing automatically. */
+  pobChoose: (key: string): Promise<PobStatus> => ipcRenderer.invoke("pob:choose", key),
   pobInstall: () => ipcRenderer.send("pob:install"),
   pobRunInstaller: () => ipcRenderer.send("pob:runInstaller"),
   pobOpen: () => ipcRenderer.send("pob:open"),

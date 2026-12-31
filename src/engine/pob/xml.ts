@@ -45,3 +45,16 @@ export function parseXml(text: string): XmlNode | undefined {
 
 export const elements = (node: XmlNode | undefined, name?: string): XmlNode[] => (node?.children ?? []).filter((c): c is XmlNode => typeof c !== "string" && (!name || c.elem === name));
 export const element = (node: XmlNode | undefined, name: string): XmlNode | undefined => elements(node, name)[0];
+
+export const textOf = (node: XmlNode): string => node.children.filter((c): c is string => typeof c === "string").join("\n");
+
+const encode = (text: string): string => text.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
+
+/** The element as XML text again, for showing a section as PoB saved it. */
+export function composeXml(node: XmlNode, depth = 0): string {
+  const pad = " ".repeat(depth);
+  const attrs = Object.entries(node.attrib).map(([k, v]) => ` ${k}="${encode(v)}"`).join("");
+  if (!node.children.length) return `${pad}<${node.elem}${attrs}/>`;
+  const inner = node.children.map((c) => (typeof c === "string" ? encode(c) : composeXml(c, depth + 1)));
+  return `${pad}<${node.elem}${attrs}>\n${inner.join("\n")}\n${pad}</${node.elem}>`;
+}

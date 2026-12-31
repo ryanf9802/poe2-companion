@@ -908,7 +908,8 @@ function renderSettings(message = ""): void {
       <li id="pobStep3"><span class="stepname">Import your character</span>
         <div class="hint" id="pobHow"></div></li>
       <li id="pobStep4"><span class="stepname" id="pobBuild">Build in use</span>
-        <div class="hint warn" id="pobStale" hidden></div></li>
+        <div class="hint warn" id="pobStale" hidden></div>
+        <div class="row" id="pobChoiceRow" hidden><label class="hint" for="pobChoice">Build</label><select id="pobChoice"></select></div></li>
     </ol>
     <details class="portable" id="pobPaste">
       <summary>No Path of Building? Paste a code</summary>
@@ -1062,6 +1063,15 @@ function paintPob(s: PobStatus): void {
   stale.hidden = !s.build?.stale;
   stale.textContent = s.build?.stale ? `May be out of date: ${s.build.stale}. ${s.build.pasted ? "Paste a new code." : "Import your character again and save."}` : "";
   $("pobRemove").hidden = !s.hasCode;
+  const select = $<HTMLSelectElement>("pobChoice");
+  const options = [{ key: "", label: "Automatic" }, ...s.choices].map((c) => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("");
+  // Filled again only when the builds change: redrawing would close an open list.
+  if (select.dataset.options !== options) {
+    select.dataset.options = options;
+    select.innerHTML = options;
+  }
+  select.value = s.chosen;
+  $("pobChoiceRow").hidden = !s.choices.length;
 }
 
 window.panel.onPobInUse((inUse) => {
@@ -1094,6 +1104,7 @@ function wirePob(): void {
   });
   $("pobRemove").onclick = async () => show(await window.panel.pobCode(""));
   $("pobOpen").onclick = () => window.panel.pobOpen();
+  $<HTMLSelectElement>("pobChoice").onchange = async (e) => show(await window.panel.pobChoose((e.target as HTMLSelectElement).value));
   const folder = $<HTMLInputElement>("pobFolder");
   folder.addEventListener("change", async () => {
     // Windows' "Copy as path" puts quotes around it.

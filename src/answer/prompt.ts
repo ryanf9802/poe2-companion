@@ -122,8 +122,17 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 - When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false, review = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+/** The player's own build (decision 0036). Only sent when the build tool is offered. */
+const BUILD_RULES = `The player's build (Path of Building). The <character> block holds only an outline of it; the build tool holds all of it.
+- Every claim about their build comes from the block or a build lookup made before you answer. A question about their character, skills, gear, passives or numbers needs the lookup; ask for several sections at once.
+- Never say you can't see, didn't check or don't know something about their build without having looked it up.
+- Life, resistances, DPS and attributes are PoB's numbers. Never work them out by adding up item text, and give the resistance penalty PoB used when resistances are the question.
+- Don't state what a passive or gem does unless the block, a build lookup or the game data says it.
+- Weigh a support by the skill's role: for single target don't suggest area supports, for clearing don't suggest ones that narrow it.
+- A skill that comes from gear or a weapon is not a gem: it has no gem level to raise.`;
+
+export function systemPromptFor(gameData: boolean, market = false, review = false, build = false): string {
+  return `${PROMPT_HEAD}\n\n${build ? `${BUILD_RULES}\n\n` : ""}${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);

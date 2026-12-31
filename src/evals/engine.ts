@@ -1,3 +1,4 @@
+import { buildCard, buildData, readBuild, withBuild, type Choice } from "../engine/pob";
 import type { ItemReport } from "../engine/analyze";
 import { itemCard } from "../engine/components";
 import { gemFacts } from "../engine/gem/describe";
@@ -11,7 +12,7 @@ import { analyzeText, characterText, factsOf, makeRefLookup, pickItem, type RefI
 import type { PromptItem, Turn } from "../answer/prompt";
 import { compactReport } from "../engine/summary";
 import type { RefLookup } from "../engine/components";
-import { resolveItem } from "./cases";
+import { resolveItem, resolvePob } from "./cases";
 import type { EvalCase } from "./types";
 
 /** What the app would tell the model for a case, built with the same engine code the app uses. */
@@ -30,6 +31,8 @@ export interface CaseContext {
   report?: ItemReport;
   facts?: string;
   character?: string;
+  /** The case's Path of Building build, as the build tool reads it. */
+  pob?: Choice;
   refLookup: RefLookup;
   /** Every item of the conversation, by ref, in the order they came in. */
   items: CaseItem[];
@@ -58,7 +61,7 @@ function caseArea(c: EvalCase, now: number): PlaceView | undefined {
   return placeView(visits, { playerName: who });
 }
 
-export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.now()): CaseContext {
+export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.now(), tables?: GameTables): CaseContext {
   let profile: Profile | undefined;
   if (c.character || c.build) {
     profile = c.character ? createProfile(c.character.name, c.character.className, c.character.level, now) : emptyProfile();
@@ -95,13 +98,16 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
   const expand = (q: string, list: readonly CaseItem[]): string => q.replace(/\{(\d+)\}/g, (m, n: string) => (list[Number(n) - 1] ? `[${list[Number(n) - 1]!.ref}: ${list[Number(n) - 1]!.name}]` : m));
   const report = items.length ? (own.length ? own : latest).at(-1)?.report : undefined;
   const area = caseArea(c, now);
+  const build = c.pob ? readBuild(resolvePob(c.pob)) : undefined;
+  const pob: Choice | undefined = build && { switched: false, found: { key: "case", name: "My build", pasted: false, savedAt: now - 2 * 3_600_000, build } };
   return {
     place: area && placeLine(area, now),
     placeView: area,
     profile,
     report,
     facts: report ? factsOf(report) : undefined,
-    character: characterText(profile),
+    character: withBuild(characterText(profile), pob && buildCard(pob, buildData(tables), now)),
+    ...(pob ? { pob } : {}),
     refLookup: makeRefLookup(items),
     items,
     turnItems,
