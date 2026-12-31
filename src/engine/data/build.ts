@@ -40,10 +40,54 @@ interface RawBase {
 }
 
 const MOD_DOMAINS = new Set(["item", "desecrated"]);
+// Jewels are apart from other items in the export: their bases are in the "misc" domain and their modifiers in "misc" (or "desecrated").
+const JEWEL_MOD_DOMAINS = new Set(["misc", "desecrated"]);
 
 /** Strip the game's markup: "[Physical|Physical] Damage" -> "Physical Damage". */
 export function cleanText(text: string): string {
   return text.replace(/\[([^\]|]+)\|([^\]]+)\]/g, "$2").replace(/\[([^\]]+)\]/g, "$1");
+}
+
+/** A rollable prefix or suffix, or undefined: no text, or no tag gives it any weight. */
+function modDef(id: string, m: RawMod): ModDef | undefined {
+  if (m.generation_type !== "prefix" && m.generation_type !== "suffix") return undefined;
+  if (!m.text || !m.type) return undefined;
+  const weights = (m.spawn_weights ?? []).map((w): [string, number] => [w.tag, w.weight]);
+  if (!weights.some(([, w]) => w > 0)) return undefined;
+  return {
+    id,
+    name: m.name ?? "",
+    generation: m.generation_type,
+    domain: m.domain === "desecrated" ? "desecrated" : "item",
+    type: m.type,
+    groups: m.groups ?? [],
+    requiredLevel: m.required_level ?? 1,
+    weights,
+    stats: (m.stats ?? []).map((s) => ({ id: s.id, min: s.min, max: s.max })),
+    text: cleanText(m.text),
+  };
+}
+
+export interface JewelData {
+  /** The released jewel bases (Ruby, Emerald, Sapphire, Diamond and their Time-Lost versions) with their tags. */
+  bases: Array<{ name: string; tags: string[] }>;
+  /** Every modifier with weight on one of them. */
+  mods: ModDef[];
+}
+
+/** The jewel bases and the prefixes and suffixes they can roll, for the game tables. Not part of game-data.json: item copies aren't analysed against them. */
+export function buildJewelData(rawMods: Record<string, RawMod>, rawBases: Record<string, Pick<RawBase, "name"> & { domain?: string; item_class?: string; release_state?: string; tags?: string[] }>): JewelData {
+  const bases = Object.values(rawBases)
+    .filter((b) => b.item_class === "Jewel" && b.domain === "misc" && b.release_state === "released" && b.name)
+    .map((b) => ({ name: b.name, tags: b.tags ?? [] }));
+  const mods: ModDef[] = [];
+  for (const [id, m] of Object.entries(rawMods)) {
+    if (!JEWEL_MOD_DOMAINS.has(m.domain)) continue;
+    const def = modDef(id, m);
+    // The first listed tag a base has decides the weight, as for every other item.
+    if (def && bases.some((b) => (def.weights.find(([tag]) => b.tags.includes(tag))?.[1] ?? 0) > 0)) mods.push(def);
+  }
+  return { bases, mods };
 }
 
 export function buildGameData(
@@ -55,22 +99,8 @@ export function buildGameData(
   const mods: ModDef[] = [];
   for (const [id, m] of Object.entries(rawMods)) {
     if (!MOD_DOMAINS.has(m.domain)) continue;
-    if (m.generation_type !== "prefix" && m.generation_type !== "suffix") continue;
-    if (!m.text || !m.type) continue;
-    const weights = (m.spawn_weights ?? []).map((w): [string, number] => [w.tag, w.weight]);
-    if (!weights.some(([, w]) => w > 0)) continue;
-    mods.push({
-      id,
-      name: m.name ?? "",
-      generation: m.generation_type,
-      domain: m.domain as ModDef["domain"],
-      type: m.type,
-      groups: m.groups ?? [],
-      requiredLevel: m.required_level ?? 1,
-      weights,
-      stats: (m.stats ?? []).map((s) => ({ id: s.id, min: s.min, max: s.max })),
-      text: cleanText(m.text),
-    });
+    const def = modDef(id, m);
+    if (def) mods.push(def);
   }
 
   const bases: BaseItem[] = [];

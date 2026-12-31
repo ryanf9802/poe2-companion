@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { TABLE_SCHEMA } from "./tables";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { downloadPobUniques, latestPobVersion, parseUniqueBlock, parseUniquesFile, POB_UNIQUE_FILES, rollRanges } from "./pobUniques";
 import type { GameTablesFile } from "./tables";
@@ -93,7 +94,7 @@ describe("uniques in the tables", () => {
 });
 
 const dir = new URL("../../../data/", import.meta.url);
-const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === 7;
+const real = existsSync(new URL("game-tables.json", dir)) && JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")).schema === TABLE_SCHEMA;
 if (real) describe("the real data", () => {
   const file = JSON.parse(readFileSync(new URL("game-tables.json", dir), "utf8")) as GameTablesFile;
   const t = new GameTables(file);

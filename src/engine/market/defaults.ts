@@ -13,6 +13,7 @@ export const DEFAULT_STATS: Record<string, string[]> = {
   Belt: ["maximum Life", ...RESISTS, "Strength"],
   Quiver: ["increased Physical Damage", "Attack Speed", "Critical Hit Chance"],
   Focus: ["maximum Life", "Energy Shield", "Cast Speed"],
+  Jewel: ["Critical Damage Bonus", "Attack Speed", "Cast Speed", "Area of Effect"],
 };
 
 const WEAPON_DEFAULT = ["increased Physical Damage", "Attack Speed", "Critical Hit Chance", "Accuracy"];

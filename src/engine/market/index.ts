@@ -5,3 +5,4 @@ export * from "./pricecheck";
 export * from "./byname";
 export * from "./compare";
 export * from "./category";
+export * from "./jewel";

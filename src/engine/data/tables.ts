@@ -8,7 +8,7 @@ import type { StoredTree } from "./trees";
 export type Cell = string | number | boolean | string[] | null;
 export type Row = Record<string, Cell>;
 
-export const TABLE_SCHEMA = 9;
+export const TABLE_SCHEMA = 10;
 
 export interface FieldDef {
   type: "string" | "number" | "boolean" | "list";
@@ -203,10 +203,11 @@ export const TABLE_DEFS = {
       id: s("The game's id for it"),
       text: s("What it does, with the range of its values, such as 10% increased Movement Speed"),
       generation: s('"prefix" or "suffix"'),
-      kind: s('"normal" or "desecrated" (a desecrated modifier from the Abyss)'),
+      kind: s('"normal" or "desecrated" (from the Abyss)'),
       level: n("Modifier level the item level must reach for it to roll"),
-      classes: l("Item classes it can roll on (Boots, Gloves, Amulet, Body Armour, One Hand Sword...)"),
+      classes: l("Classes it rolls on (Boots, Gloves, Jewel, Time-Lost Jewel...)"),
       tiers: l('Its tier on each class, such as "Boots T2 of 6"'),
+      bases: l("Jewel colours"),
       groups: l("Its modifier groups: an item can't have two modifiers of one group"),
     },
   },
@@ -259,6 +260,8 @@ export interface GameTablesFile {
   uniqueText?: UniqueTextReport;
   /** Where the passives' effect text came from (decision 0022), for the build log and the tests. Absent in files built before. */
   passiveText?: PassiveTextReport;
+  /** Why Path of Building couldn't say which passives the Time-Lost jewel modifiers go to, when it couldn't. */
+  jewelNote?: string;
 }
 
 export interface UniqueTextReport {

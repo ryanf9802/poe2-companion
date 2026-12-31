@@ -1,7 +1,7 @@
 import { cleanText } from "./build";
 import { socketOrbsFrom } from "../gem/sockets";
 import { pobAgrees, type PobTree } from "./pobTree";
-import { buildGameData } from "./build";
+import { buildGameData, buildJewelData } from "./build";
 import { weightFor } from "./gamedata";
 import type { GameData } from "./types";
 import { TABLE_NAMES, TABLE_SCHEMA, type GameTablesFile, type PassiveTextReport, type Row, type TableName } from "./tables";
@@ -130,6 +130,9 @@ export interface RawExport {
   atlas?: RawAtlas | null;
   /** Item modifiers, for the wording of passive effects (the export's own stat translations for passives are empty). */
   mods: Record<string, RawMod>;
+  /** Which passives each Time-Lost jewel modifier grants to (Path of Building's nodeType: 1 small, 2 notable), by modifier id. */
+  pobJewelNodes?: Record<string, number> | null;
+  pobJewelNote?: string;
   /** Path of Building's unique items (text only), when they could be had. */
   pobUniques?: PobUnique[];
   /** Why they could not, or how current they are. */
@@ -845,7 +848,46 @@ export function buildMods(raw: RawExport, version: string, drops: Drops): Row[] 
     });
     rows.push({ name: m.name || m.id, id: m.id, text: m.text.split("\n").join(" / "), generation: m.generation, kind: m.domain === "desecrated" ? "desecrated" : "normal", level: m.requiredLevel, classes: cl, tiers, groups: m.groups });
   }
+  rows.push(...buildJewelMods(raw));
   return rows.sort((a, b) => String(a.text).localeCompare(String(b.text)) || Number(b.level) - Number(a.level));
+}
+
+const NODE_KINDS: Record<number, string> = { 1: "Small ", 2: "Notable " };
+
+/**
+ * Jewel modifiers, in the same row shape: their class is "Jewel" or "Time-Lost Jewel" (so "contains Jewel" finds both), and `bases` says which colours
+ * roll them. A Time-Lost jewel's modifier is granted to the passives in its radius, which the export's text leaves out ("1% increased maximum Life"):
+ * the words the game shows are put in front, with Small or Notable from Path of Building. Modifiers of the jewel itself (tag radius_jewel) stay as they are.
+ */
+export function buildJewelMods(raw: RawExport): Row[] {
+  const { bases, mods } = buildJewelData(raw.mods as never, raw.baseNames as never);
+  const found: Array<{ mod: GameData["mods"][number]; cls: string; on: string[] }> = [];
+  for (const mod of mods) {
+    for (const cls of ["Jewel", "Time-Lost Jewel"]) {
+      const on = bases.filter((b) => b.tags.includes("radius_jewel") === (cls !== "Jewel") && weightFor(mod, new Set(b.tags)) > 0).map((b) => b.name);
+      if (on.length) found.push({ mod, cls, on });
+    }
+  }
+  const ladder = (f: (typeof found)[number]): string => `${f.cls}|${f.mod.domain}|${f.mod.generation}|${f.mod.type}`;
+  const ladders = new Map<string, typeof found>();
+  for (const f of found) ladders.set(ladder(f), [...(ladders.get(ladder(f)) ?? []), f]);
+  return found.map(({ mod, cls, on }) => {
+    const sorted = [...ladders.get(ladder({ mod, cls, on }))!].sort((a, b) => b.mod.requiredLevel - a.mod.requiredLevel || a.mod.id.localeCompare(b.mod.id));
+    const granted = cls !== "Jewel" && !mod.weights.some(([tag, w]) => tag === "radius_jewel" && w > 0);
+    const lead = granted ? `${NODE_KINDS[raw.pobJewelNodes?.[mod.id] ?? 0] ?? ""}Passive Skills in Radius also grant ` : "";
+    return {
+      name: mod.name || mod.id,
+      id: mod.id,
+      text: mod.text.split("\n").map((line) => `${lead}${line}`).join(" / "),
+      generation: mod.generation,
+      kind: mod.domain === "desecrated" ? "desecrated" : "normal",
+      level: mod.requiredLevel,
+      classes: [cls],
+      tiers: [`${cls} T${sorted.findIndex((x) => x.mod.id === mod.id) + 1} of ${sorted.length}`],
+      bases: on,
+      groups: mod.groups,
+    };
+  });
 }
 
 // ---------------------------------------------------------------- atlas passives, items and the tree graphs
@@ -995,6 +1037,7 @@ export function buildGameTables(raw: RawExport, gameVersion: string, source: str
     dropped,
     socketOrbs: socketOrbsFrom(raw.baseNames),
     passiveText: passiveTextReport,
+    ...(raw.pobJewelNote ? { jewelNote: raw.pobJewelNote } : {}),
     uniqueText: uniqueReport(raw),
   };
 }
