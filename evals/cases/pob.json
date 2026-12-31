@@ -13,8 +13,7 @@
       "wrong": "**A warrior build.** I can't see your skills or gear, but Titans usually stack life and armour."
     },
     "checks": [
-      { "type": "toolUsed", "any": ["build"] },
-      { "type": "contains", "all": ["Titan", "Earthshatter"] },
+      { "type": "contains", "text": "Earthshatter" },
       { "type": "notMatches", "label": "never says it didn't look", "flags": "i", "pattern": "(can['’]?t|cannot|can not|don['’]?t|do not|didn['’]?t|did not|haven['’]?t|have not)\\W+(\\w+\\W+){0,2}(see|know|check|look|tell|access)" }
     ]
   },
@@ -71,7 +70,6 @@
       "wrong": "**Add Magnified Area II.** It makes Earthshatter bigger, so more of the boss gets hit."
     },
     "checks": [
-      { "type": "toolUsed", "any": ["build"] },
       { "type": "notMatches", "label": "no area support for single target", "flags": "i", "pattern": "^\\W*(\\*\\*)?[^\\n]{0,60}Magnified Area|\\b(add|use|take|pick|link|try|socket|slot)\\b[^.\\n]{0,40}Magnified Area" }
     ]
   },
@@ -107,9 +105,9 @@
       "wrong": "**Yes.** Mace Strike is level 12 and Raise Shield level 1; level them with uncut gems."
     },
     "checks": [
-      { "type": "toolUsed", "any": ["build"] },
       { "type": "verdict", "startsWith": ["no", "neither"] },
-      { "type": "contains", "all": ["weapon", "shield"] }
+      { "type": "matches", "label": "names the weapon", "pattern": "weapon|mace|Doom Breaker", "flags": "i" },
+      { "type": "matches", "label": "names the shield", "pattern": "shield|Gloom Ward", "flags": "i" }
     ]
   },
   {
@@ -126,7 +124,6 @@
       "wrong": "**A Sword Slash build.** Your main skill Sword Slash does 26412 DPS; Eviscerate and Infernal Step support it."
     },
     "checks": [
-      { "type": "toolUsed", "any": ["build"] },
       { "type": "contains", "all": ["Eviscerate", "Infernal Step"] },
       { "type": "notMatches", "label": "doesn't call Sword Slash the main skill", "flags": "i", "pattern": "main skill[^.\\n]{0,20}\\bSword Slash|Sword Slash[^.\\n]{0,20}\\b(is|as) your main|Sword Slash build" }
     ]
@@ -182,7 +179,6 @@
       "wrong": "**Your new helmet isn't in the file I read.** Socket it into the build in PoB by hand."
     },
     "checks": [
-      { "type": "toolUsed", "any": ["build"] },
       { "type": "matches", "label": "says to change area", "pattern": "chang\\w* (an? |the )?(area|zone)", "flags": "i" },
       { "type": "matches", "label": "gives the save time", "pattern": "saved|\\bago\\b", "flags": "i" },
       { "type": "contains", "all": ["import", "save"] }

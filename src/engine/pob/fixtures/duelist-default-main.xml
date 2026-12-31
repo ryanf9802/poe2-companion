@@ -80,6 +80,6 @@ Implicits: 0
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec nodes="" treeVersion="1_0"/>
+		<Spec ascendClassId="1" ascendancyInternalId="Duelist1" classId="3" classInternalId="3" nodes="2349,5252,2394,32979,33852,1276" treeVersion="1_0"/>
 	</Tree>
 </PathOfBuilding2>

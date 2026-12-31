@@ -85,7 +85,8 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
       run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), build: pobChoice, market: index && { index, level: characterLevel, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
-      tools: toolsFor(!!tables, !!index, true),
+      // The build tool and its rules only with a build (decision 0036): without one the request is as if there were no such feature.
+      tools: toolsFor(!!tables, !!index, !!pobChoice()),
       marketCards,
       ranks,
       gameDataVersion: tables?.gameVersion,
