@@ -30,6 +30,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+poe2c also reads the player's own saved builds and codes (decision 0036). That reader (`src/engine/pob/`) follows Path of Building's save code and XML parser (`runtime/lua/xml.lua`). The test builds in `src/engine/pob/fixtures/` are PoB-PoE2 builds copied from ExileLens (<https://github.com/arewoz/ExileLens>, `fixtures/builds/public_corpus/`: `core04_weapon_swap.xml` and `core04_melee_weapon.xml`), MIT licence, copyright (c) 2026 ExileLens contributors, under the same licence terms as below. They are used by the tests only and not shipped.
+
 ## whisper.cpp and its speech model
 
 Voice input downloads, on first use, the official build of whisper.cpp (<https://github.com/ggml-org/whisper.cpp>, MIT licence, copyright (c) 2023-2026 The ggml authors) and an English Whisper model converted for it (<https://huggingface.co/ggerganov/whisper.cpp>, MIT licence; Whisper is by OpenAI, also MIT). Neither is shipped with the app.

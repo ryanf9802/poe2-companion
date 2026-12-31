@@ -1,6 +1,6 @@
 import { directionsNudge, inventedDirections } from "./directions";
 import { nodeNamesNudge } from "./nodeNames";
-import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, offersToSearch, WEB_META_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
+import { buildNudge, COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, offersToSearch, WEB_META_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
 import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
@@ -64,6 +64,11 @@ export interface LoopOptions {
   /** A passive or atlas tree question: an answer with no game data lookup is asked once to make one (a web search alone is not enough). */
   requireGameData?: boolean;
   /**
+   * The player has a build to look in: an answer that says it didn't check something, with no lookup covering it, or (for a question
+   * about their own build) that it couldn't find or see something, with no search, is asked once to look (lookupKind.ts).
+   */
+  build?: { personal: boolean };
+  /**
    * The names in the answer that no table has but a source the model read gave (src/answer/nodeNames.ts): when there are any, the model is asked
    * once to remove them or say they are from an older version. Gets the answer and the text of what the model read.
    */
@@ -121,6 +126,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let thinNudged = false;
   let ordinaryNudged = false;
   let dataNudged = false;
+  let buildNudged = false;
   let namesChecked = false;
   let directionsChecked = false;
   let stalls = 0;
@@ -204,6 +210,14 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
           messages.push(message, { role: "user", text: nodeNamesNudge(unknown) });
           continue;
         }
+      }
+      const nudge = o.build && !buildNudged && reply.stop === "answered" && !message.toolCalls.length ? buildNudge(message.text, lookups, o.build.personal) : undefined;
+      if (nudge) {
+        buildNudged = true;
+        warnings.push("disowned something it could look up; asked again");
+        o.onLookup?.("Looking in your build");
+        messages.push(message, { role: "user", text: nudge });
+        continue;
       }
       if (o.considerOrdinaryNotables && !ordinaryNudged && reply.stop === "answered" && !message.toolCalls.length && onlyOffTreeLooked(lookups)) {
         ordinaryNudged = true;

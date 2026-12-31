@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-14
 - **Amended by:** #61 (skills and supports), #83 (the gear screen records) and #85 (all of that removed: the profile is the character and the build line)
+- **Superseded in part by:** [0036](0036-build-from-path-of-building.md) (skills, gear and passives can come from Path of Building, read only; they are still never recorded by hand)
 
 ## Context
 

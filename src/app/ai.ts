@@ -15,7 +15,7 @@ import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
 import { hasCredentials, keyFor } from "./keys";
 import { log } from "./log";
-import { getProfile } from "./profile";
+import { characterLevel, pobChoice } from "./pob";
 import { getSettings } from "./settings";
 import { getPatchNotes } from "./patchNotes";
 import { lookupBackends } from "./wiki";
@@ -84,8 +84,9 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
-      tools: toolsFor(!!tables, !!index),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), build: pobChoice, market: index && { index, level: characterLevel, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
+      // The build tool and its rules only with a build (decision 0036): without one the request is as if there were no such feature.
+      tools: toolsFor(!!tables, !!index, !!pobChoice()),
       marketCards,
       ranks,
       gameDataVersion: tables?.gameVersion,

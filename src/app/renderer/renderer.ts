@@ -25,6 +25,7 @@ import { updateBar, versionLine } from "./updateText";
 import { voiceInput, type VoiceStatus } from "./voice";
 import { pretendMic, realMic } from "./microphone";
 import type { AiState, AnswerEvent, ModelChoice, PanelApi, PanelSettings, PanelState, Peek } from "../preload";
+import type { PobStatus } from "../pob";
 
 declare global {
   interface Window {
@@ -45,6 +46,10 @@ let models: ModelChoice[] = [];
 let build = "";
 let aiReady = false;
 let setupNeeded = false;
+/** The key was just set up: the question box offers Path of Building, once. */
+let offerPob = false;
+/** A PoB build is being sent with questions, so the question box asks for none. */
+let pobInUse = false;
 let view: "ask" | "setup" | "settings" | "history" | "report" | undefined;
 /**
  * What the page knows of each item it has shown: in the box, in the conversation, in a resumed thread. An item is its id (main's registry);
@@ -479,7 +484,8 @@ function renderAsk(): void {
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button></div>
     <div class="about" id="about" hidden></div>
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
-    ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
+    ${aiReady && !build ? `<div class="buildline hint pobless" id="buildPrompt"${pobInUse ? " hidden" : ""}><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
+    ${offerPob ? `<div class="buildline hint pobless" id="pobOffer"${pobInUse ? " hidden" : ""}><button class="linkbtn" id="toPob">Use Path of Building? poe2c can read your build (Settings)</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
   $("mic").onclick = () => {
@@ -491,6 +497,8 @@ function renderAsk(): void {
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
+  offerPob = false;
+  document.getElementById("toPob")?.addEventListener("click", () => void openSettingsView().then(() => $("pobHead").scrollIntoView()));
   thread = $("thread");
   const box = $("question");
   setSegs(box, boxSegs, (id) => infos.get(id));
@@ -839,6 +847,7 @@ function renderSetup(): void {
     if (state && view === "setup") {
       // Draw the question box from scratch, ready to type in.
       view = undefined;
+      offerPob = true;
       render({ ...state, kind: "ask" } as PanelState);
       root.dataset.ready = "1";
       window.panel.focus();
@@ -888,6 +897,31 @@ function renderSettings(message = ""): void {
     <h2>Your build</h2>
     <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
     <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
+    <h2 id="pobHead">Path of Building</h2>
+    <div class="hint">Optional: with it, poe2c knows your skills, gear and passives.</div>
+    <ol class="steps">
+      <li id="pobStep1"><span class="stepname">Looking for Path of Building…</span>
+        <div class="row" hidden id="pobInstallRow"><button class="btn" id="pobInstall">Install Path of Building</button></div>
+        <div class="hint" id="pobInstallNote" hidden></div></li>
+      <li id="pobStep2"><span class="stepname">Open it</span>
+        <div class="row"><button class="btn" id="pobOpen" disabled>Open Path of Building</button></div></li>
+      <li id="pobStep3"><span class="stepname">Import your character</span>
+        <div class="hint" id="pobHow"></div></li>
+      <li id="pobStep4"><span class="stepname" id="pobBuild">Build in use</span>
+        <div class="hint warn" id="pobStale" hidden></div>
+        <div class="row" id="pobChoiceRow" hidden><label class="hint" for="pobChoice">Build</label><select id="pobChoice"></select></div></li>
+    </ol>
+    <details class="portable" id="pobPaste">
+      <summary>No Path of Building? Paste a code</summary>
+      <div class="row"><input type="text" id="pobCode" placeholder="Paste a PoB code" autocomplete="off" spellcheck="false" /><button class="btn" id="pobSave">Use</button></div>
+      <div class="hint" id="pobCodeNote"></div>
+      <button class="linkbtn" id="pobRemove" hidden>Remove pasted code</button>
+    </details>
+    <details class="portable"${settings.pobFolder ? " open" : ""}>
+      <summary>Portable Path of Building</summary>
+      <input type="text" id="pobFolder" placeholder="The folder you unzipped it to" autocomplete="off" spellcheck="false" value="${esc(settings.pobFolder ?? "")}" title="${esc(settings.pobFolder ?? "")}" />
+      <div class="hint">Only for the portable version: an installed Path of Building is found by itself. poe2c only reads it.</div>
+    </details>
     <h2>Display</h2>
     <label class="check"><input type="checkbox" id="details" ${settings.showDetails ? "checked" : ""}/> Show every mod on item cards without clicking</label>
     <label class="check"><input type="checkbox" id="companionIcon" ${settings.showCompanionIcon ? "checked" : ""}/> Show companion icon over the game</label>
@@ -957,6 +991,7 @@ function renderSettings(message = ""): void {
       buildField.blur();
     }
   });
+  wirePob();
   $<HTMLInputElement>("details").onchange = async (e) => {
     const res = await window.panel.saveSettings({ showDetails: (e.target as HTMLInputElement).checked });
     settings = res.settings;
@@ -984,6 +1019,102 @@ function renderSettings(message = ""): void {
     renderSettings("Key removed.");
   });
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
+}
+
+/** The steps in PoB's own words (its Build.lua and ImportTab.lua). */
+function pobHow(character: string | undefined): string {
+  const b = (t: string): string => `<b>${esc(t)}</b>`;
+  return `In Path of Building: ${b("Import/Export Build")} → ${b("Authorize with Path of Exile")} (your browser opens; ${b("Start")} if it asks for your realm) → under ${b("Choose character to import data from:")} pick ${character ? b(character) : "your character"} → ${b("Passive Tree and Jewels")} → ${b("Items and Skills")} → ${b("Ctrl+S")} to save. Changed gear? Change area in game first (the data usually only updates then), then import again and save.`;
+}
+
+/** The Path of Building checklist in Settings (decision 0036). */
+function paintPob(s: PobStatus): void {
+  if (!document.getElementById("pobStep1")) return;
+  const step = (n: number, done: boolean): HTMLElement => {
+    const el = $(`pobStep${n}`);
+    el.classList.toggle("done", done);
+    return el;
+  };
+  const name = (n: number, text: string): void => void ($(`pobStep${n}`).querySelector(".stepname")!.textContent = text);
+  const { install } = s;
+  step(1, s.found);
+  name(1, s.canOpen ? "Path of Building is installed" : s.found ? "Path of Building's folder found" : "Path of Building is not installed");
+  $("pobInstallRow").hidden = s.canOpen || (s.found && install.state === "idle");
+  const button = $<HTMLButtonElement>("pobInstall");
+  button.disabled = install.state === "downloading";
+  button.textContent = install.state === "downloading" ? `Downloading… ${install.percent}%` : install.state === "ready" ? "Run the installer" : "Install Path of Building";
+  button.onclick = () => (install.state === "ready" ? window.panel.pobRunInstaller() : window.panel.pobInstall());
+  const note = $("pobInstallNote");
+  const smartScreen = `Windows may show "Windows protected your PC" for PoB's installer: click More info, then Run anyway.`;
+  note.textContent =
+    install.state === "failed" ? install.message
+    : install.state === "opened" ? `Its installer is open: follow it, then come back here. ${smartScreen}`
+    : install.state === "ready" ? `Downloaded. Run it when you are ready. ${smartScreen}`
+    : `Downloads PoB's own installer (a few hundred MB) from its GitHub page and opens it. ${smartScreen}`;
+  note.hidden = s.canOpen || (s.found && install.state === "idle");
+  step(2, s.running || (!!s.build && !s.build.pasted));
+  name(2, s.running ? "Path of Building is open" : "Open it");
+  $<HTMLButtonElement>("pobOpen").disabled = !s.canOpen;
+  step(3, !!s.build && !s.build.stale);
+  $("pobHow").innerHTML = pobHow(s.character);
+  step(4, !!s.build);
+  $("pobBuild").textContent = s.build ? `Build in use: ${s.build.pasted ? s.build.title : `"${s.build.title}"`} · ${s.build.className} ${s.build.level} · ${s.build.pasted ? "pasted" : "saved"} ${s.build.age}` : s.note;
+  const stale = $("pobStale");
+  stale.hidden = !s.build?.stale;
+  stale.textContent = s.build?.stale ? `May be out of date: ${s.build.stale}. ${s.build.pasted ? "Paste a new code." : "Import your character again and save."}` : "";
+  $("pobRemove").hidden = !s.hasCode;
+  const select = $<HTMLSelectElement>("pobChoice");
+  const options = [{ key: "", label: "Automatic" }, ...s.choices].map((c) => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("");
+  // Filled again only when the builds change: redrawing would close an open list.
+  if (select.dataset.options !== options) {
+    select.dataset.options = options;
+    select.innerHTML = options;
+  }
+  select.value = s.chosen;
+  $("pobChoiceRow").hidden = !s.choices.length;
+}
+
+window.panel.onPobInUse((inUse) => {
+  pobInUse = inUse;
+  for (const line of document.querySelectorAll<HTMLElement>(".pobless")) line.hidden = inUse;
+});
+
+window.panel.onPobUpdate((s) => {
+  if (view === "settings") paintPob(s);
+  else window.panel.pobWatch(false);
+});
+
+function wirePob(): void {
+  const code = $<HTMLInputElement>("pobCode");
+  const show = (s: PobStatus & { problem?: string }): void => {
+    const note = document.getElementById("pobCodeNote");
+    if (!note) return;
+    note.textContent = s.problem ?? "";
+    paintPob(s);
+  };
+  const use = async (): Promise<void> => {
+    if (!code.value.trim()) return;
+    const res = await window.panel.pobCode(code.value);
+    if (!res.problem) code.value = "";
+    show(res);
+  };
+  $("pobSave").onclick = () => void use();
+  code.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") void use();
+  });
+  $("pobRemove").onclick = async () => show(await window.panel.pobCode(""));
+  $("pobOpen").onclick = () => window.panel.pobOpen();
+  $<HTMLSelectElement>("pobChoice").onchange = async (e) => show(await window.panel.pobChoose((e.target as HTMLSelectElement).value));
+  const folder = $<HTMLInputElement>("pobFolder");
+  folder.addEventListener("change", async () => {
+    // Windows' "Copy as path" puts quotes around it.
+    folder.value = folder.value.trim().replace(/^"(.*)"$/, "$1");
+    folder.title = folder.value;
+    settings = (await window.panel.saveSettings({ pobFolder: folder.value })).settings;
+    show(await window.panel.pobStatus());
+  });
+  void window.panel.pobStatus().then(show);
+  window.panel.pobWatch(true);
 }
 
 // ---------- history: thread display, stepping between threads, history view ----------
@@ -1297,6 +1428,7 @@ function render(next: PanelState): void {
   state = next;
   settings = next.settings;
   build = next.build;
+  pobInUse = next.pobInUse;
   aiReady = next.aiReady;
   setupNeeded = next.needsSetup;
   models = next.models;

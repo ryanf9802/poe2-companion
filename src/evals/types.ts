@@ -80,6 +80,8 @@ export interface EvalCase {
   items?: string[];
   /** The player's one-line build. */
   build?: string;
+  /** A Path of Building build the player has: "fixture:NAME" for src/engine/pob/fixtures/NAME.xml. */
+  pob?: string;
   /** The character the game log gave. */
   character?: { name: string; className: string; ascendancy?: string; level: number };
   /** Where the player is (decision 0023): the area the log gave, and the areas before it, most recent first. The runner builds the line the app would send. */
@@ -89,7 +91,7 @@ export interface EvalCase {
    * it was about when that isn't the case's own item: the player hovered another one mid-conversation. Without one, a turn is about the item
    * of the turn before it, the first about the case's item.
    */
-  history?: { q: string; a: string; item?: string; items?: string[] }[];
+  history?: { q: string; a: string; item?: string; items?: string[]; lookups?: string[] }[];
   /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */
   web?: boolean;
   /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */

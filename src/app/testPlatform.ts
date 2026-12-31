@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { app, screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -146,8 +147,36 @@ async function simulatedCopy(onLate?: (text: string) => void): Promise<string | 
   return hovered;
 }
 
+// Path of Building's installer (decision 0036): a made-up release, so nothing is downloaded and nothing is started.
+const opened: string[] = [];
+let pobRunning = false;
+registerTestCommand("pobRunning", (c) => (pobRunning = c.arg === "yes"));
+let releaseBroken = false;
+async function fakeGithub(url: string): Promise<Response> {
+  const installer = Buffer.from("not really an installer");
+  await wait(30);
+  if (url.startsWith("https://api.github.com/")) {
+    const digest = `sha256:${createHash("sha256").update(releaseBroken ? "something else" : installer).digest("hex")}`;
+    return new Response(JSON.stringify({ assets: [{ name: "PathOfBuildingCommunity-PoE2-Setup.exe", size: installer.length, digest, browser_download_url: "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/download/v0/PathOfBuildingCommunity-PoE2-Setup.exe" }] }));
+  }
+  return new Response(installer);
+}
+registerTestCommand("opened", () => [...opened]);
+registerTestCommand("releaseBroken", (c) => (releaseBroken = c.arg === "yes"));
+
 export const testPlatform: Platform = {
   simulated: true,
+  fetch: fakeGithub,
+  openPath: async (file) => {
+    opened.push(file);
+    if (file.endsWith("Path of Building-PoE2.exe")) pobRunning = true;
+    // Another program takes the focus, as PoB and its installer would.
+    activate("other");
+    return "";
+  },
+  openInBrowser: (url) => void opened.push(url),
+  shortcutTarget: () => undefined,
+  programRunning: async () => pobRunning,
   // Any made-up key is accepted, but one containing "bad" is refused the way a provider refuses one.
   checkKey: async (_provider, key) => {
     await wait(50);
@@ -266,6 +295,10 @@ export function startTestControl(win: BrowserWindow, state: () => Record<string,
         return true;
       case "evalJs": // a page expression, for checks the other commands don't cover
         return js(c.arg ?? "null");
+      case "pobChoose": // the build whose name starts with arg, in Settings' list
+        return js(`(() => { const s = document.getElementById("pobChoice"); const o = [...s.options].find((o) => o.text.startsWith(${jsLiteral(c.arg)})); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event("change")); return true; })()`);
+      case "pobPaste": // arg typed into Settings' PoB code field, and used
+        return js(`(() => { document.getElementById("pobPaste").open = true; document.getElementById("pobCode").value = ${jsLiteral(c.arg)}; document.getElementById("pobSave").click(); return true; })()`);
       case "scroll": // scroll the conversation to its top or bottom
         return js(`(() => { const t = document.getElementById("thread"); if (!t) return false; t.scrollTop = ${jsLiteral(c.arg)} === "top" ? 0 : t.scrollHeight; return true; })()`);
       case "slowGame":

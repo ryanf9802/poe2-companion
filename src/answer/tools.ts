@@ -7,6 +7,7 @@ import type { PriceOutcome } from "../engine/trade/service";
 import { categoryDetail, rankEntries, rankingFacts, showRanking, showValue, type RankEntry, type RankingShown } from "../engine/market/compare";
 import { gemPriceCheck, marketFacts, marketClasses, baselineOf, planMarket, priceCheck, priceFacts, priceMessageFacts, nameCheck, type Category, type ItemCheck, type MarketCardData, type NameContext, type PriceCheck } from "../engine/market";
 import type { ParsedGem } from "../engine/gem/types";
+import { buildData, lookUpBuild, NO_BUILD, SECTIONS, type Choice } from "../engine/pob";
 import type { PickedItem } from "./context";
 import { NOT_LISTED } from "../engine/trade/answer";
 import { WIKI_TABLES, type TableQuery, type WikiLookup } from "../engine/wiki/lookup";
@@ -199,9 +200,24 @@ export const PRICE_TOOL: ToolDef = {
   },
 };
 
+export const BUILD_TOOL: ToolDef = {
+  name: "build",
+  description:
+    "The player's own build from Path of Building: everything the <character> block leaves out. Call it before saying anything about their build that the block doesn't state; several sections can be asked for at once. " +
+    "Sections: search (a word or two as filter: every line mentioning it, across all items and weapon sets, skills, passives, config and notes; start here for how to get or scale something), stats (all numbers PoB computed), skills (groups, supports, levels, which aren't gems), items (full modifiers), passives (effects, jewels), config (what PoB assumed), notes, raw (one section's own XML, last resort).",
+  parameters: {
+    type: "object",
+    properties: {
+      section: { type: "string", enum: [...SECTIONS] },
+      filter: str('search: the words to find, e.g. "frenzy charge". Otherwise optional. stats: part of a stat\'s name ("Resist", "DPS"); skills: a skill or support; items: a slot or item name; passives: a passive or a word of an effect; raw: the section, such as "Calcs", or "Items:text" for lines with that text'),
+    },
+    required: ["section"],
+  },
+};
+
 /** The tools for one answer: the wiki, the exchange rate, the game tables when the app has them, and the Market card when the modifier data is loaded. */
-export function toolsFor(withGameData: boolean, withMarket = false): ToolDef[] {
-  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), RATE_TOOL, MOVERS_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
+export function toolsFor(withGameData: boolean, withMarket = false, withBuild = false): ToolDef[] {
+  return [...wikiTools(withGameData), ...(withGameData ? [GAME_DATA_TOOL] : []), ...(withBuild ? [BUILD_TOOL] : []), RATE_TOOL, MOVERS_TOOL, PATCH_NOTES_TOOL, ...(withMarket ? [MARKET_TOOL, PRICE_TOOL] : [])];
 }
 
 export const TOOLS: ToolDef[] = toolsFor(false);
@@ -215,6 +231,7 @@ export function describeLookup(name: string, input: Record<string, unknown>): st
   if (name === "market_filters") return "Working out the Market filters";
   if (name === "price_check") return "Checking the item's modifiers";
   if (name === "search_patch_notes") return NOTES_TOOL_LABEL;
+  if (name === "build") return `Checking your build (${String(input.section)})`;
   if (name === "query_game_data") return `Checking the game data${typeof input.table === "string" ? ` (${input.table})` : ""}`;
   return `Checking the wiki's ${String(input.table).replace(/_/g, " ")} data`;
 }
@@ -227,6 +244,8 @@ export interface ToolBackends {
   rates: ExchangeRates;
   /** The patch notes, when loaded. A function, because the app can add a version in the background. */
   notes?: () => PatchNotes | undefined;
+  /** The Path of Building build in use, when there is one (decision 0036). */
+  build?: () => Choice | undefined;
   /** The game tables, when the app has the file. */
   tables?: GameTables;
   /** The Market card (decision 0025): the modifier data, and where the cards go for the answer's markers. */
@@ -404,12 +423,24 @@ export function runMarketTool(backend: MarketBackend, input: Record<string, unkn
   return note + marketFacts(plan, id);
 }
 
+/** The build lookups of an answer as short notes, for the next question of the thread. */
+export function buildLookups(lookups: ReadonlyArray<{ name: string; input: Record<string, unknown>; error?: string }>): string[] {
+  const notes = lookups.filter((l) => l.name === "build" && !l.error).map((l) => `${String(l.input.section)}${typeof l.input.filter === "string" && l.input.filter.trim() ? ` "${l.input.filter.trim().slice(0, 40)}"` : ""}`);
+  return [...new Set(notes)];
+}
+
+/** One build call. */
+export function runBuildTool(choice: Choice | undefined, tables: GameTables | undefined, input: Record<string, unknown>, now = Date.now()): string {
+  if (!choice) return NO_BUILD;
+  return lookUpBuild(choice, buildData(tables), String(input.section ?? ""), typeof input.filter === "string" ? input.filter.trim() : "", now);
+}
+
 /** One query_game_data call. playerClasses: the class and ascendancy names the game log gave, for which passives are options. */
 export function runGameData(tables: GameTables, input: Record<string, unknown>, playerClasses: () => string[] = () => [], playerText: () => string = () => ""): string {
   return tables.query(gameQuery(input), { playerClasses: playerClasses(), playerText: playerText() });
 }
 
-export function makeToolRunner({ wiki, rates, tables, notes, market, playerClasses, playerText }: ToolBackends): ToolRunner {
+export function makeToolRunner({ wiki, rates, tables, notes, market, build, playerClasses, playerText }: ToolBackends): ToolRunner {
   let priceQueue: Promise<unknown> = Promise.resolve();
   return async (call) => {
     const input = call.input ?? {};
@@ -419,6 +450,8 @@ export function makeToolRunner({ wiki, rates, tables, notes, market, playerClass
       return value;
     };
     switch (call.name) {
+      case "build":
+        return runBuildTool(build?.(), tables, input);
       case "search_wiki":
         return wiki.search(need("query"));
       case "read_wiki_page":

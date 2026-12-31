@@ -4,7 +4,8 @@
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -2501,6 +2502,8 @@ async function firstRunChecks(): Promise<void> {
   await sleep(700);
   l = await look();
   check("an accepted key opens the question box, ready to type in", (await send<number>("count", { arg: "#setupKey" })) === 0 && l.inputFocused && l.ready === "1", l);
+  check("and offers Path of Building in one line", /Use Path of Building\? poe2c can read your build \(Settings\)/.test(l.text), l.text.slice(0, 400));
+  await shot("first-run-done");
   check("it is saved encrypted, and is in no log", keyFiles().join() === "anthropic-key.bin" && !readFileSync(path.join(userData, "anthropic-key.bin")).toString("latin1").includes(key) && !output.includes(key), keyFiles());
   await shot("setup-done");
   await askScripted("is the model there", "**Ready.**");
@@ -3075,6 +3078,154 @@ async function main(): Promise<void> {
   check("another start leaves the kept copy alone", readFileSync(oldFile, "utf8") === oldText);
   writeFileSync(profileFile, serialize(setBuild(createProfile("Nadoros", "Master at Arms", 59), "Armour/evasion Duelist, physical melee")));
   await start();
+
+  console.log("\nThe build from Path of Building");
+  // Everything PoB's is inside the test's own folders (Documents, AppData, temp), never the real ones. The download and the programs are pretend.
+  const pobBuild = readFileSync(path.join(root, "src/engine/pob/fixtures/warrior-warbringer.xml"), "utf8").replace('ascendClassName="Warbringer"', 'ascendClassName="Master at Arms"').replace('className="Warrior" level="100"', 'className="Duelist" level="59"');
+  const pobDir = path.join(userData, "Documents", "Path of Building (PoE2)");
+  const programDir = path.join(userData, "AppData", "Path of Building Community (PoE2)");
+  const settingsText = async (wait = 500): Promise<string> => {
+    await sleep(wait);
+    return (await look()).text;
+  };
+  const toPob = () => send("evalJs", { arg: `document.getElementById("pobHead").scrollIntoView(); true` });
+  const opened = () => send<string[]>("opened");
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await click("#qSettings");
+  let pobText = await settingsText();
+  check("with no PoB, Settings offers to install it", /Path of Building is not installed/.test(pobText) && /Install Path of Building/.test(pobText) && /No saved build yet/.test(pobText), pobText);
+  check("the steps name the logged character", /pick Nadoros/.test(pobText), pobText);
+  await toPob();
+  await shot("settings-pob-not-installed");
+  await send("releaseBroken", { arg: "yes" });
+  await click("#pobInstall");
+  pobText = await settingsText();
+  check("a download that doesn't match its checksum is not run: the releases page opens instead", /download page is open in your browser/.test(pobText) && (await opened()).join() === "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest", await opened());
+  await shot("settings-pob-download-failed");
+  await send("releaseBroken", { arg: "no" });
+  await click("#pobInstall");
+  pobText = await settingsText();
+  check("the button opens PoB's own installer, and the panel stays with the steps", /PathOfBuildingCommunity-PoE2-Setup\.exe$/.test((await opened()).at(-1)!) && (await look()).open && /Its installer is open/.test(pobText), { opened: await opened(), pobText });
+  await shot("settings-pob-installer-open");
+  // The installer has done its work: the section notices by itself.
+  mkdirSync(programDir, { recursive: true });
+  writeFileSync(path.join(programDir, "Path of Building-PoE2.exe"), "");
+  pobText = await settingsText(2200);
+  check("installed, with no build yet: it notices while Settings is open", /Path of Building is installed/.test(pobText) && /No saved build yet/.test(pobText), pobText);
+  await toPob();
+  await shot("settings-pob-no-build");
+  await click("#pobOpen");
+  await sleep(300);
+  check("Open Path of Building starts it, and the panel stays", (await opened()).at(-1) === path.join(programDir, "Path of Building-PoE2.exe") && (await look()).open, await opened());
+  const step2Done = () => send<boolean>("evalJs", { arg: `document.getElementById("pobStep2").classList.contains("done")` });
+  pobText = await settingsText(2200);
+  check("while PoB runs, step 2 is ticked, with no build yet", (await step2Done()) && /Path of Building is open/.test(pobText), pobText);
+  await toPob();
+  await shot("settings-pob-running");
+  await send("pobRunning", { arg: "no" });
+  await settingsText(2200);
+  check("closed again with no build saved, it is not", !(await step2Done()));
+  mkdirSync(path.join(pobDir, "Builds"), { recursive: true });
+  const buildFile = path.join(pobDir, "Builds", "Sunder.xml");
+  writeFileSync(buildFile, pobBuild);
+  pobText = await settingsText(2200);
+  check("a saved build shows up by itself, with its class, level and age", /Build in use: "Sunder" · Master at Arms 59 · saved just now/.test(pobText) && !/May be out of date/.test(pobText), pobText);
+  await toPob();
+  await shot("settings-pob-build");
+  const old = new Date(Date.now() - 5 * 86_400_000);
+  utimesSync(buildFile, old, old);
+  pobText = await settingsText(2200);
+  check("a build saved days ago gets a hint to import again", /May be out of date: it was saved 5 days ago\. Import your character again and save\./.test(pobText), pobText);
+  await shot("settings-pob-stale");
+  utimesSync(buildFile, new Date(), new Date());
+  await send("escape");
+  await sleep(300);
+  // PoB had the focus: back to the game.
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  await askScripted("which support should i use", "**OK.**");
+  const pobPrompt = await send<string>("prompt");
+  check("the model gets the build card in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nBuild from the PoB build "Sunder", saved just now: Duelist \/ Master at Arms, level 59\./.test(pobPrompt) && /Skills: [^\n]*Sunder/.test(pobPrompt) && /in the build tool/.test(pobPrompt), pobPrompt.slice(0, 900));
+  await click("#qSettings");
+  const paste = async (code: string): Promise<string> => {
+    await send("pobPaste", { arg: code });
+    return settingsText();
+  };
+  check("a link is not fetched", /doesn't open links/.test(await paste("https://pobb.in/abc")));
+  check("something else is refused", /isn't a Path of Building \(PoE2\) code/.test(await paste("not a code")));
+  const shareCode = deflateSync(pobBuild).toString("base64url");
+  check("a pasted code is decoded and used, being the newest", /Build in use: the code you pasted · Master at Arms 59 · pasted just now/.test(await paste(shareCode)));
+  await toPob();
+  await shot("settings-pob-code");
+  await click("#pobRemove");
+  check("removing it goes back to the saved build", /Build in use: "Sunder"/.test(await settingsText()));
+  // Another character, imported and saved after going back to character select: the log hasn't named them (no level-up yet).
+  const stampNow = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const logStamp = `${stampNow.getFullYear()}/${two(stampNow.getMonth() + 1)}/${two(stampNow.getDate())} ${two(stampNow.getHours())}:${two(stampNow.getMinutes())}:${two(stampNow.getSeconds())}`;
+  appendFileSync(env.POE2_CLIENT_LOG!, `${logStamp} 1234567 abc [INFO Client 1] Connected to lon01.login.pathofexile2.com in 12ms.\n`);
+  const otherFile = path.join(pobDir, "Builds", "Titan.xml");
+  writeFileSync(otherFile, readFileSync(path.join(root, "src/engine/pob/fixtures/titan-slam.xml"), "utf8"));
+  // Saved after the login line, whose stamp has no milliseconds.
+  const later = new Date(Date.now() + 2000);
+  utimesSync(otherFile, later, later);
+  await send("escape");
+  await sleep(300);
+  await send("clickGame");
+  await sleep(300);
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  // In a thread of its own, so the block is in the message just sent.
+  await newThread();
+  await askScripted("what am i playing", "**OK.**");
+  const switched = await send<string>("prompt");
+  check("a build saved since the last login is used for a character the log hasn't named", /Build from the PoB build "Titan"[^\n]*Warrior \/ Titan, level 42\./.test(switched) && /The game log last saw Nadoros/.test(switched) && !/Character: Nadoros/.test(switched), switched.slice(0, 900));
+  await click("#qSettings");
+  check("Settings shows it in use", /Build in use: "Titan" \u00b7 Titan 42/.test(await settingsText()));
+  const choose = async (label: string): Promise<string> => {
+    await send("pobChoose", { arg: label });
+    return settingsText();
+  };
+  check("a build can be chosen by hand", /Build in use: "Sunder" \u00b7 Master at Arms 59/.test(await choose("Sunder")));
+  await toPob();
+  await shot("settings-pob-chosen");
+  check("and Automatic goes back", /Build in use: "Titan"/.test(await choose("Automatic")));
+  rmSync(otherFile, { force: true });
+  // The question box asks for no build line while a PoB build is in use.
+  const reopenBox = async (): Promise<number> => {
+    await send("escape");
+    await sleep(300);
+    await send("clickGame");
+    await sleep(300);
+    await send("hover", { x: 300, y: 800 });
+    await press();
+    await newThread();
+    await sleep(300);
+    return send<number>("count", { arg: "#buildPrompt:not([hidden])" });
+  };
+  await send("evalJs", { arg: `window.panel.setBuild("").then(() => true)` });
+  check("with a PoB build in use and no build line, the box asks for none", (await reopenBox()) === 0);
+  await shot("ask-pob-build");
+  renameSync(buildFile, `${buildFile}.away`);
+  await reopenBox();
+  await sleep(500);
+  check("without one it asks again", (await send<number>("count", { arg: "#buildPrompt:not([hidden])" })) === 1);
+  renameSync(`${buildFile}.away`, buildFile);
+  await reopenBox();
+  await sleep(500);
+  check("and stops as the build comes back, with the box already open", (await send<number>("count", { arg: "#buildPrompt:not([hidden])" })) === 0);
+  await send("evalJs", { arg: `window.panel.setBuild("Armour/evasion Duelist, physical melee").then(() => true)` });
+  await click("#qSettings");
+  await send("evalJs", { arg: `document.getElementById("pobFolder").closest("details").open = true; document.getElementById("pobFolder").scrollIntoView({ block: "center" }); true` });
+  await sleep(400);
+  await shot("settings-pob-portable");
+  await send("escape");
+  await sleep(300);
+  rmSync(pobDir, { recursive: true, force: true });
+  rmSync(programDir, { recursive: true, force: true });
 
   console.log("\nWhere the player is");
   // The simulated log, with the real clock so "entered 4 min ago" can be checked. Decision 0023.

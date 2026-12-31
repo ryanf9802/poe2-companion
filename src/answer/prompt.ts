@@ -122,8 +122,22 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 - When the review says the app made a Market card, put [[market:review]] alone on a line at the end of the answer, and don't repeat the card's numbers. Don't call market_filters for the same piece.`;
 
 /** The system prompt. With the game tables (decision 0022) it sends the model to them first; without the file the app answers as before. */
-export function systemPromptFor(gameData: boolean, market = false, review = false): string {
-  return `${PROMPT_HEAD}\n\n${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
+/** The player's own build (decision 0036). Only sent when the build tool is offered. */
+const BUILD_RULES = `The player's build (Path of Building). The <character> block holds only an outline of it; the build tool holds all of it.
+- Every claim about their build comes from the block or a build lookup made before you answer. A question about their character, skills, gear, passives or numbers needs the lookup; ask for several sections at once.
+- Never say you can't see, didn't check or don't know something about their build without having looked it up. Before saying you couldn't find or confirm something about it, run build with section search.
+- When they say they changed gear, gems or passives, look the build up again and compare. If the change isn't there, say so in one line with the save time, and that this usually happens because GGG's character data generally updates only after changing area: change area in game, import again in PoB and save.
+- When judging one of their items (a jewel, a ring) against the build, first look up the whole of what it has to fit with (every jewel, all passives, the other gear), not just that item.
+- For how their build gets, triggers or scales something, search the build first: items and passives in it often answer.
+- Don't call a skill their main skill because PoB calculates it. If the question needs another skill's damage, say PoB's numbers are for <skill> and tell them to set that skill as the main one in PoB and save.
+- Don't take back an earlier statement about their build unless a new lookup contradicts it. Earlier lookups are noted under each question; their results aren't kept, so look again rather than disown them.
+- Life, resistances, DPS and attributes are PoB's numbers. Never work them out by adding up item text, and give the resistance penalty PoB used when resistances are the question.
+- Don't state what a passive or gem does unless the block, a build lookup or the game data says it.
+- Weigh a support by the skill's role: for single target don't suggest area supports, for clearing don't suggest ones that narrow it.
+- A skill that comes from gear or a weapon is not a gem: it has no gem level to raise.`;
+
+export function systemPromptFor(gameData: boolean, market = false, review = false, build = false): string {
+  return `${PROMPT_HEAD}\n\n${build ? `${BUILD_RULES}\n\n` : ""}${market ? `${MARKET_RULES}\n\n` : ""}${review ? `${REVIEW_RULES}\n\n` : ""}${gameData ? FINDING_WITH_GAME_DATA : FINDING_WIKI_ONLY}`;
 }
 
 export const SYSTEM_PROMPT = systemPromptFor(true);
@@ -145,6 +159,8 @@ export type Turn = {
   content: string;
   /** On a question: the items it holds, in the order they stand. Each is described once, where it first comes up. */
   items?: PromptItem[];
+  /** On a question: the lookups in the player's build made for its answer, one line. */
+  lookups?: string[];
 };
 
 /** A question with up to this many items gets each one's full facts; with more, one compact line each. */
@@ -169,6 +185,8 @@ export interface PromptInput {
   /** Game data entries whose names are in the question (decision 0022), and the game version they come from. */
   gameData?: { text: string; version: string };
   character?: string;
+  /** Lines of the player's build that the question's words point at (decision 0036), with this turn only. */
+  buildMatches?: string;
   /** Set only when the app knows its data or version doesn't match the game (src/app/compat.ts). */
   compatNote?: string;
   /** Today's date, versions and whether the model may search the web. */
@@ -255,6 +273,7 @@ export function buildMessages(o: PromptInput): Message[] {
   const wikiBlock = o.wiki ? `Excerpts from poe2wiki.net that matched this question (CC BY-NC-SA 3.0):\n<wiki>\n${o.wiki}\n</wiki>\n\n` : "";
   const notesBlock = o.patchNotes ? `Entries from the official patch notes that matched this question:\n<patch_notes>\n${o.patchNotes}\n</patch_notes>\n\n` : "";
   const dataBlock = o.gameData ? `Entries from the game data (version ${o.gameData.version}) whose names are in this question:\n<gamedata>\n${o.gameData.text}\n</gamedata>\n\n` : "";
+  const matchBlock = o.buildMatches ? `Lines of the player's build that match words of this question (not all of it: use the build tool for more):\n<build_matches>\n${o.buildMatches}\n</build_matches>\n\n` : "";
   const statusBlock = o.compatNote ? `${o.compatNote}\n\n` : "";
   const freshBlock = o.freshness ? `<freshness>\n${freshnessText(o.freshness)}\n</freshness>\n\n` : "";
   const areaBlock = o.place ? `${placeBlock(o.place)}\n\n` : "";
@@ -265,7 +284,8 @@ export function buildMessages(o: PromptInput): Message[] {
     if (turn.role === "assistant") return { role: "assistant", text: turn.content, toolCalls: [] };
     // The first message of the conversation carries the character, once.
     const lead = `${i === 0 ? characterBlock : ""}${itemsBlock(turn.items ?? [])}`;
-    return { role: "user", text: lead ? `${lead}Question: ${turn.content}` : turn.content };
+    const looked = turn.lookups?.length ? `\n(Looked up in the build for this question: ${turn.lookups.join("; ")}.)` : "";
+    return { role: "user", text: `${lead ? `${lead}Question: ${turn.content}` : turn.content}${looked}` };
   });
   const own = o.items ?? [];
   const latest = own.length ? [] : (o.latest ?? []);
@@ -274,6 +294,6 @@ export function buildMessages(o: PromptInput): Message[] {
     const names = latest.map((i) => `${i.ref} (${i.name.replace(/"/g, "'")})`).join(", ");
     itemLead += `${itemsBlock(latest)}This question has no item in it. Unless it says otherwise, it is about the latest items of the conversation: ${names}.\n\n`;
   } else if (!own.length && !described.size) itemLead += "No item is attached to this conversation (there are no item refs).\n\n";
-  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
+  messages.push({ role: "user", text: `${reviewBlock}${o.history.length ? "" : characterBlock}${itemLead}${statusBlock}${freshBlock}${areaBlock}${matchBlock}${dataBlock}${wikiBlock}${notesBlock}${lookupBlock}Question: ${o.question}` });
   return messages;
 }
