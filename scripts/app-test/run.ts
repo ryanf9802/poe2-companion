@@ -3116,6 +3116,7 @@ async function main(): Promise<void> {
   await click("#pobRemove");
   check("removing it goes back to the saved build", /Using the PoB build "Sunder"/.test(await settingsText()));
   await send("evalJs", { arg: `document.getElementById("pobFolder").closest("details").open = true; document.getElementById("pobFolder").scrollIntoView({ block: "center" }); true` });
+  await sleep(400);
   await shot("settings-pob-portable");
   await send("escape");
   await sleep(300);

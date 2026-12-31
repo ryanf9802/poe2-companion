@@ -892,7 +892,7 @@ function renderSettings(message = ""): void {
     <div class="hint" id="pobStatus" style="margin-top:8px">Looking for Path of Building builds…</div>
     <div class="row" style="margin-top:4px"><input type="text" id="pobCode" placeholder="Or paste a PoB code" autocomplete="off" spellcheck="false" /><button class="btn" id="pobSave">Use</button></div>
     <button class="linkbtn" id="pobRemove" hidden>Remove pasted code</button>
-    <details class="experimental"${settings.pobFolder ? " open" : ""}>
+    <details class="portable"${settings.pobFolder ? " open" : ""}>
       <summary>Portable Path of Building</summary>
       <input type="text" id="pobFolder" placeholder="The folder you unzipped it to" autocomplete="off" spellcheck="false" value="${esc(settings.pobFolder ?? "")}" title="${esc(settings.pobFolder ?? "")}" />
       <div class="hint">Only for the portable version: an installed Path of Building is found by itself. poe2c only reads it.</div>
