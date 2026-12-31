@@ -153,6 +153,14 @@ const api = {
   setBuild: (text: string): Promise<{ ok: boolean; build: string }> => ipcRenderer.invoke("setBuild", text),
   /** Which Path of Building build is used, after looking again. */
   pobStatus: (): Promise<PobStatus> => ipcRenderer.invoke("pob:status"),
+  /** While the Path of Building section is on screen, main sends its state again as it changes. */
+  pobWatch: (on: boolean) => ipcRenderer.send("pob:watch", on),
+  onPobUpdate: (cb: (status: PobStatus) => void) => {
+    ipcRenderer.on("pob:update", (_e, status: PobStatus) => cb(status));
+  },
+  pobInstall: () => ipcRenderer.send("pob:install"),
+  pobRunInstaller: () => ipcRenderer.send("pob:runInstaller"),
+  pobOpen: () => ipcRenderer.send("pob:open"),
   /** Keep a pasted PoB code; an empty one removes it. */
   pobCode: (code: string): Promise<PobStatus & { problem?: string }> => ipcRenderer.invoke("pob:code", code),
   /** An update is ready: restart into it now. */

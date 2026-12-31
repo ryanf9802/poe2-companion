@@ -28,6 +28,16 @@ export function fits(build: PobBuild, c: LoggedCharacter): boolean {
   return sameClass && build.level >= c.level - LEVELS_BEHIND && build.level <= c.level + LEVELS_AHEAD;
 }
 
+export const STALE_LEVELS = 5;
+export const STALE_DAYS = 3;
+
+/** Why the build in use may no longer be what the character wears, or undefined when it looks current. */
+export function staleReason(found: FoundBuild, c: LoggedCharacter | undefined, now: number): string | undefined {
+  if (c && c.level - found.build.level >= STALE_LEVELS) return `your character is level ${c.level}, this build level ${found.build.level}`;
+  const days = Math.floor((now - found.savedAt) / 86_400_000);
+  return days > STALE_DAYS ? `it was ${found.pasted ? "pasted" : "saved"} ${days} days ago` : undefined;
+}
+
 /** The most recently saved build that fits the character; with no character known yet, the most recently saved one. */
 export function chooseBuild(found: readonly FoundBuild[], character: LoggedCharacter | undefined): FoundBuild | undefined {
   return found.filter((f) => !character || fits(f.build, character)).sort((a, b) => b.savedAt - a.savedAt)[0];

@@ -41,7 +41,7 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
-import { pobStatus, pobSummary, refreshPob, removePobCode, savePobCode } from "./pob";
+import { pobPinned, pobSummary, refreshPob, registerPob, stopPobWatch } from "./pob";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
 import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
@@ -241,7 +241,7 @@ function createWindow(): BrowserWindow {
   w.on("blur", () => {
     const ours = handingBack;
     handingBack = false;
-    if (!ours && !marketPin) hidePanel(false);
+    if (!ours && !marketPin && !pobPinned()) hidePanel(false);
   });
   // The window stays on screen for the app's whole life, invisible and click-through while closed.
   // Showing and hiding a window over a borderless DX12 game makes Windows switch the game's
@@ -311,6 +311,7 @@ function showPanel(focus: boolean, clickable = true): void {
   handingBack = false;
   const wasOpen = panelVisible;
   log("showPanel", { focus, wasOpen });
+  stopPobWatch();
   if (closeTimer) clearTimeout(closeTimer);
   closeTimer = undefined;
   if (!wasOpen) {
@@ -347,6 +348,7 @@ function hidePanel(returnFocus = true): void {
   log("hidePanel", { returnFocus, hadFocus: platform.panelFocused(win) });
   panelVisible = false;
   marketPin = false;
+  stopPobWatch();
   noticeSeen();
   if (readTimer) clearTimeout(readTimer);
   stopCursorWatch();
@@ -910,16 +912,6 @@ ipcMain.on("focus", () => {
   if (win) platform.focusPanel(win);
 });
 ipcMain.handle("setBuild", async (_e, text: string) => ({ ok: true, build: await saveBuild(String(text ?? "")) }));
-ipcMain.handle("pob:status", () => pobStatus());
-ipcMain.handle("pob:code", async (_e, text: unknown) => {
-  try {
-    const problem = typeof text === "string" && text.trim() ? await savePobCode(text) : (await removePobCode(), undefined);
-    return { ...(problem ? { problem } : {}), ...(await pobStatus()) };
-  } catch (err) {
-    log("pobCodeFailed", errorInfo(err));
-    return { problem: "Couldn't save the code.", ...(await pobStatus()) };
-  }
-});
 // The renderer's own events and errors.
 ipcMain.on("log", (_e, event: string, data?: Record<string, unknown>) => log(`ui:${String(event)}`, data));
 /** What the app test's simulated player copied: the test never touches the real clipboard. */
@@ -1418,6 +1410,7 @@ app.whenReady().then(async () => {
   // The engine never outlives the app.
   app.on("will-quit", () => voice.stop());
   registerReport(platform, () => currentThreadId);
+  registerPob(platform, (status) => win?.webContents.send("pob:update", status));
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
   // Both only count while the game or the panel is the active window; the keys work normally everywhere else.
@@ -1428,7 +1421,7 @@ app.whenReady().then(async () => {
     // The game still receives the key.
     () => {
       // Esc in the game usually closes the Market: the card has done its job. It also puts away a setup that opened by itself.
-      if ((marketPin || setupNeeded()) && panelOpen() && inUse()) {
+      if ((marketPin || setupNeeded() || pobPinned()) && panelOpen() && inUse()) {
         log("escape", { market: marketPin });
         hidePanel();
         return;

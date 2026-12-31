@@ -5,7 +5,7 @@ import { characterText } from "../../answer/context";
 import { createProfile } from "../profile";
 import { decodeCode, looksLikeLink } from "./code";
 import { readBuild, readItem, type PobBuild } from "./build";
-import { chooseBuild, fits, type FoundBuild } from "./select";
+import { chooseBuild, fits, staleReason, type FoundBuild } from "./select";
 import { buildSummary, withBuild, type PassiveName } from "./summary";
 import { parseXml } from "./xml";
 
@@ -84,6 +84,18 @@ describe("choosing the build", () => {
     expect(chooseBuild(list, { className: "Ritualist", level: 41 })!.name).toBe("new");
     expect(chooseBuild(list, { className: "Monk", level: 41 })).toBeUndefined();
     expect(chooseBuild(list, undefined)!.name).toBe("plan");
+  });
+});
+
+describe("an out of date build", () => {
+  const day = 86_400_000;
+  const found = (level: number, savedAt: number): FoundBuild => ({ name: "x", pasted: false, savedAt, build: { className: "Witch", ascendancy: "Lich", level, skills: [], gear: [], jewels: [], nodes: [] } });
+
+  it("is one well below the character's level, or saved days ago", () => {
+    expect(staleReason(found(40, 0), { className: "Lich", level: 44 }, day)).toBeUndefined();
+    expect(staleReason(found(40, 0), { className: "Lich", level: 45 }, day)).toBe("your character is level 45, this build level 40");
+    expect(staleReason(found(40, 0), undefined, 3 * day)).toBeUndefined();
+    expect(staleReason(found(40, 0), undefined, 4 * day)).toBe("it was saved 4 days ago");
   });
 });
 

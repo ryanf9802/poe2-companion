@@ -46,6 +46,8 @@ let models: ModelChoice[] = [];
 let build = "";
 let aiReady = false;
 let setupNeeded = false;
+/** The key was just set up: the question box offers Path of Building, once. */
+let offerPob = false;
 let view: "ask" | "setup" | "settings" | "history" | "report" | undefined;
 /**
  * What the page knows of each item it has shown: in the box, in the conversation, in a resumed thread. An item is its id (main's registry);
@@ -481,6 +483,7 @@ function renderAsk(): void {
     <div class="about" id="about" hidden></div>
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
     ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
+    ${offerPob ? `<div class="buildline hint" id="pobOffer"><button class="linkbtn" id="toPob">Use Path of Building? poe2c can read your build (Settings)</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
   $("mic").onclick = () => {
@@ -492,6 +495,8 @@ function renderAsk(): void {
   $("qSettings").onclick = () => void openSettingsView();
   $("qNew").onclick = () => void newThread();
   document.getElementById("addBuild")?.addEventListener("click", () => openBuildInput("buildPrompt", ""));
+  offerPob = false;
+  document.getElementById("toPob")?.addEventListener("click", () => void openSettingsView().then(() => $("pobHead").scrollIntoView()));
   thread = $("thread");
   const box = $("question");
   setSegs(box, boxSegs, (id) => infos.get(id));
@@ -840,6 +845,7 @@ function renderSetup(): void {
     if (state && view === "setup") {
       // Draw the question box from scratch, ready to type in.
       view = undefined;
+      offerPob = true;
       render({ ...state, kind: "ask" } as PanelState);
       root.dataset.ready = "1";
       window.panel.focus();
@@ -889,9 +895,25 @@ function renderSettings(message = ""): void {
     <h2>Your build</h2>
     <input type="text" id="buildField" maxlength="200" placeholder="e.g. Armour/evasion Duelist, physical melee" autocomplete="off" title="${esc(build)}" value="${esc(build)}" />
     <div class="hint" style="margin-top:4px">Sent with every question so answers fit you.</div>
-    <div class="hint" id="pobStatus" style="margin-top:8px">Looking for Path of Building builds…</div>
-    <div class="row" style="margin-top:4px"><input type="text" id="pobCode" placeholder="Or paste a PoB code" autocomplete="off" spellcheck="false" /><button class="btn" id="pobSave">Use</button></div>
-    <button class="linkbtn" id="pobRemove" hidden>Remove pasted code</button>
+    <h2 id="pobHead">Path of Building</h2>
+    <div class="hint">Optional: with it, poe2c knows your skills, gear and passives.</div>
+    <ol class="steps">
+      <li id="pobStep1"><span class="stepname">Looking for Path of Building…</span>
+        <div class="row" hidden id="pobInstallRow"><button class="btn" id="pobInstall">Install Path of Building</button></div>
+        <div class="hint" id="pobInstallNote" hidden></div></li>
+      <li id="pobStep2"><span class="stepname">Open it</span>
+        <div class="row"><button class="btn" id="pobOpen" disabled>Open Path of Building</button></div></li>
+      <li id="pobStep3"><span class="stepname">Import your character</span>
+        <div class="hint" id="pobHow"></div></li>
+      <li id="pobStep4"><span class="stepname" id="pobBuild">Build in use</span>
+        <div class="hint warn" id="pobStale" hidden></div></li>
+    </ol>
+    <details class="portable" id="pobPaste">
+      <summary>No Path of Building? Paste a code</summary>
+      <div class="row"><input type="text" id="pobCode" placeholder="Paste a PoB code" autocomplete="off" spellcheck="false" /><button class="btn" id="pobSave">Use</button></div>
+      <div class="hint" id="pobCodeNote"></div>
+      <button class="linkbtn" id="pobRemove" hidden>Remove pasted code</button>
+    </details>
     <details class="portable"${settings.pobFolder ? " open" : ""}>
       <summary>Portable Path of Building</summary>
       <input type="text" id="pobFolder" placeholder="The folder you unzipped it to" autocomplete="off" spellcheck="false" value="${esc(settings.pobFolder ?? "")}" title="${esc(settings.pobFolder ?? "")}" />
@@ -996,15 +1018,61 @@ function renderSettings(message = ""): void {
   $("back").onclick = () => (returnTo ? render(returnTo) : window.panel.hide());
 }
 
-/** The Path of Building lines of Settings (decision 0036). */
-function wirePob(): void {
-  const show = (s: PobStatus & { problem?: string }): void => {
-    const line = document.getElementById("pobStatus");
-    if (!line) return;
-    line.textContent = s.problem ? `${s.problem} ${s.text}` : s.text;
-    $("pobRemove").hidden = !s.hasCode;
+/** The steps in PoB's own words (its Build.lua and ImportTab.lua). */
+function pobHow(character: string | undefined): string {
+  const b = (t: string): string => `<b>${esc(t)}</b>`;
+  return `In Path of Building: ${b("Import/Export Build")} → ${b("Authorize with Path of Exile")} (your browser opens; ${b("Start")} if it asks for your realm) → under ${b("Choose character to import data from:")} pick ${character ? b(character) : "your character"} → ${b("Passive Tree and Jewels")} → ${b("Items and Skills")} → ${b("Ctrl+S")} to save.`;
+}
+
+/** The Path of Building checklist in Settings (decision 0036). */
+function paintPob(s: PobStatus): void {
+  if (!document.getElementById("pobStep1")) return;
+  const step = (n: number, done: boolean): HTMLElement => {
+    const el = $(`pobStep${n}`);
+    el.classList.toggle("done", done);
+    return el;
   };
+  const name = (n: number, text: string): void => void ($(`pobStep${n}`).querySelector(".stepname")!.textContent = text);
+  const { install } = s;
+  step(1, s.found);
+  name(1, s.canOpen ? "Path of Building is installed" : s.found ? "Path of Building's folder found" : "Path of Building is not installed");
+  $("pobInstallRow").hidden = s.canOpen || (s.found && install.state === "idle");
+  const button = $<HTMLButtonElement>("pobInstall");
+  button.disabled = install.state === "downloading";
+  button.textContent = install.state === "downloading" ? `Downloading… ${install.percent}%` : install.state === "ready" ? "Run the installer" : "Install Path of Building";
+  button.onclick = () => (install.state === "ready" ? window.panel.pobRunInstaller() : window.panel.pobInstall());
+  const note = $("pobInstallNote");
+  note.textContent =
+    install.state === "failed" ? install.message
+    : install.state === "opened" ? "Its installer is open: follow it, then come back here."
+    : install.state === "ready" ? "Downloaded. Run it when you are ready."
+    : "Downloads PoB's own installer (a few hundred MB) from its GitHub page and opens it.";
+  note.hidden = s.canOpen || (s.found && install.state === "idle");
+  step(2, !!s.build && !s.build.pasted);
+  $<HTMLButtonElement>("pobOpen").disabled = !s.canOpen;
+  step(3, !!s.build && !s.build.stale);
+  $("pobHow").innerHTML = pobHow(s.character);
+  step(4, !!s.build);
+  $("pobBuild").textContent = s.build ? `Build in use: ${s.build.pasted ? s.build.title : `"${s.build.title}"`} · ${s.build.className} ${s.build.level} · ${s.build.pasted ? "pasted" : "saved"} ${s.build.age}` : s.note;
+  const stale = $("pobStale");
+  stale.hidden = !s.build?.stale;
+  stale.textContent = s.build?.stale ? `May be out of date: ${s.build.stale}. ${s.build.pasted ? "Paste a new code." : "Import your character again and save."}` : "";
+  $("pobRemove").hidden = !s.hasCode;
+}
+
+window.panel.onPobUpdate((s) => {
+  if (view === "settings") paintPob(s);
+  else window.panel.pobWatch(false);
+});
+
+function wirePob(): void {
   const code = $<HTMLInputElement>("pobCode");
+  const show = (s: PobStatus & { problem?: string }): void => {
+    const note = document.getElementById("pobCodeNote");
+    if (!note) return;
+    note.textContent = s.problem ?? "";
+    paintPob(s);
+  };
   const use = async (): Promise<void> => {
     if (!code.value.trim()) return;
     const res = await window.panel.pobCode(code.value);
@@ -1016,6 +1084,7 @@ function wirePob(): void {
     if (e.key === "Enter") void use();
   });
   $("pobRemove").onclick = async () => show(await window.panel.pobCode(""));
+  $("pobOpen").onclick = () => window.panel.pobOpen();
   const folder = $<HTMLInputElement>("pobFolder");
   folder.addEventListener("change", async () => {
     // Windows' "Copy as path" puts quotes around it.
@@ -1025,6 +1094,7 @@ function wirePob(): void {
     show(await window.panel.pobStatus());
   });
   void window.panel.pobStatus().then(show);
+  window.panel.pobWatch(true);
 }
 
 // ---------- history: thread display, stepping between threads, history view ----------

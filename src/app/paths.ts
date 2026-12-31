@@ -17,6 +17,10 @@ if (testUserData) app.setPath("userData", testUserData);
 export const paths = {
   /** The Documents folder, where Path of Building keeps builds (wherever Windows has moved it). The app test has its own. */
   documentsDir: testUserData ? path.join(testUserData, "Documents") : app.getPath("documents"),
+  /** %APPDATA%, %PROGRAMDATA% and the temp folder, where Path of Building and its downloaded installer are. The app test has its own. */
+  appDataDir: testUserData ? path.join(testUserData, "AppData") : app.getPath("appData"),
+  programDataDir: testUserData ? path.join(testUserData, "ProgramData") : (process.env.ProgramData ?? "C:\\ProgramData"),
+  tempDir: testUserData ? path.join(testUserData, "temp") : app.getPath("temp"),
   /** Bundled code and assets: `out/`, `assets/`. Readable in both modes. */
   appDir,
   /** Game data and wiki index, writable. */

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { app, screen, type BrowserWindow } from "electron";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -146,8 +147,32 @@ async function simulatedCopy(onLate?: (text: string) => void): Promise<string | 
   return hovered;
 }
 
+// Path of Building's installer (decision 0036): a made-up release, so nothing is downloaded and nothing is started.
+const opened: string[] = [];
+let releaseBroken = false;
+async function fakeGithub(url: string): Promise<Response> {
+  const installer = Buffer.from("not really an installer");
+  await wait(30);
+  if (url.startsWith("https://api.github.com/")) {
+    const digest = `sha256:${createHash("sha256").update(releaseBroken ? "something else" : installer).digest("hex")}`;
+    return new Response(JSON.stringify({ assets: [{ name: "PathOfBuildingCommunity-PoE2-Setup.exe", size: installer.length, digest, browser_download_url: "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/download/v0/PathOfBuildingCommunity-PoE2-Setup.exe" }] }));
+  }
+  return new Response(installer);
+}
+registerTestCommand("opened", () => [...opened]);
+registerTestCommand("releaseBroken", (c) => (releaseBroken = c.arg === "yes"));
+
 export const testPlatform: Platform = {
   simulated: true,
+  fetch: fakeGithub,
+  openPath: async (file) => {
+    opened.push(file);
+    // Another program takes the focus, as PoB and its installer would.
+    activate("other");
+    return "";
+  },
+  openInBrowser: (url) => void opened.push(url),
+  shortcutTarget: () => undefined,
   // Any made-up key is accepted, but one containing "bad" is refused the way a provider refuses one.
   checkKey: async (_provider, key) => {
     await wait(50);

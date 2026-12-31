@@ -71,6 +71,10 @@ Numbers such as tier ranges, DPS, currency rates and gem facts are worked out by
 
 To run it from source instead, see [docs/development.md](docs/development.md).
 
+### Using Path of Building (optional)
+
+With [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), poe2c knows your skills, gear and passives. Open **Settings** and follow the four steps under **Path of Building**: install it (one button downloads its own installer from GitHub and opens it), open it, import your character and save with **Ctrl+S**. The step that shows the build in use ticks itself. Import and save again when your gear changes; Settings says when the build looks old. Without PoB, paste a PoB code in the same place.
+
 ### Voice
 
 Hold `` ` `` (or your hotkey) while you talk, then let go. When you pause while talking, a greyed preview of what it has heard so far shows in the box. When you let go, what you said appears there as normal text, next to the item if you were hovering one, for you to check and send with **Enter**: nothing is ever sent by itself. A short tap works as before. With the panel already open, click the microphone in the box, and click it again (or just stop talking) to finish. Holding the key with the cursor over the panel closes it, as a tap does, so use the microphone button there.
@@ -103,7 +107,7 @@ poe2c follows [decision 0005](docs/decisions/0005-game-interaction-limits.md). I
 
 It never reads or writes game memory, never touches the game's process, never sends more than one key action per press, and never plays or trades for you. These limits are meant to stay within what Grinding Gear Games allows for third-party tools, as the project understands it. poe2c is not approved or endorsed by them, and you use it at your own risk.
 
-What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, a summary of your Path of Building build or pasted code if there is one (its name, skills, gear and passives), your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, the voice files the first time you speak (from GitHub and Hugging Face), and GGG's public exchange totals.
+What leaves your PC: when you ask an AI question, your question, the text of the items you added, your character's name, class, level, build line, a summary of your Path of Building build or pasted code if there is one (its name, skills, gear and passives), your current area, and wiki and game-data excerpts go to the provider you chose (Anthropic or OpenAI) with your own key. Nothing goes to us; there is no server. While answering, the app can look things up on poe2wiki.net, which receives the search words, page titles and table queries it asks for (not your item or character). It also downloads public game data and wiki pages, the voice files the first time you speak (from GitHub and Hugging Face), Path of Building's installer if you press the button for it (from GitHub), and GGG's public exchange totals.
 
 What stays on your PC, in the app's data folder (`%APPDATA%\poe2-companion`): your settings, your build line, a PoB code you pasted, history, the encrypted key and a cost log without question text. Every item you check is also saved to a `captures` folder in it, to help fix the item parser.
 
