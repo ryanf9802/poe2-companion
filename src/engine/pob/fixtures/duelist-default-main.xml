@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Master at Arms" className="Duelist" level="94" mainSocketGroup="1" targetVersion="0_1" viewMode="IMPORT">
+		<PlayerStat stat="TotalDPS" value="26412.3"/>
+		<PlayerStat stat="AverageDamage" value="14210.8"/>
+		<PlayerStat stat="Speed" value="1.86"/>
+		<PlayerStat stat="HitChance" value="92"/>
+		<PlayerStat stat="Life" value="2410"/>
+		<PlayerStat stat="Mana" value="420"/>
+		<PlayerStat stat="Armour" value="8120"/>
+		<PlayerStat stat="Evasion" value="5230"/>
+		<PlayerStat stat="FireResist" value="75"/>
+		<PlayerStat stat="ColdResist" value="75"/>
+		<PlayerStat stat="LightningResist" value="62"/>
+		<PlayerStat stat="ChaosResist" value="-12"/>
+		<PlayerStat stat="Str" value="212"/>
+		<PlayerStat stat="ReqStr" value="180"/>
+		<PlayerStat stat="Dex" value="168"/>
+		<PlayerStat stat="ReqDex" value="155"/>
+	</Build>
+	<Items activeItemSet="1" weaponSet="1">
+		<Item id="1">
+			Rarity: UNIQUE
+Oro's Sacrifice
+Twilight Longsword
+Item Level: 80
+Implicits: 2
+Grants Skill: Level 18 Infernal Step
+Bejewelled
+No Physical Damage
+Adds 250 to 372 Fire Damage
+18% increased Attack Speed
+Gain 12% of Damage as Extra Fire Damage per Sacrificial Flame
+Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame
+		</Item>
+		<Item id="2">
+			Rarity: UNIQUE
+Verdant Fang
+Sanctuary Sword
+Item Level: 78
+Implicits: 1
+Grants Skill: Parry
+25% chance to gain a Frenzy Charge on Hit
++17 to Dexterity
+		</Item>
+		<Item id="3">
+			Rarity: RARE
+Glyph Crown
+Soldier Greathelm
+Item Level: 80
+Implicits: 0
++112 to maximum Life
++34% to Lightning Resistance
+		</Item>
+		<ItemSet id="1" weaponSet="1">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="2" name="Weapon 1 Swap"/>
+			<Slot itemId="3" name="Helmet"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Default Attack">
+				<Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemPlayerDefaultSwordSlash" level="20" nameSpec="Sword Slash" quality="0" skillId="SwordSlashPlayer"/>
+			</Skill>
+			<Skill enabled="true" mainActiveSkill="1">
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemEviscerate" level="19" nameSpec="Eviscerate" quality="0" skillId="EvisceratePlayer"/>
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SupportGemBrutalityI" level="1" nameSpec="Brutality I" quality="0" skillId="SupportBrutalityIPlayer"/>
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SupportGemHeft" level="1" nameSpec="Heft" quality="0" skillId="SupportHeftPlayer"/>
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SupportGemRapidAttacksI" level="1" nameSpec="Rapid Attacks I" quality="0" skillId="SupportRapidAttacksIPlayer"/>
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SupportGemCloseCombatI" level="1" nameSpec="Close Combat I" quality="0" skillId="SupportCloseCombatIPlayer"/>
+			</Skill>
+			<Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Item:1:Oro's Sacrifice, Twilight Longsword">
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemInfernalStep" level="18" nameSpec="Infernal Step" quality="0" skillId="InfernalStepPlayer"/>
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SupportGemRapidAttacksI" level="1" nameSpec="Rapid Attacks I" quality="0" skillId="SupportRapidAttacksIPlayer"/>
+			</Skill>
+			<Skill enabled="true" mainActiveSkill="1">
+				<Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemLeapSlam" level="17" nameSpec="Leap Slam" quality="0" skillId="LeapSlamPlayer"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec nodes="" treeVersion="1_0"/>
+	</Tree>
+</PathOfBuilding2>

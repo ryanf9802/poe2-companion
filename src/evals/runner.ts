@@ -319,6 +319,7 @@ export async function runEvals(cfg: RunConfig): Promise<EvalRun> {
             wiki: wiki?.text,
             patchNotes,
             character: ctx.character,
+            buildMatches: ctx.buildMatches,
             place: ctx.place,
             freshness: { today, gameVersion: player, patch: cfg.env.patch, notes: cfg.env.notes?.statusFor(player), ...(web ? { search: webRequest.maxUses } : c.category === "meta" ? { search: "setting" as const } : {}) },
             webSearch: web ? webRequest : undefined,

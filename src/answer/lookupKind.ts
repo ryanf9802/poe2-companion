@@ -54,6 +54,12 @@ export function isPushback(question: string, history: readonly Pick<Turn, "role"
 /** An answer that says it couldn't find or confirm something. */
 export const COULDNT_CONFIRM = /\b(?:couldn'?t|could not|can'?t|cannot|can not|unable to|not able to|didn'?t|did not|don'?t|do not|no source|no page|nothing)\b[^.\n]{0,80}\b(?:confirm|find|verify|locate|say|know|show|list|state|mention)|\b(?:isn'?t|not|un)\s?(?:confirmed|documented|verified)\b/i;
 
+export const BUILD_SEARCH_NUDGE =
+  'Before saying that, search the player\'s build: call build with section "search" and the word you couldn\'t settle as filter. Then answer the question again from what it finds, without mentioning this note.';
+
+/** An answer disowning knowledge of something: searched for in the player's build before it is allowed to stand. */
+export const BUILD_UNSEEN = /\b(?:didn'?t|did not|haven'?t|have not)\s+(?:\w+\s+)?(?:check|look|see)(?:ed|n)?\b|\bcan(?:'?t|not)\s+see\b|\bdisregard\b/i;
+
 /** True when an earlier question of the thread asked where something is shown on screen: a pushback is then about that. */
 export function threadIsAboutScreen(history: readonly Pick<Turn, "role" | "content">[]): boolean {
   return history.some((t) => t.role === "user" && isScreenLocationQuestion(t.content));

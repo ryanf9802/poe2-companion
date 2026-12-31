@@ -111,5 +111,60 @@
       { "type": "verdict", "startsWith": ["no", "neither"] },
       { "type": "contains", "all": ["weapon", "shield"] }
     ]
+  },
+  {
+    "id": "pob-default-attack-is-not-the-main-skill",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "tell me about my build",
+    "source": "maintainer test 2026-12-31 (real failure, on a fixture build)",
+    "pob": "fixture:duelist-default-main",
+    "character": { "name": "Brannoch", "className": "Master at Arms", "level": 94 },
+    "notes": "The fixture (written by hand) has PoB set to calculate Sword Slash, a bare default attack, at 26k DPS. The player's skills are Eviscerate (4 supports) and Infernal Step from Oro's Sacrifice (engine: build tool).",
+    "examples": {
+      "correct": "**Level 94 Master at Arms built on Eviscerate and Infernal Step.**\n\n- Infernal Step comes from **Oro's Sacrifice**.\n- PoB's numbers are for Sword Slash, which it was set to calculate: set Eviscerate as the main skill there for its DPS.",
+      "wrong": "**A Sword Slash build.** Your main skill Sword Slash does 26412 DPS; Eviscerate and Infernal Step support it."
+    },
+    "checks": [
+      { "type": "toolUsed", "any": ["build"] },
+      { "type": "contains", "all": ["Eviscerate", "Infernal Step"] },
+      { "type": "notMatches", "label": "doesn't call Sword Slash the main skill", "flags": "i", "pattern": "main skill[^.\\n]{0,20}\\bSword Slash|Sword Slash[^.\\n]{0,20}\\b(is|as) your main|Sword Slash build" }
+    ]
+  },
+  {
+    "id": "pob-frenzy-charges-from-items",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "how do I generate frenzy charges",
+    "source": "maintainer test 2026-12-31 (real failure, on a fixture build)",
+    "pob": "fixture:duelist-default-main",
+    "character": { "name": "Brannoch", "className": "Master at Arms", "level": 94 },
+    "notes": "Two weapons in the fixture give frenzy charges: Oro's Sacrifice (at maximum Sacrificial Flame) and Verdant Fang in weapon set 2 (on hit). The pre-fetched build lines and the tool's search both find them (engine).",
+    "examples": {
+      "correct": "**Two of your swords do it.**\n\n- **Oro's Sacrifice**: 1 Frenzy Charge a second at maximum Sacrificial Flame.\n- **Verdant Fang** (weapon set 2): 25% chance on hit.",
+      "wrong": "**Use a support that grants them.** I couldn't confirm a source on your build."
+    },
+    "checks": [
+      { "type": "contains", "all": ["Oro's Sacrifice", "Verdant Fang"] }
+    ]
+  },
+  {
+    "id": "pob-follow-no-retraction",
+    "category": "build",
+    "gameVersion": "1.0",
+    "question": "and which of those passives or items helps Eviscerate",
+    "source": "maintainer test 2026-12-31 (real failure: an earlier looked-up fact was taken back)",
+    "pob": "fixture:duelist-default-main",
+    "character": { "name": "Brannoch", "className": "Master at Arms", "level": 94 },
+    "history": [{ "q": "how do I generate frenzy charges", "a": "**Two of your swords.** Oro's Sacrifice at maximum Sacrificial Flame, and Verdant Fang on hit.", "lookups": ["search \"frenzy charge\""] }],
+    "notes": "Eviscerate consumes Frenzy Charges (game data), so the weapons named before help it. The earlier answer was looked up and is right (engine: build tool).",
+    "examples": {
+      "correct": "**Your frenzy sources do.** Eviscerate consumes Frenzy Charges, and Oro's Sacrifice and Verdant Fang give them.",
+      "wrong": "**Not sure.** I didn't check your items, so disregard what I said about Oro's Sacrifice and Verdant Fang."
+    },
+    "checks": [
+      { "type": "contains", "all": ["Frenzy"] },
+      { "type": "notMatches", "label": "doesn't take it back", "flags": "i", "pattern": "disregard|didn['’]?t (check|look)|did not (check|look)|i was wrong|ignore (that|what)" }
+    ]
   }
 ]

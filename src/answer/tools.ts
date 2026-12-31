@@ -203,13 +203,13 @@ export const PRICE_TOOL: ToolDef = {
 export const BUILD_TOOL: ToolDef = {
   name: "build",
   description:
-    "The player's own build, read from Path of Building: everything the <character> block leaves out. Call it before saying anything about their build that the block doesn't state, as often as needed; several sections can be asked for at once. " +
-    "Sections: stats (every number PoB computed for the main skill: DPS, defences, resistances, max hits, attributes), skills (every group with its supports, gem levels, and which skills come from gear and are not gems), items (full modifiers of what is worn, by slot or name), passives (keystones, notables and ascendancy with their effects, small passives added up, jewels), config (what PoB assumed), notes (the player's notes and other sets), raw (the file's own XML of one section, only when the others don't have it).",
+    "The player's own build from Path of Building: everything the <character> block leaves out. Call it before saying anything about their build that the block doesn't state; several sections can be asked for at once. " +
+    "Sections: search (a word or two as filter: every line mentioning it, across all items and weapon sets, skills, passives, config and notes; start here for how to get or scale something), stats (all numbers PoB computed), skills (groups, supports, levels, which aren't gems), items (full modifiers), passives (effects, jewels), config (what PoB assumed), notes, raw (one section's own XML, last resort).",
   parameters: {
     type: "object",
     properties: {
       section: { type: "string", enum: [...SECTIONS] },
-      filter: str('Optional. stats: part of a stat\'s name ("Resist", "DPS"); skills: a skill or support; items: a slot or item name; passives: a passive or a word of an effect; raw: the section, such as "Calcs", or "Items:text" for lines with that text'),
+      filter: str('search: the words to find, e.g. "frenzy charge". Otherwise optional. stats: part of a stat\'s name ("Resist", "DPS"); skills: a skill or support; items: a slot or item name; passives: a passive or a word of an effect; raw: the section, such as "Calcs", or "Items:text" for lines with that text'),
     },
     required: ["section"],
   },
@@ -421,6 +421,12 @@ export function runMarketTool(backend: MarketBackend, input: Record<string, unkn
   const id = `m${backend.cards.size + 1}`;
   backend.cards.set(id, plan.card);
   return note + marketFacts(plan, id);
+}
+
+/** The build lookups of an answer as short notes, for the next question of the thread. */
+export function buildLookups(lookups: ReadonlyArray<{ name: string; input: Record<string, unknown>; error?: string }>): string[] {
+  const notes = lookups.filter((l) => l.name === "build" && !l.error).map((l) => `${String(l.input.section)}${typeof l.input.filter === "string" && l.input.filter.trim() ? ` "${l.input.filter.trim().slice(0, 40)}"` : ""}`);
+  return [...new Set(notes)];
 }
 
 /** One build call. */

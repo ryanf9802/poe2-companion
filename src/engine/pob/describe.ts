@@ -18,25 +18,30 @@ export interface BuildData {
   passiveText(name: string, area: string): string | undefined;
   /** Where the tables say a skill comes from: "gem", "weapon", "item", "ascendancy" or "triggered". */
   gemSource(name: string): string | undefined;
+  /** A gem's description. */
+  gemText(name: string): string | undefined;
 }
 
-export const NO_DATA: BuildData = { passive: () => undefined, passiveText: () => undefined, gemSource: () => undefined };
+export const NO_DATA: BuildData = { passive: () => undefined, passiveText: () => undefined, gemSource: () => undefined, gemText: () => undefined };
 
-const indexes = new WeakMap<GameTables, { texts: Map<string, Set<string>>; sources: Map<string, string> }>();
+const indexes = new WeakMap<GameTables, { texts: Map<string, Set<string>>; sources: Map<string, string>; gems: Map<string, string> }>();
 
 export function buildData(tables: GameTables | undefined): BuildData {
   if (!tables) return NO_DATA;
   let index = indexes.get(tables);
   if (!index) {
-    index = { texts: new Map(), sources: new Map() };
+    index = { texts: new Map(), sources: new Map(), gems: new Map() };
     for (const r of tables.rows("passives")) {
       const key = `${String(r.name)}|${typeof r.ascendancy === "string" ? r.ascendancy : ""}`;
       if (typeof r.text === "string" && r.text) index.texts.set(key, (index.texts.get(key) ?? new Set()).add(r.text));
     }
-    for (const r of tables.rows("skills")) index.sources.set(String(r.name), String(r.source));
+    for (const r of tables.rows("skills")) {
+      index.sources.set(String(r.name), String(r.source));
+      if (typeof r.description === "string") index.gems.set(String(r.name), r.description);
+    }
     indexes.set(tables, index);
   }
-  const { texts, sources } = index;
+  const { texts, sources, gems } = index;
   return {
     passive: (id) => {
       const n = tables.passiveNode(id);
@@ -47,6 +52,7 @@ export function buildData(tables: GameTables | undefined): BuildData {
       return all?.size === 1 ? [...all][0] : undefined;
     },
     gemSource: (name) => sources.get(name),
+    gemText: (name) => gems.get(name),
   };
 }
 
@@ -65,8 +71,13 @@ export function num(value: string | number, decimals?: number): string {
   return String(Number(n.toFixed(decimals ?? (Math.abs(n) >= 100 ? 0 : 1))));
 }
 
-const SLOT_NAMES: Record<string, string> = { "Weapon 1": "Weapon", "Weapon 2": "Off hand", "Weapon 1 Swap": "Weapon (second set)", "Weapon 2 Swap": "Off hand (second set)" };
-export const slotName = (slot: string): string => SLOT_NAMES[slot] ?? slot;
+// PoB's names for the weapon slots of each weapon set (weaponSetSlotName in its Common.lua).
+export function slotName(slot: string): string {
+  const m = /^Weapon ([12])( Swap| Set 3)?$/.exec(slot);
+  if (!m) return slot;
+  const hand = m[1] === "1" ? "Weapon" : "Off hand";
+  return m[2] ? `${hand} (weapon set ${m[2] === " Swap" ? 2 : 3})` : hand;
+}
 
 export interface SkillOrigin {
   /** "from your ...", for a skill that isn't a gem and so has no gem level. */

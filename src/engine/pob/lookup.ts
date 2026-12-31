@@ -1,12 +1,14 @@
-import { itemName, plainText, type PobItem, type PobSkill } from "./build";
+import { itemName, plainText, type PobSkill } from "./build";
 import { buildTitle } from "./card";
+import { itemLines } from "./lines";
+import { buildIndex, searchBuild } from "./search";
 import { ageText, mainSkill, namedGroups, num, originOf, resistancePenalty, slotName, type BuildData, type Passive } from "./describe";
 import type { Choice } from "./select";
 import { composeXml, elements } from "./xml";
 
 // What the build tool answers, section by section (decision 0036). Plain and compact.
 
-export const SECTIONS = ["stats", "skills", "items", "passives", "config", "notes", "raw"] as const;
+export const SECTIONS = ["search", "stats", "skills", "items", "passives", "config", "notes", "raw"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const NO_BUILD =
@@ -28,7 +30,7 @@ function stats(choice: Choice, filter: string): string[] {
   ].filter((r) => !filter || has(r.split(":")[0]!.replace(/\s/g, ""), filter.replace(/\s/g, "")));
   if (!b.stats.length) return ["PoB saved no calculated numbers with this build."];
   if (!rows.length) return [`No saved number's name contains "${filter}". PoB saved: ${b.stats.map((s) => s.stat).join(", ")}.`];
-  return [`PoB's own calculation for ${mainSkill(b) ?? "the main skill"} with the build's config, as of the save. A stat PoB didn't save is zero or doesn't apply.`, ...rows];
+  return [`PoB's own calculation for ${mainSkill(b) ?? "one skill"}, the skill PoB was set to calculate, with the build's config, as of the save. A stat PoB didn't save is zero or doesn't apply.`, ...rows];
 }
 
 function skills(choice: Choice, data: BuildData, filter: string): string[] {
@@ -40,7 +42,7 @@ function skills(choice: Choice, data: BuildData, filter: string): string[] {
       const { granted } = originOf(b, s, g, data);
       return granted ? `${g.name} (${granted}; not a gem, no gem level to raise${g.enabled ? "" : "; off"})` : `${g.name} (gem level ${g.level}, quality ${g.quality}%${g.enabled ? "" : "; off"})`;
     });
-    const flags = [s.main ? "main skill" : "", s.enabled ? "" : "group switched off", s.includeInFullDps ? "in full DPS" : "", s.label ? `labelled "${s.label}"` : ""].filter(Boolean);
+    const flags = [s.main ? "the skill PoB calculates" : "", s.enabled ? "" : "group switched off", s.includeInFullDps ? "in full DPS" : "", s.label ? `labelled "${s.label}"` : ""].filter(Boolean);
     return `- ${active.join(" + ") || "no active skill"}${flags.length ? ` [${flags.join(", ")}]` : ""}: ${supports.length ? `supports ${supports.map((g) => `${g.name}${g.enabled ? "" : " (off)"}`).join(", ")}` : "no supports"}`;
   };
   const named = namedGroups(b, data);
@@ -50,38 +52,13 @@ function skills(choice: Choice, data: BuildData, filter: string): string[] {
   return [...wanted.map(describe), ...(bare.length ? [`Default weapon attacks with nothing socketed (not gems): ${[...new Set(bare)].join(", ")}.`] : [])];
 }
 
-const TAGS: Record<string, string> = { rune: "rune", enchant: "enchant", crafted: "crafted", desecrated: "desecrated", fractured: "fractured", custom: "added by hand", mutated: "mutated" };
-/** PoB's bookkeeping, and the item's id on GGG's servers. */
-const HIDDEN_LINE = /^(Rarity|Unique ID|Crafted|Prefix|Suffix|Variant|Selected [\w ]*Variant[\w ]*|Has Alt Variant[\w ]*|Allow Duplicate Variants|Implicits|Base Type Id|Version|Selected Version|League):/;
-
-export function itemLines(item: PobItem): string[] {
-  const selected = item.lines.map((l) => /^Selected (?:Alt )?Variant[\w ]*: (\d+)/.exec(l)?.[1]).filter(Boolean);
-  const start = item.lines.findIndex((l) => /^Implicits: \d+$/.test(l));
-  const implicits = start < 0 ? 0 : Number(/\d+$/.exec(item.lines[start]!)![0]);
-  const skip = item.title ? 3 : 2;
-  let mod = 0;
-  return item.lines.slice(skip).flatMap((raw, i) => {
-    if (HIDDEN_LINE.test(raw)) return [];
-    const isMod = start >= 0 && i + skip > start && !/^(Corrupted|Twice Corrupted|Mirrored|Sanctified)$/.test(raw);
-    if (!isMod) return [raw];
-    mod++;
-    const tags = [...raw.matchAll(/\{(\w+)(?::([^}]*))?\}/g)].map((m) => ({ name: m[1]!, value: m[2] }));
-    const variant = tags.find((t) => t.name === "variant")?.value?.split(",");
-    if (variant && selected.length && !variant.some((v) => selected.includes(v))) return [];
-    const text = raw.replace(/\{[^}]*\}/g, "").trim();
-    const range = tags.find((t) => t.name === "range")?.value ?? (/\(-?[\d.]+--?[\d.]+\)/.test(text) ? item.modRanges[String(mod)] : undefined);
-    const notes = [mod <= implicits ? "implicit" : "", ...tags.map((t) => TAGS[t.name] ?? ""), range !== undefined && range !== "" ? `rolled ${num(Number(range) * 100, 0)}% up its range` : "", tags.some((t) => t.name === "disabled") ? "switched off" : ""].filter(Boolean);
-    return [`${text}${notes.length ? ` (${notes.join(", ")})` : ""}`];
-  });
-}
-
 function items(choice: Choice, filter: string): string[] {
   const b = choice.found.build;
-  const worn = b.gear.map((g) => ({ where: slotName(g.slot), item: g.item }));
-  const jewels = (b.spec?.jewels ?? []).flatMap((j) => b.items.find((i) => i.id === j.itemId) ?? []).map((item) => ({ where: "Jewel", item }));
+  const worn = b.gear.map((g) => ({ where: slotName(g.slot), slot: g.slot, item: g.item }));
+  const jewels = (b.spec?.jewels ?? []).flatMap((j) => b.items.find((i) => i.id === j.itemId) ?? []).map((item) => ({ where: "Jewel", slot: "Jewel", item }));
   const spare = b.items.filter((i) => !worn.some((w) => w.item === i) && !jewels.some((w) => w.item === i));
   const all = [...worn, ...jewels];
-  const wanted = filter ? [...all, ...spare.map((item) => ({ where: "Not equipped", item }))].filter((w) => has(w.where, filter) || has(itemName(w.item), filter)) : all;
+  const wanted = filter ? [...all, ...spare.map((item) => ({ where: "Not equipped", slot: "", item }))].filter((w) => has(w.where, filter) || has(w.slot, filter) || has(itemName(w.item), filter)) : all;
   if (filter && !wanted.length) return [`No item or slot matches "${filter}". Slots in use: ${all.map((w) => w.where).join(", ")}.`];
   return [
     ...wanted.flatMap((w) => [`${w.where}: ${itemName(w.item)} (${w.item.rarity.toLowerCase()})`, ...itemLines(w.item).map((l) => `  ${l}`)]),
@@ -167,6 +144,19 @@ function notes(choice: Choice): string[] {
   ];
 }
 
+const MAX_HITS = 40;
+
+function search(choice: Choice, data: BuildData, term: string): string[] {
+  if (!term) return ["Give the word or words to search for as filter."];
+  const { hits, partial } = searchBuild(buildIndex(choice, data), term);
+  if (!hits.length) return [`Nothing in the build (items of every set, skills, supports, passives, config, notes) mentions "${term}".`];
+  return [
+    ...(partial ? [`No line has all of "${term}"; these have some of it.`] : []),
+    ...hits.slice(0, MAX_HITS).map((h) => `- ${h.where}: ${h.text}`),
+    ...(hits.length > MAX_HITS ? [`${hits.length - MAX_HITS} more lines: search for something narrower.`] : []),
+  ];
+}
+
 function raw(choice: Choice, filter: string): string[] {
   const sections = elements(choice.found.build.root).filter((s) => !PRIVATE.has(s.elem));
   const [name = "", ...rest] = filter.split(":");
@@ -184,7 +174,8 @@ export function lookUpBuild(choice: Choice, data: BuildData, section: string, fi
   const wanted = SECTIONS.find((s) => s === section);
   if (!wanted) return `There is no section "${section}". Sections: ${SECTIONS.join(", ")}.`;
   const rows =
-    wanted === "stats" ? stats(choice, filter)
+    wanted === "search" ? search(choice, data, filter)
+    : wanted === "stats" ? stats(choice, filter)
     : wanted === "skills" ? skills(choice, data, filter)
     : wanted === "items" ? items(choice, filter)
     : wanted === "passives" ? passives(choice, data, filter)

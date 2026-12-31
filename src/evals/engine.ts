@@ -1,4 +1,4 @@
-import { buildCard, buildData, readBuild, withBuild, type Choice } from "../engine/pob";
+import { buildCard, buildData, buildMatches, readBuild, withBuild, type Choice } from "../engine/pob";
 import type { ItemReport } from "../engine/analyze";
 import { itemCard } from "../engine/components";
 import { gemFacts } from "../engine/gem/describe";
@@ -33,6 +33,7 @@ export interface CaseContext {
   character?: string;
   /** The case's Path of Building build, as the build tool reads it. */
   pob?: Choice;
+  buildMatches?: string;
   refLookup: RefLookup;
   /** Every item of the conversation, by ref, in the order they came in. */
   items: CaseItem[];
@@ -107,7 +108,7 @@ export function buildCaseContext(c: EvalCase, index: GameDataIndex, now = Date.n
     report,
     facts: report ? factsOf(report) : undefined,
     character: withBuild(characterText(profile), pob && buildCard(pob, buildData(tables), now)),
-    ...(pob ? { pob } : {}),
+    ...(pob ? { pob, buildMatches: buildMatches(pob, buildData(tables), c.question) } : {}),
     refLookup: makeRefLookup(items),
     items,
     turnItems,
@@ -134,7 +135,7 @@ export function caseHistory(c: EvalCase, ctx: CaseContext): { turns: Turn[]; ite
   const turns = (c.history ?? []).flatMap((t, i): Turn[] => {
     const held = ctx.turnItems[i]!.map((x) => promptItem(x, ctx.now));
     return [
-      { role: "user", content: ctx.turnQuestions[i]!, ...(held.length ? { items: held } : {}) },
+      { role: "user", content: ctx.turnQuestions[i]!, ...(held.length ? { items: held } : {}), ...(t.lookups ? { lookups: t.lookups } : {}) },
       { role: "assistant", content: t.a },
     ];
   });

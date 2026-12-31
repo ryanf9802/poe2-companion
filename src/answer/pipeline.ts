@@ -8,6 +8,7 @@ import { unknownNodeNames } from "./nodeNames";
 import { isCurrentContentQuestion, isInstilRecommendation, isMetaQuestion, isQuestItemFacts, lookupKindOf, threadIsAboutScreen } from "./lookupKind";
 import { buildMessages, systemPromptFor, type PromptInput } from "./prompt";
 import { TOOLS, type ToolRunner } from "./tools";
+import { BUILD_CARD_END } from "../engine/pob/card";
 import type { Effort, Provider, StopReason, ToolDef, Usage, WebResult, WebSearchRequest } from "./types";
 import { linkWebSources } from "./webSources";
 import { nameRefs, type NamedRef } from "./refNames";
@@ -203,6 +204,8 @@ export async function answer(o: AnswerOptions): Promise<AnswerResult> {
       checkDirections: true,
       requireGameData: lookup === "tree" && !!o.tools?.some((t) => t.name === "query_game_data"),
       ...(lookup === "tree" && o.knownName ? { checkNames: (text: string, wiki: string[], web: boolean) => unknownNodeNames(text, o.knownName!, wiki, web) } : {}),
+      // Only with a build to search, and for a question about the player's own.
+      searchBuildFirst: !!o.tools?.some((t) => t.name === "build") && !!o.character?.includes(BUILD_CARD_END) && /\b(?:my|i|me|i'm|im)\b/i.test(o.question),
       considerOrdinaryNotables: isInstilRecommendation(o.question),
       webIfUnconfirmed: lookup === "screen" || (lookup === "pushback" && threadIsAboutScreen(o.history)),
       meta: lookup !== "price" && !o.review && isMetaQuestion(o.question),

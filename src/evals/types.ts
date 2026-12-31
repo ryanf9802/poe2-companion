@@ -91,7 +91,7 @@ export interface EvalCase {
    * it was about when that isn't the case's own item: the player hovered another one mid-conversation. Without one, a turn is about the item
    * of the turn before it, the first about the case's item.
    */
-  history?: { q: string; a: string; item?: string; items?: string[] }[];
+  history?: { q: string; a: string; item?: string; items?: string[]; lookups?: string[] }[];
   /** Offer the web search in this case. Default: meta cases do, the rest don't (so their lookups can be recorded and replayed). */
   web?: boolean;
   /** One correct and one plausible wrong answer, as test data: the unit tests check that the case's checks tell them apart. */

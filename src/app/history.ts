@@ -26,6 +26,8 @@ export interface HistoryTurn {
    * result as facts). Absent: the model reads `a`.
    */
   context?: string;
+  /** The lookups made in the player's build for this answer, such as `items "weapon"`: the model is told they happened (decision 0036). */
+  lookups?: string[];
   /** The items the question holds, in the order they stand, each with when it was copied (epoch ms). Older files list the one item they brought in. */
   items?: TurnItem[];
 }
@@ -169,7 +171,7 @@ export function contextTurns(thread: Thread | undefined, resolve: (item: ThreadI
       return found ? [resolve(found, ti.at)] : [];
     });
     return [
-      { role: "user" as const, content: questionForModel(t, thread.items), ...(items.length ? { items } : {}) },
+      { role: "user" as const, content: questionForModel(t, thread.items), ...(items.length ? { items } : {}), ...(t.lookups?.length ? { lookups: t.lookups } : {}) },
       { role: "assistant" as const, content: t.context ?? t.a },
     ];
   });
@@ -287,6 +289,7 @@ export function normalizeThreads(saved: unknown): Thread[] {
         ...(sources.length ? { sources: sources.map((x) => ({ title: x.title, url: x.url })) } : {}),
         ...(typeof t.area === "string" && t.area ? { area: t.area.slice(0, 80) } : {}),
         ...(typeof t.context === "string" && t.context ? { context: t.context.slice(0, 12000) } : {}),
+        ...(Array.isArray(t.lookups) && t.lookups.length ? { lookups: t.lookups.filter((x): x is string => typeof x === "string").slice(0, 20).map((x) => x.slice(0, 80)) } : {}),
         ...(segs?.length ? { segs } : {}),
         ...(held?.length ? { items: held } : {}),
       });

@@ -3148,7 +3148,7 @@ async function main(): Promise<void> {
   await press();
   await askScripted("which support should i use", "**OK.**");
   const pobPrompt = await send<string>("prompt");
-  check("the model gets the build card in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nBuild from the PoB build "Sunder", saved just now: Duelist \/ Master at Arms, level 59\./.test(pobPrompt) && /Sunder \[main\]/.test(pobPrompt) && /in the build tool/.test(pobPrompt), pobPrompt.slice(0, 900));
+  check("the model gets the build card in the character block", /<character>\nBuild: [^\n]+\nCharacter: Nadoros, level 59 Master at Arms\nBuild from the PoB build "Sunder", saved just now: Duelist \/ Master at Arms, level 59\./.test(pobPrompt) && /Skills: [^\n]*Sunder/.test(pobPrompt) && /in the build tool/.test(pobPrompt), pobPrompt.slice(0, 900));
   await click("#qSettings");
   const paste = async (code: string): Promise<string> => {
     await send("evalJs", { arg: `document.getElementById("pobPaste").open = true; document.getElementById("pobCode").value = ${JSON.stringify(code)}; document.getElementById("pobSave").click(); true` });

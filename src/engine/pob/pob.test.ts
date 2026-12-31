@@ -8,7 +8,9 @@ import { readBuild, readItem, type PobBuild } from "./build";
 import { buildCard, withBuild } from "./card";
 import { decodeCode, looksLikeLink } from "./code";
 import { originOf, type BuildData, type Passive } from "./describe";
-import { itemLines, lookUpBuild, sumStats } from "./lookup";
+import { itemLines } from "./lines";
+import { lookUpBuild, sumStats } from "./lookup";
+import { buildIndex, buildMatches, searchBuild } from "./search";
 import { chooseBuild, fits, staleReason, type Choice, type FoundBuild } from "./select";
 import { composeXml, parseXml } from "./xml";
 
@@ -18,6 +20,8 @@ const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${nam
 const huntress = fixture("huntress-ritualist");
 const warrior = fixture("warrior-warbringer");
 const titan = fixture("titan-slam");
+/** PoB set to calculate a bare default attack, with the real skills elsewhere and a weapon-swap unique. */
+const duelistXml = fixture("duelist-default-main");
 
 /** How PoB makes a share code (ImportTab.lua): zlib, then base64 with - and _. */
 const code = (xml: string): string => deflateSync(xml).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
@@ -34,7 +38,8 @@ const texts: Record<string, string> = { "Hulking Form|Titan": "50% increased eff
 const data: BuildData = {
   passive: (id) => passives[id],
   passiveText: (name, area) => texts[`${name}|${area}`],
-  gemSource: (name) => (name === "Mace Strike" || name === "Raise Shield" ? "weapon" : "gem"),
+  gemSource: (name) => (name === "Mace Strike" || name === "Raise Shield" || name === "Sword Slash" ? "weapon" : "gem"),
+  gemText: (name) => (name === "Eviscerate" ? "Consumes your Frenzy Charges to teleport to enemies" : undefined),
 };
 
 const now = 1_000 * 60 * 60 * 24;
@@ -163,11 +168,11 @@ describe("the build card", () => {
 
   it("says PoB's main numbers, the penalty used, skills and gear, and where the rest is", () => {
     expect(card).toContain('Build from the PoB build "League/Titan", saved 2 h ago: Warrior / Titan, level 42.');
-    expect(card).toContain("PoB's numbers for Earthshatter with the build's config, as of that save: hit DPS 614, average hit 721, uses/s 0.85, hit chance 88%, crit chance 5%.");
+    expect(card).toContain("PoB's numbers are for Earthshatter, the skill PoB was set to calculate, with the build's config, as of that save: hit DPS 614, average hit 721, uses/s 0.85, hit chance 88%, crit chance 5%.");
     expect(card).toContain("Life 912, mana 184, spirit 30, armour 1323, evasion 91, block 28%.");
     expect(card).toContain("Resistances (with a -20% penalty): fire 38, cold 12, lightning -14, chaos 0.");
     expect(card).toContain("Lowest max hit taken: lightning 792, Str 142 (needs 96), Dex 31, Int 22.");
-    expect(card).toContain("Skills: Earthshatter [main]; Leap Slam; Infernal Cry; Mace Strike (not a gem); Raise Shield (not a gem).");
+    expect(card).toContain("Skills: Earthshatter; Leap Slam; Infernal Cry; Mace Strike (not a gem); Raise Shield (not a gem).");
     expect(card).toContain("Gear: Weapon: Doom Breaker, Marauding Mace; Off hand: Gloom Ward");
     expect(card).toContain("in the build tool");
     expect(card).not.toContain("Brutality");
@@ -199,7 +204,7 @@ describe("the build tool", () => {
 
   it("gives skills with supports and levels, and says which aren't gems", () => {
     const text = look("skills");
-    expect(text).toContain("- Earthshatter (gem level 11, quality 0%) [main skill]: supports Brutality I, Heft, Fist of War I");
+    expect(text).toContain("- Earthshatter (gem level 11, quality 0%) [the skill PoB calculates]: supports Brutality I, Heft, Fist of War I");
     expect(text).toContain("- Mace Strike (from your weapon Doom Breaker, Marauding Mace; not a gem, no gem level to raise): supports Rapid Attacks I");
     expect(text).toContain("- Raise Shield (from your Gloom Ward, Braced Tower Shield; not a gem, no gem level to raise): no supports");
     expect(look("skills", "heft")).not.toContain("Leap Slam");
@@ -251,5 +256,58 @@ describe("the build tool", () => {
     const text = lookUpBuild(chosen(warrior), data, "raw", "Items", now);
     expect(text.length).toBeLessThan(12_100);
     expect(text).toContain("cut off here");
+  });
+});
+
+describe("PoB's selected skill", () => {
+  it("is said to be only what PoB calculates, with the most supported skills as a hint", () => {
+    const card = buildCard(chosen(duelistXml), data, now);
+    expect(card).toContain("PoB's numbers are for Sword Slash, the skill PoB was set to calculate");
+    expect(card).toContain("That is a default attack, so those damage numbers may not reflect the skills the player uses.");
+    expect(card).toContain("Most supported: Eviscerate (4 supports), Infernal Step (1 support).");
+    expect(card).not.toMatch(/main/i);
+  });
+
+  it("is doubted too when it has no supports", () => {
+    const xml = titan.replace('mainSocketGroup="1"', 'mainSocketGroup="3"');
+    expect(buildCard(chosen(xml), data, now)).toContain("That is a skill with no supports");
+    expect(buildCard(chosen(), data, now)).not.toContain("may not reflect");
+  });
+});
+
+describe("searching the build", () => {
+  const find = (term: string): string => lookUpBuild(chosen(duelistXml), data, "search", term, now);
+
+  it("finds a term on items of both weapon sets and in gem descriptions, each line with where it is", () => {
+    const text = find("frenzy charges");
+    expect(text).toContain("- Weapon: Oro's Sacrifice, Twilight Longsword: Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame");
+    expect(text).toContain("- Weapon (weapon set 2): Verdant Fang, Sanctuary Sword: 25% chance to gain a Frenzy Charge on Hit");
+    expect(text).toContain("- Skill: Eviscerate: Consumes your Frenzy Charges");
+  });
+
+  it("searches passives, notes and item sets not in use", () => {
+    expect(searchBuild(buildIndex(chosen(), data), "aftershock").hits).toEqual([]);
+    expect(searchBuild(buildIndex(chosen(), data), "lightning resistance").hits[0]).toMatchObject({ where: "Notes" });
+    expect(searchBuild(buildIndex(chosen(), data), "maximum life").hits.map((h) => h.where)).toContain("Passive (notable)");
+    const two = duelistXml.replace("</ItemSet>", '</ItemSet><ItemSet id="2" title="Bossing"><Slot itemId="2" name="Weapon 1"/></ItemSet>');
+    expect(searchBuild(buildIndex(chosen(two), data), "parry").hits[0]!.where).toBe('Weapon (weapon set 2), Weapon in item set "Bossing": Verdant Fang, Sanctuary Sword');
+  });
+
+  it("gives the swap weapon by PoB's slot name too", () => {
+    for (const filter of ["Weapon 1 Swap", "set 2", "swap"]) expect(lookUpBuild(chosen(duelistXml), data, "items", filter, now)).toContain("Verdant Fang");
+  });
+
+  it("says when nothing has every word, or nothing at all", () => {
+    expect(find("frenzy banana")).toContain('No line has all of "frenzy banana"');
+    expect(find("banana")).toContain("Nothing in the build");
+    expect(find("")).toContain("Give the word");
+  });
+
+  it("brings the lines a question points at, and none for a general one", () => {
+    const matches = buildMatches(chosen(duelistXml), data, "how do I generate frenzy charges")!;
+    expect(matches).toContain("Oro's Sacrifice");
+    expect(matches).toContain("Verdant Fang");
+    expect(matches.split("\n").length).toBeLessThanOrEqual(10);
+    expect(buildMatches(chosen(duelistXml), data, "tell me about my build")).toBeUndefined();
   });
 });

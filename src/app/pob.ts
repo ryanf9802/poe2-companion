@@ -1,7 +1,7 @@
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, ipcMain } from "electron";
-import { ageText, buildCard, buildData, chooseBuild, decodeCode, looksLikeLink, PASTED_KEY, readBuild, staleReason, type Choice, type FoundBuild } from "../engine/pob";
+import { ageText, buildCard, buildData, buildMatches, chooseBuild, decodeCode, looksLikeLink, PASTED_KEY, readBuild, staleReason, type Choice, type FoundBuild } from "../engine/pob";
 import type { Profile } from "../engine/profile";
 import { gameTables } from "./gameTables";
 import { log } from "./log";
@@ -71,6 +71,14 @@ export const pobInUse = (): boolean => !!current();
 export function pobCard(): string | undefined {
   const choice = current();
   return choice && buildCard(choice, buildData(gameTables()), Date.now(), getProfile()?.character);
+}
+
+/** The build's lines a question's words point at, to send with it. */
+export function pobMatches(question: string): string | undefined {
+  const choice = current();
+  const matches = choice && buildMatches(choice, buildData(gameTables()), question);
+  if (choice) log("buildMatches", { lines: matches ? matches.split("\n").length : 0 });
+  return matches;
 }
 
 /**

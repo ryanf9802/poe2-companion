@@ -18,8 +18,8 @@ describe("the cases on a Path of Building build", async () => {
   const passed = async (c: EvalCase, text: string, lookups: string[]) => (await run(c, text, lookups)).filter((k) => k.scored).every((k) => k.ok === true);
 
   it("give the model the card, and the build behind the tool", () => {
-    expect(cases.length).toBe(6);
-    const ctx = buildCaseContext(cases[0]!, index);
+    expect(cases.length).toBe(9);
+    const ctx = buildCaseContext(cases.find((c) => c.id === "pob-tell-me-about-build")!, index);
     expect(ctx.character).toContain("Character: Brannoch, level 42 Titan\nBuild from the PoB build");
     expect(ctx.pob!.found.build.level).toBe(42);
   });

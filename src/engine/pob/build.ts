@@ -84,7 +84,7 @@ export interface PobBuild {
   gear: Array<{ slot: string; item: PobItem }>;
   /** Runes and soul cores put in the set's item slots. */
   runes: Array<{ slot: string; name: string }>;
-  itemSets: PobNamed[];
+  itemSets: Array<PobNamed & { slots: Array<{ slot: string; itemId: string }> }>;
   /** The active passive tree. */
   spec: PobSpec | undefined;
   specs: PobNamed[];
@@ -205,7 +205,10 @@ export function readBuild(xml: string): PobBuild | undefined {
     items,
     gear,
     runes: elements(slots, "RuneSlot").flatMap((r) => (named(r.attrib.runeName) && r.attrib.slotName ? [{ slot: r.attrib.slotName, name: r.attrib.runeName! }] : [])),
-    itemSets: itemSets.list,
+    itemSets: elements(itemsNode, "ItemSet").map((set, i) => ({
+      ...itemSets.list[i]!,
+      slots: elements(set, "Slot").flatMap((s) => (s.attrib.name && s.attrib.itemId && s.attrib.itemId !== "0" ? [{ slot: s.attrib.name, itemId: s.attrib.itemId }] : [])),
+    })),
     spec: active && readSpec(active),
     specs: specNodes.map((s, i) => ({ title: named(s.attrib.title) ? plainText(s.attrib.title!) : `Tree ${i + 1}`, active: s === active })),
     config: elements(config, "Input").map((i) => ({ name: i.attrib.name ?? "", value: i.attrib.number ?? i.attrib.string ?? i.attrib.boolean ?? "" })),

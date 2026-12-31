@@ -41,10 +41,10 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
-import { characterLevel, pobCard, pobInUse, pobPinned, profileForModel, refreshPob, registerPob, stopPobWatch } from "./pob";
+import { characterLevel, pobCard, pobMatches, pobInUse, pobPinned, profileForModel, refreshPob, registerPob, stopPobWatch } from "./pob";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
-import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
+import { buildLookups, isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
 import { gemPriceAnswer, gemPriceCheck, isPriceQuestion, priceCheck, rankEntries, rankingRequest, rankingText, showRanking, withRanking, type RankEntry, type RankingShown, namedAnswer, nameCheck, nameContext, priceAnswer, priceHeadline, priceRequestName, priceTargets, withoutValueJudgements } from "../engine/market";
 import { describeRate } from "../engine/exchange";
 import { priceCurrency, withEstimate } from "../engine/trade/answer";
@@ -1253,6 +1253,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       patchNotes,
       gameData: gameData && { text: gameData.text, version: gameData.version },
       character: withBuild(characterText(profileForModel()), pobCard()),
+      buildMatches: pobMatches(asked.typed || question),
       compatNote: compatPromptNote(),
       place: place && placeLine(place, Date.now()),
       gameVersion,
@@ -1273,6 +1274,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     // In the app test the model is a script.
     // The model names the pages it used on a last line (shown as links) and places components; both are resolved here.
     let finished;
+    let looked: string[] = [];
     if (platform.simulated) {
       const raw = await scriptedAnswer(buildMessages(options), options.onText);
       const cards = new Map<string, MarketCardData>();
@@ -1301,7 +1303,10 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
       const card = [...cards.values()].find((c) => c.name);
       if (priced && card) finished.text = withoutValueJudgements(finished.text, lastEstimate?.headline || priceHeadline(card), lastEstimate);
       if (scriptedRanks.length) finished.text = withRanking(withoutValueJudgements(finished.text, scriptedRanks.at(-1)!.headline, { numbers: scriptedRanks.at(-1)!.numbers }), scriptedRanks.at(-1)!);
-    } else finished = await ask(options);
+    } else {
+      finished = await ask(options);
+      looked = buildLookups(finished.lookups);
+    }
     const { text: answer, sources, components } = finished;
     send({ type: "final", text: answer, components });
     currentSources = sources;
@@ -1309,7 +1314,7 @@ ipcMain.on("ask", async (event, raw: unknown, qid?: number) => {
     if (sources.length) send({ type: "sources", sources, attribution: sources.some((s) => s.url.startsWith(`${WIKI_BASE}/`)) ? WIKI_ATTRIBUTION : "" });
     log("answer", { ms: Date.now() - started, chars: answer.length, stale: id !== askId });
     // Saved to its own thread even if the player has since started another: only the panel forgets it.
-    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}) });
+    recordTurn({ id: threadId, items: threadItems.items }, { q: asked.q, a: answer, at: Date.now(), ...turnOf(asked), ...(place?.name ? { area: place.name } : {}), ...(Object.keys(components).length ? { components } : {}), ...(sources.length ? { sources } : {}), ...(looked.length ? { lookups: looked } : {}) });
     send({ type: "done" });
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);

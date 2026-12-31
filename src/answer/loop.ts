@@ -1,6 +1,6 @@
 import { directionsNudge, inventedDirections } from "./directions";
 import { nodeNamesNudge } from "./nodeNames";
-import { COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, offersToSearch, WEB_META_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
+import { BUILD_SEARCH_NUDGE, BUILD_UNSEEN, COULDNT_CONFIRM, GAME_DATA_NUDGE, LOOKUP_NUDGE, onlyOffTreeLooked, ORDINARY_NOTABLES_NUDGE, statesHowItWorks, UNSOURCED_NUDGE, offersToSearch, WEB_META_NUDGE, WEB_NUDGE, WEB_THIN_NUDGE, wikiCovers } from "./lookupKind";
 import { ModelTimeoutError, questionDeadline } from "./providers/watchdog";
 import { describeLookup, type ToolRunner } from "./tools";
 import { addUsage, NO_USAGE, type ChatResult, type Effort, type Message, type Provider, type StopReason, type ToolDef, type ToolResult, type Usage, type WebResult, type WebSearchRequest } from "./types";
@@ -63,6 +63,8 @@ export interface LoopOptions {
   checkDirections?: boolean;
   /** A passive or atlas tree question: an answer with no game data lookup is asked once to make one (a web search alone is not enough). */
   requireGameData?: boolean;
+  /** A question about the player's own build: an answer saying it couldn't find or see something, with no search of the build, is asked once to search. */
+  searchBuildFirst?: boolean;
   /**
    * The names in the answer that no table has but a source the model read gave (src/answer/nodeNames.ts): when there are any, the model is asked
    * once to remove them or say they are from an older version. Gets the answer and the text of what the model read.
@@ -121,6 +123,7 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
   let thinNudged = false;
   let ordinaryNudged = false;
   let dataNudged = false;
+  let buildNudged = false;
   let namesChecked = false;
   let directionsChecked = false;
   let stalls = 0;
@@ -204,6 +207,13 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
           messages.push(message, { role: "user", text: nodeNamesNudge(unknown) });
           continue;
         }
+      }
+      if (o.searchBuildFirst && !buildNudged && reply.stop === "answered" && !message.toolCalls.length && (COULDNT_CONFIRM.test(message.text) || BUILD_UNSEEN.test(message.text)) && !lookups.some((l) => l.name === "build" && l.input.section === "search")) {
+        buildNudged = true;
+        warnings.push("couldn't say about the build without searching it; asked again");
+        o.onLookup?.("Searching your build");
+        messages.push(message, { role: "user", text: BUILD_SEARCH_NUDGE });
+        continue;
       }
       if (o.considerOrdinaryNotables && !ordinaryNudged && reply.stop === "answered" && !message.toolCalls.length && onlyOffTreeLooked(lookups)) {
         ordinaryNudged = true;
