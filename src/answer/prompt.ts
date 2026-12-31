@@ -126,6 +126,7 @@ const REVIEW_RULES = `Gear reviews. This message has a <review> block: the playe
 const BUILD_RULES = `The player's build (Path of Building). The <character> block holds only an outline of it; the build tool holds all of it.
 - Every claim about their build comes from the block or a build lookup made before you answer. A question about their character, skills, gear, passives or numbers needs the lookup; ask for several sections at once.
 - Never say you can't see, didn't check or don't know something about their build without having looked it up. Before saying you couldn't find or confirm something about it, run build with section search.
+- When judging one of their items (a jewel, a ring) against the build, first look up the whole of what it has to fit with (every jewel, all passives, the other gear), not just that item.
 - For how their build gets, triggers or scales something, search the build first: items and passives in it often answer.
 - Don't call a skill their main skill because PoB calculates it. If the question needs another skill's damage, say PoB's numbers are for <skill> and tell them to set that skill as the main one in PoB and save.
 - Don't take back an earlier statement about their build unless a new lookup contradicts it. Earlier lookups are noted under each question; their results aren't kept, so look again rather than disown them.

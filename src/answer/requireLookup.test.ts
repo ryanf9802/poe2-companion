@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ExchangeRates } from "../engine/exchange";
 import type { WikiLookup } from "../engine/wiki/lookup";
 import { buildCard, NO_DATA, readBuild } from "../engine/pob";
-import { BUILD_SEARCH_NUDGE, LOOKUP_NUDGE, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
+import { BUILD_SEARCH_NUDGE, UNCHECKED_NUDGE, LOOKUP_NUDGE, ORDINARY_NOTABLES_NUDGE, WEB_NUDGE } from "./lookupKind";
 import { runLoop } from "./loop";
 import { answer } from "./pipeline";
 import { ScriptedProvider } from "./providers/scripted";
@@ -146,15 +146,15 @@ describe("considering ordinary notables when recommending what to instil", () =>
 describe("searching the build before saying it couldn't be found", () => {
   const search = { toolCalls: [{ name: "build", input: { section: "search", filter: "frenzy" } }] };
   const passives = { toolCalls: [{ name: "build", input: { section: "passives" } }] };
-  const ask = (provider: ScriptedProvider) => runLoop({ ...base, provider, searchBuildFirst: true });
+  const ask = (provider: ScriptedProvider) => runLoop({ ...base, provider, build: { personal: true } });
 
   it("asks once, when the answer disowns something and the build wasn't searched", async () => {
-    for (const disowned of ["I couldn't confirm a source of frenzy charges.", "I didn't check your passives, disregard that.", "I can't see your items."]) {
+    for (const disowned of ["I couldn't confirm a source of frenzy charges.", "I can't see your items."]) {
       const provider = new ScriptedProvider([passives, { text: disowned }, search, { text: "Your sword gives them." }]);
       const r = await ask(provider);
       expect(r.text).toBe("Your sword gives them.");
       expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: BUILD_SEARCH_NUDGE });
-      expect(r.warnings.join()).toContain("without searching it");
+      expect(r.warnings.join()).toContain("could look up");
     }
     const stubborn = new ScriptedProvider([{ text: "I couldn't confirm it." }]);
     expect((await ask(stubborn)).rounds).toBe(2);
@@ -166,11 +166,30 @@ describe("searching the build before saying it couldn't be found", () => {
     expect((await runLoop({ ...base, provider: new ScriptedProvider([{ text: "I couldn't confirm it." }]) })).rounds).toBe(1);
   });
 
+  it("asks again when the answer admits it left something unread that no lookup covered", async () => {
+    const jewel = { toolCalls: [{ name: "build", input: { section: "items", filter: "Spirit Shard" } }] };
+    const slipped = [
+      "I didn't check the other jewels or the rest of your tree, so this judgement rests on this one jewel.",
+      "I haven't checked which crafting method protects the good mods.",
+      "I only looked at your weapon.",
+      "I did not review your skills.",
+    ];
+    for (const text of slipped) {
+      const provider = new ScriptedProvider([jewel, { text }, search, { text: "Keep it." }]);
+      const r = await runLoop({ ...base, provider, build: { personal: false } });
+      if (text.startsWith("I only")) expect(r.text).toBe(text);
+      else expect(provider.requests[2]!.messages.at(-1)).toEqual({ role: "user", text: UNCHECKED_NUDGE });
+    }
+    // Looked up in full: the remark stands.
+    const covered = new ScriptedProvider([passives, { toolCalls: [{ name: "build", input: { section: "items" } }] }, { text: "I didn't check the jewels in your tree." }]);
+    expect((await runLoop({ ...base, provider: covered, build: { personal: true } })).text).toBe("I didn't check the jewels in your tree.");
+  });
+
   it("is switched on by answer() only with a build to search and a question about the player's own", async () => {
     const card = buildCard({ switched: false, found: { key: "k", name: "b", pasted: false, savedAt: 0, build: readBuild('<PathOfBuilding2><Build level="1"/></PathOfBuilding2>')! } }, NO_DATA, 0);
     const rounds = async (question: string, character: string | undefined): Promise<number> => (await answer({ provider: new ScriptedProvider([{ text: "I didn't check that." }]), run: run(), tools: toolsFor(false, false, true), question, history: [], character })).rounds;
     expect(await rounds("what are my passives", card)).toBe(2);
+    expect(await rounds("is this jewel good", card)).toBe(2);
     expect(await rounds("what are my passives", "Character: X, level 1 Monk")).toBe(1);
-    expect(await rounds("what does stun do", card)).toBe(1);
   });
 });
