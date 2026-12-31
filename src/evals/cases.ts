@@ -30,6 +30,7 @@ const REQUIRED: Record<CheckType, string[]> = {
   noStaleSources: [],
   component: ["name"],
   marketCard: [],
+  document: [],
   noComponent: [],
   maxWords: ["n"],
   sourceNamed: ["any"],
@@ -87,6 +88,7 @@ export function validateCase(raw: unknown, file: string): EvalCase {
   if (c.trade !== undefined && (!c.trade?.league || !c.trade.rates || !Array.isArray(c.trade.stats) || !Array.isArray(c.trade.listings))) fail(where, '"trade" needs "league", "rates", "stats" and "listings"');
   if (c.history !== undefined && (!Array.isArray(c.history) || c.history.some((t) => typeof t?.q !== "string" || typeof t?.a !== "string" || (t.item !== undefined && typeof t.item !== "string") || (t.items !== undefined && !Array.isArray(t.items))))) fail(where, '"history" must be a list of { q, a, item?, items? }');
   for (const t of c.history ?? []) if (t.item !== undefined) resolveItem(t.item, where);
+  if (c.documents !== undefined && (!Array.isArray(c.documents) || c.documents.some((d) => typeof d?.title !== "string" || !d.title))) fail(where, '"documents" must be a list of { title, fill?, columns?, rows?, ticked? }');
   if (c.examples !== undefined && (typeof c.examples?.correct !== "string" || typeof c.examples?.wrong !== "string" || !c.examples.correct || !c.examples.wrong)) fail(where, '"examples" needs "correct" and "wrong" answers');
   return c as unknown as EvalCase;
 }

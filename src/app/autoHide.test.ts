@@ -32,3 +32,20 @@ describe("AutoHide", () => {
     expect(hide.moved({ x: 900, y: 400 }, panel)).toBe(true);
   });
 });
+
+describe("AutoHide with the document panel beside the panel", () => {
+  const side = { x: 530, y: 250, width: 440, height: 500 };
+  it("treats both windows as one area: the far end of the side panel is still inside", () => {
+    const hide = new AutoHide({ x: 1600, y: 400 });
+    expect(hide.moved({ x: 300, y: 400 }, [panel, side])).toBe(false);
+    // 400 px from the panel itself, but over the side panel.
+    expect(hide.moved({ x: 960, y: 600 }, [panel, side])).toBe(false);
+    expect(hide.moved({ x: 960, y: 600 }, panel)).toBe(true);
+  });
+
+  it("closes when the cursor leaves both", () => {
+    const hide = new AutoHide({ x: 1600, y: 400 });
+    hide.moved({ x: 300, y: 400 }, [panel, side]);
+    expect(hide.moved({ x: 1500, y: 900 }, [panel, side])).toBe(true);
+  });
+});
