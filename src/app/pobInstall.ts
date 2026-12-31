@@ -58,6 +58,9 @@ export async function findPobExe(o: FindExe): Promise<string | undefined> {
   return undefined;
 }
 
+/** Whether `tasklist /FO CSV /NH` output lists a program. With none running it prints a sentence instead. */
+export const tasklistShows = (output: string, exe: string): boolean => output.toLowerCase().includes(`"${path.win32.basename(exe).toLowerCase()}"`);
+
 interface Release {
   assets?: Array<{ name?: string; size?: number; digest?: string; browser_download_url?: string }>;
 }

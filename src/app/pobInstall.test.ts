@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { downloadInstaller, findPobExe, INSTALLER_NAME, LATEST_RELEASE_API, POB_EXE, POB_PROGRAM_FOLDER, RELEASES_PAGE, removeInstallers } from "./pobInstall";
+import { downloadInstaller, findPobExe, INSTALLER_NAME, LATEST_RELEASE_API, POB_EXE, POB_PROGRAM_FOLDER, RELEASES_PAGE, removeInstallers, tasklistShows } from "./pobInstall";
 
 let dir: string;
 beforeEach(() => (dir = mkdtempSync(path.join(os.tmpdir(), "poe2c-inst-"))));
@@ -33,6 +33,15 @@ describe("finding PoB's program", () => {
     expect(await find(undefined, elsewhere)).toBe(elsewhere);
     expect(await find(undefined, put("games/pob1/Path of Building.exe"))).toBeUndefined();
     expect(await find(undefined, path.join(dir, "gone", POB_EXE))).toBeUndefined();
+  });
+});
+
+describe("seeing PoB running", () => {
+  it("reads tasklist's answer for the program's name", () => {
+    const exe = `C:\\Users\\x\\AppData\\Roaming\\${POB_PROGRAM_FOLDER}\\${POB_EXE}`;
+    expect(tasklistShows('"Path of Building-PoE2.exe","19000","Console","1","761,404 K"\r\n', exe)).toBe(true);
+    expect(tasklistShows("INFO: No tasks are running which match the specified criteria.\r\n", exe)).toBe(false);
+    expect(tasklistShows('"Path of Building.exe","1","Console","1","1 K"', exe)).toBe(false);
   });
 });
 

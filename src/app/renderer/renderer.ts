@@ -48,6 +48,8 @@ let aiReady = false;
 let setupNeeded = false;
 /** The key was just set up: the question box offers Path of Building, once. */
 let offerPob = false;
+/** A PoB build is being sent with questions, so the question box asks for none. */
+let pobInUse = false;
 let view: "ask" | "setup" | "settings" | "history" | "report" | undefined;
 /**
  * What the page knows of each item it has shown: in the box, in the conversation, in a resumed thread. An item is its id (main's registry);
@@ -482,8 +484,8 @@ function renderAsk(): void {
     <div class="quick"><button class="qbtn" id="qHist">History${keyHint(SHORTCUTS.history)}</button><button class="qbtn" id="qSettings">Settings${keyHint(SHORTCUTS.settings)}</button><button class="qbtn" id="qNew" title="Start a fresh thread">New thread${keyHint(SHORTCUTS.newThread)}</button></div>
     <div class="about" id="about" hidden></div>
     ${notice ? `<div class="note" id="notice">${esc(notice)}</div>` : ""}
-    ${aiReady && !build ? `<div class="buildline hint" id="buildPrompt"><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
-    ${offerPob ? `<div class="buildline hint" id="pobOffer"><button class="linkbtn" id="toPob">Use Path of Building? poe2c can read your build (Settings)</button></div>` : ""}
+    ${aiReady && !build ? `<div class="buildline hint pobless" id="buildPrompt"${pobInUse ? " hidden" : ""}><button class="linkbtn" id="addBuild">Add your build once for better answers</button></div>` : ""}
+    ${offerPob ? `<div class="buildline hint pobless" id="pobOffer"${pobInUse ? " hidden" : ""}><button class="linkbtn" id="toPob">Use Path of Building? poe2c can read your build (Settings)</button></div>` : ""}
     <div id="threadbar"></div></div>
     <div class="threadwrap"><div class="answer" id="thread"></div><button id="moreHint" hidden>↓ More</button></div>`;
   $("mic").onclick = () => {
@@ -1042,13 +1044,15 @@ function paintPob(s: PobStatus): void {
   button.textContent = install.state === "downloading" ? `Downloading… ${install.percent}%` : install.state === "ready" ? "Run the installer" : "Install Path of Building";
   button.onclick = () => (install.state === "ready" ? window.panel.pobRunInstaller() : window.panel.pobInstall());
   const note = $("pobInstallNote");
+  const smartScreen = `Windows may show "Windows protected your PC" for PoB's installer: click More info, then Run anyway.`;
   note.textContent =
     install.state === "failed" ? install.message
-    : install.state === "opened" ? "Its installer is open: follow it, then come back here."
-    : install.state === "ready" ? "Downloaded. Run it when you are ready."
-    : "Downloads PoB's own installer (a few hundred MB) from its GitHub page and opens it.";
+    : install.state === "opened" ? `Its installer is open: follow it, then come back here. ${smartScreen}`
+    : install.state === "ready" ? `Downloaded. Run it when you are ready. ${smartScreen}`
+    : `Downloads PoB's own installer (a few hundred MB) from its GitHub page and opens it. ${smartScreen}`;
   note.hidden = s.canOpen || (s.found && install.state === "idle");
-  step(2, !!s.build && !s.build.pasted);
+  step(2, s.running || (!!s.build && !s.build.pasted));
+  name(2, s.running ? "Path of Building is open" : "Open it");
   $<HTMLButtonElement>("pobOpen").disabled = !s.canOpen;
   step(3, !!s.build && !s.build.stale);
   $("pobHow").innerHTML = pobHow(s.character);
@@ -1059,6 +1063,11 @@ function paintPob(s: PobStatus): void {
   stale.textContent = s.build?.stale ? `May be out of date: ${s.build.stale}. ${s.build.pasted ? "Paste a new code." : "Import your character again and save."}` : "";
   $("pobRemove").hidden = !s.hasCode;
 }
+
+window.panel.onPobInUse((inUse) => {
+  pobInUse = inUse;
+  for (const line of document.querySelectorAll<HTMLElement>(".pobless")) line.hidden = inUse;
+});
 
 window.panel.onPobUpdate((s) => {
   if (view === "settings") paintPob(s);
@@ -1408,6 +1417,7 @@ function render(next: PanelState): void {
   state = next;
   settings = next.settings;
   build = next.build;
+  pobInUse = next.pobInUse;
   aiReady = next.aiReady;
   setupNeeded = next.needsSetup;
   models = next.models;

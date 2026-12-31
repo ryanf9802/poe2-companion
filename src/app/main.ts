@@ -41,7 +41,7 @@ import { pauseHotkey, setHotkey } from "./hotkey";
 import { currentPlace } from "./place";
 import { factsForGem, getBuild, getProfile, loadProfile, peekGem, refreshFromLog, saveBuild } from "./profile";
 import { paths } from "./paths";
-import { pobPinned, pobSummary, refreshPob, registerPob, stopPobWatch } from "./pob";
+import { pobInUse, pobPinned, pobSummary, refreshPob, registerPob, stopPobWatch } from "./pob";
 import { realPlatform } from "./platform";
 import { registerTestCommand, scriptedAnswer, setVisibleRectProvider, startTestControl, takeMarketCall, testPlatform } from "./testPlatform";
 import { isComparison, runMarketTool, runPriceCheck, runPriceCompare } from "../answer/tools";
@@ -395,7 +395,7 @@ const aiState = () => ({ settings: getSettings(), aiReady: aiConfigured(), needs
 
 function sendState(state: { kind: string } & Record<string, unknown>): void {
   log("state", { kind: state.kind, ...(typeof state.message === "string" ? { message: state.message } : {}) });
-  win?.webContents.send("state", { ...state, ...aiState(), models: listModels(), build: getBuild(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
+  win?.webContents.send("state", { ...state, ...aiState(), models: listModels(), build: getBuild(), pobInUse: pobInUse(), ...(platform.simulated ? { fakeMic: true } : {}), ...(voiceKeepDir() ? { keepVoice: true } : {}), compatNotice: compatReport().notice, update: updateView() });
 }
 
 async function saveCapture(text: string): Promise<void> {
@@ -1410,7 +1410,7 @@ app.whenReady().then(async () => {
   // The engine never outlives the app.
   app.on("will-quit", () => voice.stop());
   registerReport(platform, () => currentThreadId);
-  registerPob(platform, (status) => win?.webContents.send("pob:update", status));
+  registerPob(platform, (status) => win?.webContents.send("pob:update", status), (inUse) => win?.webContents.send("pob:inUse", inUse));
   const hotkey = applyHotkey(getSettings().hotkey);
   if (!platform.simulated) createTray();
   // Both only count while the game or the panel is the active window; the keys work normally everywhere else.

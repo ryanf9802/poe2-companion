@@ -6,6 +6,8 @@ import type { PressHandlers } from "./press";
 import { MODEL, ENGINE, ENGINE_FILES } from "./voice/pins";
 import { whisperTranscriber, type Transcriber } from "./voice/transcriber";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { tasklistShows } from "./pobInstall";
 import { checkKey } from "../answer/providers";
 import type { ProviderId } from "../answer/types";
 import { reportClipboard } from "./report/realClipboard";
@@ -50,6 +52,8 @@ export interface Platform {
   fetch(url: string, init?: RequestInit): Promise<Response>;
   /** Start a program or installer as a double click would. Returns why it couldn't, or "". */
   openPath(file: string): Promise<string>;
+  /** Whether a program with this file's name is running. */
+  programRunning(file: string): Promise<boolean>;
   openInBrowser(url: string): void;
   /** Where a Windows shortcut points. */
   shortcutTarget(file: string): string | undefined;
@@ -60,6 +64,11 @@ export const realPlatform: Platform = {
   checkKey,
   fetch: (url, init) => net.fetch(url, init),
   openPath: (file) => shell.openPath(file),
+  programRunning: (file) =>
+    new Promise((resolve) => {
+      const tasklist = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe");
+      execFile(tasklist, ["/FI", `IMAGENAME eq ${path.basename(file)}`, "/NH", "/FO", "CSV"], { windowsHide: true, timeout: 3000 }, (err, stdout) => resolve(!err && tasklistShows(stdout, file)));
+    }),
   openInBrowser: (url) => void shell.openExternal(url),
   shortcutTarget: (file) => {
     try {

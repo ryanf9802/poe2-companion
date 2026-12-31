@@ -4,7 +4,7 @@
 //
 // What it can't cover: whether PoE2 itself answers the copy keypress, real window focus, and fullscreen behaviour.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -3118,6 +3118,14 @@ async function main(): Promise<void> {
   await click("#pobOpen");
   await sleep(300);
   check("Open Path of Building starts it, and the panel stays", (await opened()).at(-1) === path.join(programDir, "Path of Building-PoE2.exe") && (await look()).open, await opened());
+  const step2Done = () => send<boolean>("evalJs", { arg: `document.getElementById("pobStep2").classList.contains("done")` });
+  pobText = await settingsText(2200);
+  check("while PoB runs, step 2 is ticked, with no build yet", (await step2Done()) && /Path of Building is open/.test(pobText), pobText);
+  await toPob();
+  await shot("settings-pob-running");
+  await send("pobRunning", { arg: "no" });
+  await settingsText(2200);
+  check("closed again with no build saved, it is not", !(await step2Done()));
   mkdirSync(path.join(pobDir, "Builds"), { recursive: true });
   const buildFile = path.join(pobDir, "Builds", "Sunder.xml");
   writeFileSync(buildFile, pobBuild);
@@ -3154,6 +3162,31 @@ async function main(): Promise<void> {
   await shot("settings-pob-code");
   await click("#pobRemove");
   check("removing it goes back to the saved build", /Build in use: "Sunder"/.test(await settingsText()));
+  // The question box asks for no build line while a PoB build is in use.
+  const reopenBox = async (): Promise<number> => {
+    await send("escape");
+    await sleep(300);
+    await send("clickGame");
+    await sleep(300);
+    await send("hover", { x: 300, y: 800 });
+    await press();
+    await newThread();
+    await sleep(300);
+    return send<number>("count", { arg: "#buildPrompt:not([hidden])" });
+  };
+  await send("evalJs", { arg: `window.panel.setBuild("").then(() => true)` });
+  check("with a PoB build in use and no build line, the box asks for none", (await reopenBox()) === 0);
+  await shot("ask-pob-build");
+  renameSync(buildFile, `${buildFile}.away`);
+  await reopenBox();
+  await sleep(500);
+  check("without one it asks again", (await send<number>("count", { arg: "#buildPrompt:not([hidden])" })) === 1);
+  renameSync(`${buildFile}.away`, buildFile);
+  await reopenBox();
+  await sleep(500);
+  check("and stops as the build comes back, with the box already open", (await send<number>("count", { arg: "#buildPrompt:not([hidden])" })) === 0);
+  await send("evalJs", { arg: `window.panel.setBuild("Armour/evasion Duelist, physical melee").then(() => true)` });
+  await click("#qSettings");
   await send("evalJs", { arg: `document.getElementById("pobFolder").closest("details").open = true; document.getElementById("pobFolder").scrollIntoView({ block: "center" }); true` });
   await sleep(400);
   await shot("settings-pob-portable");

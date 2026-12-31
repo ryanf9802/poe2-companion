@@ -149,6 +149,8 @@ async function simulatedCopy(onLate?: (text: string) => void): Promise<string | 
 
 // Path of Building's installer (decision 0036): a made-up release, so nothing is downloaded and nothing is started.
 const opened: string[] = [];
+let pobRunning = false;
+registerTestCommand("pobRunning", (c) => (pobRunning = c.arg === "yes"));
 let releaseBroken = false;
 async function fakeGithub(url: string): Promise<Response> {
   const installer = Buffer.from("not really an installer");
@@ -167,12 +169,14 @@ export const testPlatform: Platform = {
   fetch: fakeGithub,
   openPath: async (file) => {
     opened.push(file);
+    if (file.endsWith("Path of Building-PoE2.exe")) pobRunning = true;
     // Another program takes the focus, as PoB and its installer would.
     activate("other");
     return "";
   },
   openInBrowser: (url) => void opened.push(url),
   shortcutTarget: () => undefined,
+  programRunning: async () => pobRunning,
   // Any made-up key is accepted, but one containing "bad" is refused the way a provider refuses one.
   checkKey: async (_provider, key) => {
     await wait(50);

@@ -62,6 +62,8 @@ interface Common {
   compatNotice?: string;
   /** The player's one-line build description; empty when not set. */
   build: string;
+  /** A build from Path of Building, or a pasted code, is being sent with questions. */
+  pobInUse: boolean;
   /** The app's version and its update state (#94). */
   update: UpdateView;
   /** App test only: record from a pretend microphone, never a real one. */
@@ -157,6 +159,9 @@ const api = {
   pobWatch: (on: boolean) => ipcRenderer.send("pob:watch", on),
   onPobUpdate: (cb: (status: PobStatus) => void) => {
     ipcRenderer.on("pob:update", (_e, status: PobStatus) => cb(status));
+  },
+  onPobInUse: (cb: (inUse: boolean) => void) => {
+    ipcRenderer.on("pob:inUse", (_e, inUse: boolean) => cb(inUse));
   },
   pobInstall: () => ipcRenderer.send("pob:install"),
   pobRunInstaller: () => ipcRenderer.send("pob:runInstaller"),

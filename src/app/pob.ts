@@ -41,10 +41,15 @@ async function read(): Promise<void> {
     const roots = [path.join(paths.documentsDir, POB_FOLDER), ...(portable ? [portable] : [])];
     const code = await pasted();
     found = [...(await files.find(roots)), ...(code ? [code] : [])];
+    const inUse = pobInUse();
+    if (inUse !== wasInUse) onInUse((wasInUse = inUse));
   } catch (err) {
     log("pobReadFailed", err instanceof Error ? err : { error: String(err) });
   }
 }
+
+let wasInUse = false;
+let onInUse: (inUse: boolean) => void = () => undefined;
 
 let reading: Promise<void> = Promise.resolve();
 /** Look again for builds. Cheap when nothing changed: only changed files are read. */
@@ -54,6 +59,9 @@ export function refreshPob(): Promise<void> {
 }
 
 const current = (): FoundBuild | undefined => chooseBuild(found, getProfile()?.character);
+
+/** Whether a build is being sent to the model, as of the last look: the panel then stops asking for one. */
+export const pobInUse = (): boolean => !!current();
 
 /** What the model is told about the build, or nothing when there is none that fits. */
 export function pobSummary(): string | undefined {
@@ -66,6 +74,8 @@ export interface PobStatus {
   found: boolean;
   /** The program was found, so poe2c can start it. */
   canOpen: boolean;
+  /** It is running now. Only looked at for the Settings section. */
+  running: boolean;
   /** The logged character's name, to pick in PoB's list. */
   character?: string;
   /** The build in use, or none. */
@@ -115,6 +125,7 @@ export async function pobStatus(): Promise<PobStatus> {
   return {
     found: !!program || (await hasUserFolder()),
     canOpen: !!program,
+    running: !!program && (await platform!.programRunning(program)),
     ...(c ? { character: c.name } : {}),
     ...(f ? { build: { title: f.pasted ? "the code you pasted" : f.name, className: f.build.ascendancy || f.build.className, level: f.build.level, age: ageText(f.savedAt, Date.now()), pasted: f.pasted, ...(stale ? { stale } : {}) } } : {}),
     note: f ? "" : none,
@@ -179,9 +190,12 @@ async function installPob(): Promise<void> {
   push();
 }
 
-export function registerPob(on: Platform, toPanel: (status: PobStatus) => void): void {
+export function registerPob(on: Platform, toPanel: (status: PobStatus) => void, inUseChanged: (inUse: boolean) => void): void {
   platform = on;
   send = toPanel;
+  onInUse = inUseChanged;
+  // A first look, so the question box knows from the start.
+  void refreshPob();
   // An installer fetched in an earlier run has done its job.
   void removeInstallers(paths.tempDir);
   ipcMain.handle("pob:status", () => pobStatus());
