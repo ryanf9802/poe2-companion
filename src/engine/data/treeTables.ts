@@ -18,7 +18,8 @@ export interface RawAtlas {
 /**
  * Which passives are the options of a choice (Traditions of Combat offers Vaal, Maraketh and Karui Artefacts; Lessons in War offers twelve
  * notables). The export flags only three of them, so a notable or small passive of the same ascendancy whose id names a choice and which hangs
- * off the choice alone counts too. Returns option hash -> choice hash.
+ * off the choice alone counts too. The picks a passive lists as its `variants` (the warbands of Lessons in War, Strength or
+ * Dexterity on an Attribute passive) are its options too. Returns option hash -> choice hash.
  */
 export function choiceOptions(tree: RawTree): Map<number, number> {
   const adj = adjacency(tree);
@@ -32,6 +33,9 @@ export function choiceOptions(tree: RawTree): Map<number, number> {
       const alone = (adj.get(h)?.size ?? 0) === 1;
       if (o.is_multiple_choice_option || (/Choice\d/.test(o.id ?? "") && /Notable/.test(o.id ?? "") && alone)) out.set(h, p.hash);
     }
+  }
+  for (const p of Object.values(tree.passives)) {
+    for (const h of p.variants ?? []) if (node(h)?.name) out.set(h, p.hash);
   }
   return out;
 }

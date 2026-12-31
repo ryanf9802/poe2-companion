@@ -4,6 +4,8 @@
 - **Date:** 2026-12-15
 - **Issue:** #53, amended by #75 (opening and closing, new threads, another item mid-thread) and #83 (the gear screen records, History resumes directly) and #85 (the gear screen and the comparison with saved gear are gone) and #86 (items are tokens inside the question, several per message; the chip is gone) and #124 (a new thread per hotkey press, Up and Down between threads, Shift+Enter, the kept draft) and #129 (Ctrl+P and the Price check control are gone: a price check is asked for in words) and #87 (a Memory button and Ctrl+M beside History and Settings; the build input and its prompts are gone; the line "Remembered: ..." under an answer, [0030](0030-memory.md))
 
+> Superseded in part by [0035](0035-model-required.md): the app always needs a model, so what is said here about working without a key or with AI off no longer applies.
+
 ## Context
 
 The hotkey over an item opened an engine panel (mod tiers, upgrades) with the question box under it, reached by a second press. That showed information nobody asked for, and long answers were plain text. The maintainer decided that the hotkey always opens a question box with the cursor in it, and that history and settings must be quick to reach by keyboard and mouse.

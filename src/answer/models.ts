@@ -73,6 +73,6 @@ export function cheapestModel(provider: ProviderId): ModelInfo {
 }
 
 /** What the Settings list needs: no prices. */
-export function listModels(): Array<{ id: string; label: string; provider: ProviderId }> {
-  return MODELS.filter((m) => m.offered !== false).map((m) => ({ id: m.id, label: m.label, provider: m.provider }));
+export function listModels(): Array<{ id: string; label: string; provider: ProviderId; providerDefault?: boolean }> {
+  return MODELS.filter((m) => m.offered !== false).map((m) => ({ id: m.id, label: m.label, provider: m.provider, providerDefault: m.providerDefault }));
 }

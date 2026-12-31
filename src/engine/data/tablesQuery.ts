@@ -618,7 +618,9 @@ export class GameTables {
   private costLine(table: TableName, row: Row, ctx: QueryContext): string {
     if (table !== "passives" && table !== "atlas_passives") return "";
     if (row.kind === "small" || row.kind === "jewel socket") return "";
-    const name = String(row.name);
+    // A pick that isn't placed in the tree (a warband at Lessons in War) costs what its choice costs.
+    const routed = (tree: TreeRoutes | undefined): string => (row.parent && !tree?.find(String(row.name)).length ? String(row.parent) : String(row.name));
+    const name = routed(table === "atlas_passives" ? this.trees.atlas : this.trees.passive);
     const caveat = "a fresh route: the player's own allocated passives aren't known";
     const steps = (r: NonNullable<ReturnType<TreeRoutes["route"]>["route"]>): string => r.steps.map((n) => `${n.name}${n.free ? " (free)" : ""}`).join(", ");
     if (table === "atlas_passives") {
@@ -657,7 +659,9 @@ export class GameTables {
       return `${n.name || "(connecting passive)"} (${n.kind}${n.area ? `, ${n.area}` : ""}${n.free ? ", free: costs no point" : ""})${n.kind === "notable" || n.kind === "keystone" ? text : ""}`;
     };
     if (input.route) {
-      const to = input.route.to;
+      // A pick of a choice can be one that isn't placed in the tree: taking it is taking its choice.
+      const pick = routes.find(input.route.to).length ? undefined : this.tables[tree === "atlas" ? "atlas_passives" : "passives"].find((r) => r.parent && nameKey(String(r.name)) === nameKey(input.route!.to));
+      const to = pick ? String(pick.parent) : input.route.to;
       // Each atlas subtree has its own start: a route to one of its passives begins there unless the player says otherwise.
       const target = routes.find(to)[0];
       // An ascendancy passive is reached from its ascendancy's start, whatever the class; an atlas node from its subtree's start.
@@ -671,6 +675,7 @@ ${caveat}`;
       return [
         `${this.header()} - ${label} route from ${route.from} to ${route.to}`,
         `${asc ? `Ascendancy points to spend in ${asc}` : tree === "atlas" ? "Atlas passive points to spend" : "Passive points to spend"}, counting the target: ${route.points}${route.points !== route.steps.length ? ` (${route.steps.length} passives, ${route.steps.length - route.points} of them free)` : ""}${asc ? ` (from ${route.from}, the ascendancy's start)` : ""}`,
+        ...(pick ? [`${pick.name} is picked at ${pick.parent}: the route and its cost are to ${pick.parent}.`] : []),
         `Along the way, in order:`,
         ...route.steps.map((n, i) => `${i + 1}. ${describe(n)}`),
         ...(instances > 1 ? [`"${to}" exists in ${instances} places; this is the nearest one.`] : []),

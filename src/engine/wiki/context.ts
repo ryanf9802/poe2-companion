@@ -9,8 +9,6 @@ export interface WikiSource {
 export interface WikiContext {
   /** Text block for the model, or "" when nothing was found. */
   text: string;
-  /** The single best excerpt, for people without an AI key. */
-  excerpt: string;
   /** One entry per page used, for showing links under the answer. */
   sources: WikiSource[];
   attribution: string;
@@ -39,7 +37,5 @@ export function buildWikiContext(hits: WikiHit[], budget = DEFAULT_BUDGET, annot
     }
     if (!sources.has(hit.title)) sources.set(hit.title, { title: hit.title, url: hit.url, lastEdited: hit.revisionTimestamp.slice(0, 10) });
   }
-  const top = hits[0];
-  const excerpt = top ? `${top.heading ? `${top.title} > ${top.heading}` : top.title}\n${top.text.length > 700 ? `${top.text.slice(0, 700).replace(/\s+\S*$/, "")}…` : top.text}` : "";
-  return { text: parts.join("\n\n"), excerpt, sources: [...sources.values()], attribution: WIKI_ATTRIBUTION };
+  return { text: parts.join("\n\n"), sources: [...sources.values()], attribution: WIKI_ATTRIBUTION };
 }

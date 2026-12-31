@@ -24,7 +24,7 @@ npm run demo       # show a sample item without the game
 
 1. Run Path of Exile 2 in **windowed fullscreen**.
 2. Press `` ` `` (the key under Esc). The question box opens with the cursor in it, on a new thread, unless you left a question unsent, which reopens that thread with the draft (the thread you left is one **Up** away: with the box empty, Up and Down step through saved threads in place). Clicking the companion icon instead brings back exactly what you had: the same conversation, unsent question and scroll position, with the caret where it was. If you were hovering an item, it goes into the question as a token at the caret; press the hotkey over more items to add them (up to 24), also with the panel focused and the cursor away from it, and write around them ("is [Bramble Needle] better than [Doom Song] for bleed?"). A token behaves like one character: Backspace removes it, arrows step over it, Ctrl+Z brings it back. Press the hotkey with the cursor over the panel to close it. **Shift+Enter** adds a line to the question; Enter sends it. Hold **Ctrl** and press the hotkey over an item for its price check, in a window beside the cursor that is apart from the panel and never takes focus (the same key over nothing closes it).
-3. Type a question and press Enter. With no AI key, Enter on an empty box shows the item card and the best upgrade instead.
+3. Type a question and press Enter. Enter on a box with only an item shows its card and the best upgrade. With no key yet, the panel shows the first-run setup instead.
 4. History, Settings and New thread sit under the box (**Ctrl+H**, **Ctrl+,**, **Ctrl+N**). Press `` ` `` again, **Esc**, or click back into the game to close. Quit from the tray icon.
 
 Notes:
@@ -32,7 +32,7 @@ Notes:
 - `` ` `` is the app's only hotkey. It only works while the game or the panel is active, and the key keeps working normally in every other app. It can be changed in Settings. The game still sees the key. With the panel focused, the key over the game adds the item under the cursor and gives the panel focus back; over the panel it closes it.
 - The first start downloads the game data (a few seconds) and builds the game's own lists of areas, gems, keywords and passives in the background, on a separate thread; until then answers use the wiki's tables. After that it checks for newer data in the background.
 - Every item you check is saved to `captures/` in a development build (the app's data folder when packaged). It helps test the parser against real items.
-- AI answers are optional: pick a model in Settings and add that provider's API key (Anthropic or OpenAI). It's checked, then stored encrypted on your PC. For development you can use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` instead.
+- The app needs a model ([decision 0035](decisions/0035-model-required.md)): the first run asks for a provider and API key (Anthropic or OpenAI), checks it and stores it encrypted on your PC. For development you can use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` instead.
 
 ## Scripts
 

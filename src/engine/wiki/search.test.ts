@@ -93,9 +93,4 @@ describe("buildWikiContext", () => {
     expect(new Set(ctx.sources.map((s) => s.title)).size).toBe(ctx.sources.length);
     expect(ctx.attribution).toContain("CC BY-NC-SA 3.0");
   });
-
-  it("gives an excerpt for people without an AI key", () => {
-    expect(buildWikiContext(hits).excerpt.length).toBeGreaterThan(50);
-    expect(buildWikiContext([]).text).toBe("");
-  });
 });

@@ -118,6 +118,7 @@ export async function iconChecks(t: IconTestContext): Promise<void> {
   console.log("\nIcon states");
   await send("hover", { x: 300, y: 300 });
   await clickIcon();
+  await send("reply", { arg: "**Glory** builds as you fight." });
   await send("ask", { arg: "how does glory work" });
   await send("clickGame");
   await sleep(600);

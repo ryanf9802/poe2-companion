@@ -286,7 +286,6 @@ async function marketChecks(): Promise<void> {
   await stop();
   writeFileSync(profileFile, serialize(createProfile("Brannoch", "Duelist", 64)));
   await start();
-  await send("ai", { arg: "on" });
   // The helmet under the cursor is the item in the question, and so the baseline of the search.
   await only(MARKET_HELM, 300, 800);
   let l = await askScripted("I need a new helmet", marketReply(`{"slot":"helmet",${MARKET_STATS},"budget_amount":2,"budget_currency":"Divine Orb"}`), 600);
@@ -388,7 +387,6 @@ async function marketChecks(): Promise<void> {
   await stop();
   rmSync(profileFile, { force: true });
   await start();
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 800 });
   await press();
   l = await askScripted("ring with fire res under 2 divine", marketReply(`{"slot":"ring","stats":["life","fire res","cold res"],"budget_amount":2,"budget_currency":"Divine Orb"}`, "**Search a ring with life and resistances, under 2 Divine.**"), 600);
@@ -400,13 +398,11 @@ async function marketChecks(): Promise<void> {
   await stop();
   writeFileSync(profileFile, keep);
   await start();
-  await send("ai", { arg: "on" });
 }
 
-/** The price check (decision 0026): the hovered item as a Market card, with no model and no key. */
+/** The price check (decision 0026): the hovered item as a Market card, answered with no model call. */
 async function priceCheckChecks(): Promise<void> {
   console.log("\nPrice check");
-  await send("ai", { arg: "off" });
   await send("clickGame");
   await sleep(300);
   await send("hover", { x: 300, y: 800 });
@@ -417,7 +413,6 @@ async function priceCheckChecks(): Promise<void> {
   await only(RARE_HELM);
   let l = await look();
   check("still no button or key when an item is hovered: a price check is asked for in words", !/Price check/.test(l.text), l.text.slice(0, 300));
-  check("and there is no model: AI answers are off", !/Ask a question/.test(l.text) || /AI answers are off/.test(l.text), l.text.slice(0, 200));
   await send("ask", { arg: "price check" });
   await sleep(400);
   l = await look();
@@ -467,7 +462,6 @@ async function priceCheckChecks(): Promise<void> {
   await sleep(300);
 
   console.log("\nPrice check as a question");
-  await send("ai", { arg: "on" });
   await only(RARE_HELM);
   const promptBefore = await send<string>("prompt");
   await send("ask", { arg: "what's this worth?" });
@@ -505,7 +499,6 @@ async function tradeChecks(): Promise<void> {
     await sleep(500);
     return look();
   };
-  await send("ai", { arg: "off" });
   await send("tradeReset");
 
   // Off by default: price check is the filter card, and nothing is sent.
@@ -606,7 +599,6 @@ async function tradeChecks(): Promise<void> {
   await sleep(1300);
   l = await look();
   check("a unique by name gets the same: a spread, with the count listed", /Bramblejack/.test(l.text) && /Asking prices run from 2 to 8 Exalted: to sell fast/.test(l.text) && /of 30 listed|all \d+ listed/.test(l.text), l.text.slice(-400));
-  await send("ai", { arg: "on" });
   await send("reply", { arg: "**Not a thing I know.**" });
   await send("ask", { arg: "price check on blorpgrab" });
   await sleep(600);
@@ -616,7 +608,6 @@ async function tradeChecks(): Promise<void> {
   await sleep(1000);
   const last = await send<string>("evalJs", { arg: `(() => { document.querySelectorAll(".mkt-fold").forEach((d) => (d.open = true)); return document.querySelector("#thread .qa:last-child .a").innerText; })()` });
   check("the model's price_check takes a name too: its answer has the card of that tablet, tucked behind the prices it was given", /Asking prices only/.test(last) && /Irradiated Tablet/.test(last) && /Show filters/.test(last), last.slice(0, 300));
-  await send("ai", { arg: "off" });
   await send("clickGame");
   await sleep(300);
 
@@ -652,7 +643,6 @@ async function tradeChecks(): Promise<void> {
   await sleep(300);
 
   await send("tradeScenario", { arg: "normal" });
-  await send("ai", { arg: "on" });
   await send("escape");
   await sleep(300);
   await only(RARE_HELM);
@@ -671,7 +661,6 @@ async function tradeChecks(): Promise<void> {
   await sleep(300);
 
   // Turning it off stops it at once: nothing more is sent.
-  await send("ai", { arg: "off" });
   await send("hotkey");
   await sleep(250);
   await click("#qSettings");
@@ -696,7 +685,6 @@ async function tradeChecks(): Promise<void> {
   await shot("price-card-flask");
   await send("escape");
   await sleep(300);
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await send("escape");
   await sleep(300);
@@ -730,7 +718,6 @@ async function reportChecks(): Promise<void> {
   const textOf = (z: ReturnType<typeof readZip>) => z.entries.map((e) => `${e.name}\n${e.data.toString("utf8")}`).join("\n");
   const clip = () => send<{ file: string | null; path: string | null; shown: string[] }>("clipFile");
 
-  await send("ai", { arg: "on" });
   await startFresh();
   await send("hover", { x: 300, y: 800 });
   await press();
@@ -763,7 +750,7 @@ async function reportChecks(): Promise<void> {
   const entryNames = z.entries.map((e) => e.name);
   check("the zip opens and holds the summary, the logs, the conversations and the costs", z.problems.length === 0 && ["summary.txt", "history.json"].every((n) => entryNames.includes(n)) && entryNames.some((n) => /^logs\/poe2c-\d{4}-\d{2}-\d{2}\.log$/.test(n)), entryNames);
   const summary = z.entries.find((e) => e.name === "summary.txt")!.data.toString();
-  check("the summary has the note, the answer it is about, versions, screens and the error", /It said my key was wrong/.test(summary) && /It ended in an error: .*didn't accept your API key/.test(summary) && /Version: /.test(summary) && /Screens/.test(summary) && /Windows: /.test(summary) && /anthropic: no/.test(summary), summary.slice(0, 1500));
+  check("the summary has the note, the answer it is about, versions, screens and the error", /It said my key was wrong/.test(summary) && /It ended in an error: .*didn't accept your API key/.test(summary) && /Version: /.test(summary) && /Screens/.test(summary) && /Windows: /.test(summary) && /anthropic: yes/.test(summary), summary.slice(0, 1500));
   check("the log says what a remote diagnosis needs: start, displays, the failed answer with its status", /"event":"start"[^\n]*"displays":\[/.test(text) && /"event":"askFailed"[^\n]*"status":401[^\n]*"type":"invalid_request_error"/.test(text), text.match(/"event":"askFailed"[^\n]*/)?.[0]);
   check("no key and no Windows user name is anywhere in it", !text.includes(KEY.slice(10)) && !text.toLowerCase().includes(account.toLowerCase()), { key: text.includes(KEY.slice(10)), user: text.toLowerCase().includes(account.toLowerCase()) });
   check("the settings are in it, with only the host of any custom address", /hotkey: `/.test(summary) && !/@/.test(summary.split("Settings")[1]?.split("Recent errors")[0] ?? ""), summary.split("Settings")[1]?.slice(0, 400));
@@ -837,7 +824,6 @@ async function leftOffChecks(): Promise<void> {
 
   await stop();
   await start();
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 800 });
   await press();
   let l = await look();
@@ -1101,7 +1087,6 @@ async function rankChecks(): Promise<void> {
     await sleep(300);
   };
   await setting();
-  await send("ai", { arg: "off" });
   await send("tradeScenario", { arg: "ranked" });
   await send("tradeReset");
   await send("tradeDelay", { arg: "300" });
@@ -1166,7 +1151,7 @@ async function rankChecks(): Promise<void> {
   check("and the top one named in the bold line matches the first row", new RegExp(`Highest: ${named[0]![1]!.replace(/[^a-z ]/gi, ".")}`, "i").test(await answerText()), (await answerText()).slice(0, 200));
   await shot("rank-named");
 
-  // AI off, currency only: no trade request at all.
+  // Currency only: no trade request at all.
   await send("tradeReset");
   await newThread();
   await send("box", { arg: "clear" });
@@ -1174,8 +1159,8 @@ async function rankChecks(): Promise<void> {
   await send("ask", { arg: "which of these is worth the most" });
   await sleep(1300);
   const cur = await table();
-  check("with AI off, currency is ranked from the exchange with no trade request", cur.length === 3 && /Divine/.test(cur[0]![1]!) && cur.every((r) => /exchange rate/.test(r[3]!)) && (await calls()).searches === 0, { cur, calls: await calls() });
-  await shot("rank-currency-ai-off");
+  check("currency is ranked from the exchange with no trade request", cur.length === 3 && /Divine/.test(cur[0]![1]!) && cur.every((r) => /exchange rate/.test(r[3]!)) && (await calls()).searches === 0, { cur, calls: await calls() });
+  await shot("rank-currency");
 
   // The cap.
   await newThread();
@@ -1188,7 +1173,6 @@ async function rankChecks(): Promise<void> {
   await shot("rank-cap");
 
   // A mixed question goes to the model with the whole ranking.
-  await send("ai", { arg: "on" });
   await newThread();
   await send("box", { arg: "clear" });
   for (const t of [omen("Omen of Whittling"), omen("Omen of Light"), boots("Bramblejack")]) await add(t);
@@ -1197,7 +1181,6 @@ async function rankChecks(): Promise<void> {
   await sleep(1500);
   const mixed = await answerText();
   check("a mixed question gets the model's words under the ranking's bold line and table", /^Highest: /.test(mixed) && (await table()).length === 3 && /sell the Whittling first/.test(mixed), mixed.slice(0, 400));
-  await send("ai", { arg: "off" });
   await send("tradeDelay", { arg: "0" });
   await send("tradeScenario", { arg: "normal" });
   await send("escape");
@@ -1222,7 +1205,6 @@ async function itemsChecks(): Promise<void> {
   const text = () => send<string>("box", { arg: "text" });
   const sel = () => send<{ start: number; end: number }>("box", { arg: "sel" });
   const names = async () => ((await look()).tokens ?? []).map((t) => t.name);
-  await send("ai", { arg: "on" });
   await startFresh();
   await send("hover", { x: 300, y: 800 });
   await press();
@@ -1476,7 +1458,6 @@ async function answerAcrossViewsChecks(rounds: number, LINES = 40): Promise<void
   await send("replyClear");
   const end = new RegExp(`Point number ${LINES}\\b`);
   console.log(`\nAn answer arriving across other views (${rounds} rounds)`);
-  await send("ai", { arg: "on" });
   await startFresh();
   await send("hover", { x: 300, y: 800 });
   await press();
@@ -1534,47 +1515,9 @@ async function answerAcrossViewsChecks(rounds: number, LINES = 40): Promise<void
   await sleep(300);
 }
 
-/** "Off (no AI)" in the model selector (#105): nothing goes to the model, the model and key are kept, and turning it back on returns to them. */
-async function aiOffChecks(): Promise<void> {
-  console.log("\nAI off");
-  const saved = () => JSON.parse(readFileSync(path.join(userData, "settings.json"), "utf8")) as { aiOff?: boolean; model?: string };
-  await send("ai", { arg: "on" });
-  await startFresh();
-  await send("hover", { x: 300, y: 800 });
-  await press();
-  await askScripted("is the model used", "**Yes.**");
-  const promptOn = await send<string>("prompt");
-  await click("#qSettings");
-  const options = await send<string[]>("evalJs", { arg: `[...document.querySelectorAll("#model option")].map((o) => o.textContent)` });
-  check("the selector ends with Off (no AI)", options.at(-1) === "Off (no AI)" && options.length > 1, options);
-  const modelId = await send<string>("evalJs", { arg: `document.getElementById("model").value` });
-  await send("evalJs", { arg: `(() => { const s = document.getElementById("model"); s.value = "__ai_off"; s.dispatchEvent(new Event("change")); })()` });
-  await sleep(400);
-  const l = await look();
-  check("choosing it says what still works, and shows no key or web search controls", /Nothing is sent to an AI provider/.test(l.text) && /Item cards, price checks/.test(l.text) && (await send<number>("count", { arg: "#webSearch, #apiKey, #removeKey" })) === 0, l.text.slice(0, 600));
-  check("it is saved on its own, next to the model", saved().aiOff === true && saved().model !== "__ai_off" && (saved().model === undefined || saved().model === modelId), saved());
-  await shot("settings-ai-off");
-  await click("#back");
-  const l2 = await look();
-  check("the box says AI is off and offers to turn it on, without asking for a key", /AI is off\./.test(l2.text) && (await send<number>("count", { arg: "#aiOn" })) === 1 && !/add an API key/.test(l2.text), l2.text.slice(0, 300));
-  await send("ask", { arg: "how does glory work" });
-  await sleep(500);
-  check("a question then never reaches the model (even the scripted one)", (await send<string>("prompt")) === promptOn);
-  const lookup = await look();
-  check("it gets a lookup result from the game data or the wiki, and says where it is from", /Glory/.test(lookup.text.slice(lookup.text.indexOf("how does glory work"))) && /Source:/.test(lookup.sourceText), { text: lookup.text.slice(-250), sources: lookup.sourceText });
-  await click("#aiOn");
-  await sleep(300);
-  check("turning AI on again returns to the same model and hides the link", saved().aiOff === false && (await send<number>("count", { arg: "#aiOn" })) === 0, saved());
-  await askScripted("and now", "**Back.**");
-  check("and the model answers again", (await send<string>("prompt")) !== promptOn && /Back\./.test((await look()).text));
-  await send("clickGame");
-  await sleep(300);
-}
-
 /** A model that is slow to start (decision 0027's neighbour, providers/watchdog.ts): after a few seconds the panel says it is still working. */
 async function stillWorkingChecks(): Promise<void> {
   console.log("\nA slow model");
-  await send("ai", { arg: "on" });
   await startFresh();
   await send("hover", { x: 300, y: 800 });
   await press();
@@ -1626,7 +1569,6 @@ async function sweepChecks(): Promise<void> {
   await stop();
   extraArgs = [];
   await start();
-  await send("ai", { arg: "on" });
 }
 
 /** The layout scenarios (many items in one message), at the scales and anchors that matter. */
@@ -1639,7 +1581,6 @@ async function layoutChecks(scenarios: Array<{ items: number; long: boolean; anc
       await stop();
       extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
       await start();
-      await send("ai", { arg: "on" });
     }
     await layoutScenario(ctx, { items: sc.items, long: sc.long, anchor: sc.anchor, shots: sc.shots, tag: `${Math.round(scale * 100)}` });
   }
@@ -1661,7 +1602,6 @@ async function panelFlowChecks(): Promise<void> {
     await send("clickGame");
     await sleep(300);
   };
-  await send("ai", { arg: "on" });
   await send("replyClear");
   await closeAndWait();
   let l: Look;
@@ -1899,7 +1839,7 @@ async function panelFlowChecks(): Promise<void> {
 
 /**
  * A price request typed in words ("price check", "pc", "how much is this worth"), with an item in the question or in the thread (decision 0026,
- * amended): a turn of the thread, answered by the engine with no model, saved in history, reportable like any answer. No key, window or button.
+ * amended): a turn of the thread, answered by the engine with no model, saved in history, reportable like any answer. No window or button.
  */
 async function priceRequestChecks(): Promise<void> {
   console.log("\nA price request typed in words");
@@ -1909,8 +1849,7 @@ async function priceRequestChecks(): Promise<void> {
   const reports = () => (existsSync(reportDir) ? readdirSync(reportDir).filter((f) => f.endsWith(".zip")).sort() : []);
   let l: Look;
   await send("replyClear");
-  // With AI off: no model, no key, and it still works.
-  await send("ai", { arg: "off" });
+  // The engine answers it: the model is not called.
   await send("clickGame");
   await sleep(300);
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
@@ -1919,19 +1858,18 @@ async function priceRequestChecks(): Promise<void> {
   await send("ask", { arg: "pc" });
   await sleep(600);
   l = await look();
-  check("with AI off, an item and \"pc\" give the card in the thread, from the engine", /Doom Crown pc/.test(l.text) && /total maximum Life/.test(l.text) && /this item: 78/.test(l.text), l.text.slice(0, 400));
+  check("an item and \"pc\" give the card in the thread, from the engine", /Doom Crown pc/.test(l.text) && /total maximum Life/.test(l.text) && /this item: 78/.test(l.text), l.text.slice(0, 400));
   check("the question is the player's own words, not \"Price check: [item]\"", !/Price check: /.test(l.text), l.text.slice(0, 200));
-  await shot("price-request-ai-off");
+  await shot("price-request");
   await sleep(300);
   const saved = threadsOnDisk().find((t) => t.turns.some((x) => /pc$/.test(x.q)));
   check("and it is saved in the thread, with its card", !!saved && Object.keys(saved.turns.at(-1)!.components ?? {}).join() === "market:p1", saved?.turns.map((x) => x.q));
   check("there is no price check key, window or control: Ctrl+P does nothing and the Ctrl+hotkey press opens nothing extra", (await send("chord", { arg: "ctrl+p" })) === false && (await send("count", { arg: "#qPrice" })) === 0, await look());
   // A follow-up and a report on the price turn.
-  await send("ai", { arg: "on" });
   const promptBefore = await send<string>("prompt");
   await send("ask", { arg: "how much is this worth?" });
   await sleep(600);
-  check("with AI on too, a pure price request never calls the model", (await send<string>("prompt")) === promptBefore && /how much is this worth\?/.test(await thread()), (await thread()).slice(-200));
+  check("asked again in other words, a pure price request never calls the model", (await send<string>("prompt")) === promptBefore && /how much is this worth\?/.test(await thread()), (await thread()).slice(-200));
   const reportsBefore = reports().length;
   await click(".qa:last-child .rlink");
   await sleep(200);
@@ -1966,7 +1904,6 @@ async function priceRequestChecks(): Promise<void> {
   await newThread();
   await send("clickGame");
   await sleep(300);
-  await send("ai", { arg: "off" });
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
   await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
@@ -2022,7 +1959,6 @@ async function draftChecks(): Promise<void> {
     await sleep(100);
   };
   let l: Look;
-  await send("ai", { arg: "on" });
   await send("replyClear");
   await send("clickGame");
   await sleep(300);
@@ -2129,7 +2065,6 @@ async function steadyChecks(scale: number): Promise<void> {
   await stop();
   extraArgs = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`];
   await start();
-  await send("ai", { arg: "on" });
   const box0 = async (): Promise<void> => {
     await send("box", { arg: "clear" });
     await sleep(80);
@@ -2210,7 +2145,6 @@ async function panelMouseChecks(): Promise<void> {
   console.log("\nThe mouse: only the visible box takes it");
   const at = () => send<{ window: Electron.Rectangle; visible: Electron.Rectangle; cap: number }>("panelWindow");
   const mouse = () => send<{ ignoring: boolean; capturing: boolean }>("panelMouse");
-  await send("ai", { arg: "on" });
   await send("clickGame");
   await sleep(300);
   check("closed, the window ignores the mouse", (await mouse()).ignoring === true, await mouse());
@@ -2270,7 +2204,6 @@ async function panelMouseChecks(): Promise<void> {
 async function frameChecks(): Promise<void> {
   console.log("\nNo frame of an older state while the height changes");
   const realKey = (k: string) => send("realKey", { arg: k });
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 800 });
   await press();
   await send("box", { arg: "clear" });
@@ -2331,7 +2264,6 @@ async function voiceChecks(): Promise<void> {
     await send("keyUp");
     await sleep(ms);
   };
-  await send("ai", { arg: "on" });
   await engine({ text: "is this worth selling", downloadMs: 0, transcribeMs: 50, fail: "" });
 
   // A tap is what it always was.
@@ -2533,7 +2465,100 @@ async function voiceChecks(): Promise<void> {
   await release();
 }
 
+/**
+ * The first run (decision 0035): with no key the panel holds setup and nothing else, a refused key says why, an accepted one opens the question box.
+ * The keys are made up and the check is the test platform's: no network. The accepted key stays in the throwaway profile for every later step.
+ */
+async function firstRunChecks(): Promise<void> {
+  console.log("\nFirst run: no key yet");
+  const keyFiles = () => readdirSync(userData).filter((f) => f.endsWith("-key.bin"));
+  const setKeyField = (value: string) => send("evalJs", { arg: `(document.getElementById("setupKey").value = ${JSON.stringify(value)}, true)` });
+  const setupShown = async () => (await send<number>("count", { arg: "#setupKey" })) === 1 && (await send<number>("count", { arg: "#question" })) === 0;
+  env.POE2C_APP_TEST_ACTIVE = "other";
+  await start();
+  delete env.POE2C_APP_TEST_ACTIVE;
+  let l = await until((x) => settled(x, true)); // the fade-in can outlast the start
+  check("at launch with another window in front, setup opens by itself, focused", settled(l, true) && l.active === "panel" && (await setupShown()), l);
+  await stop();
+  await start();
+  l = await until((x) => settled(x, true)); // the fade-in can outlast the start
+  check("at launch over the game, setup opens by itself and the game keeps focus", settled(l, true) && l.active === "game" && l.clickable && (await setupShown()), l);
+  await shot("setup-at-launch");
+  await send("hover", { x: 1800, y: 50 });
+  await sleep(600);
+  check("moving the cursor away doesn't dismiss it", (await look()).open);
+  await send("escape");
+  await sleep(300);
+  check("Esc in the game puts it away", !(await look()).open);
+  await send("hover", { x: 300, y: 300, arg: RARE_SWORD_ADVANCED });
+  await press();
+  l = await look();
+  check("the hotkey opens setup, focused, in place of the question box", l.open && l.active === "panel" && (await setupShown()) && /Set up poe2c/.test(l.text) && /Get a key/.test(l.text) && /Check and start/.test(l.text), l.text.slice(0, 500));
+  check("no item is copied before there is a model", (await send<{ keys: number }>("copies")).keys === 0);
+  const model = () => send<string>("evalJs", { arg: `document.getElementById("setupModel").value` });
+  check("Anthropic and today's default model are chosen already", (await model()) === "claude-haiku-5-5", await model());
+  await shot("setup");
+  await press();
+  check("pressing again closes it", !(await look()).open);
+  await clickIcon();
+  check("the companion icon opens setup too", (await look()).open && (await setupShown()));
+  check("the panel shortcuts don't lead away from it", (await send("chord", { arg: "ctrl+n" })) === false && (await setupShown()));
+
+  await click("#setupStart");
+  check("an empty key is asked for", /Paste your API key first/.test((await look()).text));
+  await setKeyField("sk-ant-bad-made-up-0000");
+  await click("#setupStart");
+  await sleep(500);
+  l = await look();
+  check("a refused key says so in plain words and keeps setup up", /That didn't work: The provider didn't accept it/.test(l.text) && (await setupShown()) && keyFiles().length === 0, { text: l.text.slice(0, 600), files: keyFiles() });
+  await shot("setup-refused");
+  await send("evalJs", { arg: `(() => { const s = document.getElementById("setupProvider"); s.value = "openai"; s.dispatchEvent(new Event("change")); return true; })()` });
+  check("choosing OpenAI preselects its cheaper model", (await model()) === "gpt-5-mini", await model());
+  await send("evalJs", { arg: `(() => { const s = document.getElementById("setupProvider"); s.value = "anthropic"; s.dispatchEvent(new Event("change")); return true; })()` });
+
+  const key = "sk-ant-made-up-for-the-app-test-1111";
+  await setKeyField(key);
+  await click("#setupStart");
+  await sleep(700);
+  l = await look();
+  check("an accepted key opens the question box, ready to type in", (await send<number>("count", { arg: "#setupKey" })) === 0 && l.inputFocused && l.ready === "1", l);
+  check("it is saved encrypted, and is in no log", keyFiles().join() === "anthropic-key.bin" && !readFileSync(path.join(userData, "anthropic-key.bin")).toString("latin1").includes(key) && !output.includes(key), keyFiles());
+  await shot("setup-done");
+  await askScripted("is the model there", "**Ready.**");
+  check("and a question is answered", /Ready\./.test((await look()).text), (await look()).text.slice(-200));
+
+  await click("#qSettings");
+  await click("#removeKey");
+  await sleep(300);
+  await send("chord", { arg: "ctrl+n" });
+  await sleep(300);
+  check("with the key removed, a new thread leads to setup, not the box", await setupShown(), (await look()).text.slice(0, 300));
+  await click("#close");
+  await sleep(200);
+  await send("clickGame");
+  await sleep(300);
+  await press();
+  check("and so does the next press of the hotkey", await setupShown(), (await look()).text.slice(0, 300));
+  await setKeyField(key);
+  await click("#setupStart");
+  await sleep(700);
+  check("and a key sets it up again", (await send<number>("count", { arg: "#question" })) === 1 && keyFiles().length === 1);
+  await send("clickGame");
+  await sleep(300);
+  // Quit, not killed: the saved key has to be readable by every later start.
+  const gone = new Promise((r) => app.once("exit", r));
+  await send("quit");
+  await gone;
+  await start();
+  await send("hover", { x: 300, y: 800 });
+  await press();
+  check("after a restart the key is still there: no setup", (await send<number>("count", { arg: "#question" })) === 1 && (await send<number>("count", { arg: "#setupKey" })) === 0);
+  await stop();
+}
+
 async function main(): Promise<void> {
+  await firstRunChecks();
+  if (process.env.APP_TEST_ONLY === "setup") return;
   if (process.env.APP_TEST_ONLY === "voice") {
     await start();
     await voiceChecks();
@@ -2594,7 +2619,6 @@ async function main(): Promise<void> {
       const own = JSON.parse(readFileSync(path.join(userData, "history.json"), "utf8")) as { threads: unknown[] };
       if (found) writeFileSync(path.join(userData, "history.json"), JSON.stringify({ version: 1, threads: [found, ...own.threads] }));
       await start();
-      await send("ai", { arg: "on" });
       await send("hover", { x: 1500, y: 900 });
       await press();
       await send("chord", { arg: "ctrl+h" });
@@ -2624,7 +2648,6 @@ async function main(): Promise<void> {
     return;
   }
   await start();
-  await send("ai", { arg: "on" });
   let l: Look;
 
   console.log("\nOpening");
@@ -2842,7 +2865,6 @@ async function main(): Promise<void> {
   await sleep(300);
 
   console.log("\nHistory resumes a thread in one step");
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 800 });
   await press();
   await newThread();
@@ -3019,7 +3041,6 @@ async function main(): Promise<void> {
   await start();
   await send("hover", { x: 300, y: 300 });
   await press();
-  await send("ai", { arg: "on" });
   await press();
   await askScripted("who am I playing", "**OK.**");
   const whoPrompt = await send<string>("prompt");
@@ -3066,7 +3087,6 @@ async function main(): Promise<void> {
   // An interrupted first start: a half-written temp file is all there is of memory.
   writeFileSync(`${memoryFile}.tmp`, '{"version": 1, "compan');
   await start();
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 800 });
   await press();
   await askScripted("what is my build", "**OK.**");
@@ -3103,13 +3123,11 @@ async function main(): Promise<void> {
   check("further starts leave memory alone: the build is not imported twice", memory2.characters.Nadoros?.entries["build:archetype"]?.value === "Armour/evasion Duelist, physical melee" && readFileSync(memoryFile, "utf8") === memoryText1, memory2);
   writeFileSync(profileFile, serialize(createProfile("Nadoros", "Master at Arms", 59)));
   await start();
-  await send("ai", { arg: "on" });
 
   console.log("\nMemory");
   const memFile = (): { characters: Record<string, { entries: Record<string, { value: string; source: string; quote?: string }> }>; companion: Record<string, unknown> } => JSON.parse(readFileSync(path.join(userData, "memory.json"), "utf8"));
   const memLine = async (): Promise<string> => send<string>("evalJs", { arg: `[...document.querySelectorAll(".memline")].map((e) => e.textContent).join(" | ")` });
   await startFresh();
-  await send("ai", { arg: "on" });
   // "This is my current helmet" with an item: the app saves it from the player's words, before the model answers.
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
@@ -3249,20 +3267,17 @@ async function main(): Promise<void> {
   await send("box", { arg: "type:I need a new helmet" });
   await askScripted("", `@market ${JSON.stringify({ slot: "helmet", stats: ["maximum life"] })}\n**Look for these.**\n\n[[market:m1]]`, 600);
   check("three days later the helmet is no baseline any more", !/your helmet, shown/.test((await look()).text), (await look()).text.slice(0, 300));
-  // The screen works without an AI key.
-  await send("ai", { arg: "off" });
+  // The screen is the app's own: opening it asks the model nothing.
   await send("chord", { arg: "ctrl+m" });
   await sleep(300);
-  check("the Memory screen works with AI off", /Playing: Zed/.test((await look()).text), (await look()).text);
+  check("the Memory screen opens on the playing character", /Playing: Zed/.test((await look()).text), (await look()).text);
   await send("escape");
-  await send("ai", { arg: "on" });
 
   console.log("\nA memory file from a newer version");
   await stop();
   const newer = JSON.stringify({ version: 99, companion: {}, characters: {}, unassigned: {}, future: true });
   writeFileSync(path.join(userData, "memory.json"), newer);
   await start();
-  await send("ai", { arg: "on" });
   await send("hover", { x: 300, y: 300, arg: RARE_HELM });
   await press();
   await send("box", { arg: "type:this is my helmet" });
@@ -3274,7 +3289,6 @@ async function main(): Promise<void> {
   await stop();
   rmSync(path.join(userData, "memory.json"), { force: true });
   await start();
-  await send("ai", { arg: "on" });
 
   console.log("\nItem filter");
   // The game's settings folder is a throwaway copy of a fixture (decision 0033). The app reads it and never changes it.
@@ -3348,7 +3362,6 @@ async function main(): Promise<void> {
     return send<string>("prompt");
   };
   const reopen = async (): Promise<void> => {
-    await send("ai", { arg: "on" });
     await send("clickGame");
     await sleep(300);
     await press();
@@ -3419,7 +3432,6 @@ async function main(): Promise<void> {
   await leftOffChecks();
   await itemsChecks();
   await answerAcrossViewsChecks(8);
-  await aiOffChecks();
   await stillWorkingChecks();
   await panelFlowChecks();
   await draftChecks();
@@ -3490,7 +3502,6 @@ async function documentChecks(): Promise<void> {
   let l: Look;
 
   await send("replyClear");
-  await send("ai", { arg: "on" });
   await send("sideArea", {});
   await send("clickGame");
   await sleep(300);
@@ -3630,12 +3641,11 @@ async function documentChecks(): Promise<void> {
   await sleep(300);
   check("a chip opens it from History's thread", (await sideLook()).open && (await rows()) > 0);
 
-  // --- restart, AI off, Up and Down ---
+  // --- restart, Up and Down ---
   await sclick(".doc tbody tr:nth-child(2) input[type=checkbox]");
   await sleep(300);
   await stop();
   await start();
-  await send("ai", { arg: "off" });
   await send("clickGame");
   await sleep(300);
   await send("hover", { x: 300, y: 800 });
@@ -3647,12 +3657,11 @@ async function documentChecks(): Promise<void> {
   check("after a restart the thread's chips show the saved progress", (await count(".docchip")) === 3, await chip());
   await click(".docchip");
   await sleep(300);
-  check("with AI off a document opens and can be ticked, and it is saved", (await sideLook()).open && (await ticked()) >= 1, await sideLook());
+  check("after a restart a document opens and can be ticked, and it is saved", (await sideLook()).open && (await ticked()) >= 1, await sideLook());
   const t0 = await ticked();
   await sclick(".doc tbody tr:nth-child(4) input[type=checkbox]");
   await sleep(300);
   check("the tick is kept", (await ticked()) === t0 + 1);
-  await send("ai", { arg: "on" });
   await newThread();
   await send("realKey", { arg: "ArrowUp" });
   await sleep(500);
@@ -3705,7 +3714,6 @@ async function documentScaleChecks(scale: number): Promise<void> {
   await stop();
   extraArgs = [`--force-device-scale-factor=${scale}`];
   await start();
-  await send("ai", { arg: "on" });
   await send("clickGame");
   await sleep(300);
   await send("hover", { x: 300, y: 800 });

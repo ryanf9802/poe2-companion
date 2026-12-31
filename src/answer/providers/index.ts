@@ -43,9 +43,11 @@ export function createProvider(model: ModelInfo, config: ProviderConfig = {}): P
 
 /** Check a key with a call that costs nothing. Throws when the provider rejects it. */
 export async function checkKey(provider: ProviderId, key: string, baseUrl?: string): Promise<void> {
+  // The player is waiting on this: give up in seconds, not the SDK's minutes.
+  const limits = { timeout: 15_000, maxRetries: 1 };
   if (provider === "anthropic") {
-    await new Anthropic({ apiKey: key }).models.list({ limit: 1 });
+    await new Anthropic({ apiKey: key, ...limits }).models.list({ limit: 1 });
     return;
   }
-  await new OpenAI({ apiKey: key, ...(baseUrl?.trim() ? { baseURL: baseUrl.trim() } : {}) }).models.list();
+  await new OpenAI({ apiKey: key, ...limits, ...(baseUrl?.trim() ? { baseURL: baseUrl.trim() } : {}) }).models.list();
 }

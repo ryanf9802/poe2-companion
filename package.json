@@ -1,6 +1,6 @@
 {
   "name": "poe2-companion",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "author": "Ryan Fitzpatrick",
   "private": true,
   "description": "Path of Exile 2 in-game companion: fast, exact answers in an overlay",
@@ -48,5 +48,11 @@
     "koffi": "^3.5.0",
     "openai": "^7.74.1",
     "uiohook-napi": "^1.5.5"
+  },
+  "overrides": {
+    "minimatch@^9.0.0": "^11.0.25",
+    "minimatch@^10.0.0": "^11.0.25",
+    "semver@~7.7.3": "^7.8.6",
+    "tar": "^8.2.3"
   }
 }

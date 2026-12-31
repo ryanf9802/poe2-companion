@@ -26,10 +26,8 @@ export interface Settings {
    * document and whose terms of use don't allow. Read at every request, so changing it needs no restart.
    */
   tradeLookups: boolean;
-  /** The model that answers: an id from src/answer/models.json. Kept while AI is off, so turning it on again returns to it. */
+  /** The model that answers: an id from src/answer/models.json. */
   model: string;
-  /** The player chose "Off (no AI)" (#105): no request of any kind goes to an AI provider. The saved key and `model` are untouched. Absent in older files, which means on. */
-  aiOff?: boolean;
   /** A service compatible with OpenAI's API (OpenRouter, Ollama...), for OpenAI models. No setting in the panel: edit settings.json. */
   openaiBaseUrl?: string;
 }
@@ -49,12 +47,15 @@ let current: Settings = { ...DEFAULT_SETTINGS };
 
 export async function loadSettings(): Promise<Settings> {
   try {
-    const saved = JSON.parse(await readFile(file(), "utf8")) as Partial<Settings>;
+    const { aiOff, ...saved } = JSON.parse(await readFile(file(), "utf8")) as Partial<Settings> & { aiOff?: boolean };
     current = { ...DEFAULT_SETTINGS, ...saved };
+    // "Off (no AI)" is gone (decision 0035): whoever chose it gets the default model.
+    if (aiOff) current.model = DEFAULT_MODEL_ID;
     // Alt+` was the default before 0.1; move anyone still on it to the new default.
     if (current.hotkey === "Alt+`") current.hotkey = DEFAULT_SETTINGS.hotkey;
     // A model the app no longer offers.
     if (resolveModel(current.model).offered === false) current.model = DEFAULT_MODEL_ID;
+    if (aiOff !== undefined) await writeFile(file(), JSON.stringify(current, null, 2)).catch(() => undefined);
   } catch {
     current = { ...DEFAULT_SETTINGS };
   }

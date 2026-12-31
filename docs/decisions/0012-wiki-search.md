@@ -4,6 +4,8 @@
 - **Date:** 2026-12-14
 - **Issue:** #7
 
+> Superseded in part by [0035](0035-model-required.md): the app always needs a model, so what is said here about working without a key or with AI off no longer applies.
+
 ## Context
 
 Mechanics questions (about 30% of what players ask) are answered by poe2wiki.net, and the model alone guesses at them. Issue #7 suggested an FTS5 (SQLite) index. SQLite in Electron means a native module (`better-sqlite3`) that has to be rebuilt for Electron's ABI on every Electron upgrade, which works against the "one installer, nothing to set up" principle. `koffi` and `uiohook-napi` already bring enough of that pain.

@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { checkKey, forgetClients } from "../answer/providers";
 import type { ProviderId } from "../answer/types";
-import { requireAi } from "./aiGate";
 
 // API keys, one per provider, stored encrypted with the OS (never in plain text). No logging in this file:
 // the eval runner's Electron entry loads keys through it too.
@@ -35,10 +34,9 @@ export function keyFor(provider: ProviderId): string | undefined {
 }
 
 /** Check a key with a free call, then store it encrypted. */
-export async function setApiKey(provider: ProviderId, key: string, baseUrl?: string): Promise<void> {
-  requireAi("Checking a key");
+export async function setApiKey(provider: ProviderId, key: string, baseUrl?: string, check = checkKey): Promise<void> {
   const trimmed = key.trim();
-  await checkKey(provider, trimmed, baseUrl);
+  await check(provider, trimmed, baseUrl);
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage isn't available on this system.");
   await writeFile(keyFile(provider), safeStorage.encryptString(trimmed));
   stored[provider] = trimmed;
@@ -50,9 +48,9 @@ export async function clearApiKey(provider: ProviderId): Promise<void> {
   delete stored[provider];
 }
 
-/** True when credentials exist: a saved key, an API key env var, or (Anthropic) an `ant auth login` profile. */
+/** True when credentials exist: a saved key, an API key env var, or (Anthropic) an `ant auth login` profile. The app test ignores the machine's own profile. */
 export function hasCredentials(provider: ProviderId): boolean {
-  return Boolean(stored[provider] || ENV[provider].some((name) => process.env[name]) || (provider === "anthropic" && existsSync(path.join(os.homedir(), ".config", "anthropic"))));
+  return Boolean(stored[provider] || ENV[provider].some((name) => process.env[name]) || (provider === "anthropic" && !process.env.POE2C_APP_TEST && existsSync(path.join(os.homedir(), ".config", "anthropic"))));
 }
 
 /** For the problem report's redaction only: every key value that is loaded (saved or from the environment). Never print or log these. */
