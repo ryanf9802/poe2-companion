@@ -10,6 +10,7 @@ import { playerModel, resolveModel } from "../answer/models";
 import type { PickedItem } from "../answer/context";
 import type { GameDataIndex } from "../engine/data/gamedata";
 import { nameContext, type MarketCardData, type RankingShown } from "../engine/market";
+import { runBuildTool } from "../answer/buildAdvice";
 import { makeToolRunner, toolsFor } from "../answer/tools";
 import { gameTables } from "./gameTables";
 import { providerFor } from "./aiGate";
@@ -36,7 +37,7 @@ export function aiConfigured(): boolean {
 
 export const costFile = (): string => path.join(app.getPath("userData"), COST_FILE);
 
-export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames"> {
+export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "alias" | "now" | "history" | "question" | "wiki" | "gameData" | "patchNotes" | "character" | "buildFacts" | "compatNote" | "place" | "refLookup" | "refNames" | "onText" | "review" | "reviewCard" | "reviewLead" | "reviewNames"> {
   /** A lookup or a web search is starting; text streamed before it isn't part of the answer. */
   onLookup: (label: string) => void;
   /** The game version the player is on, for the freshness block. */
@@ -47,6 +48,12 @@ export interface AskOptions extends Pick<AnswerOptions, "items" | "latest" | "al
   item?: (ref?: string) => PickedItem | { error: string } | undefined;
   /** The refs of the items of the latest question that had items, for a ranking of all of them. */
   itemRefs?: () => string[];
+}
+
+/** The item the conversation is about (the one added last), for the build advice: a weapon among them only counts when the build names none. */
+function pickedItems(item: AskOptions["item"]): Array<{ ref: string; name: string; report?: import("../engine/analyze").ItemReport }> {
+  const p = item?.();
+  return p && !("error" in p) ? [{ ref: p.ref, name: p.name, ...(p.report ? { report: p.report } : {}) }] : [];
 }
 
 /** Ask a question with the engine's facts attached. The model can look things up on the wiki before it answers. */
@@ -84,7 +91,7 @@ export async function ask(o: AskOptions): Promise<AnswerResult> {
       onLookup,
       onSourceDropped: (title) => log("sourceDropped", { title: title.slice(0, 120) }),
       provider,
-      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
+      run: makeToolRunner({ wiki, rates, tables, notes: getPatchNotes, build: tables && ((input) => runBuildTool(tables, { tables, profile: getProfile(), question: o.question, prior: (o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), items: pickedItems(item) }, input)), playerText: () => [...(o.history ?? []).filter((t) => t.role === "user").map((t) => t.content), o.question].join("\n"), market: index && { index, level: () => getProfile()?.character?.level, cards: marketCards, item, estimate: tradeEstimate, names: () => nameContext(index, tables), categoryPrices: (c) => rates.category(c.match), latestRefs: itemRefs, progress: onLookup, ranks } }),
       tools: toolsFor(!!tables, !!index),
       marketCards,
       ranks,
